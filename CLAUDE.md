@@ -159,7 +159,8 @@ packages/evren-core/      Saf alan mantığı + testler
   ire_inbound.py          IRE uyumlu alım: ServiceNow IRE yükü → alım kayıtları (doğrulama, bağımlı sınıfın ana CI'ı),
                           IRE biçiminde yanıt; geçit kullanır, golden record'a yazmaz (ADR-0045)
   rule_center.py          kural merkezi: kural aileleri, sade dil cümleleri, ortak kurallar görünümü, etki sayılarının
-                          kurallara eşlenmesi ("bu değer nereden geldi?"; ADR-0047)
+                          kurallara eşlenmesi ("bu değer nereden geldi?"), kural değişikliğinin etki provası (uzlaştırıcı
+                          ve eskime motoruyla kuru çalıştırma, yüksek etki eşikleri; ADR-0047)
   timeline.py             zaman içinde sorgu: geçmiş bir andaki öznitelik ve ilişkiler, zaman çizelgesi anları (ADR-0031)
   model_view.py           Veri Modeli sayfasının görünümü (API ve model.json aynı kaynaktan)
   schedule.py             5 alanlı cron zamanlaması (çalıştırıcı servisi, metadata doğrulaması; ADR-0021)
@@ -167,8 +168,9 @@ packages/evren-core/      Saf alan mantığı + testler
   web.py                  güvenlik başlıkları (tek kaynak)
 connectors/<kaynak>/      kaynak başına eşleme dosyaları; samples/ sentetik örnek veri (simülatör)
 metadata/                 ServiceNow uyumlu sözlük tohumları (doğruluk kaynağı)
-  changes/                yayınlanmış değişiklik setleri; yükleyici ad sırasıyla uygular (ADR-0015)
-db/migrations/            0001 çekirdek · 0002 rol/izin tohumu · 0003 güvenlik · 0004 kaynak rolleri … 0019 çalıştırma istekleri · 0020 referans alımı · 0021 değişiklik denetimi · 0022 elle oluşturma · 0023 elle ilişki · 0024 toplu içe aktarma · 0025 sahiplik onayı · 0026 eskime · 0027 bağımlı kimlik · 0028 ilişki bildirenleri · 0029 sistem durumu · 0030 kullanıcı ve rol yönetimi · 0031 yönetişim görevleri · 0032 kampanyalar · 0033 kalite kuralları · 0034 denetim izi ve mühürler · 0035 uyarılar ve bildirimler · 0036 ServiceNow replikası · 0037 yapay zekâ önerileri · 0038 kapsam boşluğu kuralı · 0039 kapsam/kimlik ayrımı (tools/migrate.py uygular)
+  changes/                yayınlanmış değişiklik setleri (şema ve kural işlemleri); yükleyici ad sırasıyla uygular
+                          (ADR-0015, ADR-0047)
+db/migrations/            0001 çekirdek · 0002 rol/izin tohumu · 0003 güvenlik · 0004 kaynak rolleri … 0019 çalıştırma istekleri · 0020 referans alımı · 0021 değişiklik denetimi · 0022 elle oluşturma · 0023 elle ilişki · 0024 toplu içe aktarma · 0025 sahiplik onayı · 0026 eskime · 0027 bağımlı kimlik · 0028 ilişki bildirenleri · 0029 sistem durumu · 0030 kullanıcı ve rol yönetimi · 0031 yönetişim görevleri · 0032 kampanyalar · 0033 kalite kuralları · 0034 denetim izi ve mühürler · 0035 uyarılar ve bildirimler · 0036 ServiceNow replikası · 0037 yapay zekâ önerileri · 0038 kapsam boşluğu kuralı · 0039 kapsam/kimlik ayrımı · 0040 kural değişikliği işlemleri (tools/migrate.py uygular)
 services/                 api, reconciler (çalışan + alım tüketicisi + outbox), ingest-gateway (alım geçidi), indexer (arama),
                           connector-runner (şimdi çalıştır + zamanlama; kaynak sırları yalnızca burada, ADR-0021),
                           governance (görev çalışanı: kampanya ve kural değerlendirme, sağlık ölçümü, ServiceNow'a görev teslimi, eşitleme,

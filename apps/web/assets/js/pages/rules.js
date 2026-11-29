@@ -3,7 +3,8 @@
 import { h, append, clear, pill, tabs, formatNumber, formatDateTime } from '../lib/dom.js';
 import { setHeader } from '../lib/shell.js';
 import { icon } from '../lib/icons.js';
-import { rulesView, rulesImpact, sourcesView, srcChip } from '../lib/data.js';
+import { backend, rulesView, rulesImpact, sourcesView, srcChip } from '../lib/data.js';
+import { editReconciliation, editRefresh, editStaleness } from './rule-edit.js';
 
 const DAYS = 7;
 const TABS = ['ozet', 'tanimlama', 'uzlastirma', 'tazeleme'];
@@ -14,7 +15,12 @@ const ENFORCEMENT_TR = { warn: 'uyarır', enforce: 'engeller' };
 const n = (v) => formatNumber(v || 0);
 
 export async function renderRules(view, param) {
-  const [rules, sv, impact] = await Promise.all([rulesView(), sourcesView(), rulesImpact(DAYS).catch(() => null)]);
+  const [rules, sv, impact, be] = await Promise.all([rulesView(), sourcesView(), rulesImpact(DAYS).catch(() => null), backend()]);
+  // Kural değişikliği (K1.2): Şema tasarımcısı taslak hazırlar; onay ve yayın Veri modeli → Değişiklik setleri'nde
+  const canDraft = !!be.me?.can?.schema_draft;
+  const governance = rules.governance_attributes || [];
+  const editBtn = (id, label, onclick) => (canDraft
+    ? h('button', { class: 'btn secondary small', type: 'button', id, onclick: (ev) => onclick(ev.currentTarget) }, label) : null);
   const roleLabel = Object.fromEntries(sv.roles.map((r) => [r.name, r.label_tr]));
   const roleOrder = sv.roles.filter((r) => rules.reconciliation.some((g) => r.name in g.priorities)).map((r) => r.name);
   let tab = TABS.includes(param) ? param : 'ozet';
@@ -75,11 +81,14 @@ export async function renderRules(view, param) {
   function gaps() {
     const nr = impact?.reconciliation.no_rule;
     if (!nr?.values) return null;
-    const top = nr.attributes.slice(0, 4).map((x) => `${x.class_label} · ${x.label} (${n(x.values)})`).join(', ');
+    const top = nr.attributes.slice(0, 4);
     return h('div', { class: 'notice warn', role: 'note', id: 'rulesGaps' },
       h('strong', {}, `${n(nr.values)} değer hiçbir uzlaştırma kuralına bağlı değil. `),
-      `Bu alanlarda en güncel gözlem kazanır; kaynaklar ayrışırsa sonuç gözlem zamanına bağlıdır. En çok: ${top}. `,
-      'Kural eklemek panelden değişiklik setiyle mümkün olacak (K1.2).');
+      'Bu alanlarda en güncel gözlem kazanır; kaynaklar ayrışırsa sonuç gözlem zamanına bağlıdır. En çok:',
+      h('ul', { class: 'gap-list' }, top.map((x, i) => h('li', {}, `${x.class_label} · ${x.label} (${n(x.values)}) `,
+        editBtn(`gapAdd-${i}`, 'Kural ekle…', (opener) => editReconciliation({ cls: x.class, classLabel: x.class_label,
+          attributes: [{ name: x.attribute, label: x.label }], roles: sv.roles, governance, opener }))))),
+      canDraft ? null : 'Kural eklemek için Şema tasarımcısı rolü gerekir.');
   }
 
   function overview() {
@@ -148,7 +157,8 @@ export async function renderRules(view, param) {
       h('p', { class: 'intro' }, 'Bugünkü kayıtlarda her kuralın belirlediği değerler ve kazanan kaynak rolü. Ayrışma: kaynaklar farklı değer verdi, kural karar verdi. Engellenen: yetkisi olmayan bir kaynak yazmaya çalıştı.'),
       h('div', { class: 'tablewrap' }, h('table', { id: 'originTable', 'aria-label': 'Kural başına değerlerin kaynağı' },
         h('thead', {}, h('tr', {}, h('th', {}, 'Kural'), h('th', { class: 'num' }, 'Değer'), h('th', {}, 'Kazanan rol'),
-          h('th', { class: 'num' }, 'Ayrışma'), h('th', { class: 'num' }, 'Engellenen'))),
+          h('th', { class: 'num' }, 'Ayrışma'), h('th', { class: 'num' }, 'Engellenen'),
+          canDraft ? h('th', {}, h('span', { class: 'sr-only' }, 'İşlem')) : null)),
         h('tbody', {}, rules.reconciliation.map((g, i) => {
           const x = groups[i];
           return h('tr', {},
@@ -156,7 +166,9 @@ export async function renderRules(view, param) {
             h('td', { class: 'num' }, n(x.values)),
             h('td', {}, x.values ? [roleBar(x.by_role, x.values),
               h('span', { class: 'cell-sub' }, Object.entries(x.by_role).map(([r, c]) => `${roleLabel[r] || r} ${n(c)}`).join(' · '))] : '—'),
-            h('td', { class: 'num' }, n(x.conflicts)), h('td', { class: 'num' }, n(x.blocked)));
+            h('td', { class: 'num' }, n(x.conflicts)), h('td', { class: 'num' }, n(x.blocked)),
+            canDraft ? h('td', {}, editBtn(`recEdit-${i}`, 'Değiştir…', (opener) => editReconciliation({ group: g, cls: g.applies_to,
+              classLabel: g.class_label, roles: sv.roles, governance, opener }))) : null);
         }))))) : null;
     return [
       h('p', { class: 'notice' }, 'Sütun başlığının altında o rolü bugün dolduran ürün görünür. Ürün değişirse sütun aynı kalır; yalnızca alttaki ad değişir. ',
@@ -176,27 +188,33 @@ export async function renderRules(view, param) {
       h('section', { class: 'panel' }, h('h2', {}, 'Veri tazeleme'),
         h('p', { class: 'intro' }, 'Yüksek öncelikli rolün verisi bu süreden eskiyse sıradaki yetkili kaynağın daha taze verisi kabul edilir.'),
         h('div', { class: 'tablewrap' }, h('table', { 'aria-label': 'Veri tazeleme kuralları', id: 'refreshTable' },
-          h('thead', {}, h('tr', {}, h('th', {}, 'Sınıf'), h('th', {}, 'Rol'), h('th', {}, 'Kural'), h('th', { class: 'num' }, 'Bugün devrede'))),
+          h('thead', {}, h('tr', {}, h('th', {}, 'Sınıf'), h('th', {}, 'Rol'), h('th', {}, 'Kural'), h('th', { class: 'num' }, 'Bugün devrede'),
+            canDraft ? h('th', {}, h('span', { class: 'sr-only' }, 'İşlem')) : null)),
           h('tbody', {}, rules.refresh.map((r, i) => h('tr', {}, h('td', {}, r.class_label), h('td', {}, srcChip(roleLabel[r.role], r.role)),
-            h('td', {}, r.sentence), h('td', { class: 'num' }, ref ? n(ref[i].applied) : '—'))))))),
+            h('td', {}, r.sentence), h('td', { class: 'num' }, ref ? n(ref[i].applied) : '—'),
+            canDraft ? h('td', {}, editBtn(`refEdit-${i}`, 'Değiştir…', (opener) => editRefresh({ rule: r, roles: sv.roles, opener }))) : null)))))),
       h('section', { class: 'panel' }, h('h2', {}, 'Eskime'),
         h('p', { class: 'intro' }, 'Hiçbir yetkili kaynak CI\'ı bu sürede görmezse durum önerisi üretilir; kararı Veri sorumlusu verir. Devre kesici sağlıklı değilse eskime işletilmez; CI silinmez.'),
         h('div', { class: 'tablewrap' }, h('table', { 'aria-label': 'Eskime kuralları', id: 'stalenessTable' },
           h('thead', {}, h('tr', {}, h('th', {}, 'Sınıf'), h('th', {}, 'Kural'),
-            h('th', { class: 'num' }, `Yeni vaka (${DAYS} gün)`), h('th', { class: 'num' }, 'Karar bekleyen'), h('th', { class: 'num' }, 'Emekliye ayrılan'))),
-          h('tbody', {}, rules.staleness.map((r) => {
+            h('th', { class: 'num' }, `Yeni vaka (${DAYS} gün)`), h('th', { class: 'num' }, 'Karar bekleyen'), h('th', { class: 'num' }, 'Emekliye ayrılan'),
+            canDraft ? h('th', {}, h('span', { class: 'sr-only' }, 'İşlem')) : null)),
+          h('tbody', {}, rules.staleness.map((r, i) => {
             const x = st[r.applies_to];
             return h('tr', {}, h('td', {}, r.class_label), h('td', {}, r.sentence),
               h('td', { class: 'num' }, x ? n(x.opened) : '—'), h('td', { class: 'num' }, x ? n(x.open_now) : '—'),
-              h('td', { class: 'num' }, x ? n(x.retired) : '—'));
+              h('td', { class: 'num' }, x ? n(x.retired) : '—'),
+              canDraft ? h('td', {}, editBtn(`staleEdit-${i}`, 'Değiştir…', (opener) => editStaleness({ rule: r, roles: sv.roles, opener }))) : null);
           }))))),
     ];
   }
 
   // Kurallar bugün metadata'dadır; kullanıcı neyi nerede değiştireceğini ilk bakışta görsün (proje sahibinin tespiti, 28.11.2026).
   const readOnly = h('div', { class: 'notice info', role: 'note', id: 'rulesReadOnly' },
-    h('strong', {}, 'Bu kurallar şimdilik salt okunur. '),
-    'Değişiklik setiyle yayınlanırlar; panelden değiştirme, etki provası ve istisna kaydı sıradaki adımlarda (K1.2, K1.3). ',
+    h('strong', {}, canDraft ? 'Kurallar değişiklik setiyle değişir. ' : 'Bu kurallar sizin için salt okunur. '),
+    canDraft
+      ? '"Değiştir…" önce etkiyi gösterir (bugünkü kayıtlarda kuru çalıştırma), sonra taslak oluşturur; hazırlayan dışında biri onaylar ve yayınlar. '
+      : 'Değişikliği Şema tasarımcısı hazırlar, başka biri onaylar ve yayınlar; yayın dosyası dağıtımda uygulanır. ',
     'Kalite ve kapsam kuralları bugün de panelden tanımlanır: ',
     h('a', { href: '#/saglik/kurallar', id: 'rulesQualityLink' }, 'CMDB Sağlığı → Kurallar'), '.');
 

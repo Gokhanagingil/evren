@@ -16,6 +16,15 @@
 # İLKE 3: "*" (tüm öznitelikler) kök dışındaki sınıflarda kullanılmaz; yönetişim
 # kurallarını gölgeler. Doğrulayıcı bunu hata olarak raporlar.
 version: 2
+
+# KURAL 5 (CLAUDE.md): keşif, izleme ve güvenlik rolleri bu alanları HİÇBİR sınıfta yazamaz. Doğrulayıcı
+# (load_metadata --check ve değişiklik seti doğrulaması) bu listedeki bir alanı kapsayan her kuralda yalnızca
+# elle giriş, ITSM ve platform türündeki rollere izin verir. Liste değişiklik setiyle değiştirilemez; yalnızca
+# bu dosyada, kod incelemesiyle değişir (K1.2, ADR-0047).
+governance_attributes: [owned_by, managed_by, assigned_to, support_group, assignment_group, change_control,
+                        used_for, company, department, cost_center, life_cycle_stage, life_cycle_stage_status,
+                        operational_status, install_status, attested, attested_by, attested_date, attestation_status]
+
 rules:
   - applies_to: cmdb_ci
     description: Yönetişim öznitelikleri

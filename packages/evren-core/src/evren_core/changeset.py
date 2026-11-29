@@ -15,6 +15,13 @@ temel dosyaların yorumları bozulmaz, her ortam aynı sonucu üretir ve geri al
 * ``add_data_source``      aynı rolde yeni ürün — her zaman ``shadow`` başlar (ADR-0009)
 * ``set_source_lifecycle`` yaşam döngüsü ve rol sırası (izinli geçişlerle)
 
+Kural işlemleri (K1.2, ADR-0047; ``metadata/reconciliation_rules.yaml``):
+
+* ``set_reconciliation_rule`` uzlaştırma kuralı: aynı sınıf ve aynı alan kümesi varsa öncelikleri değişir, yoksa yeni
+  kural eklenir; kural 5 (yönetişim alanları) ve kural 8 (ürün adı yok) doğrulanır
+* ``set_refresh_rule``        veri tazeleme süresi (sınıf × rol); ``remove: true`` kaldırır
+* ``set_staleness_rule``      eskime eşikleri (sınıf); ``remove: true`` kaldırır
+
 Saf modüldür: dosya veya veritabanı erişimi yalnızca ``load_change_files``'tadır.
 """
 from __future__ import annotations
@@ -28,11 +35,15 @@ from typing import Any
 
 import yaml
 
-__all__ = ["OPERATIONS", "TRANSITIONS", "Change", "ChangeError", "apply_changes", "describe", "load_change_files",
-           "parse_changes", "render_change_file"]
+__all__ = ["OPERATIONS", "PRIORITY_RANGE", "RULE_OPERATIONS", "TRANSITIONS", "Change", "ChangeError", "apply_changes",
+           "describe", "load_change_files", "parse_changes", "render_change_file"]
 
 OPERATIONS = ("add_class", "add_field", "modify_field", "deprecate_field", "add_choice", "add_data_source",
-              "set_source_lifecycle")
+              "set_source_lifecycle", "set_reconciliation_rule", "set_refresh_rule", "set_staleness_rule")
+#: Kural işlemleri: değişiklik seti ekranında ve Kural merkezi'nde etki provası bunlar için yapılır.
+RULE_OPERATIONS = ("set_reconciliation_rule", "set_refresh_rule", "set_staleness_rule")
+#: Uzlaştırma önceliği aralığı (küçük kazanır) ve kural açıklaması üst sınırı.
+PRIORITY_RANGE = (1, 999)
 FIELD_TYPES = ("string", "integer", "decimal", "boolean", "reference", "glide_date", "glide_date_time")
 SENSITIVITIES = ("public", "internal", "confidential", "restricted")
 #: İzinli yaşam döngüsü geçişleri (ADR-0009). Etkin kaynak doğrudan emekli olmaz: önce devredilir.
@@ -41,7 +52,9 @@ TRANSITIONS: dict[str, tuple[str, ...]] = {
 LIFECYCLE_TR = {"active": "etkin", "shadow": "gölge", "retiring": "devrediliyor", "retired": "emekli"}
 OP_TR = {"add_class": "Sınıf ekle", "add_field": "Alan ekle", "modify_field": "Alanı değiştir",
          "deprecate_field": "Alanı kullanımdan kaldır", "add_choice": "Seçim değeri ekle",
-         "add_data_source": "Veri kaynağı ekle (gölge)", "set_source_lifecycle": "Yaşam döngüsünü değiştir"}
+         "add_data_source": "Veri kaynağı ekle (gölge)", "set_source_lifecycle": "Yaşam döngüsünü değiştir",
+         "set_reconciliation_rule": "Uzlaştırma kuralı", "set_refresh_rule": "Veri tazeleme kuralı",
+         "set_staleness_rule": "Eskime kuralı"}
 _CUSTOM = re.compile(r"^u_[a-z][a-z0-9_]{0,60}$")
 _SOURCE = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{1,63}$")
 
@@ -110,6 +123,19 @@ def describe(c: Change) -> str:
     if c.op == "set_source_lifecycle":
         rank = f", rol sırası {p['role_rank']}" if p.get("role_rank") is not None else ""
         return f"{c.element} veri kaynağı {LIFECYCLE_TR.get(str(p.get('lifecycle')), p.get('lifecycle'))} olur{rank}"
+    if c.op == "set_reconciliation_rule":
+        order = sorted((p.get("priorities") or {}).items(), key=lambda kv: kv[1])
+        prio = ", ".join(f"{r} {v}" for r, v in order) or "—"
+        return f"{c.table} uzlaştırma kuralı ({', '.join(p.get('attributes') or [])}): öncelik {prio}"
+    if c.op == "set_refresh_rule":
+        if p.get("remove"):
+            return f"{c.table} için {c.element} veri tazeleme kuralı kaldırılır"
+        return f"{c.table} için {c.element} verisi {p.get('effective_days')} günden eskiyse sıradaki kaynak kabul edilir"
+    if c.op == "set_staleness_rule":
+        if p.get("remove"):
+            return f"{c.table} eskime kuralı kaldırılır"
+        return (f"{c.table}: {p.get('stale_after_days')} gün görülmezse eskimiş, {p.get('absent_candidate_after_days')} "
+                "gün görülmezse emekliye ayırma adayı")
     return c.op  # pragma: no cover
 
 
@@ -132,11 +158,13 @@ def apply_changes(md: Any, changes: Iterable[Change]) -> Any:
         return Metadata(classes=kw.get("classes", base.classes), reference_tables=base.reference_tables,
                         relationship_types=base.relationship_types, choices=kw.get("choices", base.choices),
                         data_sources=kw.get("data_sources", base.data_sources), identification=base.identification,
-                        reconciliation=base.reconciliation, source_roles=base.source_roles, health=base.health,
-                        relationship_rules=base.relationship_rules, verification=base.verification)
+                        reconciliation=kw.get("reconciliation", base.reconciliation), source_roles=base.source_roles,
+                        health=base.health, relationship_rules=base.relationship_rules, verification=base.verification,
+                        change_control=base.change_control, attestation=base.attestation, alerts=base.alerts,
+                        sn_sync=base.sn_sync)
 
     cur = rebuild(md, classes=copy.deepcopy(md.classes), choices=copy.deepcopy(md.choices),
-                  data_sources=copy.deepcopy(md.data_sources))
+                  data_sources=copy.deepcopy(md.data_sources), reconciliation=copy.deepcopy(md.reconciliation))
     errors: list[str] = []
     for i, c in enumerate(changes, 1):
         where = f"{i}. işlem ({OP_TR.get(c.op, c.op)})"
@@ -262,6 +290,8 @@ def apply_changes(md: Any, changes: Iterable[Change]) -> Any:
                     if not isinstance(rank, int) or isinstance(rank, bool) or not 1 <= rank <= 99:
                         raise ChangeError([f"{where}: rol sırası 1–99 olmalı"])
                     src["role_rank"] = rank
+            elif c.op in RULE_OPERATIONS:
+                _apply_rule(cur, c, p, where)
         except ChangeError as exc:
             errors.extend(exc.errors)
     if errors:
@@ -271,6 +301,97 @@ def apply_changes(md: Any, changes: Iterable[Change]) -> Any:
     if report.errors:
         raise ChangeError([f"Doğrulama: {e}" for e in report.errors])
     return result
+
+
+def _int_in(value: Any, low: int, high: int) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and low <= value <= high
+
+
+def _apply_rule(cur: Any, c: Change, p: Mapping[str, Any], where: str) -> None:
+    """Kural işlemi (K1.2): ``cur.reconciliation`` yerinde değişir; tam doğrulamayı ``apply_changes`` sonunda yapar
+    (kural 5 yönetişim alanları, rol tanımlı ve öznitelik yazıyor, alan sınıfta var)."""
+    from .metadata import _product_words  # döngüsel içe aktarmayı önler
+
+    rec = cur.reconciliation
+    if c.table not in cur.hierarchy:
+        raise ChangeError([f"{where}: sınıf tanımsız"])
+    roles = {r["name"] for r in cur.source_roles}
+    if c.op == "set_reconciliation_rule":
+        unknown = set(p) - {"attributes", "priorities", "description"}
+        if unknown:
+            raise ChangeError([f"{where}: yalnızca alanlar, öncelikler ve açıklama verilir"])
+        attrs = p.get("attributes")
+        if not (isinstance(attrs, list) and attrs and all(isinstance(a, str) and a for a in attrs)) or len(attrs) > 60:
+            raise ChangeError([f"{where}: en az bir alan adı verilmeli ('*' kullanılamaz)"])
+        if len(set(attrs)) != len(attrs) or "*" in attrs:
+            raise ChangeError([f"{where}: alan listesi tekrarsız olmalı ve '*' içermemeli"])
+        prios = p.get("priorities")
+        if not (isinstance(prios, Mapping) and prios):
+            raise ChangeError([f"{where}: en az bir rol önceliği verilmeli"])
+        for role, prio in prios.items():
+            if role not in roles:
+                raise ChangeError([f"{where}: kaynak rolü tanımsız (ürün veya veri kaynağı adı değil, rol yazılır)"])
+            if not _int_in(prio, *PRIORITY_RANGE):
+                raise ChangeError([f"{where}: öncelik {PRIORITY_RANGE[0]}–{PRIORITY_RANGE[1]} arası tam sayı olmalı"])
+        desc = p.get("description")
+        if desc is not None and not (isinstance(desc, str) and 3 <= len(desc.strip()) <= 120):
+            raise ChangeError([f"{where}: açıklama 3–120 karakter olmalı"])
+        if isinstance(desc, str):
+            words = [w for w in _product_words(cur) if w.casefold() in desc.casefold()]
+            if words:
+                raise ChangeError([f"{where}: açıklama ürün veya veri kaynağı adı içermemeli; kural role yazılır (kural 8)"])
+        rules = rec.setdefault("rules", [])
+        same = next((r for r in rules if r["applies_to"] == c.table and isinstance(r.get("attributes"), list)
+                     and set(r["attributes"]) == set(attrs)), None)
+        if same is None:
+            overlap = sorted({a for r in rules if r["applies_to"] == c.table and isinstance(r.get("attributes"), list)
+                              for a in r["attributes"]} & set(attrs))
+            if overlap:
+                raise ChangeError([f"{where}: {', '.join(overlap)} bu sınıfta başka bir kuralda; aynı alan iki kurala "
+                                   "konamaz (o kuralı değiştirin)"])
+            if not isinstance(desc, str):
+                raise ChangeError([f"{where}: yeni kural için açıklama zorunlu"])
+            rules.append({"applies_to": c.table, "description": desc.strip(), "attributes": list(attrs),
+                          "priorities": {r: int(v) for r, v in prios.items()}})
+        else:
+            same["priorities"] = {r: int(v) for r, v in prios.items()}
+            if isinstance(desc, str):
+                same["description"] = desc.strip()
+    elif c.op == "set_refresh_rule":
+        role = c.element
+        if role not in roles:
+            raise ChangeError([f"{where}: kaynak rolü tanımsız"])
+        items = rec.setdefault("data_refresh", [])
+        existing = next((d for d in items if d["applies_to"] == c.table and d["role"] == role), None)
+        if p.get("remove") is True:
+            if existing is None:
+                raise ChangeError([f"{where}: kaldırılacak tazeleme kuralı yok"])
+            items.remove(existing)
+            return
+        if set(p) - {"effective_days"} or not _int_in(p.get("effective_days"), 1, 90):
+            raise ChangeError([f"{where}: süre 1–90 gün arası tam sayı olmalı"])
+        if existing is None:
+            items.append({"applies_to": c.table, "role": role, "effective_days": p["effective_days"]})
+        else:
+            existing["effective_days"] = p["effective_days"]
+    elif c.op == "set_staleness_rule":
+        items = rec.setdefault("staleness", [])
+        existing = next((s for s in items if s["applies_to"] == c.table), None)
+        if p.get("remove") is True:
+            if existing is None:
+                raise ChangeError([f"{where}: kaldırılacak eskime kuralı yok"])
+            items.remove(existing)
+            return
+        if set(p) - {"stale_after_days", "absent_candidate_after_days"}:
+            raise ChangeError([f"{where}: yalnızca eskime ve aday eşikleri verilir"])
+        stale, cand = p.get("stale_after_days"), p.get("absent_candidate_after_days")
+        if not (_int_in(stale, 1, 365) and _int_in(cand, 2, 730) and cand > stale):
+            raise ChangeError([f"{where}: eşikler 1–365 ve 2–730 gün; aday eşiği eskime eşiğinden büyük olmalı"])
+        if existing is None:
+            items.append({"applies_to": c.table, "stale_after_days": stale, "absent_candidate_after_days": cand,
+                          "require_all_sources_absent": True})
+        else:
+            existing.update({"stale_after_days": stale, "absent_candidate_after_days": cand})
 
 
 def render_change_file(meta: Mapping[str, Any], changes: Iterable[Change]) -> str:

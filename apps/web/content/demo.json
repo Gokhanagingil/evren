@@ -2410,6 +2410,26 @@
    "rules": 38,
    "enforcement": "warn"
   },
+  "governance_attributes": [
+   "owned_by",
+   "managed_by",
+   "assigned_to",
+   "support_group",
+   "assignment_group",
+   "change_control",
+   "used_for",
+   "company",
+   "department",
+   "cost_center",
+   "life_cycle_stage",
+   "life_cycle_stage_status",
+   "operational_status",
+   "install_status",
+   "attested",
+   "attested_by",
+   "attested_date",
+   "attestation_status"
+  ],
   "change_control": {
    "watched_classes": 3,
    "watched_attributes": 11,

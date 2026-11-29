@@ -24,6 +24,7 @@ from evren_core.changeset import (
     LIFECYCLE_TR,
     OP_TR,
     OPERATIONS,
+    RULE_OPERATIONS,
     SENSITIVITIES,
     TRANSITIONS,
     Change,
@@ -39,6 +40,7 @@ from evren_core.normalize import ascii_fold
 from ..deps import Ctx, context, require_csrf
 from ..errors import ApiError
 from ..idempotency import remember, replay, request_hash
+from ..rule_preview import rule_dry_run
 
 router = APIRouter(prefix="/api/v1/schema", tags=["şema"])
 
@@ -138,7 +140,18 @@ def _impact(ctx: Ctx, cur: Any, changes: list[Change]) -> list[dict[str, Any]]:
                     item["notes"].append(f"{item['sole_winner_attributes']} öznitelik değerini bu kaynak veriyor; "
                                          "emeklilikte başka kaynak vermiyorsa sahipsiz kalır (önce tatbikat/önizleme).")
         out.append(item)
+    if any(c.op in RULE_OPERATIONS for c in changes):
+        # Kural değişikliği (K1.2): bugünkü kaynak kayıtları üzerinde eski/yeni kuralla kuru çalıştırma
+        base = _effective_metadata(ctx, cur)
+        dry = rule_dry_run(cur, base, apply_changes(base, changes), changes)
+        if dry is not None:
+            out.append({"change": "Kural değişikliğinin etki provası", "notes": dry["notes"], "high": dry["high"],
+                        "dry_run": dry})
     return out
+
+
+def _high_impact(row: dict[str, Any]) -> bool:
+    return any(bool(i.get("high")) for i in (row.get("impact") or []))
 
 
 def _caps(ctx: Ctx, row: dict[str, Any]) -> dict[str, bool]:
@@ -202,7 +215,8 @@ def catalog(ctx: Ctx = Depends(context)) -> dict[str, Any]:
                      "lifecycle_label": LIFECYCLE_TR[s.lifecycle], "role_rank": s.role_rank,
                      "transitions": [{"value": t, "label": LIFECYCLE_TR[t]} for t in TRANSITIONS[s.lifecycle]]}
                     for s in sorted(reg.sources.values(), key=lambda s: (s.role, s.role_rank, s.name))],
-        "operations": [{"op": op, "label": OP_TR[op]} for op in OPERATIONS],
+        # Kural işlemleri Kural merkezi'nden (etki provasıyla) hazırlanır; gelişmiş formda yer almaz (K1.2)
+        "operations": [{"op": op, "label": OP_TR[op]} for op in OPERATIONS if op not in RULE_OPERATIONS],
         "field_types": list(FIELD_TYPES), "sensitivities": list(SENSITIVITIES),
         "can_draft": ctx.grant("schema", "schema_draft").allowed,
         "can_approve": ctx.grant("schema", "schema_approve").allowed,
@@ -272,6 +286,31 @@ def validate_set(body: ChangeSetCheck, ctx: Ctx = Depends(context)) -> dict[str,
             "changes": [describe(c) for c in changes]}
 
 
+class RulePreview(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    changes: list[ChangeItem] = Field(min_length=1, max_length=20)
+
+
+@router.post("/rule-preview", dependencies=[Depends(require_csrf)])
+def rule_preview(body: RulePreview, ctx: Ctx = Depends(context)) -> dict[str, Any]:
+    """Kural değişikliğinin etki provası (K1.2, ADR-0047): taslak oluşturmadan doğrulama ve kuru çalıştırma. Yazmaz;
+    yanıtta değer yok, yalnızca alan, kaynak ve sayı. Yalnızca kural işlemleri kabul edilir."""
+    ctx.require("schema", "schema_draft")
+    try:
+        changes = parse_changes([c.model_dump() for c in body.changes])
+    except ChangeError as exc:
+        raise ApiError(422, "gecersiz_degisiklik", "Değişiklik doğrulanamadı.", [{"hata": e} for e in exc.errors]) from None
+    if any(c.op not in RULE_OPERATIONS for c in changes):
+        raise ApiError(422, "gecersiz_degisiklik", "Önizleme yalnızca kural işlemleri içindir.")
+    with ctx.conn.cursor() as cur:
+        result, validation = _validate(ctx, cur, changes)
+        if not validation["ok"]:
+            return {"ok": False, "errors": validation["errors"], "changes": [describe(c) for c in changes]}
+        base = _effective_metadata(ctx, cur)
+        dry = rule_dry_run(cur, base, result, changes)
+    return {"ok": True, "errors": [], "changes": [describe(c) for c in changes], "dry_run": dry}
+
+
 @router.post("/change-sets", dependencies=[Depends(require_csrf)], status_code=201)
 def create_set(body: ChangeSetCreate, ctx: Ctx = Depends(context)) -> JSONResponse:
     ctx.require("schema", "schema_draft")
@@ -328,6 +367,9 @@ def _transition(ctx: Ctx, set_id: str, action: str, body: Decision | None = None
         elif action == "approve":
             if row["state"] != "in_review":
                 raise ApiError(409, "durum_uygun_degil", "Yalnızca onay bekleyen set onaylanabilir.", [{"durum": row["state"]}])
+            if _high_impact(row) and not (body and body.note and len(body.note.strip()) >= 10):
+                raise ApiError(422, "gerekce_gerekli", "Etki provası yüksek etki gösteriyor: onay için en az 10 karakterlik "
+                                                       "gerekçe yazın (toplu değişiklik freni).")
             _r, validation = _validate(ctx, cur, changes)
             if not validation["ok"]:
                 raise ApiError(422, "gecersiz_degisiklik", "Değişiklik seti güncel metadata ile artık uyumsuz; reddedin.",

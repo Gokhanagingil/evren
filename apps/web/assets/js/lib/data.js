@@ -88,6 +88,11 @@ export async function rulesView() {
   return api('/api/v1/rules');
 }
 
+/** Kural değişikliğinin etki provası (K1.2, ADR-0047): yazmaz; ``changes`` yalnızca kural işlemleri. */
+export function ruleChangePreview(changes) {
+  return api('/api/v1/schema/rule-preview', { method: 'POST', body: JSON.stringify({ changes }) });
+}
+
 /** Kural merkezi (K1.1, ADR-0047): her kuralın son ``days`` günde ne yaptığı. Demo modunda veri yok (null). */
 export async function rulesImpact(days = 7) {
   if (!(await isApi())) return null;

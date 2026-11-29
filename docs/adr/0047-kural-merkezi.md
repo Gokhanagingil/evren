@@ -1,6 +1,6 @@
 # ADR-0047: Kural merkezi
 
-- Durum: Kabul edildi (K1.1); K1.2 ve K1.3 aşağıda planlı, her parça bu kayda eklenir
+- Durum: Kabul edildi (K1.1, K1.2a); K1.2b ve K1.3 aşağıda planlı, her parça bu kayda eklenir
 - Tarih: 29.11.2026
 - Karar verenler: Proje sahibi (tespit: "Kaynaklar → Kurallar'da kural tanımları görüyorum ama kural ekleyemiyor ya da düzenleyemiyorum", 28.11.2026; sıra onayı 29.11.2026), mimari
 
@@ -45,14 +45,54 @@ Sekmeler şunlardır:
   - Bu seçimler uzlaştırıcının kendi seçimiyle aynıdır.
 - Yeni tablo, göç veya veritabanı yetkisi yoktur. API rolü bu tabloları zaten okuyordu. Sorgular bağlantının 5 saniyelik deyim zaman aşımı altında çalışır.
 
+### K1.2a — Panelden kural değişikliği (uzlaştırma, tazeleme, eskime) ve etki provası
+
+**Akış:**
+
+1. Kural merkezi'nde kuralın yanındaki **Değiştir…** düğmesine basılır. Kural boşluğu uyarısındaki alanlar için **Kural ekle…** düğmesi vardır.
+2. **Etkiyi gör** ile etki provası çalışır.
+3. **Taslak oluştur** ile değişiklik seti oluşur.
+4. Veri modeli → Değişiklik setleri'nde set onaya gönderilir. Hazırlayan dışında biri onaylar ve yayınlar (kural 6, ADR-0015).
+5. Yayın, `metadata/changes/` altına bir değişiklik dosyası üretir; dosya PR ile repoya girer ve dağıtımda uygulanır.
+
+Kurallar Git'te durduğu için yayın anında etkili değildir; arayüz bunu söyler.
+
+**Yeni değişiklik seti işlemleri** (göç 0040):
+
+- `set_reconciliation_rule`: Aynı sınıf ve aynı alan kümesi varsa öncelikler değişir, yoksa yeni kural eklenir. Yeni kural için açıklama zorunludur. Aynı alan, aynı sınıfta iki kurala konamaz.
+- `set_refresh_rule`: Süre 1–90 gün; `remove: true` kuralı kaldırır.
+- `set_staleness_rule`: Eskime eşiği 1–365 gün, aday eşiği ondan büyük ve en çok 730 gün.
+
+Bu işlemler gelişmiş değişiklik seti formunda yer almaz; yalnızca Kural merkezi'nden ve provayla hazırlanır.
+
+**Değişmezler doğrulayıcıda:**
+
+- **Kural 5:** `reconciliation_rules.yaml` → `governance_attributes` listesindeki alanları kapsayan hiçbir kuralda, hiçbir sınıfta keşif, izleme veya güvenlik türünde rol yer alamaz. Bugüne kadar bu yalnızca dosyanın içeriğiyle korunuyordu; artık `load_metadata --check` ve değişiklik seti doğrulaması reddeder. Liste değişiklik setiyle değişmez, yalnızca kod incelemesiyle değişir. Arayüz bu rollerin kutularını kilitler.
+- **Kural 8:** Rol yerine ürün veya veri kaynağı adı yazılamaz; yeni kural açıklamasında da ürün adı geçemez.
+- CI özniteliği yazmayan rol (ör. değişiklik kayıtları) uzlaştırma kuralına giremez.
+
+**Etki provası:**
+
+- Önerilen kural, bugünkü kaynak kayıtları üzerinde uzlaştırıcının kendi motoruyla kuru çalıştırılır. Aynı girdiler eski ve yeni metadata ile ayrı ayrı uzlaştırılır; eskime kararı eski ve yeni eşiklerle verilir.
+- Sonuç şunları sayar:
+  - kaç CI'da kaç değerin kaynağı değişir;
+  - bunların kaçında golden record değeri gerçekten değişir;
+  - alan başına eski rol → yeni rol;
+  - eskimede durum geçişleri.
+- Yanıtta değer yoktur, yalnızca alan, kaynak, sayı ve örnek CI bağlantısı.
+- En çok 5000 CI denenir (en son güncellenenler önce); üstü "örneklem" diye işaretlenir.
+- Prova iki yerde çalışır:
+  - Kural merkezi'nde `POST /api/v1/schema/rule-preview` ile; yazmaz ve Şema tasarımcısı yetkisi ister;
+  - set onaya gönderilirken. Sonuç setin etki analizine yazılır ve onaylayan görür.
+- **Taslak oluştur** düğmesi yalnızca güncel girdilerle yapılmış bir provadan sonra açılır; girdi değişince prova yeniden istenir.
+
+**Toplu değişiklik freni:** Prova en az 50 değerin kaynağını değiştiriyorsa veya en az 20 CI'ın eskime durumunu değiştiriyorsa set "yüksek etki" olur. Onaylayan en az 10 karakterlik gerekçe yazmadan onaylayamaz (`gerekce_gerekli`). Replikadaki frenle aynı ilkedir (ADR-0042).
+
 ### Sonraki parçalar (planlandı)
 
-- **K1.2 Panelden kural değişikliği:**
-  - Değişiklik, değişiklik setiyle yapılır: taslak → onay → yayın; hazırlayan onaylayamaz (kural 6).
-  - Yeni değişiklik türleri gelir: tanımlama girdisi, uzlaştırma önceliği, tazeleme ve eskime eşiği.
-  - Doğrulayıcı ürün adını (kural 8) ve keşfin yönetişim alanına yazmasını (kural 5) reddeder.
-  - Yayından önce **etki provası** yapılır. Kural son kaynak kayıtları üzerinde kuru çalıştırılır ve kaç CI'ın birleşeceği, ayrılacağı, kuyruğa düşeceği ve hangi alanların değişeceği gösterilir.
-  - Eşik üstü etkide ek onay istenir; önceki sürüme dönülebilir.
+- **K1.2b Tanımlama kuralı değişikliği:**
+  - Etki provası son kaynak kayıtlarını aday dizinine karşı yeniden çözer: kaç kayıt başka bir CI'a bağlanır, kaçı yeni CI açar, kaçı kuyruğa düşer, hangi CI'lar birleşir.
+  - Birleştirme doğuran değişiklikte frenin eşiği daha düşüktür.
 - **K1.3 İstisna kayıtları:**
   - Türler: birleştirme yasağı, öznitelik kilidi veya rol engeli, kaynak kaydını yok sayma, kural muafiyeti.
   - Her istisna gerekçeli, süreli ve onaylıdır; denetim izine yazılır ve uzlaştırıcı tarafından uygulanır.
@@ -68,7 +108,10 @@ Sekmeler şunlardır:
 - Proje sahibinin "akıl katmanı arkada mı çalışıyor?" sorusu ekranda yanıtlanır: her kuralın ne yaptığı sayıyla görünür.
 - **Ölçek sınırı:** "Bu değer nereden geldi?" sayımı bütün uzlaştırma durumlarını tarar (`jsonb_each`). Sentetik veride milisaniyeler sürer. Milyonlarca CI'da bu sayım görev çalışanının periyodik özetine taşınmalıdır (sağlık ölçümüyle aynı yol). O zamana kadar 5 saniyelik zaman aşımı API'yi korur.
 - **Sınırlar:**
-  - Sayılar sentetik veriyle doğrulandı.
+  - Sayılar ve etki provası sentetik veriyle doğrulandı.
+  - Prova, bugünkü kaynak kayıtlarını kullanır. Kaynakların yarın göndereceği veri farklıysa etki de farklı olur. Prova bir tahmindir, garanti değildir.
+  - Yayınlanan kural dağıtıma kadar etkili değildir (ADR-0015). Dağıtımdan sonra etkilenen CI'lar uzlaştırıcıda yeniden uzlaştırılmalıdır; bunun panelden tetiklenmesi yoktur.
+  - Değişiklik seti uygulanırken değişiklik denetimi, sahiplik onayı, uyarı ve replika politikaları düşüyordu (önceki bir hata). Yalnızca doğrulamayı etkiliyordu, çalışan servisleri etkilemiyordu; K1.2a ile düzeltildi.
   - Tanımlama girdisi etiketi (`rule_ref`) geçmişte boş yazılmış bağlar "eşlenemeyen" sayılır.
   - Uzlaştırma ve tazeleme sayıları dönemlik değil, bugünkü kayıtlara göredir; ekranda böyle yazar.
 

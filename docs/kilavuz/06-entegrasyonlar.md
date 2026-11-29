@@ -31,7 +31,15 @@ Yeni kaynak, veri modeli gibi değişiklik setiyle eklenir: [Yönetim Paneli](#/
 
 [Kural merkezi](#/kurallar) akıl katmanının bütün kurallarını tek yerde gösterir: kayıtların nasıl tanındığını, hangi kaynağın hangi alanı yazdığını, verinin ne zaman eski sayıldığını. Her kural ailesinin kartı son 7 günde ne yaptığını söyler. **Uzlaştırma** sekmesindeki "Bu değer nereden geldi?" tablosu, bugünkü kayıtlarda her kuralın belirlediği değerleri ve kazanan kaynağı gösterir. Sarı uyarı, hiçbir kurala bağlı olmayan alanları listeler.
 
-Bu kurallar şimdilik değişiklik setiyle yayınlanır; panelden değiştirme ve istisna kaydı sonraki adımlarda gelecek. Kalite ve kapsam kurallarını bugün de [CMDB Sağlığı → Kurallar](#/saglik/kurallar) sayfasından tanımlayabilirsiniz.
+**Kural değiştirmek** (Şema tasarımcısı):
+
+1. Kuralın yanındaki **Değiştir…** düğmesine basın. Kuralsız alanlar için uyarıdaki **Kural ekle…** düğmesini kullanın.
+2. **Etkiyi gör** düğmesine basın. Evren değişikliği bugünkü kayıtlarda dener ve kaç değerin kaynağının değişeceğini gösterir.
+3. **Taslak oluştur** düğmesine basın. Değişiklik seti açılır; onaya gönderin.
+
+Başka biri onaylar ve yayımlar. Etki büyükse onaylayan gerekçe yazmalıdır. Keşif araçları sahiplik ve destek grubu gibi alanlara hiçbir kuralda yazamaz; bu kutular kilitlidir.
+
+Kalite ve kapsam kurallarını [CMDB Sağlığı → Kurallar](#/saglik/kurallar) sayfasından tanımlayabilirsiniz.
 
 ## ServiceNow replikası
 

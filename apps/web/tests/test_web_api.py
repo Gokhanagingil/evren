@@ -2064,3 +2064,71 @@ def test_rule_center_shows_live_impact_and_where_values_came_from(page, base_url
     expect(page.locator(f"table[aria-label='{first['class_label']} tanımlama kuralı']").locator("..").locator("..")).to_contain_text(
         f"{fmt(matched)} eşleşme")
     shot(page, "api_rule_center")
+
+
+def test_rule_change_needs_a_dry_run_before_draft_and_locks_governance_fields(page, base_url):
+    """K1.2 (ADR-0047): Şema tasarımcısı kuralı Kural merkezi'nden değiştirir. "Taslak oluştur" yalnızca güncel girdilerle
+    yapılmış etki provasından sonra açılır; girdi değişince kapanır. Yönetişim alanlarında keşif rolleri kilitlidir
+    (kural 5). Taslak değişiklik seti olur ve onay için oraya bağlanır. Klavyeyle."""
+    import psycopg
+
+    page.goto(base_url + "/#/kurallar/uzlastirma")
+    page.wait_for_selector("#originTable")
+    rules = page.evaluate("fetch('/api/v1/rules').then((r) => r.json())")
+    gov = next(i for i, g in enumerate(rules["reconciliation"]) if g["applies_to"] == "cmdb_ci"
+               and "owned_by" in [a["name"] for a in g["attributes"]])
+    page.locator(f"#recEdit-{gov}").focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("#rulePriorities")).to_be_visible()
+    assert page.locator("#prio-Discovery").is_disabled() and page.locator("#prio-Monitoring").is_disabled()
+    assert not page.locator("#prio-Manual").is_disabled()
+    page.keyboard.press("Escape")
+    expect(page.locator(".dialog")).to_have_count(0)
+
+    names = next(i for i, g in enumerate(rules["reconciliation"]) if g["applies_to"] == "cmdb_ci_computer"
+                 and "name" in [a["name"] for a in g["attributes"]])
+    page.locator(f"#recEdit-{names}").focus()
+    page.keyboard.press("Enter")
+    create = page.locator("#ruleCreate")
+    expect(create).to_be_disabled()
+    page.locator("#prio-ITSM").fill("50")
+    page.locator("#ruleImpactBtn").click()
+    expect(page.locator("#rulePreviewNotes")).to_contain_text("Etki provası")
+    expect(page.locator("#rulePreviewShifts")).to_contain_text("ITSM")
+    expect(page.locator("#rulePreviewNotes")).to_contain_text("Yüksek etki")
+    expect(create).to_be_enabled()
+    page.locator("#prio-ITSM").fill("60")  # girdi değişti: prova yeniden istenir
+    expect(create).to_be_disabled()
+    page.locator("#ruleImpactBtn").click()
+    expect(create).to_be_enabled()
+    create.click()
+    link = page.locator("#ruleDraftLink")
+    expect(link).to_be_visible()
+    set_id = link.get_attribute("href").split("/")[-1]
+    with psycopg.connect() as conn:
+        op, payload = conn.execute("SELECT operation, payload FROM meta.schema_change WHERE change_set = %s",
+                                   (set_id,)).fetchone()
+        state = conn.execute("SELECT state FROM meta.schema_change_set WHERE sys_id = %s", (set_id,)).fetchone()[0]
+    assert op == "set_reconciliation_rule" and payload["priorities"]["ITSM"] == 60 and state == "draft"
+    shot(page, "api_rule_change_draft")
+    page.keyboard.press("Escape")
+
+    if page.locator("#gapAdd-0").count():  # boşluktan yeni kural: açıklama zorunlu
+        page.locator("#gapAdd-0").click()
+        page.locator("#rulePriorities input:not([disabled])").first.fill("100")
+        page.locator("#ruleImpactBtn").click()
+        expect(page.locator("#rulePreviewBox")).to_contain_text("açıklama")
+        expect(page.locator("#ruleCreate")).to_be_disabled()
+
+
+def test_rule_center_tabs_with_edit_buttons_do_not_overflow_on_mobile(page, base_url):
+    """K1.2: düzenleme sütunlu tablolar (ekran okuyucu başlığı dahil) ve iletişim kutusu telefonda yatay taşma yapmaz."""
+    page.set_viewport_size({"width": 390, "height": 844})
+    for tab in ("ozet", "tanimlama", "uzlastirma", "tazeleme"):
+        page.goto(base_url + f"/#/kurallar/{tab}")
+        page.wait_for_selector(f"#tab-{tab}[aria-selected=true]")
+        page.wait_for_timeout(300)
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), tab
+    page.locator("#refEdit-0").click()
+    expect(page.locator("#refreshDays")).to_be_focused()
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")

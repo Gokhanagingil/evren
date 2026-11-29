@@ -431,6 +431,12 @@ def validate(md: Metadata) -> ValidationReport:
 
     # Uzlaştırma
     rec = md.reconciliation
+    role_kind = {x["name"]: x.get("kind") for x in md.source_roles}
+    role_writes = {x["name"]: bool(x.get("ci_attribute_source", True)) for x in md.source_roles}
+    governance = set(rec.get("governance_attributes") or [])
+    root_fields = set(md.fields_of("cmdb_ci")) if "cmdb_ci" in known else set()
+    for a in sorted(governance - root_fields):
+        r.errors.append(f"uzlaştırma: yönetişim alanı cmdb_ci'da tanımsız: {a}")
     for idx, rule in enumerate(rec.get("rules", [])):
         cls = rule.get("applies_to")
         where = f"uzlaştırma[{idx}:{cls}]"
@@ -450,8 +456,17 @@ def validate(md: Metadata) -> ValidationReport:
             if role not in role_set:
                 hint = " (ürün/veri kaynağı adı değil, kaynak rolü yazılır)" if role in sources else ""
                 r.errors.append(f"{where}: kaynak rolü tanımsız {role}{hint}")
-            if not isinstance(prio, int) or prio <= 0:
+            elif not role_writes.get(role, True):
+                r.errors.append(f"{where}: {role} rolü CI özniteliği yazmaz; uzlaştırma kuralında yer alamaz")
+            if not isinstance(prio, int) or isinstance(prio, bool) or prio <= 0:
                 r.errors.append(f"{where}: öncelik pozitif tam sayı olmalı ({role})")
+        # Kural 5: keşif araçları yönetişim alanlarını ezemez (hiçbir sınıfta)
+        covered = set(governance) if attrs == "*" else governance & set(attrs)
+        intruders = sorted(role for role in (rule.get("priorities") or {})
+                           if role_kind.get(role) not in GOVERNANCE_WRITER_KINDS and role in role_set)
+        if covered and intruders:
+            r.errors.append(f"{where}: {', '.join(intruders)} yönetişim alanlarını yazamaz ({', '.join(sorted(covered))}); "
+                            "kural 5")
     for d in rec.get("data_refresh", []):
         if d["applies_to"] not in known or d.get("role") not in role_set:
             r.errors.append(f"Veri tazeleme kuralı geçersiz: {d}")
@@ -489,6 +504,9 @@ def _product_words(md: Metadata) -> set[str]:
             out.add(str(vendor))
     return out
 
+
+#: Kural 5: yönetişim alanlarını (``governance_attributes``) yazabilen rol türleri. Keşif, izleme ve güvenlik yazamaz.
+GOVERNANCE_WRITER_KINDS = frozenset({"manual", "itsm", "platform"})
 
 #: Etki yönleri (ADR-0030): ilişkide hangi uç diğerine bağımlıdır
 IMPACT_DIRECTIONS = ("parent", "child", "none")

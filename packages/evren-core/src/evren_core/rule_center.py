@@ -19,17 +19,28 @@ Eşleme ilkeleri:
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Mapping
+from collections import Counter
+from collections.abc import Iterable, Mapping, Sequence
+from datetime import datetime
 from typing import Any
 
 from .identity.rules import IdentifierEntry, RuleSet
 from .metadata import Metadata
+from .reconcile import Reconciler, SourceValues
+from .staleness import OUTCOME_TR, Observation, StalenessPolicy
 
-__all__ = ["DEFAULT_DAYS", "FAMILIES", "MAX_DAYS", "REFRESH_REASON", "identification_impact", "reconciliation_impact",
-           "rules_view", "staleness_impact"]
+__all__ = ["DEFAULT_DAYS", "DRY_RUN_LIMIT", "FAMILIES", "HIGH_IMPACT_STALENESS", "HIGH_IMPACT_VALUES", "MAX_DAYS",
+           "REFRESH_REASON", "affected_classes", "dry_run_notes", "identification_impact", "reconciliation_dry_run",
+           "reconciliation_impact", "rules_view", "staleness_dry_run", "staleness_impact"]
 
 DEFAULT_DAYS = 7
 MAX_DAYS = 90
+#: Etki provasında en çok kaç CI denenir (en yeni değişenler önce); üstü "örneklem" olarak raporlanır.
+DRY_RUN_LIMIT = 5000
+#: Yüksek etki eşikleri (K1.2): bu kadar değerin kaynağı/değeri ya da bu kadar CI'ın eskime durumu değişirse onaylayan
+#: gerekçe yazmak zorundadır (toplu değişiklik freni; replikadaki frenle aynı ilke, ADR-0042).
+HIGH_IMPACT_VALUES = 50
+HIGH_IMPACT_STALENESS = 20
 
 #: Kural aileleri. ``tab``: Kural merkezi'nde açılan sekme; ``href``: kuralın bugün yönetildiği başka sayfa.
 #: ``editable``: kural bugün panelden değiştirilebilir mi (K1.2 öncesi yalnızca kalite ve kapsam kuralları).
@@ -137,6 +148,8 @@ def rules_view(md: Metadata) -> dict[str, Any]:
         "staleness": staleness,
         "identification": ident,
         "relations": {"rules": len(rel.get("rules", [])), "enforcement": rel.get("enforcement", "warn")},
+        # Kural 5: bu alanları yalnızca elle giriş, ITSM ve platform türündeki roller yazabilir (düzenleyici kilitler)
+        "governance_attributes": list(md.reconciliation.get("governance_attributes") or []),
         "change_control": {"watched_classes": len(watched),
                            "watched_attributes": sum(len(v) for v in watched.values()),
                            "observer_roles": list((md.change_control or {}).get("observer_roles") or [])},
@@ -284,3 +297,122 @@ def staleness_impact(md: Metadata, rows: Iterable[tuple[str, int, int, int, int,
             slot[k] += int(v)
             totals[k] += int(v)
     return {"by_rule": by_rule, "totals": totals}
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Etki provası (K1.2, ADR-0047): kural değişikliği yayımlanmadan önce bugünkü kaynak kayıtları üzerinde kuru çalıştırma.
+# Uzlaştırıcının kendi motoru (``Reconciler``, ``StalenessPolicy``) eski ve yeni metadata ile ayrı ayrı çalışır; golden
+# record'a hiçbir şey yazılmaz. Yanıtta değer yoktur, yalnızca alan, kaynak ve sayı (alan okuma yetkisinden bağımsız).
+# ---------------------------------------------------------------------------------------------------------------------
+
+def affected_classes(md: Metadata, changes: Iterable[Any]) -> dict[str, list[str]]:
+    """Kural işlemlerinin dokunduğu sınıflar (kuralın sınıfı ve alt sınıfları): ``reconcile`` ve ``staleness``."""
+    out: dict[str, set[str]] = {"reconcile": set(), "staleness": set()}
+    for c in changes:
+        kind = {"set_reconciliation_rule": "reconcile", "set_refresh_rule": "reconcile",
+                "set_staleness_rule": "staleness"}.get(getattr(c, "op", ""))
+        if kind is None or c.table not in md.hierarchy:
+            continue
+        out[kind] |= {n for n in md.class_map if c.table in md.hierarchy.ancestors(n)}
+    return {k: sorted(v) for k, v in out.items()}
+
+
+def _reconciler(md: Metadata) -> Reconciler:
+    return Reconciler.from_metadata(md.hierarchy, md.reconciliation, md.sources)
+
+
+def reconciliation_dry_run(old_md: Metadata, new_md: Metadata,
+                           cases: Iterable[tuple[str, str, str, Sequence[SourceValues]]], *, now: datetime,
+                           sample_limit: int = 10) -> dict[str, Any]:
+    """CI başına ``(sys_id, ad, sınıf, kaynak girdileri)`` → eski/yeni kuralla uzlaştırma farkı.
+
+    ``changed``: kazanan kaynağı veya değeri değişen öznitelik; ``value_changes``: golden record değeri gerçekten
+    değişen; ``source_only``: değer aynı, yalnız kaynak değişir. ``shifts``: (alan, eski rol → yeni rol) sayıları.
+    """
+    old_r, new_r = _reconciler(old_md), _reconciler(new_md)
+    cis = changed_cis = values = changed = value_changes = 0
+    by_attr: Counter[str] = Counter()
+    shifts: Counter[tuple[str, str, str]] = Counter()
+    blocked_delta = 0
+    samples: list[dict[str, Any]] = []
+    for sys_id, name, cls, inputs in cases:
+        cis += 1
+        o = old_r.reconcile_report(cls, inputs, now)
+        n = new_r.reconcile_report(cls, inputs, now)
+        blocked_delta += len(n.rejected) - len(o.rejected)
+        touched = False
+        for attr in sorted(set(o.decisions) | set(n.decisions)):
+            values += 1
+            od, nd = o.decisions.get(attr), n.decisions.get(attr)
+            same_source = (od.data_source if od else None) == (nd.data_source if nd else None)
+            same_value = (od.value if od else None) == (nd.value if nd else None)
+            if same_source and same_value:
+                continue
+            changed += 1
+            touched = True
+            by_attr[attr] += 1
+            if not same_value:
+                value_changes += 1
+            shifts[(attr, od.role if od else "", nd.role if nd else "")] += 1
+            if len(samples) < sample_limit:
+                samples.append({"sys_id": sys_id, "name": name, "attribute": attr,
+                                "from_source": od.data_source if od else None, "to_source": nd.data_source if nd else None,
+                                "value_changes": not same_value})
+        changed_cis += touched
+    return {"cis": cis, "changed_cis": changed_cis, "values": values, "changed": changed,
+            "value_changes": value_changes, "source_only": changed - value_changes, "blocked_delta": blocked_delta,
+            "by_attribute": dict(by_attr.most_common(10)),
+            "shifts": [{"attribute": a, "from_role": f or None, "to_role": t or None, "count": k}
+                       for (a, f, t), k in shifts.most_common(10)],
+            "samples": samples, "high": changed >= HIGH_IMPACT_VALUES}
+
+
+def staleness_dry_run(old_md: Metadata, new_md: Metadata,
+                      cases: Iterable[tuple[str, str, str, Sequence[Observation]]], *, now: datetime,
+                      sample_limit: int = 10) -> dict[str, Any]:
+    """CI başına gözlemler → eski/yeni eskime kuralıyla karar farkı (ör. "Görülmüyor; süre dolmadı" → "Eskimiş")."""
+    old_p = StalenessPolicy.from_rules(old_md.reconciliation.get("staleness", []))
+    new_p = StalenessPolicy.from_rules(new_md.reconciliation.get("staleness", []))
+    cis = changed = 0
+    moves: Counter[tuple[str, str]] = Counter()
+    samples: list[dict[str, Any]] = []
+    for sys_id, name, cls, obs in cases:
+        cis += 1
+        a = old_p.evaluate(cls, obs, old_md.hierarchy, now).outcome
+        b = new_p.evaluate(cls, obs, new_md.hierarchy, now).outcome
+        if a == b:
+            continue
+        changed += 1
+        moves[(a, b)] += 1
+        if len(samples) < sample_limit:
+            samples.append({"sys_id": sys_id, "name": name, "from": OUTCOME_TR[a], "to": OUTCOME_TR[b]})
+    return {"cis": cis, "changed": changed,
+            "moves": [{"from": OUTCOME_TR[a], "to": OUTCOME_TR[b], "count": k} for (a, b), k in moves.most_common()],
+            "samples": samples, "high": changed >= HIGH_IMPACT_STALENESS}
+
+
+def dry_run_notes(result: Mapping[str, Any], role_labels: Mapping[str, str]) -> list[str]:
+    """Etki provasının onaylayan için Türkçe özeti (değişiklik seti ekranı)."""
+    notes: list[str] = []
+    rec, st = result.get("reconcile"), result.get("staleness")
+    if rec:
+        scope = f"{rec['cis']} CI denendi" + (" (örneklem)" if result.get("sampled") else "")
+        if not rec["changed"]:
+            notes.append(f"Etki provası: {scope}; hiçbir değerin kaynağı veya değeri değişmiyor.")
+        else:
+            notes.append(f"Etki provası: {scope}; {rec['changed_cis']} CI'da {rec['changed']} değerin kaynağı değişir, "
+                         f"bunların {rec['value_changes']} tanesinde golden record değeri de değişir.")
+            for sh in rec["shifts"][:3]:
+                f = role_labels.get(sh["from_role"] or "", sh["from_role"] or "değer yok")
+                t = role_labels.get(sh["to_role"] or "", sh["to_role"] or "değer yok")
+                notes.append(f"{sh['attribute']}: {f} → {t} ({sh['count']})")
+    if st:
+        scope = f"{st['cis']} CI denendi" + (" (örneklem)" if result.get("sampled") else "")
+        if not st["changed"]:
+            notes.append(f"Eskime provası: {scope}; hiçbir CI'ın eskime durumu değişmiyor.")
+        else:
+            moves = "; ".join(f"{m['from']} → {m['to']} ({m['count']})" for m in st["moves"][:3])
+            notes.append(f"Eskime provası: {scope}; {st['changed']} CI'ın durumu değişir: {moves}.")
+    if result.get("high"):
+        notes.append("Yüksek etki: onaylayan gerekçe yazmalıdır (toplu değişiklik freni).")
+    return notes

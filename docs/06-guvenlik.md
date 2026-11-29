@@ -216,6 +216,18 @@ Yeni dış arayüz: ServiceNow'a IRE ile yazan araçlar → Evren alım geçidi,
 | I | Hata iletisiyle girdinin veya iç ayrıntının yansıması | Hata ServiceNow biçiminde; ayrıntı yalnızca konum ve kural; değer yansıtılmaz (testli) | `evren_core.ire_inbound.IreInputError` |
 | R | Alımın inkârı | Her kabul `ire_ingest` olayı (çalışma, öğe ve ilişki sayısı); ret geçidin ret olaylarıyla | `evren_gateway` |
 
+### Kural merkezi ve kural değişikliği (ADR-0047)
+
+Yeni iç arayüz, dış değil: `GET /api/v1/rules/impact` (yalnızca sayı) ve `POST /api/v1/schema/rule-preview` (etki provası, yazmaz).
+
+| Tehdit | Senaryo | Denetim | Nerede |
+| --- | --- | --- | --- |
+| E/T | Panelden kural değiştirerek keşif aracına sahiplik veya destek grubu yazdırmak (kural 5'i delmek) | `governance_attributes` doğrulayıcıda: keşif, izleme ve güvenlik rolleri bu alanlara hiçbir sınıfta yazamaz; liste değişiklik setiyle değişmez; arayüz kutuları kilitler, API ve yükleyici yine reddeder (testli) | `evren_core.metadata.validate`, `changeset` |
+| E | Tek kişinin kural değiştirmesi | Değişiklik seti: hazırlayan onaylayamaz (API, veritabanı kısıtı, tetikleyici; ADR-0015); yayın Git'te PR ile | `routers/schema.py`, göç 0011 |
+| T/D | Toplu etkili hatalı kural (yüzlerce değeri değiştiren öncelik) | Yayın öncesi etki provası onaylayana gösterilir; ≥50 değer veya ≥20 CI'ın eskime durumu değişirse gerekçesiz onay reddedilir (testli) | `rule_preview.py`, `_transition` |
+| I | Prova veya etki yanıtıyla okuma yetkisi olmayan alan değerinin sızması | Yanıtlarda değer yok: yalnızca alan adı, kaynak, rol, sayı ve CI bağlantısı (testli); prova Şema tasarımcısı yetkisi ister | `rule_center`, test_api_rule_center |
+| D | Büyük CMDB'de prova veya etki sorgusunun API'yi tıkaması | En çok 5000 CI (örneklem işaretli); bağlantı başına 5 saniyelik deyim zaman aşımı; milyonlarca CI'da sayım görev çalışanına taşınır (ADR-0047 sınırı) | `rule_preview.py`, `db.py` |
+
 ## Uygulanan denetimler (bu depoda, testli)
 
 - `0003_security.sql`: 7 grup rolü, şema ve tablo düzeyinde yetkiler, salt ekleme denetim izi, rol atama denetimi, kısıtlı güvenlik tablosu.
