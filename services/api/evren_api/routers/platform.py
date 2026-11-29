@@ -1,11 +1,13 @@
 """Platform uç noktaları: kimlik, özet, veri kaynakları, kurallar, GRC kontrolleri."""
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from psycopg import sql
+
+from evren_core import rule_center
 
 from ..deps import Ctx, context
 from ..present import COVERAGE_ROLES
@@ -206,6 +208,76 @@ def sources(ctx: Ctx = Depends(context)) -> dict[str, Any]:
 def rules(ctx: Ctx = Depends(context)) -> dict[str, Any]:
     ctx.require("cmdb_ci", "read")
     return ctx.state.rules_view
+
+
+# Kazanan değerin türü: kuralla, tazeleme kuralıyla veya kural yokken en güncel gözlemle (uzlaştırıcının gerekçesi)
+_WINNER_KIND = """CASE WHEN w.value->>'reason' LIKE 'Kural yok%%' THEN 'none'
+                       WHEN w.value->>'reason' LIKE 'Veri tazeleme kuralı:%%' THEN 'refresh' ELSE 'rule' END"""
+
+
+@router.get("/rules/impact")
+def rules_impact(ctx: Ctx = Depends(context),
+                 days: int = Query(rule_center.DEFAULT_DAYS, ge=1, le=rule_center.MAX_DAYS)) -> dict[str, Any]:
+    """Kural merkezi (K1.1, ADR-0047): her kuralın son ``days`` günde ne yaptığı ve bugünkü golden record'da hangi
+    değerin hangi kuralla geldiği. Yalnızca sayı döner; kayıt içeriği yok. Sayıları kurallara ``rule_center`` eşler."""
+    ctx.require("cmdb_ci", "read")
+    md = ctx.state.metadata
+    now = datetime.now(UTC)
+    since = now - timedelta(days=days)
+    with ctx.conn.cursor() as cur:
+        cur.execute("""SELECT ci.sys_class_name, l.method, coalesce(l.rule_ref, ''), count(*)
+                         FROM ingest.identity_link l JOIN cmdb.cmdb_ci ci ON ci.sys_id = l.ci_sys_id
+                        WHERE l.decided_at >= %s GROUP BY 1, 2, 3""", (since,))
+        links = cur.fetchall()
+        cur.execute("""SELECT r.class_hint, count(*) FROM ingest.match_candidate m
+                         JOIN ingest.source_record r ON r.data_source = m.data_source AND r.source_key = m.source_key
+                        WHERE m.created_at >= %s GROUP BY 1""", (since,))
+        queued = cur.fetchall()
+        cur.execute(f"""SELECT ci.sys_class_name, w.key, coalesce(w.value->>'role', ''), {_WINNER_KIND},
+                               substring(w.value->>'reason' FROM '^Veri tazeleme kuralı: (.+?) verisi '),
+                               jsonb_array_length(coalesce(w.value->'overridden', '[]')) > 0,
+                               jsonb_array_length(coalesce(w.value->'unauthorized', '[]')) > 0, count(*)
+                          FROM cmdb.ci_reconciliation_state s JOIN cmdb.cmdb_ci ci ON ci.sys_id = s.ci_sys_id
+                         CROSS JOIN LATERAL jsonb_each(s.winners) w
+                         GROUP BY 1, 2, 3, 4, 5, 6, 7""")  # noqa: S608 — sabit ifade, kullanıcı girdisi yok
+        winners = cur.fetchall()
+        cur.execute("""SELECT ci.sys_class_name, c.key, count(*)
+                         FROM cmdb.ci_reconciliation_state s JOIN cmdb.cmdb_ci ci ON ci.sys_id = s.ci_sys_id
+                        CROSS JOIN LATERAL jsonb_each(s.conflicts) c
+                        WHERE c.key <> '_dropped' GROUP BY 1, 2""")
+        rejected = cur.fetchall()
+        cur.execute("""SELECT rule_class, count(*) FILTER (WHERE opened_at >= %(s)s),
+                              count(*) FILTER (WHERE status = 'open'),
+                              count(*) FILTER (WHERE status = 'retired' AND closed_at >= %(s)s),
+                              count(*) FILTER (WHERE status = 'dismissed' AND closed_at >= %(s)s),
+                              count(*) FILTER (WHERE status = 'recovered' AND closed_at >= %(s)s)
+                         FROM insight.staleness_case GROUP BY 1""", {"s": since})
+        stale = cur.fetchall()
+        cur.execute("""SELECT count(*) FILTER (WHERE state = 'active'), count(*) FILTER (WHERE state IN ('draft', 'paused'))
+                         FROM insight.quality_rule""")
+        q_active, q_idle = cur.fetchone()
+        cur.execute("""SELECT count(*) FILTER (WHERE first_seen_at >= %(s)s), count(*) FILTER (WHERE resolved_at >= %(s)s),
+                              count(*) FILTER (WHERE state = 'open'), count(*) FILTER (WHERE state = 'excepted')
+                         FROM insight.finding""", {"s": since})
+        f_opened, f_resolved, f_open, f_excepted = cur.fetchone()
+        cur.execute("""SELECT count(*), count(*) FILTER (WHERE status = 'rejected')
+                         FROM ingest.manual_relation WHERE requested_at >= %s""", (since,))
+        rel_requests, rel_rejected = cur.fetchone()
+        cur.execute("""SELECT verdict, count(*) FROM insight.config_change WHERE recorded_at >= %s GROUP BY 1""",
+                    (since,))
+        verdicts = dict(cur.fetchall())
+    view = ctx.state.rules_view
+    return {
+        "days": days, "since": since.isoformat(), "generated_at": now.isoformat(),
+        "identification": rule_center.identification_impact(md, links, queued),
+        "reconciliation": rule_center.reconciliation_impact(md, winners, rejected),
+        "staleness": rule_center.staleness_impact(md, stale),
+        "quality": {"active": q_active, "idle": q_idle, "opened": f_opened, "resolved": f_resolved,
+                    "open_now": f_open, "excepted": f_excepted},
+        "relations": {**view["relations"], "requests": rel_requests, "rejected": rel_rejected},
+        "change_control": {**view["change_control"], "observed": sum(verdicts.values()),
+                           **{k: int(verdicts.get(k, 0)) for k in ("authorized", "unauthorized", "pending", "suppressed")}},
+    }
 
 
 def _breaker_states(ctx: Ctx) -> dict[str, str]:

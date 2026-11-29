@@ -27,9 +27,11 @@ Yeni kaynak, veri modeli gibi değişiklik setiyle eklenir: [Yönetim Paneli](#/
 
 > **Devre kesici:** Bir çalışma eksik kalırsa veya kayıt sayısı birden düşerse Evren o çalışmada hiçbir şeyi emekliye ayırmaz ve hiçbir ilişkiyi kaldırmaz.
 
-## Kurallar
+## Kural merkezi
 
-[Kurallar](#/kurallar) sayfası hangi kaynak rolünün hangi alanı yazdığını, kayıtların nasıl tanındığını ve ne zaman eskidiğini gösterir. Sayfa salt okunurdur; bu kurallar değişiklik setiyle yayınlanır. Panelden değiştirme ve istisna kaydı Kural merkezi ile gelecek. Kalite ve kapsam kurallarını bugün de [CMDB Sağlığı → Kurallar](#/saglik/kurallar) sayfasından tanımlayabilirsiniz.
+[Kural merkezi](#/kurallar) akıl katmanının bütün kurallarını tek yerde gösterir: kayıtların nasıl tanındığını, hangi kaynağın hangi alanı yazdığını, verinin ne zaman eski sayıldığını. Her kural ailesinin kartı son 7 günde ne yaptığını söyler. **Uzlaştırma** sekmesindeki "Bu değer nereden geldi?" tablosu, bugünkü kayıtlarda her kuralın belirlediği değerleri ve kazanan kaynağı gösterir. Sarı uyarı, hiçbir kurala bağlı olmayan alanları listeler.
+
+Bu kurallar şimdilik değişiklik setiyle yayınlanır; panelden değiştirme ve istisna kaydı sonraki adımlarda gelecek. Kalite ve kapsam kurallarını bugün de [CMDB Sağlığı → Kurallar](#/saglik/kurallar) sayfasından tanımlayabilirsiniz.
 
 ## ServiceNow replikası
 

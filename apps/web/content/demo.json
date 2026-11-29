@@ -1263,6 +1263,64 @@
   }
  ],
  "rules": {
+  "families": [
+   {
+    "id": "identification",
+    "title": "Tanımlama (IRE)",
+    "tab": "tanimlama",
+    "editable": false,
+    "source": "metadata/identification_rules.yaml",
+    "sentence": "Gelen kaydın hangi CI olduğunu bulur; emin olamazsa kaydı eşleştirme kuyruğuna gönderir."
+   },
+   {
+    "id": "reconciliation",
+    "title": "Uzlaştırma",
+    "tab": "uzlastirma",
+    "editable": false,
+    "source": "metadata/reconciliation_rules.yaml",
+    "sentence": "Kaynaklar aynı alana farklı değer verirse hangisinin geçerli olacağını belirler; keşif araçları sahiplik ve destek grubu gibi yönetişim alanlarını yazamaz."
+   },
+   {
+    "id": "refresh",
+    "title": "Veri tazeleme",
+    "tab": "tazeleme",
+    "editable": false,
+    "source": "metadata/reconciliation_rules.yaml",
+    "sentence": "Öncelikli kaynağın verisi eskidiyse sıradaki yetkili kaynağın taze verisini kabul eder."
+   },
+   {
+    "id": "staleness",
+    "title": "Eskime",
+    "tab": "tazeleme",
+    "editable": false,
+    "source": "metadata/reconciliation_rules.yaml",
+    "sentence": "Kaynakların bir süredir görmediği CI'ı eskimiş, daha uzun süre görmediğini emekliye ayırma adayı sayar; kararı insan verir."
+   },
+   {
+    "id": "relations",
+    "title": "İlişki kuralları",
+    "href": "#/veri-modeli/iliskiler",
+    "editable": false,
+    "source": "metadata/relationship_rules.yaml",
+    "sentence": "Hangi sınıfın hangisine hangi ilişki tipiyle bağlanabileceğini belirler."
+   },
+   {
+    "id": "quality",
+    "title": "Kalite ve kapsam",
+    "href": "#/saglik/kurallar",
+    "editable": true,
+    "source": "Panel (CMDB Sağlığı → Kurallar)",
+    "sentence": "Eksik alan, ilişkisiz kayıt, kapsam boşluğu gibi denetimler; bulgu ve sorumluya görev açar."
+   },
+   {
+    "id": "change_control",
+    "title": "Yetkisiz değişiklik",
+    "href": "#/kontroller",
+    "editable": false,
+    "source": "metadata/change_control.yaml",
+    "sentence": "Keşfin gördüğü yapılandırma değişikliğini onaylı değişiklik penceresiyle karşılaştırır."
+   }
+  ],
   "reconciliation": [
    {
     "applies_to": "cmdb_ci",
@@ -1353,7 +1411,8 @@
      "ITSM": [
       "ServiceNow"
      ]
-    }
+    },
+    "sentence": "Önce Elle giriş, sonra ITSM / mevcut CMDB."
    },
    {
     "applies_to": "cmdb_ci",
@@ -1384,7 +1443,8 @@
      "Manual": [
       "Manual"
      ]
-    }
+    },
+    "sentence": "Yalnızca Elle giriş yazar."
    },
    {
     "applies_to": "cmdb_ci",
@@ -1415,7 +1475,8 @@
      "Platform": [
       "Evren"
      ]
-    }
+    },
+    "sentence": "Önce Elle giriş, sonra ITSM / mevcut CMDB, Evren platform kuralları."
    },
    {
     "applies_to": "cmdb_ci_computer",
@@ -1474,7 +1535,8 @@
      "Manual": [
       "Manual"
      ]
-    }
+    },
+    "sentence": "Önce Keşif (sunucu envanteri), sonra Sanallaştırma platformu, Uç nokta güvenliği, İzleme, ITSM / mevcut CMDB, Elle giriş."
    },
    {
     "applies_to": "cmdb_ci_computer",
@@ -1537,7 +1599,8 @@
      "Manual": [
       "Manual"
      ]
-    }
+    },
+    "sentence": "Önce Sanallaştırma platformu, sonra Keşif (sunucu envanteri), Uç nokta güvenliği, İzleme, ITSM / mevcut CMDB, Elle giriş."
    },
    {
     "applies_to": "cmdb_ci_computer",
@@ -1588,7 +1651,8 @@
      "Manual": [
       "Manual"
      ]
-    }
+    },
+    "sentence": "Önce Keşif (sunucu envanteri), sonra Uç nokta güvenliği, Sanallaştırma platformu, İzleme, ITSM / mevcut CMDB, Elle giriş."
    },
    {
     "applies_to": "cmdb_ci_hardware",
@@ -1639,7 +1703,8 @@
      "Manual": [
       "Manual"
      ]
-    }
+    },
+    "sentence": "Önce Keşif (sunucu envanteri), sonra Ağ keşfi, Sanallaştırma platformu, Uç nokta güvenliği, ITSM / mevcut CMDB, Elle giriş."
    },
    {
     "applies_to": "cmdb_ci_netgear",
@@ -1714,7 +1779,8 @@
      "Manual": [
       "Manual"
      ]
-    }
+    },
+    "sentence": "Önce Ağ keşfi, sonra İzleme, ITSM / mevcut CMDB, Elle giriş."
    },
    {
     "applies_to": "cmdb_ci_vm_object",
@@ -1753,7 +1819,8 @@
      "Manual": [
       "Manual"
      ]
-    }
+    },
+    "sentence": "Önce Sanallaştırma platformu, sonra Elle giriş."
    },
    {
     "applies_to": "cmdb_ci_vm_instance",
@@ -1792,7 +1859,8 @@
      "Virtualization": [
       "vCenter"
      ]
-    }
+    },
+    "sentence": "Yalnızca Sanallaştırma platformu yazar."
    },
    {
     "applies_to": "cmdb_ci_vmware_instance",
@@ -1831,7 +1899,8 @@
      "Virtualization": [
       "vCenter"
      ]
-    }
+    },
+    "sentence": "Yalnızca Sanallaştırma platformu yazar."
    }
   ],
   "refresh": [
@@ -1839,19 +1908,22 @@
     "applies_to": "cmdb_ci_computer",
     "class_label": "Bilgisayar",
     "role": "Virtualization",
-    "effective_days": 3
+    "effective_days": 3,
+    "sentence": "Sanallaştırma platformu verisi 3 günden eskiyse sıradaki yetkili kaynağın taze verisi kabul edilir."
    },
    {
     "applies_to": "cmdb_ci_computer",
     "class_label": "Bilgisayar",
     "role": "Discovery",
-    "effective_days": 7
+    "effective_days": 7,
+    "sentence": "Keşif (sunucu envanteri) verisi 7 günden eskiyse sıradaki yetkili kaynağın taze verisi kabul edilir."
    },
    {
     "applies_to": "cmdb_ci_netgear",
     "class_label": "Ağ cihazı",
     "role": "Network",
-    "effective_days": 3
+    "effective_days": 3,
+    "sentence": "Ağ keşfi verisi 3 günden eskiyse sıradaki yetkili kaynağın taze verisi kabul edilir."
    }
   ],
   "staleness": [
@@ -1860,14 +1932,16 @@
     "stale_after_days": 14,
     "absent_candidate_after_days": 45,
     "require_all_sources_absent": true,
-    "class_label": "Donanım"
+    "class_label": "Donanım",
+    "sentence": "14 gün görülmezse eskimiş, 45 gün görülmezse emekliye ayırma adayı (hiçbir kaynak görmemeli)."
    },
    {
     "applies_to": "cmdb_ci_vm_instance",
     "stale_after_days": 3,
     "absent_candidate_after_days": 14,
     "require_all_sources_absent": true,
-    "class_label": "Sanal makine örneği"
+    "class_label": "Sanal makine örneği",
+    "sentence": "3 gün görülmezse eskimiş, 14 gün görülmezse emekliye ayırma adayı (hiçbir kaynak görmemeli)."
    }
   ],
   "identification": [
@@ -1883,35 +1957,45 @@
        "serial_number",
        "serial_number_type"
       ],
-      "evren_extension": false
+      "label": "öncelik 100: cmdb_serial_number.serial_number+serial_number_type",
+      "evren_extension": false,
+      "sentence": "Seri numarası ve seri tipi aynıysa aynı CI sayılır."
      },
      {
       "priority": 150,
       "attributes": [
        "bios_uuid"
       ],
-      "evren_extension": true
+      "label": "öncelik 150: bios_uuid",
+      "evren_extension": true,
+      "sentence": "BIOS UUID aynıysa aynı CI sayılır."
      },
      {
       "priority": 200,
       "attributes": [
        "serial_number"
       ],
-      "evren_extension": false
+      "label": "öncelik 200: serial_number",
+      "evren_extension": false,
+      "sentence": "Seri numarası aynıysa aynı CI sayılır."
      },
      {
       "priority": 280,
       "attributes": [
        "fqdn"
       ],
-      "evren_extension": true
+      "label": "öncelik 280: fqdn",
+      "evren_extension": true,
+      "sentence": "FQDN aynıysa aynı CI sayılır."
      },
      {
       "priority": 300,
       "attributes": [
        "name"
       ],
-      "evren_extension": false
+      "label": "öncelik 300: name",
+      "evren_extension": false,
+      "sentence": "Ad aynıysa aynı CI sayılır."
      },
      {
       "priority": 400,
@@ -1919,7 +2003,9 @@
        "mac_address",
        "name"
       ],
-      "evren_extension": false
+      "label": "öncelik 400: cmdb_ci_network_adapter.mac_address+name",
+      "evren_extension": false,
+      "sentence": "MAC adresi ve Ad aynıysa aynı CI sayılır."
      }
     ]
    },
@@ -1935,14 +2021,18 @@
        "vcenter_uuid",
        "object_id"
       ],
-      "evren_extension": false
+      "label": "öncelik 100: vcenter_uuid+object_id",
+      "evren_extension": false,
+      "sentence": "vCenter UUID ve Nesne kimliği aynıysa aynı CI sayılır."
      },
      {
       "priority": 200,
       "attributes": [
        "correlation_id"
       ],
-      "evren_extension": true
+      "label": "öncelik 200: correlation_id",
+      "evren_extension": true,
+      "sentence": "Korelasyon kimliği aynıysa aynı CI sayılır."
      }
     ]
    },
@@ -1957,7 +2047,9 @@
       "attributes": [
        "instance_uuid"
       ],
-      "evren_extension": true
+      "label": "öncelik 100: instance_uuid",
+      "evren_extension": true,
+      "sentence": "Örnek UUID aynıysa aynı CI sayılır."
      }
     ]
    },
@@ -1972,7 +2064,9 @@
       "attributes": [
        "object_id"
       ],
-      "evren_extension": true
+      "label": "öncelik 100: object_id",
+      "evren_extension": true,
+      "sentence": "Nesne kimliği aynıysa aynı CI sayılır."
      }
     ]
    },
@@ -1987,7 +2081,9 @@
       "attributes": [
        "name"
       ],
-      "evren_extension": false
+      "label": "öncelik 100: name",
+      "evren_extension": false,
+      "sentence": "Ad aynıysa aynı CI sayılır."
      }
     ]
    },
@@ -2002,7 +2098,9 @@
       "attributes": [
        "mac_address"
       ],
-      "evren_extension": false
+      "label": "öncelik 100: mac_address",
+      "evren_extension": false,
+      "sentence": "MAC adresi aynıysa aynı CI sayılır."
      }
     ]
    },
@@ -2017,14 +2115,18 @@
       "attributes": [
        "account_id"
       ],
-      "evren_extension": false
+      "label": "öncelik 100: account_id",
+      "evren_extension": false,
+      "sentence": "Hesap/abonelik kimliği aynıysa aynı CI sayılır."
      },
      {
       "priority": 200,
       "attributes": [
        "correlation_id"
       ],
-      "evren_extension": true
+      "label": "öncelik 200: correlation_id",
+      "evren_extension": true,
+      "sentence": "Korelasyon kimliği aynıysa aynı CI sayılır."
      }
     ]
    },
@@ -2039,14 +2141,18 @@
       "attributes": [
        "cluster_id"
       ],
-      "evren_extension": false
+      "label": "öncelik 100: cluster_id",
+      "evren_extension": false,
+      "sentence": "Küme kimliği aynıysa aynı CI sayılır."
      },
      {
       "priority": 200,
       "attributes": [
        "correlation_id"
       ],
-      "evren_extension": true
+      "label": "öncelik 200: correlation_id",
+      "evren_extension": true,
+      "sentence": "Korelasyon kimliği aynıysa aynı CI sayılır."
      }
     ]
    },
@@ -2061,14 +2167,18 @@
       "attributes": [
        "cluster_id"
       ],
-      "evren_extension": true
+      "label": "öncelik 90: cluster_id",
+      "evren_extension": true,
+      "sentence": "Küme kimliği aynıysa aynı CI sayılır."
      },
      {
       "priority": 100,
       "attributes": [
        "name"
       ],
-      "evren_extension": false
+      "label": "öncelik 100: name",
+      "evren_extension": false,
+      "sentence": "Ad aynıysa aynı CI sayılır."
      }
     ]
    },
@@ -2083,7 +2193,9 @@
       "attributes": [
        "subnet"
       ],
-      "evren_extension": true
+      "label": "öncelik 100: subnet",
+      "evren_extension": true,
+      "sentence": "Alt ağ (CIDR) aynıysa aynı CI sayılır."
      }
     ]
    },
@@ -2098,7 +2210,9 @@
       "attributes": [
        "correlation_id"
       ],
-      "evren_extension": false
+      "label": "öncelik 100: correlation_id",
+      "evren_extension": false,
+      "sentence": "Korelasyon kimliği aynıysa aynı CI sayılır."
      }
     ]
    },
@@ -2113,14 +2227,18 @@
       "attributes": [
        "correlation_id"
       ],
-      "evren_extension": true
+      "label": "öncelik 100: correlation_id",
+      "evren_extension": true,
+      "sentence": "Korelasyon kimliği aynıysa aynı CI sayılır."
      },
      {
       "priority": 200,
       "attributes": [
        "name"
       ],
-      "evren_extension": true
+      "label": "öncelik 200: name",
+      "evren_extension": true,
+      "sentence": "Ad aynıysa aynı CI sayılır."
      }
     ]
    },
@@ -2135,14 +2253,18 @@
       "attributes": [
        "correlation_id"
       ],
-      "evren_extension": true
+      "label": "öncelik 100: correlation_id",
+      "evren_extension": true,
+      "sentence": "Korelasyon kimliği aynıysa aynı CI sayılır."
      },
      {
       "priority": 200,
       "attributes": [
        "name"
       ],
-      "evren_extension": true
+      "label": "öncelik 200: name",
+      "evren_extension": true,
+      "sentence": "Ad aynıysa aynı CI sayılır."
      }
     ]
    },
@@ -2157,7 +2279,9 @@
       "attributes": [
        "name"
       ],
-      "evren_extension": true
+      "label": "öncelik 100: name",
+      "evren_extension": true,
+      "sentence": "Ad aynıysa aynı CI sayılır."
      }
     ]
    },
@@ -2172,7 +2296,9 @@
       "attributes": [
        "name"
       ],
-      "evren_extension": true
+      "label": "öncelik 100: name",
+      "evren_extension": true,
+      "sentence": "Ad aynıysa aynı CI sayılır."
      }
     ]
    },
@@ -2187,7 +2313,9 @@
       "attributes": [
        "name"
       ],
-      "evren_extension": false
+      "label": "öncelik 100: name",
+      "evren_extension": false,
+      "sentence": "Ad aynıysa aynı CI sayılır."
      }
     ]
    },
@@ -2203,7 +2331,9 @@
        "namespace",
        "name"
       ],
-      "evren_extension": false
+      "label": "öncelik 100: namespace+name",
+      "evren_extension": false,
+      "sentence": "Ad alanı ve Ad aynıysa aynı CI sayılır."
      }
     ]
    },
@@ -2218,7 +2348,9 @@
       "attributes": [
        "mount_point"
       ],
-      "evren_extension": false
+      "label": "öncelik 100: mount_point",
+      "evren_extension": false,
+      "sentence": "Bağlama noktası aynıysa aynı CI sayılır."
      }
     ]
    },
@@ -2233,7 +2365,9 @@
       "attributes": [
        "name"
       ],
-      "evren_extension": false
+      "label": "öncelik 100: name",
+      "evren_extension": false,
+      "sentence": "Ad aynıysa aynı CI sayılır."
      }
     ]
    },
@@ -2248,7 +2382,9 @@
       "attributes": [
        "object_id"
       ],
-      "evren_extension": false
+      "label": "öncelik 100: object_id",
+      "evren_extension": false,
+      "sentence": "Nesne kimliği aynıysa aynı CI sayılır."
      }
     ]
    },
@@ -2263,11 +2399,27 @@
       "attributes": [
        "name"
       ],
-      "evren_extension": false
+      "label": "öncelik 100: name",
+      "evren_extension": false,
+      "sentence": "Ad aynıysa aynı CI sayılır."
      }
     ]
    }
-  ]
+  ],
+  "relations": {
+   "rules": 38,
+   "enforcement": "warn"
+  },
+  "change_control": {
+   "watched_classes": 3,
+   "watched_attributes": 11,
+   "observer_roles": [
+    "Discovery",
+    "Virtualization",
+    "Network",
+    "EndpointSecurity"
+   ]
+  }
  },
  "cis": [
   {

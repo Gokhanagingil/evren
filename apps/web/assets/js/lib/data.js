@@ -88,6 +88,12 @@ export async function rulesView() {
   return api('/api/v1/rules');
 }
 
+/** Kural merkezi (K1.1, ADR-0047): her kuralın son ``days`` günde ne yaptığı. Demo modunda veri yok (null). */
+export async function rulesImpact(days = 7) {
+  if (!(await isApi())) return null;
+  return api(`/api/v1/rules/impact?days=${encodeURIComponent(days)}`);
+}
+
 export async function controlsView() {
   if (!(await isApi())) return (await demo()).controls;
   return api('/api/v1/controls');

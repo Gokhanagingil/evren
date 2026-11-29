@@ -1,32 +1,137 @@
-// Kurallar: uzlaştırma (sınıf × rol öncelik ızgarası), tanımlama (IRE), veri tazeleme ve eskime. Kaynak: metadata/*.yaml.
-import { h, append, clear, pill, tabs } from '../lib/dom.js';
+// Kural merkezi (K1.1, ADR-0047): akıl katmanının bütün kuralları tek yerde, sade dille ve son 7 günde ne yaptıklarıyla.
+// Kaynak: metadata/*.yaml (görünüm evren_core.rule_center) ve /api/v1/rules/impact (yalnızca sayılar).
+import { h, append, clear, pill, tabs, formatNumber, formatDateTime } from '../lib/dom.js';
 import { setHeader } from '../lib/shell.js';
-import { rulesView, sourcesView, srcChip } from '../lib/data.js';
+import { icon } from '../lib/icons.js';
+import { rulesView, rulesImpact, sourcesView, srcChip } from '../lib/data.js';
 
-const ATTR_TR = {
-  serial_number: 'seri', serial_number_type: 'seri tipi', bios_uuid: 'BIOS UUID', fqdn: 'FQDN', name: 'ad', mac_address: 'MAC',
-  correlation_id: 'korelasyon kimliği', vcenter_uuid: 'vCenter UUID', object_id: 'nesne kimliği',
-};
+const DAYS = 7;
+const TABS = ['ozet', 'tanimlama', 'uzlastirma', 'tazeleme'];
+const FAMILY_ICON = { identification: 'key', reconciliation: 'layers', refresh: 'clock', staleness: 'calendar',
+  relations: 'graph', quality: 'heart', change_control: 'shield' };
+const ENFORCEMENT_TR = { warn: 'uyarır', enforce: 'engeller' };
+
+const n = (v) => formatNumber(v || 0);
 
 export async function renderRules(view, param) {
-  const [rules, sv] = await Promise.all([rulesView(), sourcesView()]);
-  const d = { rules, roles: sv.roles, sources: sv.sources };
-  const roleLabel = Object.fromEntries(d.roles.map((r) => [r.name, r.label_tr]));
-  const roleOrder = d.roles.filter((r) => d.rules.reconciliation.some((g) => r.name in g.priorities)).map((r) => r.name);
-  let tab = ['uzlastirma', 'tanimlama', 'tazeleme'].includes(param) ? param : 'uzlastirma';
+  const [rules, sv, impact] = await Promise.all([rulesView(), sourcesView(), rulesImpact(DAYS).catch(() => null)]);
+  const roleLabel = Object.fromEntries(sv.roles.map((r) => [r.name, r.label_tr]));
+  const roleOrder = sv.roles.filter((r) => rules.reconciliation.some((g) => r.name in g.priorities)).map((r) => r.name);
+  let tab = TABS.includes(param) ? param : 'ozet';
   const box = h('div');
 
   setHeader({
-    title: 'Kurallar',
-    sub: 'Hangi kaynak hangi alanı yazar; kurallar kaynak rolüne bağlıdır.',
-    crumbs: [['Kurallar']],
+    title: 'Kural merkezi',
+    sub: `Akıl katmanının kuralları ve son ${DAYS} günde ne yaptıkları.`,
+    crumbs: [['Kural merkezi']],
   });
+
+  const go = (t) => { tab = t; history.replaceState(null, '', `#/kurallar/${t}`); render(); document.getElementById(`tab-${t}`)?.focus(); };
+
+  // ---------- Özet: her aile için bir kart ----------
+  function impactLine(id) {
+    if (!impact) return 'Etki sayıları gerçek kurulumda (API modunda) görünür.';
+    const i = impact;
+    const rec = i.reconciliation.totals;
+    switch (id) {
+      case 'identification': {
+        const t = i.identification.totals;
+        return `${n(t.matched)} kayıt kuralla eşleşti · ${n(t.new)} yeni CI açıldı · ${n(t.queued)} kayıt kuyruğa gitti`;
+      }
+      case 'reconciliation':
+        return `${n(rec.values - rec.no_rule)} değer kurallarla belirlendi · ${n(rec.conflicts)} değerde kaynaklar ayrıştı · ${n(rec.blocked)} yetkisiz yazma engellendi`;
+      case 'refresh': return `${n(rec.refresh)} değerde öncelikli kaynağın verisi eski olduğu için sıradaki kabul edildi`;
+      case 'staleness': {
+        const t = i.staleness.totals;
+        return `${n(t.opened)} yeni eskime vakası · ${n(t.retired)} emekliye ayrıldı · ${n(t.dismissed)} korundu · ${n(t.open_now)} karar bekliyor`;
+      }
+      case 'relations':
+        return `${n(i.relations.rules)} kural, kural dışı ilişkide ${ENFORCEMENT_TR[i.relations.enforcement] || i.relations.enforcement} · `
+          + `${n(i.relations.requests)} elle ilişki isteği, ${n(i.relations.rejected)} reddedildi`;
+      case 'quality':
+        return `${n(i.quality.active)} etkin kural · ${n(i.quality.opened)} yeni bulgu · ${n(i.quality.resolved)} bulgu giderildi · ${n(i.quality.open_now)} açık`;
+      case 'change_control': {
+        const c = i.change_control;
+        return `${n(c.watched_attributes)} alan izleniyor · ${n(c.observed)} değişiklik gözlendi · ${n(c.unauthorized)} yetkisiz · ${n(c.pending)} değerlendirme bekliyor`;
+      }
+      default: return '';
+    }
+  }
+
+  function familyCard(f) {
+    const id = `family-${f.id}`;
+    const action = f.tab
+      ? h('button', { class: 'btn small secondary', type: 'button', id: `${id}-go`, onclick: () => go(f.tab) }, 'Kuralları gör')
+      : h('a', { class: 'btn small secondary', href: f.href, id: `${id}-go` }, 'Aç');
+    return h('article', { class: 'task-card family-card', id, 'aria-labelledby': `${id}-h` },
+      h('div', { class: 'task-icon', 'aria-hidden': 'true' }, icon(FAMILY_ICON[f.id] || 'sliders')),
+      h('div', { class: 'task-body' },
+        h('h3', { id: `${id}-h` }, f.title, f.editable ? pill('Panelden düzenlenir', 'good') : null),
+        h('p', { class: 'small' }, f.sentence),
+        h('p', { class: 'family-impact', id: `${id}-impact` }, impactLine(f.id)),
+        h('div', { class: 'task-actions' }, action, h('span', { class: 'muted small' }, `Tanım: ${f.source}`))));
+  }
+
+  function gaps() {
+    const nr = impact?.reconciliation.no_rule;
+    if (!nr?.values) return null;
+    const top = nr.attributes.slice(0, 4).map((x) => `${x.class_label} · ${x.label} (${n(x.values)})`).join(', ');
+    return h('div', { class: 'notice warn', role: 'note', id: 'rulesGaps' },
+      h('strong', {}, `${n(nr.values)} değer hiçbir uzlaştırma kuralına bağlı değil. `),
+      `Bu alanlarda en güncel gözlem kazanır; kaynaklar ayrışırsa sonuç gözlem zamanına bağlıdır. En çok: ${top}. `,
+      'Kural eklemek panelden değişiklik setiyle mümkün olacak (K1.2).');
+  }
+
+  function overview() {
+    const scope = impact
+      ? `Sayılar son ${DAYS} günün (uzlaştırma ve tazeleme: bugünkü kayıtlar) · ${formatDateTime(impact.generated_at)}`
+      : 'Demo modu: kurallar gerçek metadata; etki sayıları yok.';
+    return [
+      h('p', { class: 'muted small', id: 'rulesScope' }, scope),
+      gaps(),
+      h('div', { class: 'task-grid', id: 'ruleFamilies' }, rules.families.map(familyCard)),
+    ];
+  }
+
+  // ---------- Tanımlama ----------
+  function identification() {
+    const by = impact?.identification.by_rule || {};
+    return rules.identification.map((r) => {
+      const imp = by[r.applies_to];
+      const summary = imp ? `Son ${DAYS} günde: ${n(imp.matched)} eşleşme · ${n(imp.new)} yeni CI · ${n(imp.queued)} kayıt kuyruğa` : null;
+      return h('section', { class: 'panel' },
+        h('div', { class: 'panel-title' }, h('h2', {}, `${r.class_label} · ${r.applies_to}`),
+          pill(r.independent ? 'Bağımsız' : 'Bağımlı (üst CI bağlamında)', r.independent ? 'neutral' : 'purple')),
+        h('p', { class: 'intro' }, r.description),
+        summary ? h('p', { class: 'family-impact' }, summary) : null,
+        h('div', { class: 'tablewrap' }, h('table', { 'aria-label': `${r.class_label} tanımlama kuralı` },
+          h('thead', {}, h('tr', {}, h('th', { class: 'num' }, 'Öncelik'), h('th', {}, 'Kural'), h('th', {}, 'Köken'),
+            h('th', { class: 'num' }, `Son ${DAYS} gün`))),
+          h('tbody', {}, r.entries.map((e) => h('tr', {},
+            h('td', { class: 'num' }, String(e.priority)),
+            h('td', {}, h('span', { class: 'cell-primary' }, e.sentence), h('span', { class: 'cell-sub' }, e.attributes.join(' + '))),
+            h('td', {}, e.evren_extension ? pill('Evren uzantısı', 'info') : pill('ServiceNow IRE', 'good')),
+            h('td', { class: 'num' }, imp ? n(imp.entries[e.label]) : '—')))))));
+    });
+  }
+
+  // ---------- Uzlaştırma ----------
+  function roleBar(byRole, total) {
+    const bar = h('div', { class: 'bar rolebar', role: 'img',
+      'aria-label': Object.entries(byRole).map(([r, c]) => `${roleLabel[r] || r} ${c}`).join(', ') });
+    Object.entries(byRole).forEach(([r, c]) => {
+      const seg = h('i', { class: `r-${r}`, title: `${roleLabel[r] || r}: ${c}` });
+      seg.style.width = `${(100 * c) / (total || 1)}%`; // CSSOM: CSP ile uyumlu
+      bar.append(seg);
+    });
+    return bar;
+  }
 
   function reconciliation() {
     const head = h('tr', {}, h('th', { scope: 'col' }, 'Sınıf ve öznitelikler'),
       roleOrder.map((r) => h('th', { scope: 'col', class: 'role' }, roleLabel[r],
-        h('small', {}, d.sources.filter((x) => x.role === r).map((x) => x.name).join(', ') || '—'))));
-    const body = d.rules.reconciliation.map((g) => {
+        h('small', {}, sv.sources.filter((x) => x.role === r).map((x) => x.name).join(', ') || '—'))));
+    const body = rules.reconciliation.map((g) => {
       const best = Math.min(...Object.values(g.priorities));
       return h('tr', {},
         h('td', {}, h('span', { class: 'cell-primary' }, g.description), h('span', { class: 'cell-sub' }, `${g.class_label} · ${g.applies_to}`),
@@ -37,63 +142,76 @@ export async function renderRules(view, param) {
             title: p === undefined ? `${roleLabel[r]} bu alanlara yazamaz` : `${roleLabel[r]}: öncelik ${p}` }, p === undefined ? '·' : String(p));
         }));
     });
+    const groups = impact?.reconciliation.groups;
+    const origin = groups ? h('section', { class: 'panel', 'aria-labelledby': 'originH' },
+      h('h2', { id: 'originH' }, 'Bu değer nereden geldi?'),
+      h('p', { class: 'intro' }, 'Bugünkü kayıtlarda her kuralın belirlediği değerler ve kazanan kaynak rolü. Ayrışma: kaynaklar farklı değer verdi, kural karar verdi. Engellenen: yetkisi olmayan bir kaynak yazmaya çalıştı.'),
+      h('div', { class: 'tablewrap' }, h('table', { id: 'originTable', 'aria-label': 'Kural başına değerlerin kaynağı' },
+        h('thead', {}, h('tr', {}, h('th', {}, 'Kural'), h('th', { class: 'num' }, 'Değer'), h('th', {}, 'Kazanan rol'),
+          h('th', { class: 'num' }, 'Ayrışma'), h('th', { class: 'num' }, 'Engellenen'))),
+        h('tbody', {}, rules.reconciliation.map((g, i) => {
+          const x = groups[i];
+          return h('tr', {},
+            h('td', {}, h('span', { class: 'cell-primary' }, g.description), h('span', { class: 'cell-sub' }, g.sentence)),
+            h('td', { class: 'num' }, n(x.values)),
+            h('td', {}, x.values ? [roleBar(x.by_role, x.values),
+              h('span', { class: 'cell-sub' }, Object.entries(x.by_role).map(([r, c]) => `${roleLabel[r] || r} ${n(c)}`).join(' · '))] : '—'),
+            h('td', { class: 'num' }, n(x.conflicts)), h('td', { class: 'num' }, n(x.blocked)));
+        }))))) : null;
     return [
       h('p', { class: 'notice' }, 'Sütun başlığının altında o rolü bugün dolduran ürün görünür. Ürün değişirse sütun aynı kalır; yalnızca alttaki ad değişir. ',
         'Nokta (·): rol bu alanlara hiç yazamaz; örneğin keşif ve izleme araçları sahiplik ve destek grubunu ezemez.'),
       h('div', { class: 'tablewrap' }, h('table', { class: 'rulegrid', id: 'ruleGrid', 'aria-label': 'Uzlaştırma kuralları: sınıf ve rol öncelikleri' },
         h('thead', {}, head), h('tbody', {}, body))),
+      origin,
+      gaps(),
     ];
   }
 
-  function identification() {
-    return d.rules.identification.map((r) => h('section', { class: 'panel' },
-      h('div', { class: 'panel-title' }, h('h2', {}, `${r.class_label} · ${r.applies_to}`),
-        pill(r.independent ? 'Bağımsız' : 'Bağımlı (üst CI bağlamında)', r.independent ? 'neutral' : 'purple')),
-      h('p', { class: 'intro' }, r.description),
-      h('div', { class: 'tablewrap' }, h('table', { 'aria-label': `${r.class_label} tanımlama kuralı` },
-        h('thead', {}, h('tr', {}, h('th', { class: 'num' }, 'Öncelik'), h('th', {}, 'Öznitelikler'), h('th', {}, 'Köken'))),
-        h('tbody', {}, r.entries.map((e) => h('tr', {}, h('td', { class: 'num' }, String(e.priority)),
-          h('td', {}, e.attributes.map((a) => ATTR_TR[a] || a).join(' + ')),
-          h('td', {}, e.evren_extension ? pill('Evren uzantısı', 'info') : pill('ServiceNow IRE', 'good')))))))));
-  }
-
+  // ---------- Tazeleme ve eskime ----------
   function refresh() {
+    const ref = impact?.reconciliation.refresh;
+    const st = impact?.staleness.by_rule || {};
     return [
       h('section', { class: 'panel' }, h('h2', {}, 'Veri tazeleme'),
         h('p', { class: 'intro' }, 'Yüksek öncelikli rolün verisi bu süreden eskiyse sıradaki yetkili kaynağın daha taze verisi kabul edilir.'),
-        h('div', { class: 'tablewrap' }, h('table', { 'aria-label': 'Veri tazeleme kuralları' },
-          h('thead', {}, h('tr', {}, h('th', {}, 'Sınıf'), h('th', {}, 'Rol'), h('th', { class: 'num' }, 'Geçerlilik (gün)'))),
-          h('tbody', {}, d.rules.refresh.map((r) => h('tr', {}, h('td', {}, r.class_label), h('td', {}, srcChip(roleLabel[r.role], r.role)),
-            h('td', { class: 'num' }, String(r.effective_days)))))))),
+        h('div', { class: 'tablewrap' }, h('table', { 'aria-label': 'Veri tazeleme kuralları', id: 'refreshTable' },
+          h('thead', {}, h('tr', {}, h('th', {}, 'Sınıf'), h('th', {}, 'Rol'), h('th', {}, 'Kural'), h('th', { class: 'num' }, 'Bugün devrede'))),
+          h('tbody', {}, rules.refresh.map((r, i) => h('tr', {}, h('td', {}, r.class_label), h('td', {}, srcChip(roleLabel[r.role], r.role)),
+            h('td', {}, r.sentence), h('td', { class: 'num' }, ref ? n(ref[i].applied) : '—'))))))),
       h('section', { class: 'panel' }, h('h2', {}, 'Eskime'),
-        h('p', { class: 'intro' }, 'Hiçbir yetkili kaynak CI\'ı bu sürede görmezse durum önerisi üretilir. Devre kesici sağlıklı değilse eskime işletilmez; CI silinmez.'),
-        h('div', { class: 'tablewrap' }, h('table', { 'aria-label': 'Eskime kuralları' },
-          h('thead', {}, h('tr', {}, h('th', {}, 'Sınıf'), h('th', { class: 'num' }, 'Eski sayılır (gün)'), h('th', { class: 'num' }, 'Bulunamıyor önerisi (gün)'),
-            h('th', {}, 'Tüm kaynaklar görmemeli'))),
-          h('tbody', {}, d.rules.staleness.map((r) => h('tr', {}, h('td', {}, r.class_label), h('td', { class: 'num' }, String(r.stale_after_days)),
-            h('td', { class: 'num' }, String(r.absent_candidate_after_days)), h('td', {}, r.require_all_sources_absent ? 'Evet' : 'Hayır'))))))),
+        h('p', { class: 'intro' }, 'Hiçbir yetkili kaynak CI\'ı bu sürede görmezse durum önerisi üretilir; kararı Veri sorumlusu verir. Devre kesici sağlıklı değilse eskime işletilmez; CI silinmez.'),
+        h('div', { class: 'tablewrap' }, h('table', { 'aria-label': 'Eskime kuralları', id: 'stalenessTable' },
+          h('thead', {}, h('tr', {}, h('th', {}, 'Sınıf'), h('th', {}, 'Kural'),
+            h('th', { class: 'num' }, `Yeni vaka (${DAYS} gün)`), h('th', { class: 'num' }, 'Karar bekleyen'), h('th', { class: 'num' }, 'Emekliye ayrılan'))),
+          h('tbody', {}, rules.staleness.map((r) => {
+            const x = st[r.applies_to];
+            return h('tr', {}, h('td', {}, r.class_label), h('td', {}, r.sentence),
+              h('td', { class: 'num' }, x ? n(x.opened) : '—'), h('td', { class: 'num' }, x ? n(x.open_now) : '—'),
+              h('td', { class: 'num' }, x ? n(x.retired) : '—'));
+          }))))),
     ];
   }
 
-  // Bu sayfa salt okunurdur; kullanıcı neyi nerede değiştireceğini ilk bakışta görsün (proje sahibinin tespiti, 28.11.2026).
+  // Kurallar bugün metadata'dadır; kullanıcı neyi nerede değiştireceğini ilk bakışta görsün (proje sahibinin tespiti, 28.11.2026).
   const readOnly = h('div', { class: 'notice info', role: 'note', id: 'rulesReadOnly' },
-    h('strong', {}, 'Bu sayfa salt okunur. '),
-    'Tanımlama, uzlaştırma, tazeleme ve eskime kuralları metadata dosyalarındadır; değişiklik setiyle yayınlanır. ',
-    'Panelden değiştirme, etki provası ve istisna kaydı Kural merkezi ile gelecek (yol haritası K1). ',
+    h('strong', {}, 'Bu kurallar şimdilik salt okunur. '),
+    'Değişiklik setiyle yayınlanırlar; panelden değiştirme, etki provası ve istisna kaydı sıradaki adımlarda (K1.2, K1.3). ',
     'Kalite ve kapsam kuralları bugün de panelden tanımlanır: ',
     h('a', { href: '#/saglik/kurallar', id: 'rulesQualityLink' }, 'CMDB Sağlığı → Kurallar'), '.');
 
   function render() {
     append(clear(box), [
       readOnly,
-      tabs([{ id: 'uzlastirma', label: 'Uzlaştırma', count: d.rules.reconciliation.length },
-        { id: 'tanimlama', label: 'Tanımlama (IRE)', count: d.rules.identification.length },
-        { id: 'tazeleme', label: 'Tazeleme ve eskime' }], tab, (t) => { tab = t; history.replaceState(null, '', `#/kurallar/${t}`); render(); }, 'Kural türü'),
-      tab === 'uzlastirma' ? reconciliation() : tab === 'tanimlama' ? identification() : refresh(),
-      h('p', { class: 'muted small' }, 'Kaynak: metadata/reconciliation_rules.yaml, metadata/identification_rules.yaml. Değişiklik üretimde değişiklik setiyle yayınlanır: taslak → onay → yayın; hazırlayan onaylayamaz.'),
+      tabs([{ id: 'ozet', label: 'Özet' },
+        { id: 'tanimlama', label: 'Tanımlama (IRE)', count: rules.identification.length },
+        { id: 'uzlastirma', label: 'Uzlaştırma', count: rules.reconciliation.length },
+        { id: 'tazeleme', label: 'Tazeleme ve eskime' }], tab, (t) => { tab = t; history.replaceState(null, '', `#/kurallar/${t}`); render(); }, 'Kural ailesi'),
+      tab === 'ozet' ? overview() : tab === 'tanimlama' ? identification() : tab === 'uzlastirma' ? reconciliation() : refresh(),
     ]);
   }
   view.append(box);
   render();
-  return { update: (p) => { if (p && p !== tab) { tab = p; render(); } } };
+  // #/kurallar özetle açılır; aynı sayfada başka sekmedeyken de (gezinme çubuğundan dönüş)
+  return { update: (p) => { const t = TABS.includes(p) ? p : 'ozet'; if (t !== tab) { tab = t; render(); } } };
 }

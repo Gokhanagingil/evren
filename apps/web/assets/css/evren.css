@@ -400,6 +400,15 @@ body.resizing #detail { transition: none; }
 .bar { height: 8px; border-radius: 6px; background: #eceef1; overflow: hidden; margin-top: 8px; display: flex; }
 .bar i { display: block; height: 100%; }
 .bar .b-done { background: var(--good); } .bar .b-prog { background: var(--info); } .bar .b-blocked { background: var(--accent); }
+/* Kural merkezi (K1.1): kazanan rol dağılımı ve etki satırı; renkler kaynak rozetleriyle aynı aile */
+.rolebar { margin: 2px 0 4px; min-width: 120px; }
+.rolebar i.r-Discovery { background: #3d63c9; } .rolebar i.r-Virtualization { background: #1b8f66; }
+.rolebar i.r-Network { background: #7356d1; } .rolebar i.r-Monitoring { background: #c98a1c; }
+.rolebar i.r-EndpointSecurity { background: #c8334b; } .rolebar i.r-ITSM { background: #2f7ea3; }
+.rolebar i.r-Manual { background: #2f3b52; } .rolebar i.r-Platform, .rolebar i.r- { background: #9aa1ab; }
+.rolebar i + i { border-left: 1px solid #fff; }
+.family-impact { font-size: 13px; font-weight: 600; color: var(--text); background: #f6f7f9; border-radius: 8px; padding: 7px 10px; margin: 0 0 10px; line-height: 1.5; }
+.family-card h3 .pill { margin-left: 8px; vertical-align: 1px; }
 .phase { margin-bottom: 16px; }
 .phase-head { display: flex; gap: 14px; align-items: flex-start; }
 .phase-no { min-width: 44px; height: 34px; border-radius: 8px; background: var(--ink); color: #fff; font-weight: 700; display: grid; place-items: center; }

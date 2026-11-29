@@ -2032,3 +2032,35 @@ def test_coverage_finding_explains_identity_gap_and_links_to_the_queue(page, bas
     expect(page.locator("#findingTasks")).to_have_count(0)
     shot(page, "web_api_finding_identity")
     page.keyboard.press("Escape")
+
+
+def test_rule_center_shows_live_impact_and_where_values_came_from(page, base_url):
+    """K1.1 (ADR-0047): API modunda kartlar gerçek etki sayılarını gösterir; Uzlaştırma sekmesinde "bu değer nereden
+    geldi?" tablosu kural başına değer sayısını ve kazanan rolleri, Tanımlama sekmesi girdi başına eşleşmeyi verir."""
+    page.goto(base_url + "/#/kurallar")
+    page.wait_for_selector("#ruleFamilies")
+    impact = page.evaluate("fetch('/api/v1/rules/impact').then((r) => r.json())")
+    rules = page.evaluate("fetch('/api/v1/rules').then((r) => r.json())")
+    t = impact["identification"]["totals"]
+    fmt = lambda v: f"{v:,}".replace(",", ".")  # noqa: E731 — tr-TR binlik ayırıcı
+    expect(page.locator("#family-identification-impact")).to_contain_text(f"{fmt(t['matched'])} kayıt kuralla eşleşti")
+    rec = impact["reconciliation"]["totals"]
+    expect(page.locator("#family-reconciliation-impact")).to_contain_text(
+        f"{fmt(rec['values'] - rec['no_rule'])} değer kurallarla belirlendi")
+    expect(page.locator("#rulesScope")).to_contain_text("son 7 günün")
+    if impact["reconciliation"]["no_rule"]["values"]:
+        expect(page.locator("#rulesGaps")).to_contain_text("hiçbir uzlaştırma kuralına bağlı değil")
+    page.click("#tab-uzlastirma")
+    table = page.locator("#originTable")
+    expect(table).to_be_visible()
+    assert table.locator("tbody tr").count() == len(rules["reconciliation"])
+    busiest = max(range(len(rules["reconciliation"])), key=lambda i: impact["reconciliation"]["groups"][i]["values"])
+    row = table.locator("tbody tr").nth(busiest)
+    expect(row.locator("td").nth(1)).to_have_text(fmt(impact["reconciliation"]["groups"][busiest]["values"]))
+    assert row.locator(".rolebar i").count() == len(impact["reconciliation"]["groups"][busiest]["by_role"])
+    page.click("#tab-tanimlama")
+    first = rules["identification"][0]
+    matched = impact["identification"]["by_rule"][first["applies_to"]]["matched"]
+    expect(page.locator(f"table[aria-label='{first['class_label']} tanımlama kuralı']").locator("..").locator("..")).to_contain_text(
+        f"{fmt(matched)} eşleşme")
+    shot(page, "api_rule_center")

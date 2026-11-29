@@ -216,16 +216,40 @@ def test_product_swap_drill_panel(page, base_url):
 
 
 def test_rules_grid_uses_roles_not_products(page, base_url):
-    page.goto(base_url + "/#/kurallar")
+    page.goto(base_url + "/#/kurallar/uzlastirma")
     page.wait_for_selector("#ruleGrid")
     headers = page.locator("#ruleGrid th.role").all_text_contents()
     assert any(h.startswith("Keşif") and "BMC" in h for h in headers)
     page.click("#tab-tanimlama")
     assert page.locator("text=Evren uzantısı").count() >= 1
-    # Sayfa salt okunurdur ve bunu ilk bakışta söyler; panelden tanımlanabilen kalite/kapsam kurallarına yol gösterir
+    assert page.locator("text=aynıysa aynı CI sayılır.").count() >= 1  # her girdi sade dille
+    # Kurallar şimdilik salt okunurdur ve bunu ilk bakışta söyler; panelden tanımlanabilen kalite/kapsam kurallarına yol gösterir
     note = page.locator("#rulesReadOnly")
     assert note.get_attribute("role") == "note" and "salt okunur" in note.inner_text()
     assert page.locator("#rulesQualityLink").get_attribute("href") == "#/saglik/kurallar"
+
+
+def test_rule_center_overview_shows_every_family_and_opens_tabs_by_keyboard(page, base_url):
+    """K1.1 (ADR-0047): Kural merkezi özetle açılır; yedi aile, tek cümlelik görev, nerede yönetildiği. Demo modunda
+    etki sayısı yoktur ve bunu söyler; kart düğmesi ilgili sekmeyi açar, bağlantılar ilgili sayfaya gider."""
+    page.goto(base_url + "/#/kurallar")
+    page.wait_for_selector("#ruleFamilies")
+    assert page.locator("#pageTitle").inner_text() == "Kural merkezi"
+    cards = page.locator("#ruleFamilies .family-card")
+    assert cards.count() == 7
+    assert "Demo modu" in page.locator("#rulesScope").inner_text()
+    assert "gerçek kurulumda" in page.locator("#family-identification-impact").inner_text()
+    assert page.locator("#family-quality").get_by_text("Panelden düzenlenir").count() == 1
+    assert page.locator("#family-relations-go").get_attribute("href") == "#/veri-modeli/iliskiler"
+    page.locator("#family-reconciliation-go").focus()
+    page.keyboard.press("Enter")
+    page.wait_for_selector("#ruleGrid")
+    assert page.evaluate("location.hash") == "#/kurallar/uzlastirma"
+    assert page.locator("#tab-uzlastirma").get_attribute("aria-selected") == "true"
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.goto(base_url + "/#/kurallar")
+    page.wait_for_selector("#ruleFamilies")
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
 
 def test_data_model_tree_detail_and_tabs(page, base_url):

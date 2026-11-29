@@ -12,6 +12,7 @@ python tools/dev_stack.py up --demo      # veya konteynerde, tüm yığınla (AD
 | Uç nokta | Durum |
 |---|---|
 | `GET /api/v1/me`, `/summary`, `/sources`, `/rules`, `/controls`, `/meta/classes` | Tamam |
+| `GET /api/v1/rules/impact?days=7` — Kural merkezi: her kuralın son N günde (1–90) ne yaptığı, bugünkü kayıtlarda değerin hangi kuralla geldiği; yalnızca sayı (ADR-0047) | Tamam |
 | `GET /api/v1/ci` (arama, sınıf/kaynak/kapsam süzgeci, imleçli sayfalama), `/ci/{sys_id}`, `/ci/{sys_id}/history` | Tamam |
 | `GET /api/v1/match-queue`, `/match-queue/{id}`, `POST /match-queue/{id}/decision` | Tamam |
 | `/auth/login`, `/auth/entra/callback`, `/auth/logout` | Tamam (canlı Entra kaydıyla kabul bekliyor) |
