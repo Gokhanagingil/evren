@@ -174,5 +174,7 @@ def test_heartbeat_details_report_outbox_publisher_and_kafka(as_reconciler, meta
     ingest._heartbeat(as_reconciler)
     rows = dict(fetch(as_reconciler, "SELECT worker_id, details FROM ingest.worker_heartbeat WHERE worker_id LIKE %s",
                       f"hb-%-{tag}"))
-    assert rows == {f"hb-req-{tag}": {"outbox_publisher": True}, f"hb-bare-{tag}": {"outbox_publisher": False},
+    # rule_rollout_running: dağıtım sonrası yeniden uzlaştırma sürüyor mu (K1.5)
+    assert rows == {f"hb-req-{tag}": {"outbox_publisher": True, "rule_rollout_running": False},
+                    f"hb-bare-{tag}": {"outbox_publisher": False, "rule_rollout_running": False},
                     f"hb-ing-{tag}": {"kafka": {"ok": False, "error": "RuntimeError"}}}
