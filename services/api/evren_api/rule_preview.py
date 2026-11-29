@@ -14,9 +14,12 @@ from typing import Any
 
 from evren_core import rule_center
 from evren_core.changeset import RULE_OPERATIONS, Change
+from evren_core.identity.index import CandidateProfile
+from evren_core.identity.model import IdentityKeys, SourceRecord
 from evren_core.metadata import Metadata
 from evren_core.reconcile import SourceValues
 from evren_core.staleness import Observation
+from evren_reconciler.pg_identity import PostgresCandidateIndex  # uzlaştırıcının dizin okuyucusu (aynı imaj)
 
 __all__ = ["rule_dry_run"]
 
@@ -62,6 +65,51 @@ def _staleness_cases(cur: Any, md: Metadata, cis: list[tuple[str, str, str]]
     return [(sid, name, cls, obs.get(sid, [])) for sid, name, cls in cis]
 
 
+class _ReadOnlyIndex:
+    """Uzlaştırıcının PostgreSQL aday dizini, yalnızca okuma: prova dizine yazamaz (API rolünün de yazma yetkisi yok)."""
+
+    def __init__(self, cur: Any) -> None:
+        self._inner = PostgresCandidateIndex(cur)
+
+    def lookup(self, key_type: str, value: str, family: str | None) -> set[str]:
+        return self._inner.lookup(key_type, value, family)
+
+    def profile(self, ci_sys_id: str) -> CandidateProfile:
+        return self._inner.profile(ci_sys_id)
+
+    def blocking_candidates(self, keys: IdentityKeys, family: str | None, limit: int = 50) -> set[str]:
+        return self._inner.blocking_candidates(keys, family, limit)
+
+    def upsert(self, profile: CandidateProfile) -> None:  # pragma: no cover - çözümleyici çağırmaz
+        raise RuntimeError("Prova aday dizinine yazmaz")
+
+
+def _identify_cases(cur: Any, classes: list[str], limit: int) -> tuple[list[tuple[SourceRecord, str | None]], bool]:
+    """Bu sınıflardaki en son değişen kaynak kayıtları ve bugünkü bağlı CI'ları (uzlaştırıcının okuduğu alanlar)."""
+    cur.execute("""SELECT data_source, source_key, class_hint, attributes, lookup, external_ids, last_seen
+                     FROM ingest.source_record
+                    WHERE status IN ('active', 'missing') AND class_hint = ANY(%s)
+                    ORDER BY last_changed DESC, data_source, source_key LIMIT %s""", (classes, limit + 1))
+    rows = cur.fetchall()
+    more, rows = len(rows) > limit, rows[:limit]
+    if not rows:
+        return [], False
+    cur.execute("""SELECT l.data_source, l.source_key, l.ci_sys_id FROM ingest.identity_link l
+                     JOIN unnest(%s::text[], %s::text[]) AS q(ds, sk) ON q.ds = l.data_source AND q.sk = l.source_key
+                    WHERE l.active""", ([r[0] for r in rows], [r[1] for r in rows]))
+    links = {(a, b): str(c) for a, b, c in cur.fetchall()}
+    out = [(SourceRecord(ds, sk, cls, attrs or {}, lookup or {}, ext or {}, seen), links.get((ds, sk)))
+           for ds, sk, cls, attrs, lookup, ext, seen in rows]
+    return out, more
+
+
+def _ci_names(cur: Any, ids: set[str]) -> dict[str, str]:
+    if not ids:
+        return {}
+    cur.execute("SELECT sys_id, name FROM cmdb.cmdb_ci WHERE sys_id = ANY(%s::bpchar[])", (sorted(ids),))
+    return {str(a): str(b or a) for a, b in cur.fetchall()}
+
+
 def rule_dry_run(cur: Any, base: Metadata, proposed: Metadata, changes: Iterable[Change], *,
                  now: datetime | None = None, limit: int = rule_center.DRY_RUN_LIMIT) -> dict[str, Any] | None:
     """Kural işlemi yoksa ``None``. Varsa ``{"reconcile", "staleness", "sampled", "high", "notes"}``."""
@@ -70,7 +118,7 @@ def rule_dry_run(cur: Any, base: Metadata, proposed: Metadata, changes: Iterable
         return None
     now = now or datetime.now(UTC)
     classes = rule_center.affected_classes(proposed, items)
-    out: dict[str, Any] = {"reconcile": None, "staleness": None, "sampled": False, "limit": limit}
+    out: dict[str, Any] = {"reconcile": None, "staleness": None, "identify": None, "sampled": False, "limit": limit}
     if classes["reconcile"]:
         cis, more = _pick(cur, classes["reconcile"], limit)
         out["reconcile"] = rule_center.reconciliation_dry_run(base, proposed, _reconcile_cases(cur, cis), now=now)
@@ -79,6 +127,15 @@ def rule_dry_run(cur: Any, base: Metadata, proposed: Metadata, changes: Iterable
         cis, more = _pick(cur, classes["staleness"], limit)
         out["staleness"] = rule_center.staleness_dry_run(base, proposed, _staleness_cases(cur, proposed, cis), now=now)
         out["sampled"] |= more
-    out["high"] = bool((out["reconcile"] or {}).get("high") or (out["staleness"] or {}).get("high"))
+    if classes["identify"]:
+        cases, more = _identify_cases(cur, classes["identify"], min(limit, rule_center.IDENTITY_DRY_RUN_LIMIT))
+        ide = rule_center.identification_dry_run(base, proposed, cases, _ReadOnlyIndex(cur))
+        names = _ci_names(cur, {x for s in ide["samples"] for x in (s["current_ci"], s["to_ci"]) if x})
+        for smp in ide["samples"]:
+            smp["current_name"] = names.get(smp["current_ci"] or "")
+            smp["to_name"] = names.get(smp["to_ci"] or "")
+        out["identify"] = ide
+        out["sampled"] |= more
+    out["high"] = any(bool((out[k] or {}).get("high")) for k in ("reconcile", "staleness", "identify"))
     out["notes"] = rule_center.dry_run_notes(out, {r["name"]: r["label_tr"] for r in proposed.source_roles})
     return out

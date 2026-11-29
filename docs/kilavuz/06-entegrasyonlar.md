@@ -37,7 +37,7 @@ Yeni kaynak, veri modeli gibi değişiklik setiyle eklenir: [Yönetim Paneli](#/
 2. **Etkiyi gör** düğmesine basın. Evren değişikliği bugünkü kayıtlarda dener ve kaç değerin kaynağının değişeceğini gösterir.
 3. **Taslak oluştur** düğmesine basın. Değişiklik seti açılır; onaya gönderin.
 
-Başka biri onaylar ve yayımlar. Etki büyükse onaylayan gerekçe yazmalıdır. Keşif araçları sahiplik ve destek grubu gibi alanlara hiçbir kuralda yazamaz; bu kutular kilitlidir.
+Tanımlama kuralında prova, son kayıtlar bugün ilk kez gelseydi nasıl eşleşeceklerini gösterir; var olan bağlar değişmez. Başka biri onaylar ve yayımlar. Etki büyükse onaylayan gerekçe yazmalıdır. Keşif araçları sahiplik ve destek grubu gibi alanlara hiçbir kuralda yazamaz; bu kutular kilitlidir.
 
 Kalite ve kapsam kurallarını [CMDB Sağlığı → Kurallar](#/saglik/kurallar) sayfasından tanımlayabilirsiniz.
 

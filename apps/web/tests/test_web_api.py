@@ -2132,3 +2132,33 @@ def test_rule_center_tabs_with_edit_buttons_do_not_overflow_on_mobile(page, base
     page.locator("#refEdit-0").click()
     expect(page.locator("#refreshDays")).to_be_focused()
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+
+def test_identification_rule_editor_adds_entries_and_previews_merge_risks(page, base_url):
+    """K1.2b (ADR-0047): tanımlama kuralının girdileri düzenlenir (öncelik + öznitelik), girdi eklenir/kaldırılır;
+    prova kayıtları bağ yok sayılarak eski/yeni kuralla çözer ve var olan bağların değişmediğini söyler. Bağımlı
+    kuralda düzenleme düğmesi yoktur."""
+    page.goto(base_url + "/#/kurallar/tanimlama")
+    page.wait_for_selector("#tab-tanimlama[aria-selected=true]")
+    rules = page.evaluate("fetch('/api/v1/rules').then((r) => r.json())")["identification"]
+    dep = next(i for i, r in enumerate(rules) if not r["independent"])
+    assert page.locator(f"#idEdit-{dep}").count() == 0
+    hw = next(i for i, r in enumerate(rules) if r["applies_to"] == "cmdb_ci_hardware")
+    page.locator(f"#idEdit-{hw}").focus()
+    page.keyboard.press("Enter")
+    entries = page.locator("#idEntries fieldset.id-entry")
+    expect(entries).to_have_count(len(rules[hw]["entries"]))
+    page.locator("#idAddEntry").click()
+    expect(entries).to_have_count(len(rules[hw]["entries"]) + 1)
+    new = entries.last
+    expect(new.locator("input[type=number]")).to_be_focused()
+    new.locator("input[type=number]").fill("50")
+    new.locator("input[value=name]").check()
+    new.locator("input[value=ip_address]").check()  # yeni öznitelik kümesi (ad tek başına zaten bir girdi)
+    page.locator("#ruleImpactBtn").click()
+    expect(page.locator("#rulePreviewNotes")).to_contain_text("Tanımlama provası")
+    expect(page.locator("#rulePreviewNotes")).to_contain_text("Var olan bağlar değişmez")
+    expect(page.locator("#ruleCreate")).to_be_enabled()
+    new.get_by_role("button", name=re.compile("girdiyi kaldır")).click()  # girdi değişti: prova yeniden istenir
+    expect(page.locator("#ruleCreate")).to_be_disabled()
+    shot(page, "api_identification_rule_editor")

@@ -1,6 +1,6 @@
 # ADR-0047: Kural merkezi
 
-- Durum: Kabul edildi (K1.1, K1.2a); K1.2b ve K1.3 aşağıda planlı, her parça bu kayda eklenir
+- Durum: Kabul edildi (K1.1, K1.2a, K1.2b); K1.3 aşağıda planlı, her parça bu kayda eklenir
 - Tarih: 29.11.2026
 - Karar verenler: Proje sahibi (tespit: "Kaynaklar → Kurallar'da kural tanımları görüyorum ama kural ekleyemiyor ya da düzenleyemiyorum", 28.11.2026; sıra onayı 29.11.2026), mimari
 
@@ -88,11 +88,52 @@ Bu işlemler gelişmiş değişiklik seti formunda yer almaz; yalnızca Kural me
 
 **Toplu değişiklik freni:** Prova en az 50 değerin kaynağını değiştiriyorsa veya en az 20 CI'ın eskime durumunu değiştiriyorsa set "yüksek etki" olur. Onaylayan en az 10 karakterlik gerekçe yazmadan onaylayamaz (`gerekce_gerekli`). Replikadaki frenle aynı ilkedir (ADR-0042).
 
+### K1.2b — Tanımlama (IRE) kuralı değişikliği ve yeniden çözme provası
+
+**Kapsam:**
+
+- Bağımsız tanımlama kurallarının girdileri değişir: öncelik ve öznitelikler (`set_identification_rule`, göç 0041). Girdi eklenip çıkarılabilir. Kuralı olmayan sınıfa yeni kural eklenebilir; açıklama zorunludur ve ürün adı içeremez.
+- Bağımlı kurallar (uygulama, ağ adaptörü vb.) bu sürümde panelden değişmez. Üst CI bağlamıyla çözülürler (ADR-0029); arayüzde düzenleme düğmesi yoktur.
+- Girdi kuralları:
+  - Öznitelikler yalnızca desteklenen kimlik anahtarlarındandır.
+  - Her girdide en az bir anahtar olmalıdır; seri tipi tek başına anahtar değildir.
+  - Öncelikler tekrarsızdır; aynı öznitelik kümesi iki girdide olamaz.
+  - Sınıf anahtarı sınıfta tanımlı olmalıdır.
+- Var olan girdinin kökeni korunur (ServiceNow IRE / Evren uzantısı); panelden eklenen girdi Evren uzantısıdır.
+
+**Önemli gerçek: var olan bağlar değişmez.**
+
+- Çözümleyici, daha önce bağlanmış bir kaynak kaydını kuralla yeniden çözmez (`LINKED`). Kural 3 de bunu ister: birleştirme geri alınabilir, bağ kalıcıdır.
+- Bu nedenle tanımlama kuralı değişikliği yalnızca yeni gelen, henüz bağlanmamış kayıtları etkiler.
+- Prova bu yüzden şu soruyu yanıtlar: "Bu sınıflardaki son 500 kaynak kaydı bugün ilk kez gelseydi, eski ve yeni kuralla nasıl çözülürdü?"
+
+**Prova nasıl çalışır:**
+
+- Uzlaştırıcının PostgreSQL aday dizini salt okunur bir sarmalayıcıyla kullanılır. Dizine yazma çağrısı hata verir; API rolünün o tablolarda yazma yetkisi de yoktur.
+- Bağ deposu boştur; kayıtlar hiç bağlanmamış gibi çözülür.
+- Çözümleme, uzlaştırıcıdaki `IdentityResolver` ile yapılır; `IdentityEngine` kullanılmaz, yani hiçbir şey yazılmaz. Testte bağ, anahtar ve kuyruk sayıları provadan önce ve sonra aynıdır.
+
+**Prova şu riskleri ayrı sayar:**
+
+- *başka CI'a giderdi:* Kayıt bugün bağlı olduğu CI'dan başka bir CI'a eşlenirdi (yanlış birleşme).
+- *bağı yokken otomatik bağlanırdı:* Bugün kuyrukta veya kimliği yetersiz bir kayıt otomatik bağlanırdı. Örnek: kaynak içi kimlik ve IP ile gelen bir kayıt, IP girdisi eklenince bağlanır.
+- *mükerrer CI açardı.*
+- *kuyruğa düşerdi.*
+
+**Fren:** Tanımlamada daha sıkıdır. İlk üç riskin toplamı 5 veya daha fazlaysa set yüksek etki sayılır ve onaylayan gerekçe yazmalıdır. Kimlik hatası, değer hatasından pahalıdır: yanlış birleşme yanlış göreve ve yanlış replikaya yol açar.
+
+**Demo verisinde ölçülenler (donanım kuralı, 184 kayıt):**
+
+| Değişiklik | Sonuç |
+| --- | --- |
+| Adı en öne almak | 5 kayıt kuyruğa düşer (aynı adlı birden çok CI var) |
+| Seri girdilerini çıkarmak | 1 kayıt kuyruğa düşer |
+| IP'yi en öne almak | Bugün kimliği yetersiz olan 1 kayıt otomatik bağlanır |
+
+Yalnızca IP'si olan kayıt her iki kuralda da "kimlik yetersiz" kalır; çözümleyici IP'yi tek başına kimlik saymaz.
+
 ### Sonraki parçalar (planlandı)
 
-- **K1.2b Tanımlama kuralı değişikliği:**
-  - Etki provası son kaynak kayıtlarını aday dizinine karşı yeniden çözer: kaç kayıt başka bir CI'a bağlanır, kaçı yeni CI açar, kaçı kuyruğa düşer, hangi CI'lar birleşir.
-  - Birleştirme doğuran değişiklikte frenin eşiği daha düşüktür.
 - **K1.3 İstisna kayıtları:**
   - Türler: birleştirme yasağı, öznitelik kilidi veya rol engeli, kaynak kaydını yok sayma, kural muafiyeti.
   - Her istisna gerekçeli, süreli ve onaylıdır; denetim izine yazılır ve uzlaştırıcı tarafından uygulanır.
@@ -111,6 +152,7 @@ Bu işlemler gelişmiş değişiklik seti formunda yer almaz; yalnızca Kural me
   - Sayılar ve etki provası sentetik veriyle doğrulandı.
   - Prova, bugünkü kaynak kayıtlarını kullanır. Kaynakların yarın göndereceği veri farklıysa etki de farklı olur. Prova bir tahmindir, garanti değildir.
   - Yayınlanan kural dağıtıma kadar etkili değildir (ADR-0015). Dağıtımdan sonra etkilenen CI'lar uzlaştırıcıda yeniden uzlaştırılmalıdır; bunun panelden tetiklenmesi yoktur.
+  - Tanımlama provası yalnızca bağımsız kuralları ve kayıtların bugünkü hâlini kapsar. Bağımlı kural değişikliği, var olan bağları yeni kurala göre yeniden değerlendirme ve "bu iki CI aslında aynı" taraması yoktur (eşleştirme kuyruğu ve K1.3 birleştirme yasağı bu boşluğu kısmen kapatır).
   - Değişiklik seti uygulanırken değişiklik denetimi, sahiplik onayı, uyarı ve replika politikaları düşüyordu (önceki bir hata). Yalnızca doğrulamayı etkiliyordu, çalışan servisleri etkilemiyordu; K1.2a ile düzeltildi.
   - Tanımlama girdisi etiketi (`rule_ref`) geçmişte boş yazılmış bağlar "eşlenemeyen" sayılır.
   - Uzlaştırma ve tazeleme sayıları dönemlik değil, bugünkü kayıtlara göredir; ekranda böyle yazar.

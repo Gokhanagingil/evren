@@ -416,6 +416,13 @@ body.resizing #detail { transition: none; }
 .prio-item { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; font-weight: 600; min-width: 0; }
 .prio-item small { color: var(--muted); font-weight: 500; }
 .prio-item.locked > span { color: var(--muted); }
+.id-entries { display: grid; gap: 10px; margin: 6px 0 10px; }
+.id-entry { border: 1px solid var(--stroke); border-radius: 8px; padding: 8px 12px 10px; margin: 0; min-width: 0; }
+.id-entry legend { font-size: 12px; font-weight: 700; color: var(--text2); padding: 0 4px; }
+.id-entry-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.id-entry-head input[type=number] { width: 110px !important; margin-left: 6px; }
+.id-attrs { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 6px; }
+#rulePreviewRecords .pill { margin-left: 6px; }
 .phase { margin-bottom: 16px; }
 .phase-head { display: flex; gap: 14px; align-items: flex-start; }
 .phase-no { min-width: 44px; height: 34px; border-radius: 8px; background: var(--ink); color: #fff; font-weight: 700; display: grid; place-items: center; }

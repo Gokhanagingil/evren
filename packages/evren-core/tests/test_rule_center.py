@@ -121,6 +121,7 @@ from evren_core.rule_center import (  # noqa: E402
     HIGH_IMPACT_VALUES,
     affected_classes,
     dry_run_notes,
+    identification_dry_run,
     reconciliation_dry_run,
     staleness_dry_run,
 )
@@ -260,3 +261,86 @@ def test_staleness_dry_run_shows_state_moves(md):
         "staleness"] and "cmdb_ci_linux_server" in affected_classes(
         md, parse_changes([{"op": "set_staleness_rule", "table": "cmdb_ci_hardware",
                             "payload": {"stale_after_days": 7, "absent_candidate_after_days": 30}}]))["staleness"]
+
+
+# --------------------------------------------------------------------------------------------------------------- K1.2b
+def _id(md, *entries, table="cmdb_ci_hardware", **extra):
+    return _apply(md, {"op": "set_identification_rule", "table": table,
+                       "payload": {"entries": [{"priority": p, "attributes": a} for p, a in entries], **extra}})
+
+
+def test_identification_rule_entries_change_and_keep_their_origin(md):
+    new = _id(md, (100, ["serial_number", "serial_number_type"]), (300, ["name"]), (500, ["ip_address"]))
+    rule = next(r for r in new.identification if r["applies_to"] == "cmdb_ci_hardware")
+    assert [e["priority"] for e in rule["entries"]] == [100, 300, 500]
+    assert "evren_extension" not in rule["entries"][0]          # ServiceNow IRE girdisi kökenini korur
+    assert rule["entries"][2]["evren_extension"] is True        # panelden eklenen yeni girdi Evren uzantısı
+    old = next(r for r in md.identification if r["applies_to"] == "cmdb_ci_hardware")
+    assert len(old["entries"]) == 6  # girdi değişmez
+    assert "cmdb_ci_hardware tanımlama kuralı girdileri: 100: serial_number+serial_number_type" in describe(
+        parse_changes([{"op": "set_identification_rule", "table": "cmdb_ci_hardware",
+                        "payload": {"entries": [{"priority": 100, "attributes": ["serial_number", "serial_number_type"]}]}}])[0])
+
+
+@pytest.mark.parametrize(("table", "entries", "fragment"), [
+    ("cmdb_ci_appl", [(100, ["name"])], "bağımlı kural"),
+    ("cmdb_ci_hardware", [(100, ["hostname_x"])], "desteklenmeyen"),
+    ("cmdb_ci_hardware", [(100, ["serial_number_type"])], "kimlik anahtarı"),
+    ("cmdb_ci_hardware", [(100, ["name"]), (100, ["fqdn"])], "tekrarsız"),
+    ("cmdb_ci_hardware", [(100, ["name"]), (200, ["name"])], "aynı öznitelik kümesi"),
+    ("cmdb_ci_hardware", [], "girdi verilmeli"),
+    ("cmdb_ci_hardware", [(0, ["name"])], "1–9999"),
+    ("cmdb_ci_hardware", [(100, ["account_id"])], "sınıf anahtarı"),  # sınıfta tanımlı değil (doğrulayıcı)
+])
+def test_identification_rule_changes_that_break_the_invariants_are_rejected(md, table, entries, fragment):
+    with pytest.raises(ChangeError) as exc:
+        _id(md, *entries, table=table)
+    assert fragment in " ".join(exc.value.errors), exc.value.errors
+
+
+def test_new_identification_rule_needs_a_description_without_product_names(md):
+    with pytest.raises(ChangeError, match="açıklama zorunlu"):
+        _id(md, (100, ["correlation_id"]), table="cmdb_ci_storage_device") if "cmdb_ci_storage_device" in md.hierarchy \
+            else _id(md, (100, ["correlation_id"]), table="cmdb_ci_printer")
+    cls = "cmdb_ci_storage_device" if "cmdb_ci_storage_device" in md.hierarchy else "cmdb_ci_printer"
+    with pytest.raises(ChangeError, match="kural 8"):
+        _id(md, (100, ["correlation_id"]), table=cls, description="BMC kimliğiyle")
+    new = _id(md, (100, ["correlation_id"]), table=cls, description="Dış sistem kimliğiyle")
+    assert any(r["applies_to"] == cls and r["independent"] for r in new.identification)
+
+
+def _seeded_index(md):
+    """Eski kuralla iki CI kurulur: A (seri + ad + IP), B (yalnız ad, A ile aynı ad değil)."""
+    from evren_core.identity import IdentityEngine, IdentityResolver, InMemoryCandidateIndex, InMemoryLinkStore, RuleSet
+    from evren_core.identity.model import SourceRecord
+
+    index, links = InMemoryCandidateIndex(), InMemoryLinkStore()
+    engine = IdentityEngine(IdentityResolver(RuleSet.from_metadata(md.identification, md.hierarchy), index, links),
+                            id_factory=iter([f"{i:032x}" for i in range(1, 9)]).__next__)
+    a = SourceRecord("BMC", "a1", "cmdb_ci_linux_server",
+                     {"name": "web-01", "serial_number": "SN-1", "ip_address": "10.0.0.5"})
+    b = SourceRecord("Zabbix", "z1", "cmdb_ci_linux_server", {"name": "web-01"})
+    # Kaynak içi kimlik + IP: eski kuralda "kimlik yetersiz" (IP tek başına kimlik değildir)
+    ip_only = SourceRecord("Monitoring2", "m1", "cmdb_ci_linux_server", {"ip_address": "10.0.0.5"},
+                           external_ids={"monitoring_hostid": "77"})
+    ra, rb = engine.process(a), engine.process(b)
+    return index, [(a, ra.ci_sys_id), (b, rb.ci_sys_id), (ip_only, None)], ra, rb
+
+
+def test_identification_dry_run_resolves_as_if_fresh_and_flags_merge_risks(md):
+    index, records, ra, rb = _seeded_index(md)
+    assert rb.ci_sys_id == ra.ci_sys_id  # eski kural: ad eşleşmesiyle aynı CI
+    same = identification_dry_run(md, md, records, index)
+    assert same["records"] == 3 and same["changed"] == 0 and same["high"] is False
+    # Ad girdisi çıkarılırsa yalnız adla gelen kayıt artık kuralla eşleşmez
+    no_name = _id(md, (100, ["serial_number", "serial_number_type"]), (200, ["serial_number"]))
+    out = identification_dry_run(md, no_name, records, index)
+    assert out["changed"] >= 1 and any(s["source_key"] == "z1" for s in out["samples"])
+    # IP ile tanıma: bağı olmayan, yalnız IP'li kayıt otomatik bağlanırdı (yanlış birleşme riski)
+    by_ip = _id(md, (50, ["ip_address"]), (100, ["serial_number", "serial_number_type"]))
+    ip = identification_dry_run(md, by_ip, records, index)
+    assert ip["would_attach"] == 1 and next(s for s in ip["samples"] if s["source_key"] == "m1")["risk"] == "attach"
+    notes = dry_run_notes({"identify": ip}, {})
+    assert "otomatik bağlanırdı: 1" in notes[0] and "Var olan bağlar değişmez" in notes[1]
+    # Dizine yazılmaz: prova sonrası dizin aynı
+    assert len(index) == 1

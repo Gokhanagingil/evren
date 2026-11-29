@@ -4,7 +4,7 @@ import { h, append, clear, pill, tabs, formatNumber, formatDateTime } from '../l
 import { setHeader } from '../lib/shell.js';
 import { icon } from '../lib/icons.js';
 import { backend, rulesView, rulesImpact, sourcesView, srcChip } from '../lib/data.js';
-import { editReconciliation, editRefresh, editStaleness } from './rule-edit.js';
+import { editIdentification, editReconciliation, editRefresh, editStaleness } from './rule-edit.js';
 
 const DAYS = 7;
 const TABS = ['ozet', 'tanimlama', 'uzlastirma', 'tazeleme'];
@@ -105,12 +105,13 @@ export async function renderRules(view, param) {
   // ---------- Tanımlama ----------
   function identification() {
     const by = impact?.identification.by_rule || {};
-    return rules.identification.map((r) => {
+    return rules.identification.map((r, ri) => {
       const imp = by[r.applies_to];
       const summary = imp ? `Son ${DAYS} günde: ${n(imp.matched)} eşleşme · ${n(imp.new)} yeni CI · ${n(imp.queued)} kayıt kuyruğa` : null;
       return h('section', { class: 'panel' },
         h('div', { class: 'panel-title' }, h('h2', {}, `${r.class_label} · ${r.applies_to}`),
-          pill(r.independent ? 'Bağımsız' : 'Bağımlı (üst CI bağlamında)', r.independent ? 'neutral' : 'purple')),
+          h('div', { class: 'pills' }, pill(r.independent ? 'Bağımsız' : 'Bağımlı (üst CI bağlamında)', r.independent ? 'neutral' : 'purple'),
+            r.independent ? editBtn(`idEdit-${ri}`, 'Değiştir…', (opener) => editIdentification({ rule: r, roles: sv.roles, opener })) : null)),
         h('p', { class: 'intro' }, r.description),
         summary ? h('p', { class: 'family-impact' }, summary) : null,
         h('div', { class: 'tablewrap' }, h('table', { 'aria-label': `${r.class_label} tanımlama kuralı` },

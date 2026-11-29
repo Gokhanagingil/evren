@@ -128,3 +128,37 @@ def test_rule_change_set_carries_dry_run_and_high_impact_needs_a_reason(client):
         assert pub.status_code == 200, pub.text
         art = approver.get(f"/api/v1/schema/change-sets/{sid2}/artifact")
         assert "set_refresh_rule" in art.text and "verisi 7 günden eskiyse" in art.text
+
+
+# --------------------------------------------------------------------------------------------------------------- K1.2b
+NAME_FIRST = {"op": "set_identification_rule", "table": "cmdb_ci_hardware", "payload": {"entries": [
+    {"priority": 50, "attributes": ["name"]}, {"priority": 100, "attributes": ["serial_number", "serial_number_type"]},
+    {"priority": 150, "attributes": ["bios_uuid"]}]}}
+
+
+def test_identification_preview_resolves_recent_records_as_if_fresh_without_writing(client):
+    import psycopg
+
+    with psycopg.connect() as conn:
+        before = conn.execute("SELECT (SELECT count(*) FROM ingest.identity_link), (SELECT count(*) FROM ingest.identity_key), "
+                              "(SELECT count(*) FROM ingest.match_candidate)").fetchone()
+    with _client(("evren_schema_designer",), "kimlik-tasarimci") as designer:
+        body = designer.post("/api/v1/schema/rule-preview", json={"changes": [NAME_FIRST]}, headers=CSRF).json()
+        assert body["ok"], body
+        ide = body["dry_run"]["identify"]
+        assert ide["records"] > 0 and ide["changed"] >= 1 and ide["to_review"] >= 1  # aynı adlı CI'lar kuyruğa
+        assert any("Var olan bağlar değişmez" in n for n in body["dry_run"]["notes"])
+        smp = ide["samples"][0]
+        assert {"data_source", "source_key", "from", "to", "risk"} <= set(smp) and "attributes" not in smp
+        dep = designer.post("/api/v1/schema/rule-preview", headers=CSRF, json={"changes": [
+            {"op": "set_identification_rule", "table": "cmdb_ci_appl",
+             "payload": {"entries": [{"priority": 100, "attributes": ["name"]}]}}]}).json()
+        assert dep["ok"] is False and any("bağımlı kural" in e for e in dep["errors"])
+    with psycopg.connect() as conn:  # prova hiçbir şey yazmaz
+        after = conn.execute("SELECT (SELECT count(*) FROM ingest.identity_link), (SELECT count(*) FROM ingest.identity_key), "
+                             "(SELECT count(*) FROM ingest.match_candidate)").fetchone()
+    assert before == after
+    rules = client.get("/api/v1/rules").json()["identification"]
+    hw = next(r for r in rules if r["applies_to"] == "cmdb_ci_hardware")
+    assert {"serial_number", "name", "ip_address"} <= {a["name"] for a in hw["attribute_options"]}
+    assert next(r for r in rules if r["applies_to"] == "cmdb_ci_appl")["attribute_options"] == []

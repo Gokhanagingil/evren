@@ -226,6 +226,7 @@ Yeni iç arayüz, dış değil: `GET /api/v1/rules/impact` (yalnızca sayı) ve 
 | E | Tek kişinin kural değiştirmesi | Değişiklik seti: hazırlayan onaylayamaz (API, veritabanı kısıtı, tetikleyici; ADR-0015); yayın Git'te PR ile | `routers/schema.py`, göç 0011 |
 | T/D | Toplu etkili hatalı kural (yüzlerce değeri değiştiren öncelik) | Yayın öncesi etki provası onaylayana gösterilir; ≥50 değer veya ≥20 CI'ın eskime durumu değişirse gerekçesiz onay reddedilir (testli) | `rule_preview.py`, `_transition` |
 | I | Prova veya etki yanıtıyla okuma yetkisi olmayan alan değerinin sızması | Yanıtlarda değer yok: yalnızca alan adı, kaynak, rol, sayı ve CI bağlantısı (testli); prova Şema tasarımcısı yetkisi ister | `rule_center`, test_api_rule_center |
+| T | Tanımlama kuralı değişikliğiyle sessiz yanlış birleşme (ör. yalnız IP ile eşleştirme) | Yeniden çözme provası başka CI'a gitme, bağı yokken otomatik bağlanma ve mükerrer CI risklerini ayrı sayar; toplam ≥5 ise gerekçesiz onay yok; var olan bağlar değişmez (kural 3); prova dizine ve bağlara yazamaz (salt okunur sarmalayıcı, API rolünde yazma yetkisi yok; testli) | `rule_center.identification_dry_run`, `rule_preview.py` |
 | D | Büyük CMDB'de prova veya etki sorgusunun API'yi tıkaması | En çok 5000 CI (örneklem işaretli); bağlantı başına 5 saniyelik deyim zaman aşımı; milyonlarca CI'da sayım görev çalışanına taşınır (ADR-0047 sınırı) | `rule_preview.py`, `db.py` |
 
 ## Uygulanan denetimler (bu depoda, testli)

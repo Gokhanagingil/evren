@@ -21,6 +21,8 @@ Kural işlemleri (K1.2, ADR-0047; ``metadata/reconciliation_rules.yaml``):
   kural eklenir; kural 5 (yönetişim alanları) ve kural 8 (ürün adı yok) doğrulanır
 * ``set_refresh_rule``        veri tazeleme süresi (sınıf × rol); ``remove: true`` kaldırır
 * ``set_staleness_rule``      eskime eşikleri (sınıf); ``remove: true`` kaldırır
+* ``set_identification_rule`` tanımlama (IRE) kuralının girdileri (``metadata/identification_rules.yaml``); yalnızca
+  bağımsız kurallar (bağımlı kural üst CI bağlamıyla çözülür, ADR-0029); yeni sınıf için açıklama zorunlu
 
 Saf modüldür: dosya veya veritabanı erişimi yalnızca ``load_change_files``'tadır.
 """
@@ -39,9 +41,10 @@ __all__ = ["OPERATIONS", "PRIORITY_RANGE", "RULE_OPERATIONS", "TRANSITIONS", "Ch
            "describe", "load_change_files", "parse_changes", "render_change_file"]
 
 OPERATIONS = ("add_class", "add_field", "modify_field", "deprecate_field", "add_choice", "add_data_source",
-              "set_source_lifecycle", "set_reconciliation_rule", "set_refresh_rule", "set_staleness_rule")
+              "set_source_lifecycle", "set_reconciliation_rule", "set_refresh_rule", "set_staleness_rule",
+              "set_identification_rule")
 #: Kural işlemleri: değişiklik seti ekranında ve Kural merkezi'nde etki provası bunlar için yapılır.
-RULE_OPERATIONS = ("set_reconciliation_rule", "set_refresh_rule", "set_staleness_rule")
+RULE_OPERATIONS = ("set_reconciliation_rule", "set_refresh_rule", "set_staleness_rule", "set_identification_rule")
 #: Uzlaştırma önceliği aralığı (küçük kazanır) ve kural açıklaması üst sınırı.
 PRIORITY_RANGE = (1, 999)
 FIELD_TYPES = ("string", "integer", "decimal", "boolean", "reference", "glide_date", "glide_date_time")
@@ -54,7 +57,7 @@ OP_TR = {"add_class": "Sınıf ekle", "add_field": "Alan ekle", "modify_field": 
          "deprecate_field": "Alanı kullanımdan kaldır", "add_choice": "Seçim değeri ekle",
          "add_data_source": "Veri kaynağı ekle (gölge)", "set_source_lifecycle": "Yaşam döngüsünü değiştir",
          "set_reconciliation_rule": "Uzlaştırma kuralı", "set_refresh_rule": "Veri tazeleme kuralı",
-         "set_staleness_rule": "Eskime kuralı"}
+         "set_staleness_rule": "Eskime kuralı", "set_identification_rule": "Tanımlama kuralı"}
 _CUSTOM = re.compile(r"^u_[a-z][a-z0-9_]{0,60}$")
 _SOURCE = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{1,63}$")
 
@@ -131,6 +134,11 @@ def describe(c: Change) -> str:
         if p.get("remove"):
             return f"{c.table} için {c.element} veri tazeleme kuralı kaldırılır"
         return f"{c.table} için {c.element} verisi {p.get('effective_days')} günden eskiyse sıradaki kaynak kabul edilir"
+    if c.op == "set_identification_rule":
+        entries = sorted(p.get("entries") or [], key=lambda e: e.get("priority", 0) if isinstance(e, Mapping) else 0)
+        text = "; ".join(f"{e.get('priority')}: {'+'.join(e.get('attributes') or [])}" for e in entries
+                         if isinstance(e, Mapping))
+        return f"{c.table} tanımlama kuralı girdileri: {text or '—'}"
     if c.op == "set_staleness_rule":
         if p.get("remove"):
             return f"{c.table} eskime kuralı kaldırılır"
@@ -157,14 +165,16 @@ def apply_changes(md: Any, changes: Iterable[Change]) -> Any:
     def rebuild(base: Any, **kw: Any) -> Any:
         return Metadata(classes=kw.get("classes", base.classes), reference_tables=base.reference_tables,
                         relationship_types=base.relationship_types, choices=kw.get("choices", base.choices),
-                        data_sources=kw.get("data_sources", base.data_sources), identification=base.identification,
+                        data_sources=kw.get("data_sources", base.data_sources),
+                        identification=kw.get("identification", base.identification),
                         reconciliation=kw.get("reconciliation", base.reconciliation), source_roles=base.source_roles,
                         health=base.health, relationship_rules=base.relationship_rules, verification=base.verification,
                         change_control=base.change_control, attestation=base.attestation, alerts=base.alerts,
                         sn_sync=base.sn_sync)
 
     cur = rebuild(md, classes=copy.deepcopy(md.classes), choices=copy.deepcopy(md.choices),
-                  data_sources=copy.deepcopy(md.data_sources), reconciliation=copy.deepcopy(md.reconciliation))
+                  data_sources=copy.deepcopy(md.data_sources), reconciliation=copy.deepcopy(md.reconciliation),
+                  identification=copy.deepcopy(md.identification))
     errors: list[str] = []
     for i, c in enumerate(changes, 1):
         where = f"{i}. işlem ({OP_TR.get(c.op, c.op)})"
@@ -315,6 +325,9 @@ def _apply_rule(cur: Any, c: Change, p: Mapping[str, Any], where: str) -> None:
     rec = cur.reconciliation
     if c.table not in cur.hierarchy:
         raise ChangeError([f"{where}: sınıf tanımsız"])
+    if c.op == "set_identification_rule":
+        _apply_identification(cur, c, p, where, _product_words(cur))
+        return
     roles = {r["name"] for r in cur.source_roles}
     if c.op == "set_reconciliation_rule":
         unknown = set(p) - {"attributes", "priorities", "description"}
@@ -392,6 +405,67 @@ def _apply_rule(cur: Any, c: Change, p: Mapping[str, Any], where: str) -> None:
                           "require_all_sources_absent": True})
         else:
             existing.update({"stale_after_days": stale, "absent_candidate_after_days": cand})
+
+
+#: Bir tanımlama kuralında en çok girdi ve girdide en çok öznitelik
+MAX_ID_ENTRIES, MAX_ID_ATTRIBUTES = 10, 6
+
+
+def _apply_identification(cur: Any, c: Change, p: Mapping[str, Any], where: str, products: Iterable[str]) -> None:
+    """Tanımlama kuralının girdileri (K1.2b). Var olan girdi aynı alanlarla kalırsa kökeni (ServiceNow IRE / Evren
+    uzantısı) korunur; panelden eklenen yeni girdi Evren uzantısıdır. Bağımlı kurala dokunulmaz (ADR-0029)."""
+    from .identity.rules import ATTRIBUTE_KEY_TYPES  # döngüsel içe aktarmayı önler
+
+    if set(p) - {"entries", "description"}:
+        raise ChangeError([f"{where}: yalnızca girdiler ve açıklama verilir"])
+    entries = p.get("entries")
+    if not (isinstance(entries, list) and 1 <= len(entries) <= MAX_ID_ENTRIES):
+        raise ChangeError([f"{where}: 1–{MAX_ID_ENTRIES} girdi verilmeli"])
+    rule = next((r for r in cur.identification if r["applies_to"] == c.table), None)
+    if rule is not None and not rule.get("independent", True):
+        raise ChangeError([f"{where}: bağımlı kural (üst CI bağlamında tanımlanan sınıf) bu sürümde panelden değişmez"])
+    old = {tuple(e["attributes"]): e for e in (rule or {}).get("entries", [])}
+    seen: set[int] = set()
+    out = []
+    for i, e in enumerate(entries, 1):
+        if not isinstance(e, Mapping) or set(e) - {"priority", "attributes"}:
+            raise ChangeError([f"{where}: {i}. girdi yalnızca öncelik ve öznitelik içerir"])
+        prio, attrs = e.get("priority"), e.get("attributes")
+        if not _int_in(prio, 1, 9999) or prio in seen:
+            raise ChangeError([f"{where}: {i}. girdi önceliği 1–9999 arası ve tekrarsız olmalı"])
+        seen.add(prio)
+        if not (isinstance(attrs, list) and 1 <= len(attrs) <= MAX_ID_ATTRIBUTES and len(set(attrs)) == len(attrs)
+                and all(isinstance(a, str) for a in attrs)):
+            raise ChangeError([f"{where}: {i}. girdi 1–{MAX_ID_ATTRIBUTES} tekrarsız öznitelik içermeli"])
+        unknown = [a for a in attrs if a not in ATTRIBUTE_KEY_TYPES]
+        if unknown:
+            raise ChangeError([f"{where}: {i}. girdide desteklenmeyen öznitelik: {', '.join(unknown)}"])
+        if not any(ATTRIBUTE_KEY_TYPES[a] for a in attrs):
+            raise ChangeError([f"{where}: {i}. girdi en az bir kimlik anahtarı içermeli (seri tipi tek başına anahtar değil)"])
+        prior = old.get(tuple(attrs))
+        item: dict[str, Any] = {"priority": prio, "attributes": list(attrs)}
+        if prior is None or prior.get("evren_extension"):
+            item["evren_extension"] = True
+        if prior is not None and prior.get("search_table"):
+            item["search_table"] = prior["search_table"]
+        out.append(item)
+    if len({tuple(x["attributes"]) for x in out}) != len(out):
+        raise ChangeError([f"{where}: aynı öznitelik kümesi iki girdide olamaz"])
+    desc = p.get("description")
+    if desc is not None:
+        if not (isinstance(desc, str) and 3 <= len(desc.strip()) <= 160):
+            raise ChangeError([f"{where}: açıklama 3–160 karakter olmalı"])
+        if any(w.casefold() in desc.casefold() for w in products):
+            raise ChangeError([f"{where}: açıklama ürün veya veri kaynağı adı içermemeli; kural role yazılır (kural 8)"])
+    if rule is None:
+        if not isinstance(desc, str):
+            raise ChangeError([f"{where}: yeni tanımlama kuralı için açıklama zorunlu"])
+        cur.identification.append({"applies_to": c.table, "description": desc.strip(), "independent": True,
+                                   "entries": out})
+    else:
+        rule["entries"] = out
+        if isinstance(desc, str):
+            rule["description"] = desc.strip()
 
 
 def render_change_file(meta: Mapping[str, Any], changes: Iterable[Change]) -> str:

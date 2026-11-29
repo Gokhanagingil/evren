@@ -34,6 +34,21 @@ function previewBox(res, roleLabel) {
     parts.push(h('p', { class: 'small muted' }, 'Örnek CI\'lar: ',
       rec.samples.slice(0, 5).map((x, i) => [i ? ', ' : '', h('a', { href: `#/ci/${x.sys_id}` }, x.name || x.sys_id), ` (${x.attribute})`])));
   }
+  const ide = d.identify;
+  const RISK = { merge: 'başka CI\'a giderdi', attach: 'otomatik bağlanırdı', duplicate: 'mükerrer CI açardı', review: 'kuyruğa düşerdi' };
+  if (ide?.moves?.length) {
+    parts.push(h('div', { class: 'tablewrap' }, h('table', { 'aria-label': 'Sonucu değişecek kayıtlar', id: 'rulePreviewMoves' },
+      h('thead', {}, h('tr', {}, h('th', {}, 'Bugünkü kuralla'), h('th', {}, 'Yeni kuralla'), h('th', { class: 'num' }, 'Kayıt'))),
+      h('tbody', {}, ide.moves.map((m) => h('tr', {}, h('td', {}, m.from), h('td', {}, m.to), h('td', { class: 'num' }, formatNumber(m.count))))))));
+  }
+  if (ide?.samples?.length) {
+    parts.push(h('ul', { class: 'mini', id: 'rulePreviewRecords' }, ide.samples.slice(0, 6).map((x) => h('li', {},
+      h('strong', {}, `${x.data_source} · ${x.source_key}`),
+      x.current_ci ? [' — bugün ', h('a', { href: `#/ci/${x.current_ci}` }, x.current_name || x.current_ci)] : ' — bugün bağı yok',
+      `: ${x.from} → ${x.to}`,
+      x.to_ci && x.to_ci !== x.current_ci ? [' (', h('a', { href: `#/ci/${x.to_ci}` }, x.to_name || x.to_ci), ')'] : null,
+      x.risk ? h('span', { class: 'pill warn' }, RISK[x.risk]) : null))));
+  }
   if (st?.samples?.length) {
     parts.push(h('p', { class: 'small muted' }, 'Örnek CI\'lar: ',
       st.samples.slice(0, 5).map((x, i) => [i ? ', ' : '', h('a', { href: `#/ci/${x.sys_id}` }, x.name || x.sys_id), ` (${x.from} → ${x.to})`])));
@@ -55,7 +70,9 @@ function openFlow(spec, roleLabel, opener) {
     const r = spec.read();
     if (!r.change || keyOf(r) !== previewedKey) { createBtn.disabled = true; }
   };
-  spec.fields.forEach((el) => el.querySelectorAll?.('input, select').forEach((i) => i.addEventListener('input', invalidate)));
+  const form = h('div', { class: 'rule-form' }, spec.fields);
+  form.addEventListener('input', invalidate);
+  form.addEventListener('change', invalidate);
 
   previewBtn.addEventListener('click', async () => {
     const r = spec.read();
@@ -96,7 +113,7 @@ function openFlow(spec, roleLabel, opener) {
 
   dialog({
     title: spec.title, wide: true,
-    body: [h('p', { class: 'intro' }, spec.intro), ...spec.fields, result],
+    body: [h('p', { class: 'intro' }, spec.intro), form, result],
     footer: [h('button', { class: 'btn ghost', type: 'button', onclick: closeOverlay }, 'Vazgeç'), previewBtn, createBtn],
     focus: spec.focus, onClose: () => opener?.focus?.(),
   });
@@ -202,5 +219,51 @@ export function editStaleness({ rule, roles, opener }) {
     fields: [h('div', { class: 'edit-grid' }, h('label', { class: 'field' }, h('span', {}, 'Eskimiş sayılma (gün)'), stale),
       h('label', { class: 'field' }, h('span', {}, 'Emekliye ayırma adayı (gün)'), cand))],
     read, focus: stale,
+  }, roleLabel, opener);
+}
+
+/** Tanımlama (IRE) kuralı: girdiler (öncelik + öznitelikler). Yalnızca bağımsız kurallar (bağımlı kural üst CI bağlamıyla). */
+export function editIdentification({ rule, roles, opener }) {
+  const roleLabel = Object.fromEntries(roles.map((r) => [r.name, r.label_tr]));
+  const options = rule.attribute_options || [];
+  const list = h('div', { class: 'id-entries', id: 'idEntries' });
+  let seq = 0;
+  const fire = () => list.dispatchEvent(new Event('input', { bubbles: true }));
+
+  function entryRow(entry) {
+    seq += 1;
+    const n = seq;
+    const prio = numberInput(`idPrio-${n}`, entry?.priority ?? (100 * (list.children.length + 1)), 1, 9999, `${n}. girdi önceliği`);
+    const boxes = options.map((o) => h('label', { class: 'check' }, h('input', {
+      type: 'checkbox', value: o.name, checked: !!entry?.attributes?.includes(o.name), 'data-entry': String(n),
+    }), ` ${o.label}${o.key ? '' : ' (değiştirici)'}`));
+    const remove = h('button', { class: 'btn ghost small', type: 'button', 'aria-label': `${n}. girdiyi kaldır`,
+      onclick: () => { row.remove(); fire(); } }, 'Kaldır');
+    const row = h('fieldset', { class: 'id-entry', 'data-entry': String(n) },
+      h('legend', {}, 'Girdi'), h('div', { class: 'id-entry-head' },
+        h('label', { class: 'field-inline' }, 'Öncelik ', prio), remove),
+      h('div', { class: 'id-attrs' }, boxes));
+    return row;
+  }
+  rule.entries.forEach((e) => list.append(entryRow(e)));
+  const add = h('button', { class: 'btn secondary small', type: 'button', id: 'idAddEntry',
+    onclick: () => { const r = entryRow(null); list.append(r); r.querySelector('input')?.focus(); fire(); } }, 'Girdi ekle');
+
+  const read = () => {
+    const entries = [...list.querySelectorAll('fieldset.id-entry')].map((fs) => ({
+      priority: Number(fs.querySelector('input[type=number]').value),
+      attributes: [...fs.querySelectorAll('input[type=checkbox]:checked')].map((c) => c.value),
+    }));
+    if (!entries.length) return { error: 'En az bir girdi olmalı.' };
+    if (entries.some((e) => !Number.isInteger(e.priority) || e.priority < 1 || e.priority > 9999)) return { error: 'Öncelikler 1–9999 arası tam sayı olmalı.' };
+    if (new Set(entries.map((e) => e.priority)).size !== entries.length) return { error: 'İki girdi aynı önceliği alamaz.' };
+    if (entries.some((e) => !e.attributes.length)) return { error: 'Her girdide en az bir öznitelik seçin.' };
+    return { change: { op: 'set_identification_rule', table: rule.applies_to, payload: { entries: entries.sort((a, b) => a.priority - b.priority) } },
+      name: `Tanımlama kuralı: ${rule.class_label}`.slice(0, 120), description: 'Kural merkezi\'nden hazırlandı (tanımlama).' };
+  };
+  openFlow({
+    title: `Tanımlama kuralını değiştir: ${rule.class_label}`,
+    intro: 'Girdiler küçük öncelikten büyüğe denenir; seçilen özniteliklerin hepsi aynıysa kayıt o CI sayılır. Var olan bağlar değişmez; kural yalnızca yeni gelen kayıtlara uygulanır.',
+    fields: [list, add], read, focus: list.querySelector('input'),
   }, roleLabel, opener);
 }

@@ -2007,6 +2007,63 @@
       "evren_extension": false,
       "sentence": "MAC adresi ve Ad aynıysa aynı CI sayılır."
      }
+    ],
+    "attribute_options": [
+     {
+      "name": "serial_number",
+      "label": "Seri numarası",
+      "key": true
+     },
+     {
+      "name": "serial_number_type",
+      "label": "seri tipi",
+      "key": false
+     },
+     {
+      "name": "name",
+      "label": "Ad",
+      "key": true
+     },
+     {
+      "name": "fqdn",
+      "label": "FQDN",
+      "key": true
+     },
+     {
+      "name": "mac_address",
+      "label": "MAC adresi",
+      "key": true
+     },
+     {
+      "name": "ip_address",
+      "label": "IP adresi",
+      "key": true
+     },
+     {
+      "name": "bios_uuid",
+      "label": "BIOS UUID",
+      "key": true
+     },
+     {
+      "name": "correlation_id",
+      "label": "Korelasyon kimliği",
+      "key": true
+     },
+     {
+      "name": "vcenter_uuid",
+      "label": "vCenter UUID",
+      "key": true
+     },
+     {
+      "name": "object_id",
+      "label": "Nesne kimliği",
+      "key": true
+     },
+     {
+      "name": "external_id",
+      "label": "dış kimlik",
+      "key": true
+     }
     ]
    },
    {
@@ -2034,6 +2091,63 @@
       "evren_extension": true,
       "sentence": "Korelasyon kimliği aynıysa aynı CI sayılır."
      }
+    ],
+    "attribute_options": [
+     {
+      "name": "serial_number",
+      "label": "Seri numarası",
+      "key": true
+     },
+     {
+      "name": "serial_number_type",
+      "label": "seri tipi",
+      "key": false
+     },
+     {
+      "name": "name",
+      "label": "Ad",
+      "key": true
+     },
+     {
+      "name": "fqdn",
+      "label": "FQDN",
+      "key": true
+     },
+     {
+      "name": "mac_address",
+      "label": "MAC adresi",
+      "key": true
+     },
+     {
+      "name": "ip_address",
+      "label": "IP adresi",
+      "key": true
+     },
+     {
+      "name": "bios_uuid",
+      "label": "BIOS UUID",
+      "key": true
+     },
+     {
+      "name": "correlation_id",
+      "label": "Korelasyon kimliği",
+      "key": true
+     },
+     {
+      "name": "vcenter_uuid",
+      "label": "vCenter UUID",
+      "key": true
+     },
+     {
+      "name": "object_id",
+      "label": "Nesne kimliği",
+      "key": true
+     },
+     {
+      "name": "external_id",
+      "label": "dış kimlik",
+      "key": true
+     }
     ]
    },
    {
@@ -2050,6 +2164,68 @@
       "label": "öncelik 100: instance_uuid",
       "evren_extension": true,
       "sentence": "Örnek UUID aynıysa aynı CI sayılır."
+     }
+    ],
+    "attribute_options": [
+     {
+      "name": "serial_number",
+      "label": "Seri numarası",
+      "key": true
+     },
+     {
+      "name": "serial_number_type",
+      "label": "seri tipi",
+      "key": false
+     },
+     {
+      "name": "name",
+      "label": "Ad",
+      "key": true
+     },
+     {
+      "name": "fqdn",
+      "label": "FQDN",
+      "key": true
+     },
+     {
+      "name": "mac_address",
+      "label": "MAC adresi",
+      "key": true
+     },
+     {
+      "name": "ip_address",
+      "label": "IP adresi",
+      "key": true
+     },
+     {
+      "name": "bios_uuid",
+      "label": "BIOS UUID",
+      "key": true
+     },
+     {
+      "name": "correlation_id",
+      "label": "Korelasyon kimliği",
+      "key": true
+     },
+     {
+      "name": "vcenter_uuid",
+      "label": "vCenter UUID",
+      "key": true
+     },
+     {
+      "name": "object_id",
+      "label": "Nesne kimliği",
+      "key": true
+     },
+     {
+      "name": "external_id",
+      "label": "dış kimlik",
+      "key": true
+     },
+     {
+      "name": "instance_uuid",
+      "label": "Örnek UUID",
+      "key": true
      }
     ]
    },
@@ -2068,7 +2244,8 @@
       "evren_extension": true,
       "sentence": "Nesne kimliği aynıysa aynı CI sayılır."
      }
-    ]
+    ],
+    "attribute_options": []
    },
    {
     "applies_to": "cmdb_ci_appl",
@@ -2085,7 +2262,8 @@
       "evren_extension": false,
       "sentence": "Ad aynıysa aynı CI sayılır."
      }
-    ]
+    ],
+    "attribute_options": []
    },
    {
     "applies_to": "cmdb_ci_network_adapter",
@@ -2102,7 +2280,8 @@
       "evren_extension": false,
       "sentence": "MAC adresi aynıysa aynı CI sayılır."
      }
-    ]
+    ],
+    "attribute_options": []
    },
    {
     "applies_to": "cmdb_ci_cloud_service_account",
@@ -2127,6 +2306,68 @@
       "label": "öncelik 200: correlation_id",
       "evren_extension": true,
       "sentence": "Korelasyon kimliği aynıysa aynı CI sayılır."
+     }
+    ],
+    "attribute_options": [
+     {
+      "name": "serial_number",
+      "label": "Seri numarası",
+      "key": true
+     },
+     {
+      "name": "serial_number_type",
+      "label": "seri tipi",
+      "key": false
+     },
+     {
+      "name": "name",
+      "label": "Ad",
+      "key": true
+     },
+     {
+      "name": "fqdn",
+      "label": "FQDN",
+      "key": true
+     },
+     {
+      "name": "mac_address",
+      "label": "MAC adresi",
+      "key": true
+     },
+     {
+      "name": "ip_address",
+      "label": "IP adresi",
+      "key": true
+     },
+     {
+      "name": "bios_uuid",
+      "label": "BIOS UUID",
+      "key": true
+     },
+     {
+      "name": "correlation_id",
+      "label": "Korelasyon kimliği",
+      "key": true
+     },
+     {
+      "name": "vcenter_uuid",
+      "label": "vCenter UUID",
+      "key": true
+     },
+     {
+      "name": "object_id",
+      "label": "Nesne kimliği",
+      "key": true
+     },
+     {
+      "name": "external_id",
+      "label": "dış kimlik",
+      "key": true
+     },
+     {
+      "name": "account_id",
+      "label": "Hesap/abonelik kimliği",
+      "key": true
      }
     ]
    },
@@ -2154,6 +2395,68 @@
       "evren_extension": true,
       "sentence": "Korelasyon kimliği aynıysa aynı CI sayılır."
      }
+    ],
+    "attribute_options": [
+     {
+      "name": "serial_number",
+      "label": "Seri numarası",
+      "key": true
+     },
+     {
+      "name": "serial_number_type",
+      "label": "seri tipi",
+      "key": false
+     },
+     {
+      "name": "name",
+      "label": "Ad",
+      "key": true
+     },
+     {
+      "name": "fqdn",
+      "label": "FQDN",
+      "key": true
+     },
+     {
+      "name": "mac_address",
+      "label": "MAC adresi",
+      "key": true
+     },
+     {
+      "name": "ip_address",
+      "label": "IP adresi",
+      "key": true
+     },
+     {
+      "name": "bios_uuid",
+      "label": "BIOS UUID",
+      "key": true
+     },
+     {
+      "name": "correlation_id",
+      "label": "Korelasyon kimliği",
+      "key": true
+     },
+     {
+      "name": "vcenter_uuid",
+      "label": "vCenter UUID",
+      "key": true
+     },
+     {
+      "name": "object_id",
+      "label": "Nesne kimliği",
+      "key": true
+     },
+     {
+      "name": "external_id",
+      "label": "dış kimlik",
+      "key": true
+     },
+     {
+      "name": "cluster_id",
+      "label": "Küme kimliği",
+      "key": true
+     }
     ]
    },
    {
@@ -2180,6 +2483,68 @@
       "evren_extension": false,
       "sentence": "Ad aynıysa aynı CI sayılır."
      }
+    ],
+    "attribute_options": [
+     {
+      "name": "serial_number",
+      "label": "Seri numarası",
+      "key": true
+     },
+     {
+      "name": "serial_number_type",
+      "label": "seri tipi",
+      "key": false
+     },
+     {
+      "name": "name",
+      "label": "Ad",
+      "key": true
+     },
+     {
+      "name": "fqdn",
+      "label": "FQDN",
+      "key": true
+     },
+     {
+      "name": "mac_address",
+      "label": "MAC adresi",
+      "key": true
+     },
+     {
+      "name": "ip_address",
+      "label": "IP adresi",
+      "key": true
+     },
+     {
+      "name": "bios_uuid",
+      "label": "BIOS UUID",
+      "key": true
+     },
+     {
+      "name": "correlation_id",
+      "label": "Korelasyon kimliği",
+      "key": true
+     },
+     {
+      "name": "vcenter_uuid",
+      "label": "vCenter UUID",
+      "key": true
+     },
+     {
+      "name": "object_id",
+      "label": "Nesne kimliği",
+      "key": true
+     },
+     {
+      "name": "external_id",
+      "label": "dış kimlik",
+      "key": true
+     },
+     {
+      "name": "cluster_id",
+      "label": "Küme kimliği",
+      "key": true
+     }
     ]
    },
    {
@@ -2197,6 +2562,68 @@
       "evren_extension": true,
       "sentence": "Alt ağ (CIDR) aynıysa aynı CI sayılır."
      }
+    ],
+    "attribute_options": [
+     {
+      "name": "serial_number",
+      "label": "Seri numarası",
+      "key": true
+     },
+     {
+      "name": "serial_number_type",
+      "label": "seri tipi",
+      "key": false
+     },
+     {
+      "name": "name",
+      "label": "Ad",
+      "key": true
+     },
+     {
+      "name": "fqdn",
+      "label": "FQDN",
+      "key": true
+     },
+     {
+      "name": "mac_address",
+      "label": "MAC adresi",
+      "key": true
+     },
+     {
+      "name": "ip_address",
+      "label": "IP adresi",
+      "key": true
+     },
+     {
+      "name": "bios_uuid",
+      "label": "BIOS UUID",
+      "key": true
+     },
+     {
+      "name": "correlation_id",
+      "label": "Korelasyon kimliği",
+      "key": true
+     },
+     {
+      "name": "vcenter_uuid",
+      "label": "vCenter UUID",
+      "key": true
+     },
+     {
+      "name": "object_id",
+      "label": "Nesne kimliği",
+      "key": true
+     },
+     {
+      "name": "external_id",
+      "label": "dış kimlik",
+      "key": true
+     },
+     {
+      "name": "subnet",
+      "label": "Alt ağ (CIDR)",
+      "key": true
+     }
     ]
    },
    {
@@ -2213,6 +2640,63 @@
       "label": "öncelik 100: correlation_id",
       "evren_extension": false,
       "sentence": "Korelasyon kimliği aynıysa aynı CI sayılır."
+     }
+    ],
+    "attribute_options": [
+     {
+      "name": "serial_number",
+      "label": "Seri numarası",
+      "key": true
+     },
+     {
+      "name": "serial_number_type",
+      "label": "seri tipi",
+      "key": false
+     },
+     {
+      "name": "name",
+      "label": "Ad",
+      "key": true
+     },
+     {
+      "name": "fqdn",
+      "label": "FQDN",
+      "key": true
+     },
+     {
+      "name": "mac_address",
+      "label": "MAC adresi",
+      "key": true
+     },
+     {
+      "name": "ip_address",
+      "label": "IP adresi",
+      "key": true
+     },
+     {
+      "name": "bios_uuid",
+      "label": "BIOS UUID",
+      "key": true
+     },
+     {
+      "name": "correlation_id",
+      "label": "Korelasyon kimliği",
+      "key": true
+     },
+     {
+      "name": "vcenter_uuid",
+      "label": "vCenter UUID",
+      "key": true
+     },
+     {
+      "name": "object_id",
+      "label": "Nesne kimliği",
+      "key": true
+     },
+     {
+      "name": "external_id",
+      "label": "dış kimlik",
+      "key": true
      }
     ]
    },
@@ -2240,6 +2724,63 @@
       "evren_extension": true,
       "sentence": "Ad aynıysa aynı CI sayılır."
      }
+    ],
+    "attribute_options": [
+     {
+      "name": "serial_number",
+      "label": "Seri numarası",
+      "key": true
+     },
+     {
+      "name": "serial_number_type",
+      "label": "seri tipi",
+      "key": false
+     },
+     {
+      "name": "name",
+      "label": "Ad",
+      "key": true
+     },
+     {
+      "name": "fqdn",
+      "label": "FQDN",
+      "key": true
+     },
+     {
+      "name": "mac_address",
+      "label": "MAC adresi",
+      "key": true
+     },
+     {
+      "name": "ip_address",
+      "label": "IP adresi",
+      "key": true
+     },
+     {
+      "name": "bios_uuid",
+      "label": "BIOS UUID",
+      "key": true
+     },
+     {
+      "name": "correlation_id",
+      "label": "Korelasyon kimliği",
+      "key": true
+     },
+     {
+      "name": "vcenter_uuid",
+      "label": "vCenter UUID",
+      "key": true
+     },
+     {
+      "name": "object_id",
+      "label": "Nesne kimliği",
+      "key": true
+     },
+     {
+      "name": "external_id",
+      "label": "dış kimlik",
+      "key": true
+     }
     ]
    },
    {
@@ -2266,6 +2807,63 @@
       "evren_extension": true,
       "sentence": "Ad aynıysa aynı CI sayılır."
      }
+    ],
+    "attribute_options": [
+     {
+      "name": "serial_number",
+      "label": "Seri numarası",
+      "key": true
+     },
+     {
+      "name": "serial_number_type",
+      "label": "seri tipi",
+      "key": false
+     },
+     {
+      "name": "name",
+      "label": "Ad",
+      "key": true
+     },
+     {
+      "name": "fqdn",
+      "label": "FQDN",
+      "key": true
+     },
+     {
+      "name": "mac_address",
+      "label": "MAC adresi",
+      "key": true
+     },
+     {
+      "name": "ip_address",
+      "label": "IP adresi",
+      "key": true
+     },
+     {
+      "name": "bios_uuid",
+      "label": "BIOS UUID",
+      "key": true
+     },
+     {
+      "name": "correlation_id",
+      "label": "Korelasyon kimliği",
+      "key": true
+     },
+     {
+      "name": "vcenter_uuid",
+      "label": "vCenter UUID",
+      "key": true
+     },
+     {
+      "name": "object_id",
+      "label": "Nesne kimliği",
+      "key": true
+     },
+     {
+      "name": "external_id",
+      "label": "dış kimlik",
+      "key": true
+     }
     ]
    },
    {
@@ -2282,6 +2880,63 @@
       "label": "öncelik 100: name",
       "evren_extension": true,
       "sentence": "Ad aynıysa aynı CI sayılır."
+     }
+    ],
+    "attribute_options": [
+     {
+      "name": "serial_number",
+      "label": "Seri numarası",
+      "key": true
+     },
+     {
+      "name": "serial_number_type",
+      "label": "seri tipi",
+      "key": false
+     },
+     {
+      "name": "name",
+      "label": "Ad",
+      "key": true
+     },
+     {
+      "name": "fqdn",
+      "label": "FQDN",
+      "key": true
+     },
+     {
+      "name": "mac_address",
+      "label": "MAC adresi",
+      "key": true
+     },
+     {
+      "name": "ip_address",
+      "label": "IP adresi",
+      "key": true
+     },
+     {
+      "name": "bios_uuid",
+      "label": "BIOS UUID",
+      "key": true
+     },
+     {
+      "name": "correlation_id",
+      "label": "Korelasyon kimliği",
+      "key": true
+     },
+     {
+      "name": "vcenter_uuid",
+      "label": "vCenter UUID",
+      "key": true
+     },
+     {
+      "name": "object_id",
+      "label": "Nesne kimliği",
+      "key": true
+     },
+     {
+      "name": "external_id",
+      "label": "dış kimlik",
+      "key": true
      }
     ]
    },
@@ -2300,6 +2955,63 @@
       "evren_extension": true,
       "sentence": "Ad aynıysa aynı CI sayılır."
      }
+    ],
+    "attribute_options": [
+     {
+      "name": "serial_number",
+      "label": "Seri numarası",
+      "key": true
+     },
+     {
+      "name": "serial_number_type",
+      "label": "seri tipi",
+      "key": false
+     },
+     {
+      "name": "name",
+      "label": "Ad",
+      "key": true
+     },
+     {
+      "name": "fqdn",
+      "label": "FQDN",
+      "key": true
+     },
+     {
+      "name": "mac_address",
+      "label": "MAC adresi",
+      "key": true
+     },
+     {
+      "name": "ip_address",
+      "label": "IP adresi",
+      "key": true
+     },
+     {
+      "name": "bios_uuid",
+      "label": "BIOS UUID",
+      "key": true
+     },
+     {
+      "name": "correlation_id",
+      "label": "Korelasyon kimliği",
+      "key": true
+     },
+     {
+      "name": "vcenter_uuid",
+      "label": "vCenter UUID",
+      "key": true
+     },
+     {
+      "name": "object_id",
+      "label": "Nesne kimliği",
+      "key": true
+     },
+     {
+      "name": "external_id",
+      "label": "dış kimlik",
+      "key": true
+     }
     ]
    },
    {
@@ -2316,6 +3028,63 @@
       "label": "öncelik 100: name",
       "evren_extension": false,
       "sentence": "Ad aynıysa aynı CI sayılır."
+     }
+    ],
+    "attribute_options": [
+     {
+      "name": "serial_number",
+      "label": "Seri numarası",
+      "key": true
+     },
+     {
+      "name": "serial_number_type",
+      "label": "seri tipi",
+      "key": false
+     },
+     {
+      "name": "name",
+      "label": "Ad",
+      "key": true
+     },
+     {
+      "name": "fqdn",
+      "label": "FQDN",
+      "key": true
+     },
+     {
+      "name": "mac_address",
+      "label": "MAC adresi",
+      "key": true
+     },
+     {
+      "name": "ip_address",
+      "label": "IP adresi",
+      "key": true
+     },
+     {
+      "name": "bios_uuid",
+      "label": "BIOS UUID",
+      "key": true
+     },
+     {
+      "name": "correlation_id",
+      "label": "Korelasyon kimliği",
+      "key": true
+     },
+     {
+      "name": "vcenter_uuid",
+      "label": "vCenter UUID",
+      "key": true
+     },
+     {
+      "name": "object_id",
+      "label": "Nesne kimliği",
+      "key": true
+     },
+     {
+      "name": "external_id",
+      "label": "dış kimlik",
+      "key": true
      }
     ]
    },
@@ -2335,7 +3104,8 @@
       "evren_extension": false,
       "sentence": "Ad alanı ve Ad aynıysa aynı CI sayılır."
      }
-    ]
+    ],
+    "attribute_options": []
    },
    {
     "applies_to": "cmdb_ci_file_system",
@@ -2352,7 +3122,8 @@
       "evren_extension": false,
       "sentence": "Bağlama noktası aynıysa aynı CI sayılır."
      }
-    ]
+    ],
+    "attribute_options": []
    },
    {
     "applies_to": "cmdb_ci_cluster_node",
@@ -2369,7 +3140,8 @@
       "evren_extension": false,
       "sentence": "Ad aynıysa aynı CI sayılır."
      }
-    ]
+    ],
+    "attribute_options": []
    },
    {
     "applies_to": "cmdb_ci_logical_datacenter",
@@ -2386,7 +3158,8 @@
       "evren_extension": false,
       "sentence": "Nesne kimliği aynıysa aynı CI sayılır."
      }
-    ]
+    ],
+    "attribute_options": []
    },
    {
     "applies_to": "cmdb_ci_database",
@@ -2403,7 +3176,8 @@
       "evren_extension": false,
       "sentence": "Ad aynıysa aynı CI sayılır."
      }
-    ]
+    ],
+    "attribute_options": []
    }
   ],
   "relations": {

@@ -24,14 +24,35 @@ from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime
 from typing import Any
 
-from .identity.rules import IdentifierEntry, RuleSet
+from .identity.index import CandidateIndex
+from .identity.model import Outcome, SourceRecord
+from .identity.resolver import IdentityResolver
+from .identity.rules import ATTRIBUTE_KEY_TYPES, IdentifierEntry, RuleSet
 from .metadata import Metadata
 from .reconcile import Reconciler, SourceValues
 from .staleness import OUTCOME_TR, Observation, StalenessPolicy
 
-__all__ = ["DEFAULT_DAYS", "DRY_RUN_LIMIT", "FAMILIES", "HIGH_IMPACT_STALENESS", "HIGH_IMPACT_VALUES", "MAX_DAYS",
-           "REFRESH_REASON", "affected_classes", "dry_run_notes", "identification_impact", "reconciliation_dry_run",
-           "reconciliation_impact", "rules_view", "staleness_dry_run", "staleness_impact"]
+__all__ = [
+    "DEFAULT_DAYS",
+    "DRY_RUN_LIMIT",
+    "FAMILIES",
+    "HIGH_IMPACT_IDENTITY",
+    "HIGH_IMPACT_STALENESS",
+    "HIGH_IMPACT_VALUES",
+    "IDENTITY_DRY_RUN_LIMIT",
+    "MAX_DAYS",
+    "OUTCOME_LABELS",
+    "REFRESH_REASON",
+    "affected_classes",
+    "dry_run_notes",
+    "identification_dry_run",
+    "identification_impact",
+    "reconciliation_dry_run",
+    "reconciliation_impact",
+    "rules_view",
+    "staleness_dry_run",
+    "staleness_impact",
+]
 
 DEFAULT_DAYS = 7
 MAX_DAYS = 90
@@ -41,6 +62,13 @@ DRY_RUN_LIMIT = 5000
 #: gerekçe yazmak zorundadır (toplu değişiklik freni; replikadaki frenle aynı ilke, ADR-0042).
 HIGH_IMPACT_VALUES = 50
 HIGH_IMPACT_STALENESS = 20
+#: Tanımlama kuralında fren daha sıkı: bu kadar kayıt bugünkü bağından başka bir CI'a gider (birleşme) veya mükerrer
+#: CI açarsa yüksek etki. Kimlik hatası değer hatasından pahalıdır (yanlış birleşme, yanlış görev, yanlış replika).
+HIGH_IMPACT_IDENTITY = 5
+#: Tanımlama provasında en çok kaç kaynak kaydı yeniden çözülür (kayıt başına birkaç dizin sorgusu, iki kural).
+IDENTITY_DRY_RUN_LIMIT = 500
+OUTCOME_LABELS = {"linked": "Bağlı", "rule_match": "Kuralla eşleşir", "score_match": "Skorla eşleşir",
+                  "new": "Yeni CI açar", "review": "Kuyruğa düşer", "insufficient": "Kimlik yetersiz"}
 
 #: Kural aileleri. ``tab``: Kural merkezi'nde açılan sekme; ``href``: kuralın bugün yönetildiği başka sayfa.
 #: ``editable``: kural bugün panelden değiştirilebilir mi (K1.2 öncesi yalnızca kalite ve kapsam kuralları).
@@ -126,9 +154,12 @@ def rules_view(md: Metadata) -> dict[str, Any]:
                                                      e.get("search_table")).label,
                             "evren_extension": bool(e.get("evren_extension")),
                             "sentence": f"{_join_tr(attrs)} aynıysa aynı CI sayılır."})
+        independent = r.get("independent", True)
         ident.append({"applies_to": r["applies_to"], "class_label": labels.get(r["applies_to"], r["applies_to"]),
-                      "description": r.get("description", ""), "independent": r.get("independent", True),
-                      "entries": entries})
+                      "description": r.get("description", ""), "independent": independent,
+                      "entries": entries,
+                      # Düzenleyicinin seçenekleri (K1.2b); bağımlı kural panelden değişmez
+                      "attribute_options": identification_attributes(md, r["applies_to"]) if independent else []})
     refresh = [{"applies_to": d["applies_to"], "class_label": labels.get(d["applies_to"], d["applies_to"]),
                 "role": d["role"], "effective_days": d["effective_days"],
                 "sentence": f"{role_labels.get(d['role'], d['role'])} verisi {d['effective_days']} günden eskiyse "
@@ -307,10 +338,10 @@ def staleness_impact(md: Metadata, rows: Iterable[tuple[str, int, int, int, int,
 
 def affected_classes(md: Metadata, changes: Iterable[Any]) -> dict[str, list[str]]:
     """Kural işlemlerinin dokunduğu sınıflar (kuralın sınıfı ve alt sınıfları): ``reconcile`` ve ``staleness``."""
-    out: dict[str, set[str]] = {"reconcile": set(), "staleness": set()}
+    out: dict[str, set[str]] = {"reconcile": set(), "staleness": set(), "identify": set()}
     for c in changes:
         kind = {"set_reconciliation_rule": "reconcile", "set_refresh_rule": "reconcile",
-                "set_staleness_rule": "staleness"}.get(getattr(c, "op", ""))
+                "set_staleness_rule": "staleness", "set_identification_rule": "identify"}.get(getattr(c, "op", ""))
         if kind is None or c.table not in md.hierarchy:
             continue
         out[kind] |= {n for n in md.class_map if c.table in md.hierarchy.ancestors(n)}
@@ -394,7 +425,7 @@ def staleness_dry_run(old_md: Metadata, new_md: Metadata,
 def dry_run_notes(result: Mapping[str, Any], role_labels: Mapping[str, str]) -> list[str]:
     """Etki provasının onaylayan için Türkçe özeti (değişiklik seti ekranı)."""
     notes: list[str] = []
-    rec, st = result.get("reconcile"), result.get("staleness")
+    rec, st, ide = result.get("reconcile"), result.get("staleness"), result.get("identify")
     if rec:
         scope = f"{rec['cis']} CI denendi" + (" (örneklem)" if result.get("sampled") else "")
         if not rec["changed"]:
@@ -413,6 +444,84 @@ def dry_run_notes(result: Mapping[str, Any], role_labels: Mapping[str, str]) -> 
         else:
             moves = "; ".join(f"{m['from']} → {m['to']} ({m['count']})" for m in st["moves"][:3])
             notes.append(f"Eskime provası: {scope}; {st['changed']} CI'ın durumu değişir: {moves}.")
+    if ide:
+        scope = f"{ide['records']} kaynak kaydı yeniden çözüldü" + (" (örneklem)" if result.get("sampled") else "")
+        if not ide["changed"]:
+            notes.append(f"Tanımlama provası: {scope}; hiçbir kaydın sonucu değişmiyor.")
+        else:
+            notes.append(f"Tanımlama provası: {scope}; {ide['changed']} kaydın sonucu değişir. Bugünkü bağından başka "
+                         f"CI'a giderdi: {ide['would_merge']}; bağı yokken otomatik bağlanırdı: {ide['would_attach']}; "
+                         f"mükerrer CI açardı: {ide['would_duplicate']}; kuyruğa düşerdi: {ide['to_review']}.")
+        notes.append("Var olan bağlar değişmez (kural 3); kural yalnızca yeni gelen, henüz bağlanmamış kayıtlara uygulanır.")
     if result.get("high"):
         notes.append("Yüksek etki: onaylayan gerekçe yazmalıdır (toplu değişiklik freni).")
     return notes
+
+
+class _NoLinks:
+    """Prova için bağ deposu: kayıt hiç bağlanmamış gibi çözülür ("bugün ilk kez gelseydi"); yazma yok."""
+
+    def get(self, data_source: str, source_key: str) -> str | None:
+        return None
+
+    def set(self, data_source: str, source_key: str, ci_sys_id: str) -> None:  # pragma: no cover - çağrılmaz
+        raise RuntimeError("Prova bağ yazmaz")
+
+
+def identification_dry_run(old_md: Metadata, new_md: Metadata, records: Iterable[tuple[SourceRecord, str | None]],
+                           index: CandidateIndex, *, sample_limit: int = 10) -> dict[str, Any]:
+    """Kaynak kayıtları ``(kayıt, bugünkü bağlı CI)`` eski ve yeni tanımlama kuralıyla, bağ yok sayılarak çözülür.
+
+    ``would_merge``: yeni kural kaydı bugün bağlı olduğundan başka bir CI'a eşlerdi (yanlış birleşme riski);
+    ``would_attach``: bugün bağı olmayan (kuyrukta veya kimliği yetersiz) kayıt otomatik bir CI'a bağlanırdı (ör. yalnız
+    IP ile; yanlış birleşme riski); ``would_duplicate``: bugün bağlı kayıt için yeni CI açardı (mükerrer riski);
+    ``to_review``: eskiden eşleşen kayıt kuyruğa düşerdi. Çözümleyici yazmaz (``IdentityEngine`` değil
+    ``IdentityResolver``); dizin yalnızca okunur.
+    """
+    old_r = IdentityResolver(RuleSet.from_metadata(old_md.identification, old_md.hierarchy), index, _NoLinks())
+    new_r = IdentityResolver(RuleSet.from_metadata(new_md.identification, new_md.hierarchy), index, _NoLinks())
+    matched = (Outcome.RULE_MATCH, Outcome.SCORE_MATCH)
+    n = changed = would_merge = would_attach = would_duplicate = to_review = 0
+    moves: Counter[tuple[str, str]] = Counter()
+    by_entry: Counter[str] = Counter()
+    samples: list[dict[str, Any]] = []
+    for rec, current in records:
+        n += 1
+        a, b = old_r.resolve(rec), new_r.resolve(rec)
+        if b.outcome in matched and b.rule:
+            by_entry[b.rule] += 1
+        if (a.outcome, a.ci_sys_id) == (b.outcome, b.ci_sys_id):
+            continue
+        changed += 1
+        moves[(a.outcome.value, b.outcome.value)] += 1
+        merge = current is not None and b.outcome in matched and b.ci_sys_id != current
+        attach = current is None and a.outcome not in matched and b.outcome in matched
+        dup = current is not None and b.outcome is Outcome.NEW
+        review = a.outcome in matched and b.outcome is Outcome.REVIEW
+        would_merge += merge
+        would_attach += attach
+        would_duplicate += dup
+        to_review += review
+        if len(samples) < sample_limit:
+            samples.append({"data_source": rec.data_source, "source_key": rec.source_key, "class": rec.class_hint,
+                            "current_ci": current, "from": OUTCOME_LABELS[a.outcome.value],
+                            "to": OUTCOME_LABELS[b.outcome.value], "to_ci": b.ci_sys_id, "rule": b.rule,
+                            "risk": "merge" if merge else "attach" if attach else "duplicate" if dup
+                            else "review" if review else None})
+    return {"records": n, "changed": changed, "would_merge": would_merge, "would_attach": would_attach,
+            "would_duplicate": would_duplicate, "to_review": to_review,
+            "moves": [{"from": OUTCOME_LABELS[f], "to": OUTCOME_LABELS[t], "count": k} for (f, t), k in moves.most_common()],
+            "by_entry": dict(by_entry.most_common(10)), "samples": samples,
+            "high": would_merge + would_attach + would_duplicate >= HIGH_IMPACT_IDENTITY}
+
+
+def identification_attributes(md: Metadata, class_name: str) -> list[dict[str, str]]:
+    """Bir sınıfın tanımlama girdisinde kullanılabilecek öznitelikler (desteklenen anahtar türleri; sınıf anahtarları
+    yalnızca sınıfta tanımlıysa), Türkçe etiketiyle — düzenleyicinin seçenekleri."""
+    fields = md.fields_of(class_name) if class_name in md.hierarchy else {}
+    out = []
+    for a, kt in ATTRIBUTE_KEY_TYPES.items():
+        if str(kt or "").startswith("attr:") and a not in fields:
+            continue
+        out.append({"name": a, "label": _attr_label(md, class_name, a), "key": bool(kt)})
+    return out
