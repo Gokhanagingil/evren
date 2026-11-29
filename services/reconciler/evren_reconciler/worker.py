@@ -76,6 +76,7 @@ class WorkerConfig:
     kafka: KafkaSettings | None = None
     consumer_group: str = "evren-reconciler"
     staleness_seconds: int = 600  # eskime değerlendirme aralığı (ADR-0028)
+    rollout_batches: int = 25  # dağıtım sonrası yeniden uzlaştırma: tur başına en çok parti (×200 CI; K1.5)
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None, **overrides: Any) -> WorkerConfig:
@@ -122,6 +123,8 @@ class Worker:
         self.failed = 0
         self.started_at: float | None = None
         self._staleness_at: float | None = None  # son eskime değerlendirmesi (monotonic)
+        self._rollout_checked = False  # kural izi bu süreçte karşılaştırıldı mı (K1.5)
+        self.rollout_running = False  # açık yeniden uzlaştırma işi var mı (varsa tarama beklemesi atlanır)
         if outbox is None and config.kafka is not None and self.kind == "requests":
             outbox = OutboxPublisher(KafkaPublisher(config.kafka, f"evren-outbox-{config.worker_id}"), self.md)
         self.outbox = outbox
@@ -140,8 +143,8 @@ class Worker:
         """Bekleyen tüm istekleri uygular (her tür ``batch`` kadar, iş kalmayana dek)."""
         store = ReconcilerStore(conn, self.md)
         totals = {"create": 0, "manual": 0, "relation": 0, "attest": 0, "retire": 0, "decision": 0, "split": 0,
-                  "exception": 0, "failed": 0, "runs_closed": 0, "published": 0, "config_changes": 0, "attestations_expired": 0,
-                  "staleness": 0}
+                  "exception": 0, "rollout": 0, "failed": 0, "runs_closed": 0, "published": 0, "config_changes": 0,
+                  "attestations_expired": 0, "staleness": 0}
         while not self.stop.is_set():
             results = store.apply_requests(self.config.batch)
             done = 0
@@ -153,6 +156,15 @@ class Worker:
                 break
             if done == 0:  # pragma: no cover - savunma
                 break
+        # Kural değişikliğinin dağıtımdan sonra uygulanması (K1.5): süreç başında bir kez iz karşılaştırması; açık iş
+        # varsa her turda sınırlı sayıda parti (istekleri bekletmez), iş bitene kadar tarama beklemesi atlanır
+        if not self._rollout_checked:
+            store.register_rule_rollout()
+            self._rollout_checked = True
+        rollout = store.apply_rule_rollouts(max_batches=self.config.rollout_batches)
+        totals["rollout"] = rollout["cis"]
+        totals["failed"] += rollout["failed"]
+        self.rollout_running = rollout["running"]
         totals["runs_closed"] = len(store.finalize_ready_runs())
         # Yetkisiz değişiklik: bekleme süresi dolan gözlemler ve açık anomalilerin yeniden denenmesi (ADR-0025)
         evaluated = store.evaluate_config_changes()
@@ -197,8 +209,9 @@ class Worker:
         return totals
 
     def details(self) -> dict[str, Any]:
-        """Nabız ayrıntısı (sistem durumu, U8.1): olay yayıncısı açık mı (Kafka yapılandırılmış mı)."""
-        return {"outbox_publisher": self.outbox is not None}
+        """Nabız ayrıntısı (sistem durumu, U8.1): olay yayıncısı açık mı (Kafka yapılandırılmış mı), kural değişikliği
+        yeniden uzlaştırması sürüyor mu (K1.5)."""
+        return {"outbox_publisher": self.outbox is not None, "rule_rollout_running": self.rollout_running}
 
     def _heartbeat(self, conn: psycopg.Connection[Any], *, failed_now: bool = False, stopped: bool = False) -> None:
         conn.execute(
@@ -229,7 +242,8 @@ class Worker:
                     backoff = 1.0
                     self.run_once(conn)
                     while not self.stop.is_set():
-                        self._wait(conn)  # bildirim gelince erken döner
+                        if not self.rollout_running:  # yeniden uzlaştırma sürerken bekleme yok
+                            self._wait(conn)  # bildirim gelince erken döner
                         if not self.stop.is_set():
                             self.run_once(conn)  # istekler + nabız
                     self._heartbeat(conn, stopped=True)

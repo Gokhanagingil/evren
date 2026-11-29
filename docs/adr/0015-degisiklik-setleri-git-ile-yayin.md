@@ -14,7 +14,7 @@ CLAUDE.md kural 6: şema değişikliği metadata ile yapılır, sınıf alanı i
 3. **Yayın = değişiklik dosyası:** yayın, `metadata/changes/<zaman>-<kimlik>-<ad>.yaml` dosyasını (hazırlayan, onaylayan, zaman, işlemler; SHA-256) üretir. Dosya PR ile repoya girer; CI `load_metadata --check` ile doğrular; dağıtımda yükleyici temel dosyalardan sonra değişiklik dosyalarını ad sırasıyla uygular. Temel YAML'ların yorumları bozulmaz; geri alma `git revert`'tür; her ortam aynı sonucu üretir.
 4. **Çakışma önleme:** doğrulama, çalışan metadata'nın üzerine yayınlanmış ama henüz dağıtılmamış setler uygulanarak yapılır.
 5. **İşlemler:** `add_class`, `add_field` (`u_` önekli, JSONB), `modify_field` (etiket, hassasiyet, uzunluk yalnız artırma), `deprecate_field` (değer kalır, düzenlenemez), `add_choice`, `add_data_source` (her zaman gölge başlar), `set_source_lifecycle` (izinli geçişler: gölge → etkin/emekli, etkin → devrediliyor, devrediliyor → etkin/emekli). Alan silme (`drop_field`) ve fiziksel kolona taşıma bu sürümde yok.
-6. **Yaşam döngüsü değişikliğinden sonra** bağlı CI'lar `python -m evren_reconciler.worker --rereconcile <kaynak>` ile yeniden uzlaştırılır.
+6. **Yaşam döngüsü değişikliğinden sonra** bağlı CI'lar `python -m evren_reconciler.worker --rereconcile <kaynak>` ile yeniden uzlaştırılır. *(29.11.2026 güncellemesi: ADR-0047 K1.5 ile uzlaştırıcı çalışanı bunu ve kural değişikliklerini dağıtımdan sonra kendiliğinden yapar; komut elle kullanım için kalır. Kural setleri panelden de geri alınır, K1.4.)*
 
 ## Değerlendirilen seçenekler
 

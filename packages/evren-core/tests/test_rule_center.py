@@ -346,3 +346,47 @@ def test_identification_dry_run_resolves_as_if_fresh_and_flags_merge_risks(md):
     assert "otomatik bağlanırdı: 1" in notes[0] and "Var olan bağlar değişmez" in notes[1]
     # Dizine yazılmaz: prova sonrası dizin aynı
     assert len(index) == 1
+
+
+# ---------------------------------------------------------------------------------------------------------------- K1.5
+def test_fingerprints_change_only_for_classes_and_sources_a_rule_touches(md):
+    from evren_core.changeset import Change, apply_changes
+    from evren_core.rule_center import reconcile_fingerprints, rollout_scope
+
+    base = reconcile_fingerprints(md)
+    assert {k.split(":")[0] for k in base} == {"class", "source"}
+    assert reconcile_fingerprints(md) == base  # kararlı
+    hw = ["cpu_count", "cpu_core_count", "cpu_speed", "cpu_type", "ram", "disk_space", "virtual"]
+    swap = apply_changes(md, [Change("set_reconciliation_rule", "cmdb_ci_computer", None, {
+        "attributes": hw, "priorities": {"Discovery": 100, "Virtualization": 200, "Manual": 900}})])
+    classes, sources = rollout_scope(base, reconcile_fingerprints(swap))
+    assert "cmdb_ci_computer" in classes and "cmdb_ci_linux_server" in classes  # alt sınıflar da
+    assert "cmdb_ci_netgear" not in classes and "cmdb_ci" not in classes and sources == []
+    # Yalnız açıklama değişirse iz değişmez (sonuç değişmez)
+    relabel = apply_changes(md, [Change("set_reconciliation_rule", "cmdb_ci_computer", None, {
+        "attributes": hw, "priorities": next(r["priorities"] for r in md.reconciliation["rules"]
+                                             if r["applies_to"] == "cmdb_ci_computer" and "ram" in r["attributes"]),
+        "description": "Donanım kaynakları"})])
+    assert rollout_scope(base, reconcile_fingerprints(relabel)) == ([], [])
+    # Kaynağın yaşam döngüsü değişince yalnız o kaynak
+    name = next(d["name"] for d in md.data_sources if d.get("lifecycle", "active") == "active" and d["name"] != "Manual")
+    retiring = apply_changes(md, [Change("set_source_lifecycle", "ingest.data_source", name, {"lifecycle": "retiring"})])
+    assert rollout_scope(base, reconcile_fingerprints(retiring)) == ([], [name])
+    # Yeni anahtar (henüz CI'ı olmayan) kapsama girmez; ilk çalıştırmada temel çizgi
+    assert rollout_scope({}, base) == ([], [])
+
+
+def test_loaded_metadata_lists_applied_change_files(tmp_path):
+    import shutil
+
+    from evren_core.metadata import load_metadata
+
+    copy = tmp_path / "metadata"
+    shutil.copytree(REPO / "metadata", copy)
+    (copy / "changes").mkdir(exist_ok=True)
+    (copy / "changes" / "202611291200-aaaaaaaa-tazelik.yaml").write_text(
+        "changes:\n  - {op: set_refresh_rule, table: cmdb_ci_netgear, element: Network, payload: {effective_days: 4}}\n",
+        encoding="utf-8")
+    md = load_metadata(copy)
+    assert md.applied_changes[-1] == "202611291200-aaaaaaaa-tazelik.yaml"
+    assert load_metadata(copy, apply_change_files=False).applied_changes == ()

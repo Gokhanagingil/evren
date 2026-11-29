@@ -1,6 +1,6 @@
 # ADR-0047: Kural merkezi
 
-- Durum: Kabul edildi (K1.1, K1.2a, K1.2b, K1.3, K1.4); K1.5 planlı
+- Durum: Kabul edildi (K1.1, K1.2a, K1.2b, K1.3, K1.4, K1.5)
 - Tarih: 29.11.2026
 - Karar verenler: Proje sahibi (tespit: "Kaynaklar → Kurallar'da kural tanımları görüyorum ama kural ekleyemiyor ya da düzenleyemiyorum", 28.11.2026; sıra onayı 29.11.2026), mimari
 
@@ -205,15 +205,33 @@ ADR-0015'te geri alma, değişiklik dosyasının Git'te geri alınmasıdır. Bu,
   - Ters işlemler yalnız yayında yazılır ve değişmez; geri alma bağı da değişmez (tetikleyici ve kısıt).
 - **Kural dışı işlem içeren set** (sınıf, alan, seçim değeri, kaynak yaşam döngüsü) panelden geri alınmaz (409 `geri_alinamaz`). Alan eklemenin tersi veri kaybı riski taşır; bu setler ADR-0015'teki gibi Git'te geri alınır.
 
-### Sonraki parça (planlandı)
+### K1.5 — Kural değişikliğinin dağıtımdan sonra uygulanması
 
-**K1.5 — Kural değişikliğinin dağıtımdan sonra uygulanması.** Bugün uzlaştırıcı içeriği değişmeyen kaynak kaydını yeniden uzlaştırmaz. Dağıtılan bir kural değişikliği, var olan CI'lara ancak kaynak verisi değişince yansır. Etki provasının gösterdiği sayı (ör. "74 değer değişir") dağıtımdan sonra kendiliğinden gerçekleşmez.
+K1.4 sırasında bir boşluk bulundu. Uzlaştırıcı, içeriği değişmeyen kaynak kaydını yeniden uzlaştırmaz (değişim süzgeci). Dağıtılan bir kural değişikliği (ileri veya geri) var olan CI'lara ancak kaynak verisi değişince yansıyordu. Etki provasının gösterdiği sayı (ör. "74 değer değişir") dağıtımdan sonra kendiliğinden gerçekleşmiyordu. Kaynak yaşam döngüsü değişikliği için de elle `--rereconcile` gerekiyordu (ADR-0015 madde 6).
 
-Plan:
+Karar (göç 0044):
 
-- Uzlaştırıcı, yeni uygulanan değişiklik dosyasındaki kural işlemlerinin dokunduğu sınıfları dağıtımdan sonra kendiliğinden yeniden uzlaştırır.
-- İş küçük partiler hâlinde yürür ve kaldığı yerden devam eder.
-- İlerleme Kural merkezinde görünür.
+- **Kural izi.** `rule_center.reconcile_fingerprints` iki tür iz hesaplar:
+  - Sınıf başına: sınıfa ve atalarına yazılmış uzlaştırma ve tazeleme kuralları, yönetişim alanları. Açıklama ize girmez, çünkü sonucu değiştirmez.
+  - Kaynak başına: rol, rol sırası ve yaşam döngüsü.
+
+  İz değişiklik dosyasından bağımsızdır; `reconciliation_rules.yaml`'ın doğrudan düzenlenmesini de yakalar.
+- **Çalışan başlarken** iz kayıtlı izle karşılaştırılır (`register_rule_rollout`):
+  - İzi değişen sınıflar ve kaynaklar için bir yeniden uzlaştırma işi açılır (`meta.rule_rollout`; sınıflar, kaynaklar, yeni uygulanan değişiklik dosyaları, toplam CI).
+  - İlk çalıştırmada yalnız temel çizgi kaydedilir; yeni sınıf ve kaynağın henüz CI'ı olmadığı için iş açılmaz.
+  - Aynı anda başlayan çalışanlar danışma kilidiyle tek iş açar. İz ve iş aynı işlemde yazılır.
+  - Uygulanan değişiklik dosyaları `meta.applied_change_file`'a ilk görüldükleri anla yazılır; dağıtım zamanı buradan okunur.
+- **İş partiler hâlinde yürür** (`apply_rule_rollouts`):
+  - Her parti 200 CI'dır ve kendi işleminde, kaldığı CI'dan devam eder; çalışanlar işi `SKIP LOCKED` ile paylaşır.
+  - Yalnız etkin kaynak bağı olan CI'a dokunulur. Girdi değişmediği için özet denetimi atlanır (`force`); denetimde neden `schema`.
+  - Kazananı kalmayan değer silinmez (kural 4).
+  - Çalışan her turda en çok 25 parti işler; böylece insan istekleri bekletilmez. İş sürerken tarama beklemesi atlanır; iş bitince normal döngüye dönülür. Nabız ayrıntısında `rule_rollout_running` görünür.
+- **Görünürlük.**
+  - Değişiklik setinin sayfası ve listesi şu durumlardan birini gösterir: "yayımlandı; dağıtım bekleniyor" → "dağıtıldı; yeniden uzlaştırılıyor (x/y CI)" → "N CI yeniden uzlaştırıldı, M CI'da değer değişti". Kural sonucunu değiştirmeyen sette (ör. yalnız eskime) "uzlaştırma sonucu değişmedi" yazar.
+  - Kural merkezi, süren işi "Dağıtılan kural uygulanıyor" bildirimiyle gösterir; set dışı değişiklikler de buna dahildir.
+  - Kaynak yaşam döngüsü setinde artık elle komut gerekmez. `--rereconcile` elle kullanım için kalır.
+
+Tanımlama kuralı değişikliği bu işe girmez. Var olan bağlar değişmez (kural 3); yeni kural yalnız yeni gelen kayıtlara uygulanır (K1.2b). Eskime kuralı zaten her eskime turunda güncel metadata ile değerlendirilir.
 
 ### Değişmeyenler
 
@@ -243,7 +261,12 @@ Plan:
     - Eskime kuralı yeniden eklenirken "bütün kaynaklar görmesin" seçeneği varsayılana (açık) döner.
     - Temel kural kaldırılamaz: doğrulama defteri ona başvurur. Kaldırma yalnız sonradan eklenen kuralın geri alınmasıdır.
     - K1.4'ten önce yayımlanmış setlerin tersi kaydedilmedi; onlar Git'te geri alınır.
-    - Geri alma da dağıtımla etkili olur. Var olan CI'lara yansıması K1.5'i bekler.
+    - Geri alma da dağıtımla etkili olur; var olan CI'lara K1.5 ile yansır.
+  - **K1.5 sınırları:**
+    - Büyük CMDB'de iş uzun sürebilir: tur başına 25 × 200 CI, bekleme yok. Milyonlarca CI'da süre ve veritabanı yükü canlı ortamda ölçülmeli (U10).
+    - Kaynak rol sırası veya yaşam döngüsü değişince o kaynağa bağlı bütün CI'lar yeniden uzlaştırılır; değişmeyenler de denenir.
+    - İş tamamlanmadan çalışan durursa kaldığı yerden devam eder. Ama iş sırasında yeni bir dağıtım gelirse ikinci iş ayrıca açılır; aynı CI iki kez denenebilir (sonuç aynıdır).
+    - Etki provası ile gerçekleşen arasındaki fark ayrıca raporlanmaz; set sayfası gerçekleşen sayıyı gösterir.
 
 ## Değerlendirilen seçenekler
 

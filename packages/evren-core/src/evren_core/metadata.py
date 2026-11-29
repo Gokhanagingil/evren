@@ -108,6 +108,8 @@ class Metadata:
     alerts: dict[str, Any] = field(default_factory=dict)
     #: ServiceNow replikası kapsamı (ADR-0042): ``metadata/sn_sync.yaml``
     sn_sync: dict[str, Any] = field(default_factory=dict)
+    #: ``load_metadata`` ile uygulanan değişiklik dosyaları (ad sırasıyla; K1.5 dağıtım sonrası uygulama)
+    applied_changes: tuple[str, ...] = ()
     hierarchy: ClassHierarchy = field(init=False)
 
     def __post_init__(self) -> None:
@@ -176,11 +178,14 @@ def load_metadata(directory: str | Path, *, apply_change_files: bool = True) -> 
     if apply_change_files:
         from .changeset import ChangeError, apply_changes, load_change_files
 
+        applied = []
         for name, changes in load_change_files(d / "changes"):
             try:
                 md = apply_changes(md, changes)
             except ChangeError as exc:
                 raise ChangeError([f"{name}: {e}" for e in exc.errors]) from None
+            applied.append(name)
+        md.applied_changes = tuple(applied)
     return md
 
 

@@ -5,6 +5,7 @@ import { closeDetail, closeOverlay, dialog, openDetail, setHeader, toast } from 
 import { backend, changeSetAction, changeSetDetail, changeSetRevert, changeSets, createChangeSet, schemaCatalog } from '../lib/data.js';
 
 const STATE_TONE = { draft: 'neutral', in_review: 'warn', approved: 'info', published: 'good', rejected: 'bad' };
+const DEPLOY_TONE = { pending: 'warn', running: 'info', done: 'good', deployed: 'good' };
 const TYPE_TR = { string: 'Metin', integer: 'Tam sayı', decimal: 'Ondalık', boolean: 'Evet/hayır', reference: 'Referans',
   glide_date: 'Tarih', glide_date_time: 'Tarih-saat' };
 const SENS_TR = { public: 'Genel', internal: 'İç', confidential: 'Gizli', restricted: 'Kısıtlı' };
@@ -210,11 +211,10 @@ function detailBody(d) {
       d.published_by ? ['Yayınlayan', `${d.published_by} · ${formatDateTime(d.published_on)}`] : null,
     ])),
     d.state === 'published' ? section('Dağıtım', h('div', { class: 'notice' },
+      d.deploy ? h('p', { id: 'csDeploy' }, pill(d.deploy.label, DEPLOY_TONE[d.deploy.state] || 'neutral'),
+        d.deploy.deployed_at ? h('span', { class: 'cell-sub' }, `Uzlaştırıcı uyguladı: ${formatDateTime(d.deploy.deployed_at)}`) : null) : null,
       h('p', {}, 'Değişiklik dosyasını indirip ', h('span', { class: 'mono' }, `metadata/changes/${d.artifact_name}`), ' olarak PR ile ekleyin. CI ',
-        h('span', { class: 'mono' }, 'load_metadata --check'), ' ile doğrular; dağıtımda yükleyici uygular.'),
-      d.changes.some((c) => c.op === 'set_source_lifecycle')
-        ? h('p', {}, 'Yaşam döngüsü değiştiği için dağıtımdan sonra: ', h('span', { class: 'mono' },
-          `python -m evren_reconciler.worker --rereconcile ${d.changes.find((c) => c.op === 'set_source_lifecycle').element}`)) : null,
+        h('span', { class: 'mono' }, 'load_metadata --check'), ' ile doğrular; dağıtımda yükleyici uygular. Uzlaştırıcı, kuralın dokunduğu sınıfların ve kaynakların CI\'larını kendiliğinden yeniden uzlaştırır.'),
       h('p', { class: 'cell-sub mono', title: d.artifact_sha256 }, `SHA-256 ${d.artifact_sha256.slice(0, 20)}…`))) : null,
     revertSection(d),
   ];
@@ -323,7 +323,8 @@ export async function renderSchema(view, param) {
         { key: 'change_count', label: 'İşlem', render: (r) => String(r.change_count) },
         { key: 'created_by', label: 'Hazırlayan', render: (r) => h('span', {}, r.created_by, h('span', { class: 'cell-sub' }, formatDateTime(r.created_on))) },
         { key: 'approved_by', label: 'Onaylayan', render: (r) => r.approved_by || '—' },
-        { key: 'published_on', label: 'Yayın', render: (r) => (r.published_on ? formatDateTime(r.published_on) : '—') },
+        { key: 'published_on', label: 'Yayın', render: (r) => (r.published_on ? h('span', {}, formatDateTime(r.published_on),
+          r.deploy ? h('span', { class: 'cell-sub' }, r.deploy.label) : null) : '—') },
       ],
     });
     clear(box).append(

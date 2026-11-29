@@ -44,6 +44,7 @@ from evren_core.identity.rules import IdentificationRule
 from evren_core.metadata import CORE_COLUMNS, Metadata
 from evren_core.reconcile import Reconciler, SourceValues
 from evren_core.reference import ROLE_TABLES, ReferenceDataError, coerce_reference, is_reference
+from evren_core.rule_center import reconcile_fingerprints, rollout_scope
 from evren_core.staleness import RETIRED_VALUES
 from evren_core.staleness import Observation as Sighting
 from evren_core.staleness import Verdict as StaleVerdict
@@ -1617,6 +1618,90 @@ class ReconcilerStore:
         cur.execute("SELECT winners FROM cmdb.ci_reconciliation_state WHERE ci_sys_id = %s", (ci,))
         row = cur.fetchone()
         return set(row[0]) if row and row[0] else set()
+
+    # ------------------------------------------------------------------ dağıtım sonrası uygulama (K1.5, ADR-0047)
+    def register_rule_rollout(self) -> dict[str, Any] | None:
+        """Çalışan başlarken: uzlaştırma kurallarının izini kayıtlı izle karşılaştırır; izi değişen sınıflar ve kaynaklar
+        için yeniden uzlaştırma işi açar. İlk çalıştırmada yalnız temel çizgi kaydedilir (iş açılmaz). Aynı anda başlayan
+        çalışanlar danışma kilidiyle tek iş açar; iz işle aynı işlemde yazılır (yarım kalmaz)."""
+        prints = reconcile_fingerprints(self.md)
+        files = list(self.md.applied_changes)
+        with self.conn.transaction(), self.conn.cursor() as cur:
+            cur.execute("SELECT pg_advisory_xact_lock(hashtextextended('evren:rule_rollout', 0))")
+            cur.execute("SELECT scope, fingerprint FROM meta.reconcile_fingerprint")
+            old = dict(cur.fetchall())
+            cur.execute("SELECT name FROM meta.applied_change_file")
+            known = {r[0] for r in cur.fetchall()}
+            new_files = [f for f in files if f not in known]
+            for f in new_files:
+                cur.execute("INSERT INTO meta.applied_change_file (name) VALUES (%s) ON CONFLICT DO NOTHING", (f,))
+            for scope, fp in prints.items():
+                if old.get(scope) != fp:
+                    cur.execute("""INSERT INTO meta.reconcile_fingerprint (scope, fingerprint) VALUES (%s, %s)
+                                   ON CONFLICT (scope) DO UPDATE SET fingerprint = EXCLUDED.fingerprint,
+                                                                     updated_at = now()""", (scope, fp))
+            classes, sources = rollout_scope(old, prints)
+            if not old or not (classes or sources):
+                return None
+            cur.execute("""SELECT count(*) FROM cmdb.cmdb_ci c
+                            WHERE EXISTS (SELECT 1 FROM ingest.identity_link l WHERE l.ci_sys_id = c.sys_id AND l.active
+                                            AND (c.sys_class_name = ANY(%s) OR l.data_source = ANY(%s)))""",
+                        (classes, sources))
+            total = cur.fetchone()[0]
+            cur.execute("""INSERT INTO meta.rule_rollout (classes, sources, change_files, total) VALUES (%s, %s, %s, %s)
+                           RETURNING sys_id""", (classes, sources, new_files, total))
+            rid = cur.fetchone()[0]
+        log.info("kural değişikliği dağıtıldı: %d sınıf, %d kaynak, %d CI yeniden uzlaştırılacak", len(classes),
+                 len(sources), total)
+        return {"sys_id": rid, "classes": classes, "sources": sources, "change_files": new_files, "total": total}
+
+    def apply_rule_rollouts(self, *, max_batches: int = 25, batch: int = 200) -> dict[str, Any]:
+        """Açık yeniden uzlaştırma işlerinden en çok ``max_batches`` parti işler (her parti kendi işleminde, kaldığı
+        CI'dan devam eder; birden fazla çalışan ``SKIP LOCKED`` ile paylaşır). Girdi değişmediği için özet denetimi
+        atlanır (``force``); denetimde neden ``schema``. Kaynağı olmayan CI'a dokunulmaz; kazananı kalmayan değer
+        silinmez (kural 4). Dönüş: ``{"batches", "cis", "changed", "failed", "running"}``."""
+        out = {"batches": 0, "cis": 0, "changed": 0, "failed": 0, "running": False}
+        for _ in range(max_batches):
+            with self.conn.transaction(), self.conn.cursor(row_factory=dict_row) as dcur:
+                dcur.execute("""SELECT sys_id, classes, sources, last_ci FROM meta.rule_rollout WHERE status = 'running'
+                                 ORDER BY created_at, sys_id LIMIT 1 FOR UPDATE SKIP LOCKED""")
+                ro = dcur.fetchone()
+                if ro is None:
+                    break
+                with self.conn.cursor() as cur:
+                    cur.execute("""SELECT c.sys_id FROM cmdb.cmdb_ci c
+                                    WHERE c.sys_id > %s
+                                      AND EXISTS (SELECT 1 FROM ingest.identity_link l WHERE l.ci_sys_id = c.sys_id
+                                                    AND l.active AND (c.sys_class_name = ANY(%s)
+                                                                      OR l.data_source = ANY(%s)))
+                                    ORDER BY c.sys_id LIMIT %s""", (ro["last_ci"] or "", ro["classes"], ro["sources"], batch))
+                    cis = [r[0] for r in cur.fetchall()]
+                    changed = failed = 0
+                    for ci in cis:
+                        try:
+                            with self.conn.transaction():
+                                if self._reconcile(cur, ci, None, force=True, reason="schema"):
+                                    changed += 1
+                        except psycopg.OperationalError:
+                            raise
+                        except Exception:
+                            failed += 1
+                            log.exception("yeniden uzlaştırılamadı: iş=%s ci=%s", ro["sys_id"], ci)
+                    finished = len(cis) < batch
+                    cur.execute("""UPDATE meta.rule_rollout SET done = done + %s, changed = changed + %s,
+                                          failed = failed + %s, last_ci = coalesce(%s, last_ci),
+                                          status = CASE WHEN %s THEN 'done' ELSE status END,
+                                          finished_at = CASE WHEN %s THEN now() END
+                                    WHERE sys_id = %s""",
+                                (len(cis), changed, failed, cis[-1] if cis else None, finished, finished, ro["sys_id"]))
+            out["batches"] += 1
+            out["cis"] += len(cis)
+            out["changed"] += changed
+            out["failed"] += failed
+        with self.conn.cursor() as cur:
+            cur.execute("SELECT EXISTS (SELECT 1 FROM meta.rule_rollout WHERE status = 'running')")
+            out["running"] = bool(cur.fetchone()[0])
+        return out
 
     # ------------------------------------------------------------------ istisnalar (K1.3, ADR-0047)
 

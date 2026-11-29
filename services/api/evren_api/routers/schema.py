@@ -134,7 +134,8 @@ def _impact(ctx: Ctx, cur: Any, changes: list[Change]) -> list[dict[str, Any]]:
         elif c.op in ("set_source_lifecycle", "add_data_source"):
             item["notes"].append("Gölge kaynak değer yazmaz ve CI açmaz; kapsam ve uyum Gölge Mod Raporu'nda ölçülür."
                                  if c.op == "add_data_source" else
-                                 f"Dağıtımdan sonra: python -m evren_reconciler.worker --rereconcile {c.element}")
+                                 "Dağıtımdan sonra uzlaştırıcı bu kaynağa bağlı CI'ları kendiliğinden yeniden uzlaştırır; "
+                                 "ilerleme setin sayfasında görünür (K1.5).")
             if c.op == "set_source_lifecycle" and c.element:
                 cur.execute("SELECT count(DISTINCT ci_sys_id) FROM ingest.identity_link WHERE data_source = %s AND active",
                             (c.element,))
@@ -185,6 +186,35 @@ def _row(cur: Any, set_id: str) -> dict[str, Any]:
     return dict(zip(keys, r, strict=True))
 
 
+def _deploy_status(cur: Any, names: list[str]) -> dict[str, dict[str, Any]]:
+    """Yayımlanan setin dağıtımdan sonraki durumu (K1.5): uzlaştırıcı dosyayı ne zaman uyguladı ve onun açtığı yeniden
+    uzlaştırma işi (dosyayı ilk kez içeren iş). İş yoksa kural sonucu değiştirmemiştir (ör. yalnız eskime)."""
+    if not names:
+        return {}
+    cur.execute("SELECT name, first_seen_at FROM meta.applied_change_file WHERE name = ANY(%s)", (names,))
+    seen = dict(cur.fetchall())
+    cur.execute("""SELECT DISTINCT ON (f) f, r.status, r.done, r.total, r.changed, r.failed, r.finished_at
+                     FROM meta.rule_rollout r CROSS JOIN LATERAL unnest(r.change_files) f
+                    WHERE f = ANY(%s) ORDER BY f, r.created_at""", (names,))
+    jobs = {f: {"status": st, "done": d, "total": t, "changed": ch, "failed": fl,
+                "finished_at": fin.isoformat() if fin else None} for f, st, d, t, ch, fl, fin in cur.fetchall()}
+    out: dict[str, dict[str, Any]] = {}
+    for n in names:
+        job = jobs.get(n)
+        if n not in seen:
+            label, state = "Yayımlandı; dağıtım bekleniyor", "pending"
+        elif job is None:
+            label, state = "Dağıtıldı; var olan CI'ların uzlaştırma sonucu değişmedi", "deployed"
+        elif job["status"] == "running":
+            label, state = f"Dağıtıldı; yeniden uzlaştırılıyor ({job['done']}/{job['total']} CI)", "running"
+        else:
+            label = f"Dağıtıldı; {job['done']} CI yeniden uzlaştırıldı, {job['changed']} CI'da değer değişti"
+            state = "done"
+        out[n] = {"state": state, "label": label, "deployed_at": seen[n].isoformat() if n in seen else None,
+                  "rollout": job}
+    return out
+
+
 def _set_ref(r: Any) -> dict[str, Any] | None:
     return {"id": r[0], "name": r[1], "state": r[2], "state_label": STATE_TR[r[2]]} if r else None
 
@@ -213,9 +243,10 @@ def _present(ctx: Ctx, cur: Any, row: dict[str, Any]) -> dict[str, Any]:
               "reverts": _set_by_id(cur, reverts) if reverts else None,
               "can": bool(rollback is not None and row["state"] == "published" and reverted_by is None
                           and ctx.grant("schema", "schema_draft").allowed)}
+    deploy = _deploy_status(cur, [row["artifact_name"]]).get(row["artifact_name"]) if row["artifact_name"] else None
     return {**out, "state_label": STATE_TR[row["state"]],
             "changes": [{**c.as_dict(), "label": OP_TR.get(c.op, c.op), "description": describe(c)} for c in changes],
-            "revert": revert, **_caps(ctx, row)}
+            "revert": revert, "deploy": deploy, **_caps(ctx, row)}
 
 
 def _event(ctx: Ctx, cur: Any, action: str, set_id: str, detail: dict[str, Any]) -> None:
@@ -288,6 +319,9 @@ def list_sets(ctx: Ctx = Depends(context)) -> dict[str, Any]:
                   "created_on": on.isoformat(), "approved_by": ab, "published_on": po.isoformat() if po else None,
                   "change_count": cnt, "artifact_name": an, "rule_set": rule_set, "reverts": rev, "reverted_by": rby}
                  for i, n, st, by, on, ab, po, cnt, an, rule_set, rev, rby in cur.fetchall()]
+        deploy = _deploy_status(cur, [i["artifact_name"] for i in items if i["artifact_name"]])
+        for i in items:
+            i["deploy"] = deploy.get(i["artifact_name"]) if i["artifact_name"] else None
     return {"items": items, "can_draft": ctx.grant("schema", "schema_draft").allowed,
             "can_approve": ctx.grant("schema", "schema_approve").allowed}
 

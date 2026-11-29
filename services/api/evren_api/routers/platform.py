@@ -270,6 +270,14 @@ def rules_impact(ctx: Ctx = Depends(context),
                               count(*) FILTER (WHERE status IN ('revoked', 'expired') AND ended_at >= %s)
                          FROM ingest.rule_exception""", (since,))
         x_pending, x_active, x_ended = cur.fetchone()
+        # Dağıtım sonrası yeniden uzlaştırma işleri (K1.5): son beş
+        cur.execute("""SELECT created_at, status, done, total, changed, failed, cardinality(classes),
+                              cardinality(sources), change_files, finished_at
+                         FROM meta.rule_rollout ORDER BY created_at DESC LIMIT 5""")
+        rollouts = [{"created_at": c.isoformat(), "status": st, "done": d, "total": t, "changed": ch, "failed": fl,
+                     "classes": nc, "sources": ns, "change_files": list(cf or []),
+                     "finished_at": fin.isoformat() if fin else None}
+                    for c, st, d, t, ch, fl, nc, ns, cf, fin in cur.fetchall()]
     view = ctx.state.rules_view
     return {
         "days": days, "since": since.isoformat(), "generated_at": now.isoformat(),
@@ -280,6 +288,7 @@ def rules_impact(ctx: Ctx = Depends(context),
                     "open_now": f_open, "excepted": f_excepted},
         "relations": {**view["relations"], "requests": rel_requests, "rejected": rel_rejected},
         "exceptions": {"pending": x_pending, "active": x_active, "ended": x_ended},
+        "rollouts": rollouts,
         "change_control": {**view["change_control"], "observed": sum(verdicts.values()),
                            **{k: int(verdicts.get(k, 0)) for k in ("authorized", "unauthorized", "pending", "suppressed")}},
     }

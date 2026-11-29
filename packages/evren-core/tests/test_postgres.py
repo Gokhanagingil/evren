@@ -478,6 +478,15 @@ def test_segregation_of_duties_enforced():
         ("evren_app_connector", "SELECT count(*) FROM ingest.rule_exception"),
         ("evren_app_mcp", "SELECT count(*) FROM ingest.rule_exception"),
         ("evren_auditor_ro", "UPDATE ingest.rule_exception SET status = 'revoked' WHERE false"),
+        # 0044 (ADR-0047 K1.5): kural izini ve yeniden uzlaştırma işini yalnız uzlaştırıcı yazar; işin kapsamı değişmez
+        ("evren_app_api", "INSERT INTO meta.rule_rollout (classes) VALUES ('{cmdb_ci}')"),
+        ("evren_app_api", "UPDATE meta.rule_rollout SET status = 'done' WHERE false"),
+        ("evren_app_api", "SELECT count(*) FROM meta.reconcile_fingerprint"),
+        ("evren_app_reconciler", "UPDATE meta.rule_rollout SET classes = '{cmdb_ci}' WHERE false"),
+        ("evren_app_reconciler", "DELETE FROM meta.rule_rollout WHERE false"),
+        ("evren_app_reconciler", "DELETE FROM meta.reconcile_fingerprint WHERE false"),
+        ("evren_app_governance", "SELECT count(*) FROM meta.rule_rollout"),
+        ("evren_app_connector", "SELECT count(*) FROM meta.applied_change_file"),
     ],
 )
 def test_least_privilege_boundaries(role, statement):
@@ -588,6 +597,11 @@ def test_least_privilege_boundaries(role, statement):
                                  "decided_at = now() WHERE false"),
         ("evren_auditor_ro", "SELECT kind, reason, requested_by, decided_by FROM ingest.rule_exception"),
         ("evren_app_governance", "SELECT kind, status, valid_until, ended_at FROM ingest.rule_exception"),
+        # 0044 (ADR-0047 K1.5): uzlaştırıcı izi ve işi yazar; API ve denetçi ilerlemeyi okur
+        ("evren_app_reconciler", "UPDATE meta.reconcile_fingerprint SET updated_at = now() WHERE false"),
+        ("evren_app_reconciler", "UPDATE meta.rule_rollout SET done = done, status = 'done', finished_at = now() WHERE false"),
+        ("evren_app_api", "SELECT status, done, total, change_files FROM meta.rule_rollout"),
+        ("evren_auditor_ro", "SELECT name, first_seen_at FROM meta.applied_change_file"),
     ],
 )
 def test_allowed_paths_work(role, statement):

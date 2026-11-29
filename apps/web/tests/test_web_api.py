@@ -2265,6 +2265,7 @@ def test_rule_change_is_reverted_from_rule_center_through_a_new_draft(page, base
     page.wait_for_selector("#recentRuleSets")
     page.locator(f"#recentRuleSets a[href='#/sema/{sid}']").click()
     page.wait_for_selector("#detail.open")
+    expect(page.locator("#csDeploy")).to_contain_text("dağıtım bekleniyor")  # K1.5: yayın ≠ dağıtım
     expect(page.locator("#csRevertInfo")).to_contain_text("Veri tazeleme kuralı")
     page.locator("#csRevert").focus()
     page.keyboard.press("Enter")
@@ -2286,3 +2287,20 @@ def test_rule_change_is_reverted_from_rule_center_through_a_new_draft(page, base
     page.wait_for_selector("#detail.open")
     expect(page.locator("#csRevertInfo")).to_contain_text("Bu seti geri alan set")
     assert page.locator("#csRevert").count() == 0
+
+
+def test_rule_center_shows_rereconciliation_progress_after_deployment(page, base_url):
+    """K1.5 (ADR-0047): dağıtılan kural uygulanırken Kural merkezi ilerlemeyi söyler (uzlaştırıcının açtığı iş)."""
+    import psycopg
+
+    with psycopg.connect() as conn:
+        rid = conn.execute("""INSERT INTO meta.rule_rollout (classes, total, done) VALUES ('{cmdb_ci_netgear}', 120, 45)
+                              RETURNING sys_id""").fetchone()[0]
+    try:
+        page.goto(base_url + "/#/kurallar")
+        page.wait_for_selector("#recentRuleSets")
+        expect(page.locator("#rolloutRunning")).to_contain_text("45/120 CI yeniden uzlaştırıldı")
+    finally:
+        with psycopg.connect() as conn:
+            conn.execute("UPDATE meta.rule_rollout SET done = total, status = 'done', finished_at = now() WHERE sys_id = %s",
+                         (rid,))

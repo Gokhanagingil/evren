@@ -101,14 +101,21 @@ export async function renderRules(view, param) {
   function recentRuleSets() {
     if (!sets) return null;
     const items = sets.items.filter((r) => r.rule_set || r.reverts).slice(0, 5);
+    // Dağıtım sonrası yeniden uzlaştırma (K1.5): sürüyorsa ilerleme; set dışı (doğrudan YAML) değişiklikler de burada
+    const running = (impact?.rollouts || []).filter((x) => x.status === 'running');
     return h('section', { class: 'panel', 'aria-labelledby': 'recentRulesH', id: 'recentRuleSets' },
       h('h2', { id: 'recentRulesH' }, 'Son kural değişiklikleri'),
+      running.length ? h('p', { class: 'notice info', role: 'status', id: 'rolloutRunning' },
+        h('strong', {}, 'Dağıtılan kural uygulanıyor: '),
+        running.map((x) => `${n(x.done)}/${n(x.total)} CI yeniden uzlaştırıldı`).join(' · '),
+        '. Golden record değerleri yeni kurala göre güncelleniyor.') : null,
       items.length
         ? h('ul', { class: 'mini' }, items.map((r) => h('li', {},
           h('a', { href: `#/sema/${r.id}` }, r.name), ' ',
           h('span', { class: 'pills' }, pill(r.state_label, r.state === 'published' ? 'good' : 'neutral'),
             r.reverts ? pill('Geri alma', 'purple') : null, r.reverted_by ? pill('Geri alındı', 'neutral') : null),
-          h('span', { class: 'cell-sub' }, r.published_on ? `Yayın: ${formatDateTime(r.published_on)}` : `Hazırlayan: ${r.created_by}`))))
+          h('span', { class: 'cell-sub' }, r.deploy ? r.deploy.label
+            : r.published_on ? `Yayın: ${formatDateTime(r.published_on)}` : `Hazırlayan: ${r.created_by}`))))
         : h('p', { class: 'muted small' }, 'Panelden yayımlanmış kural değişikliği yok.'),
       h('p', { class: 'small muted' }, 'Yanlış giden bir değişikliği setin sayfasındaki "Geri alma taslağı…" ile önceki sürüme döndürün; geri alma da etki provası ve dört gözden geçer.'));
   }

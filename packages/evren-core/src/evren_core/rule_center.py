@@ -18,6 +18,8 @@ Eşleme ilkeleri:
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
@@ -35,6 +37,7 @@ from .staleness import OUTCOME_TR, Observation, StalenessPolicy
 __all__ = [
     "DEFAULT_DAYS",
     "DRY_RUN_LIMIT",
+    "EXCEPTION_KINDS",
     "FAMILIES",
     "HIGH_IMPACT_IDENTITY",
     "HIGH_IMPACT_STALENESS",
@@ -49,6 +52,8 @@ __all__ = [
     "identification_impact",
     "reconciliation_dry_run",
     "reconciliation_impact",
+    "reconcile_fingerprints",
+    "rollout_scope",
     "rules_view",
     "staleness_dry_run",
     "staleness_impact",
@@ -533,3 +538,41 @@ def identification_attributes(md: Metadata, class_name: str) -> list[dict[str, s
             continue
         out.append({"name": a, "label": _attr_label(md, class_name, a), "key": bool(kt)})
     return out
+
+
+# ------------------------------------------------------------------ dağıtım sonrası uygulama (K1.5)
+def reconcile_fingerprints(md: Metadata) -> dict[str, str]:
+    """Uzlaştırma sonucunu belirleyen kuralların izi (K1.5). Anahtar ``class:<sınıf>`` (sınıfa ve atalarına yazılmış
+    uzlaştırma ve tazeleme kuralları, yönetişim alanları) ve ``source:<kaynak>`` (rol, rol sırası, yaşam döngüsü).
+
+    Dağıtımdan sonra izi değişen sınıfların ve kaynakların CI'ları yeniden uzlaştırılır; böylece yayımlanan kural
+    (değişiklik dosyası veya doğrudan YAML düzenlemesi) var olan CI'lara kaynak verisi değişmeden de yansır."""
+    rec = md.reconciliation
+    gov = sorted(rec.get("governance_attributes") or [])
+
+    def norm(item: Mapping[str, Any]) -> str:
+        d = dict(item)
+        if isinstance(d.get("attributes"), list):
+            d["attributes"] = sorted(d["attributes"])
+        d.pop("description", None)  # açıklama sonucu değiştirmez
+        return json.dumps(d, sort_keys=True, ensure_ascii=False, default=str)
+
+    out: dict[str, str] = {}
+    for cls in md.class_map:
+        anc = set(md.hierarchy.ancestors(cls))
+        rules = sorted(norm(r) for r in rec.get("rules", []) if r.get("applies_to") in anc)
+        refresh = sorted(norm(d) for d in rec.get("data_refresh", []) if d.get("applies_to") in anc)
+        doc = json.dumps([rules, refresh, gov], ensure_ascii=False)
+        out[f"class:{cls}"] = hashlib.sha256(doc.encode()).hexdigest()[:32]
+    for ds in md.data_sources:
+        doc = json.dumps([ds.get("role"), ds.get("role_rank", 1), ds.get("lifecycle", "active")], default=str)
+        out[f"source:{ds['name']}"] = hashlib.sha256(doc.encode()).hexdigest()[:32]
+    return out
+
+
+def rollout_scope(old: Mapping[str, str], new: Mapping[str, str]) -> tuple[list[str], list[str]]:
+    """Kayıtlı izle yeni izi karşılaştırır: ``(sınıflar, kaynaklar)`` — izi değişenler. Yeni eklenen sınıf veya kaynağın
+    henüz CI'ı yoktur (iz yalnız kaydedilir); kalkan anahtar yok sayılır."""
+    changed = sorted(k for k, v in new.items() if k in old and old[k] != v)
+    return ([k.split(":", 1)[1] for k in changed if k.startswith("class:")],
+            [k.split(":", 1)[1] for k in changed if k.startswith("source:")])

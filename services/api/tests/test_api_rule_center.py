@@ -256,3 +256,35 @@ def test_only_rule_sets_can_be_reverted_and_revert_needs_schema_draft(client):
         assert r.status_code == 409 and r.json()["error"]["code"] == "durum_uygun_degil"
         assert _revert(approver, sid).status_code == 403
     assert client.post(f"/api/v1/schema/change-sets/{sid}/revert", json={"idempotency_key": "t-12345678"}).status_code == 403
+
+
+# ---------------------------------------------------------------------------------------------------------------- K1.5
+def test_published_set_shows_deployment_and_rereconciliation_progress(client):
+    change = {"op": "set_refresh_rule", "table": "cmdb_ci_netgear", "element": "Network", "payload": {"effective_days": 6}}
+    with _client(("evren_schema_designer",), "dagitim-tasarimci") as designer, \
+            _client(("evren_schema_approver",), "dagitim-onaylayan") as approver:
+        sid = _publish(designer, approver, "Ağ tazelik dağıtım sınaması", [change])
+        d = designer.get(f"/api/v1/schema/change-sets/{sid}").json()
+        assert d["deploy"]["state"] == "pending" and "dağıtım bekleniyor" in d["deploy"]["label"]
+        name = d["artifact_name"]
+        # Dağıtım: uzlaştırıcı dosyayı uygular ve yeniden uzlaştırma işi açar (burada uzlaştırıcının yazacağı satırlar)
+        with psycopg.connect() as conn:
+            conn.execute("INSERT INTO meta.applied_change_file (name) VALUES (%s)", (name,))
+            rid = conn.execute("""INSERT INTO meta.rule_rollout (classes, change_files, total, done)
+                                  VALUES ('{cmdb_ci_netgear}', %s, 40, 15) RETURNING sys_id""", ([name],)).fetchone()[0]
+        d = designer.get(f"/api/v1/schema/change-sets/{sid}").json()
+        assert d["deploy"]["state"] == "running" and "15/40 CI" in d["deploy"]["label"] and d["deploy"]["deployed_at"]
+        listed = next(i for i in designer.get("/api/v1/schema/change-sets").json()["items"] if i["id"] == sid)
+        assert listed["deploy"]["state"] == "running"
+        impact = designer.get("/api/v1/rules/impact").json()["rollouts"]
+        assert any(r["status"] == "running" and name in r["change_files"] for r in impact)
+        with psycopg.connect() as conn:
+            conn.execute("""UPDATE meta.rule_rollout SET done = 40, changed = 3, status = 'done', finished_at = now()
+                             WHERE sys_id = %s""", (rid,))
+        d = designer.get(f"/api/v1/schema/change-sets/{sid}").json()
+        assert d["deploy"]["state"] == "done" and "40 CI yeniden uzlaştırıldı, 3 CI'da değer değişti" in d["deploy"]["label"]
+        # Geri alma: bu deneme setinin etkisi kaldırılır (ortak veritabanı)
+        back = _revert(designer, sid).json()["id"]
+        designer.post(f"/api/v1/schema/change-sets/{back}/submit", headers=CSRF, json={})
+        approver.post(f"/api/v1/schema/change-sets/{back}/approve", headers=CSRF, json={"note": "Sınama: geri alma onayı"})
+        assert approver.post(f"/api/v1/schema/change-sets/{back}/publish", headers=CSRF, json={}).status_code == 200
