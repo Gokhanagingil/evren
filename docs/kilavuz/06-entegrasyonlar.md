@@ -39,6 +39,8 @@ Yeni kaynak, veri modeli gibi değişiklik setiyle eklenir: [Yönetim Paneli](#/
 
 Tanımlama kuralında prova, son kayıtlar bugün ilk kez gelseydi nasıl eşleşeceklerini gösterir; var olan bağlar değişmez. Başka biri onaylar ve yayımlar. Etki büyükse onaylayan gerekçe yazmalıdır. Keşif araçları sahiplik ve destek grubu gibi alanlara hiçbir kuralda yazamaz; bu kutular kilitlidir.
 
+**Değişikliği geri almak:** Kural merkezinin özetindeki **Son kural değişiklikleri** bölümünden yayımlanmış seti açın ve **Geri alma taslağı…** düğmesine basın. Evren kuralın önceki hâlini yeni bir taslak olarak hazırlar; onaya gönderin. Aynı kurala sonra başka bir değişiklik dokunduysa önce onu geri alın.
+
 Kalite ve kapsam kurallarını [CMDB Sağlığı → Kurallar](#/saglik/kurallar) sayfasından tanımlayabilirsiniz.
 
 **İstisna açmak** (Veri sorumlusu): Kural doğru ama tek bir kayıtta yanlış sonuç veriyorsa kuralı değiştirmeyin, istisna açın.

@@ -18,11 +18,16 @@ temel dosyaların yorumları bozulmaz, her ortam aynı sonucu üretir ve geri al
 Kural işlemleri (K1.2, ADR-0047; ``metadata/reconciliation_rules.yaml``):
 
 * ``set_reconciliation_rule`` uzlaştırma kuralı: aynı sınıf ve aynı alan kümesi varsa öncelikleri değişir, yoksa yeni
-  kural eklenir; kural 5 (yönetişim alanları) ve kural 8 (ürün adı yok) doğrulanır
+  kural eklenir; kural 5 (yönetişim alanları) ve kural 8 (ürün adı yok) doğrulanır; ``remove: true`` kaldırır
 * ``set_refresh_rule``        veri tazeleme süresi (sınıf × rol); ``remove: true`` kaldırır
 * ``set_staleness_rule``      eskime eşikleri (sınıf); ``remove: true`` kaldırır
 * ``set_identification_rule`` tanımlama (IRE) kuralının girdileri (``metadata/identification_rules.yaml``); yalnızca
-  bağımsız kurallar (bağımlı kural üst CI bağlamıyla çözülür, ADR-0029); yeni sınıf için açıklama zorunlu
+  bağımsız kurallar (bağımlı kural üst CI bağlamıyla çözülür, ADR-0029); yeni sınıf için açıklama zorunlu;
+  ``remove: true`` sınıfın kendi kuralını kaldırır (üst sınıfın kuralı geçerli olur)
+
+Önceki sürüme dönüş (K1.4): ``inverse_changes`` yalnız kural işlemlerinden oluşan setin tersini, setin uygulandığı
+metadata'ya göre hesaplar; yayında saklanır ve panelden "geri alma taslağı" olarak yeniden değişiklik setine döner
+(yine prova ve dört göz). ``rule_target`` iki işlemin aynı kurala dokunup dokunmadığını söyler.
 
 Saf modüldür: dosya veya veritabanı erişimi yalnızca ``load_change_files``'tadır.
 """
@@ -38,7 +43,7 @@ from typing import Any
 import yaml
 
 __all__ = ["OPERATIONS", "PRIORITY_RANGE", "RULE_OPERATIONS", "TRANSITIONS", "Change", "ChangeError", "apply_changes",
-           "describe", "load_change_files", "parse_changes", "render_change_file"]
+           "describe", "inverse_changes", "load_change_files", "parse_changes", "render_change_file", "rule_target"]
 
 OPERATIONS = ("add_class", "add_field", "modify_field", "deprecate_field", "add_choice", "add_data_source",
               "set_source_lifecycle", "set_reconciliation_rule", "set_refresh_rule", "set_staleness_rule",
@@ -127,6 +132,8 @@ def describe(c: Change) -> str:
         rank = f", rol sırası {p['role_rank']}" if p.get("role_rank") is not None else ""
         return f"{c.element} veri kaynağı {LIFECYCLE_TR.get(str(p.get('lifecycle')), p.get('lifecycle'))} olur{rank}"
     if c.op == "set_reconciliation_rule":
+        if p.get("remove"):
+            return f"{c.table} uzlaştırma kuralı ({', '.join(p.get('attributes') or [])}) kaldırılır"
         order = sorted((p.get("priorities") or {}).items(), key=lambda kv: kv[1])
         prio = ", ".join(f"{r} {v}" for r, v in order) or "—"
         return f"{c.table} uzlaştırma kuralı ({', '.join(p.get('attributes') or [])}): öncelik {prio}"
@@ -135,6 +142,8 @@ def describe(c: Change) -> str:
             return f"{c.table} için {c.element} veri tazeleme kuralı kaldırılır"
         return f"{c.table} için {c.element} verisi {p.get('effective_days')} günden eskiyse sıradaki kaynak kabul edilir"
     if c.op == "set_identification_rule":
+        if p.get("remove"):
+            return f"{c.table} tanımlama kuralı kaldırılır (üst sınıfın kuralı geçerli olur)"
         entries = sorted(p.get("entries") or [], key=lambda e: e.get("priority", 0) if isinstance(e, Mapping) else 0)
         text = "; ".join(f"{e.get('priority')}: {'+'.join(e.get('attributes') or [])}" for e in entries
                          if isinstance(e, Mapping))
@@ -329,6 +338,17 @@ def _apply_rule(cur: Any, c: Change, p: Mapping[str, Any], where: str) -> None:
         _apply_identification(cur, c, p, where, _product_words(cur))
         return
     roles = {r["name"] for r in cur.source_roles}
+    if c.op == "set_reconciliation_rule" and p.get("remove") is True:
+        attrs = p.get("attributes")
+        if set(p) - {"attributes", "remove"} or not (isinstance(attrs, list) and attrs):
+            raise ChangeError([f"{where}: kaldırmada yalnızca kuralın alanları verilir"])
+        rules = rec.setdefault("rules", [])
+        same = next((r for r in rules if r["applies_to"] == c.table and isinstance(r.get("attributes"), list)
+                     and set(r["attributes"]) == set(attrs)), None)
+        if same is None:
+            raise ChangeError([f"{where}: kaldırılacak uzlaştırma kuralı yok"])
+        rules.remove(same)
+        return
     if c.op == "set_reconciliation_rule":
         unknown = set(p) - {"attributes", "priorities", "description"}
         if unknown:
@@ -416,6 +436,16 @@ def _apply_identification(cur: Any, c: Change, p: Mapping[str, Any], where: str,
     uzantısı) korunur; panelden eklenen yeni girdi Evren uzantısıdır. Bağımlı kurala dokunulmaz (ADR-0029)."""
     from .identity.rules import ATTRIBUTE_KEY_TYPES  # döngüsel içe aktarmayı önler
 
+    if p.get("remove") is True:
+        if set(p) - {"remove"}:
+            raise ChangeError([f"{where}: kaldırmada başka alan verilmez"])
+        rule = next((r for r in cur.identification if r["applies_to"] == c.table), None)
+        if rule is None:
+            raise ChangeError([f"{where}: bu sınıfın kendi tanımlama kuralı yok"])
+        if not rule.get("independent", True):
+            raise ChangeError([f"{where}: bağımlı kural (üst CI bağlamında tanımlanan sınıf) bu sürümde panelden değişmez"])
+        cur.identification.remove(rule)
+        return
     if set(p) - {"entries", "description"}:
         raise ChangeError([f"{where}: yalnızca girdiler ve açıklama verilir"])
     entries = p.get("entries")
@@ -466,6 +496,76 @@ def _apply_identification(cur: Any, c: Change, p: Mapping[str, Any], where: str,
         rule["entries"] = out
         if isinstance(desc, str):
             rule["description"] = desc.strip()
+
+
+def rule_target(c: Change) -> tuple[str, ...] | None:
+    """İşlemin dokunduğu kural (aynı kurala dokunan iki işlem aynı anahtarı verir); kural işlemi değilse ``None``."""
+    if c.op == "set_reconciliation_rule":
+        return ("reconciliation", c.table, ",".join(sorted(c.payload.get("attributes") or [])))
+    if c.op == "set_refresh_rule":
+        return ("refresh", c.table, str(c.element))
+    if c.op == "set_staleness_rule":
+        return ("staleness", c.table)
+    if c.op == "set_identification_rule":
+        return ("identification", c.table)
+    return None
+
+
+def _inverse(md: Any, c: Change) -> Change:
+    """Tek bir kural işleminin tersi: ``md`` işlemden hemen önceki metadata."""
+    from .metadata import _product_words  # döngüsel içe aktarmayı önler
+
+    def desc(text: Any) -> str:
+        # Temel dosyadaki açıklama ürün adı içerebilir; panelden gelen işlemde bu reddedilir (kural 8)
+        t = str(text or "").strip()
+        if not (3 <= len(t) <= 120) or any(w.casefold() in t.casefold() for w in _product_words(md)):
+            return "Önceki sürüme dönüş"
+        return t
+
+    rec = md.reconciliation
+    p = c.payload
+    if c.op == "set_reconciliation_rule":
+        attrs = sorted(p.get("attributes") or [])
+        old = next((r for r in rec.get("rules", []) if r["applies_to"] == c.table
+                    and isinstance(r.get("attributes"), list) and sorted(r["attributes"]) == attrs), None)
+        if old is None:
+            return Change(c.op, c.table, None, {"attributes": list(p.get("attributes") or []), "remove": True})
+        back: dict[str, Any] = {"attributes": list(old["attributes"]), "priorities": dict(old["priorities"])}
+        if p.get("remove") or "description" in p:  # yeniden ekleme açıklama ister; değişen açıklama geri gelir
+            back["description"] = desc(old.get("description"))
+        return Change(c.op, c.table, None, back)
+    if c.op == "set_refresh_rule":
+        old = next((d for d in rec.get("data_refresh", []) if d["applies_to"] == c.table and d["role"] == c.element), None)
+        return Change(c.op, c.table, c.element, {"remove": True} if old is None
+                      else {"effective_days": int(old["effective_days"])})
+    if c.op == "set_staleness_rule":
+        old = next((x for x in rec.get("staleness", []) if x["applies_to"] == c.table), None)
+        return Change(c.op, c.table, None, {"remove": True} if old is None
+                      else {"stale_after_days": int(old["stale_after_days"]),
+                            "absent_candidate_after_days": int(old["absent_candidate_after_days"])})
+    old = next((r for r in md.identification if r["applies_to"] == c.table), None)
+    if old is None:
+        return Change(c.op, c.table, None, {"remove": True})
+    payload: dict[str, Any] = {"entries": [{"priority": int(e["priority"]), "attributes": list(e["attributes"])}
+                                           for e in old.get("entries", [])]}
+    if p.get("remove") or "description" in p:  # yalnız gerektiğinde (yeniden ekleme veya değişen açıklama)
+        payload["description"] = desc(old.get("description"))
+    return Change(c.op, c.table, None, payload)
+
+
+def inverse_changes(md: Any, changes: Iterable[Change]) -> list[Change] | None:
+    """Setin tersi (K1.4): ``md`` setin uygulandığı metadata. İşlemler sırayla uygulanır, her birinin tersi o anki
+    duruma göre alınır ve ters sırayla döner; tersin uygulanması seti öncesine götürür. Kural dışı işlem varsa
+    ``None`` (sınıf/alan eklemenin tersi yok; o setler ``git revert`` ile geri alınır, ADR-0015)."""
+    items = list(changes)
+    if not items or any(c.op not in RULE_OPERATIONS for c in items):
+        return None
+    out: list[Change] = []
+    cur = md
+    for c in items:
+        out.append(_inverse(cur, c))
+        cur = apply_changes(cur, [c])
+    return list(reversed(out))
 
 
 def render_change_file(meta: Mapping[str, Any], changes: Iterable[Change]) -> str:

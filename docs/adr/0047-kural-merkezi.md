@@ -1,6 +1,6 @@
 # ADR-0047: Kural merkezi
 
-- Durum: Kabul edildi (K1.1, K1.2a, K1.2b, K1.3)
+- Durum: Kabul edildi (K1.1, K1.2a, K1.2b, K1.3, K1.4); K1.5 planlı
 - Tarih: 29.11.2026
 - Karar verenler: Proje sahibi (tespit: "Kaynaklar → Kurallar'da kural tanımları görüyorum ama kural ekleyemiyor ya da düzenleyemiyorum", 28.11.2026; sıra onayı 29.11.2026), mimari
 
@@ -184,6 +184,37 @@ Demo verisinde sınandı:
 | Yok sayılan kayıt | Kuyruktan düşer. Yasak kalkınca yeniden kuyruğa girer. |
 | Birleştirme yasağı | Seri eşleşmesine rağmen kayıt kuyruğa gider. Kuyruk kararında yasaklı CI 422 ile reddedilir. |
 
+### K1.4 — Önceki sürüme dönüş
+
+ADR-0015'te geri alma, değişiklik dosyasının Git'te geri alınmasıdır. Bu, platform ekibi için yeterlidir. Ama kural sahibi panelde çalışır ve Git'te geri alma Evren'deki provayı ve dört gözü atlar. Bu yüzden kural setinin geri alınması da bir değişiklik setidir (göç 0043):
+
+- **Ters işlem yayında saklanır.** Yalnız kural işlemlerinden oluşan set yayımlanırken tersi hesaplanır ve sette saklanır (`rollback`). Ters, setin uygulandığı metadata'ya göre alınır: yayımlanmış ama dağıtılmamış setler de hesaba katılır. İşlemler sırayla uygulanır; her birinin tersi o anki duruma göre alınır ve ters sırayla döner. Böylece aynı kurala iki kez dokunan set de doğru geri alınır.
+- **Tersin biçimi:**
+  - Var olan kuralın değişikliği → eski değerler.
+  - Yeni kural → `remove: true`. Uzlaştırma ve tanımlama kuralı için de kaldırma eklendi; ikisi de yalnız geri almada kullanılır.
+  - Kaldırılan kural → yeniden ekleme.
+  - Temel dosyadaki açıklamada ürün adı varsa ("vCenter UUID"), geri gelen açıklama "Önceki sürüme dönüş" olur. Panelden gelen işlemde ürün adı kural 8 gereği reddedilir.
+- **Geri alma taslağı.**
+  - Setin sayfasında "Geri alma taslağı…" düğmesi var; Kural merkezinin özetindeki "Son kural değişiklikleri" bölümü bu sayfaya götürür.
+  - Düğme ters işlemleri gösterir ve yeni bir taslak açar (`reverts`). Taslak her set gibi onaya gönderilir: etki provası, hazırlayan onaylayamaz, yayın.
+  - Uç nokta kuralı değiştirmez; denetim olayında geri aldığı set yazılır.
+- **En yeniden eskiye.**
+  - Aynı kurala daha sonra yayımlanan başka bir set dokunduysa geri alma reddedilir (409 `sonraki_degisiklik`). Böylece sonraki değişiklik sessizce ezilmez.
+  - Birbirini götüren sonraki setler (B ve B'nin geri alınması) sayılmaz.
+  - Bir set en çok bir kez geri alınır; reddedilen geri alma taslağı yeniden açılabilir.
+  - Ters işlemler yalnız yayında yazılır ve değişmez; geri alma bağı da değişmez (tetikleyici ve kısıt).
+- **Kural dışı işlem içeren set** (sınıf, alan, seçim değeri, kaynak yaşam döngüsü) panelden geri alınmaz (409 `geri_alinamaz`). Alan eklemenin tersi veri kaybı riski taşır; bu setler ADR-0015'teki gibi Git'te geri alınır.
+
+### Sonraki parça (planlandı)
+
+**K1.5 — Kural değişikliğinin dağıtımdan sonra uygulanması.** Bugün uzlaştırıcı içeriği değişmeyen kaynak kaydını yeniden uzlaştırmaz. Dağıtılan bir kural değişikliği, var olan CI'lara ancak kaynak verisi değişince yansır. Etki provasının gösterdiği sayı (ör. "74 değer değişir") dağıtımdan sonra kendiliğinden gerçekleşmez.
+
+Plan:
+
+- Uzlaştırıcı, yeni uygulanan değişiklik dosyasındaki kural işlemlerinin dokunduğu sınıfları dağıtımdan sonra kendiliğinden yeniden uzlaştırır.
+- İş küçük partiler hâlinde yürür ve kaldığı yerden devam eder.
+- İlerleme Kural merkezinde görünür.
+
 ### Değişmeyenler
 
 - Golden record'a tek yazan uzlaştırıcıdır (kural 1). Kural merkezi kayıt değiştirmez.
@@ -207,10 +238,18 @@ Demo verisinde sınandı:
     - Süre istek anından sayılır: onayı geciken istisnanın süresi kısalır. Onaydan önce süresi dolarsa onaylanamaz.
     - Bildirim, istisnayı açan kişiye değil, kural yöneticisi rolüne gider. İstek sahibi oturum kimliğiyle tutulur ve kişi kaydına eşlenmez.
     - Engel varken sonraki uzlaştırmalar denetimde `reconciliation` nedeniyle görünür. `exception` nedeni yalnızca istisnanın etkisinin uygulandığı ya da kalktığı turdadır.
+  - **K1.4 sınırları:**
+    - Geri alma, kuralın kural değerlerini geri getirir; tanımlama girdisinin kökeni geri gelmez. Değişiklik ServiceNow kökenli bir girdiyi çıkardıysa, geri alma onu "Evren uzantısı" olarak geri ekler. Arama tablosu bilgisi de geri gelmez.
+    - Eskime kuralı yeniden eklenirken "bütün kaynaklar görmesin" seçeneği varsayılana (açık) döner.
+    - Temel kural kaldırılamaz: doğrulama defteri ona başvurur. Kaldırma yalnız sonradan eklenen kuralın geri alınmasıdır.
+    - K1.4'ten önce yayımlanmış setlerin tersi kaydedilmedi; onlar Git'te geri alınır.
+    - Geri alma da dağıtımla etkili olur. Var olan CI'lara yansıması K1.5'i bekler.
 
 ## Değerlendirilen seçenekler
 
 - **Kuralları doğrudan panelden düzenlenebilir yapmak:** En hızlı yol bu olurdu. Ama kural 6'yı (değişiklik seti) ve kural 1'i (tek yazar) aşındırır, tanımlama kuralında da yüksek risk taşır. Reddedildi; K1.2 değişiklik seti ve etki provasıyla gelir.
 - **İstisnayı kural dosyasına yazmak (metadata):** Her istisna bir değişiklik seti ve dağıtım gerektirirdi. Tek bir yanlış okuma için bu yol çok ağırdır; ayrıca istisnanın süresi dolunca kendiliğinden kalkması gerekir. Reddedildi: istisna veri olarak tutulur, kural metadata'da kalır.
+- **Geri almayı Git'te bırakmak (yalnız ADR-0015):** Platform ekibi için yeterli. Ama kural sahibi panelde çalışır; Git'te geri alma Evren'deki etki provasını ve dört gözü atlar, denetim izi PR'da kalır. Reddedildi: geri alma da bir değişiklik setidir. Git yolu sınıf ve alan değişiklikleri için geçerli kalır.
+- **Herhangi bir eski sürüme serbestçe dönmek (en yeniden eskiye sırası olmadan):** Daha esnek olurdu. Ama sonra yapılan değişikliği sessizce ezer ve kimse fark etmez. Reddedildi: aynı kurala dokunan sonraki set önce geri alınır.
 - **Tek kişi onayı:** Daha hızlı olurdu. Ama istisna golden record'u değiştirir; açan kendi isteğini onaylarsa denetim izi tek kişinin sözüne dayanır. Reddedildi: açmada dört göz, geri almada tek kişi.
 - **Etkiyi ayrı bir özet tablosunda tutmak:** Bugünkü hacimde gereksiz bir göç ve yazar olurdu. Ölçek sınırına gelince görev çalışanına taşınır.

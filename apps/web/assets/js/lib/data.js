@@ -182,6 +182,12 @@ export function createChangeSet(body) {
   return api('/api/v1/schema/change-sets', { method: 'POST', body: JSON.stringify({ ...body, idempotency_key: `ui-${crypto.randomUUID()}` }) });
 }
 /** ``action``: submit | approve | reject | publish. Onay/ret karar notu alır. */
+/** Önceki sürüme dönüş (K1.4): yayımlanmış kural setinin tersinden geri alma taslağı açar (kuralı değiştirmez). */
+export function changeSetRevert(id) {
+  return api(`/api/v1/schema/change-sets/${encodeURIComponent(id)}/revert`, { method: 'POST',
+    body: JSON.stringify({ idempotency_key: `ui-${crypto.randomUUID()}` }) });
+}
+
 export function changeSetAction(id, action, body = null) {
   return api(`/api/v1/schema/change-sets/${encodeURIComponent(id)}/${action}`, { method: 'POST', body: JSON.stringify(body || {}) });
 }

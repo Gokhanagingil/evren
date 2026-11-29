@@ -608,6 +608,35 @@ def test_source_roles_seeded_and_rules_reference_roles_not_products():
              "VALUES ('cmdb_ci', 'vCenter', interval '1 day')")
 
 
+def test_rule_rollback_is_written_only_at_publish_and_links_are_immutable():
+    """K1.4 (göç 0043): ters işlemler yalnız yayında yazılır; geri alma bağı değişmez; bir set için tek geri alma."""
+    base = ("INSERT INTO meta.schema_change_set (sys_id, name, created_by, approved_by, approved_on, state) VALUES "
+            "('{a}', 'Sınama A', 'hazirlayan', 'onaylayan', now(), 'approved');")
+    a, b, c = "aa" + "0" * 30, "bb" + "0" * 30, "cc" + "0" * 30
+    publish = ("UPDATE meta.schema_change_set SET state = 'published', published_by = 'onaylayan', published_on = now(), "
+               "artifact = 'x', artifact_sha256 = repeat('a', 64), rollback = '[]' WHERE sys_id = '{a}';")
+    # Yayında yazılır
+    psql("BEGIN; " + base.format(a=a) + publish.format(a=a) + " ROLLBACK;")
+    # Taslakta ters işlem olamaz; yayından sonra değişmez
+    with pytest.raises(SqlError, match="rollback_published"):
+        psql("INSERT INTO meta.schema_change_set (name, created_by, rollback) VALUES ('x', 'y', '[]')")
+    with pytest.raises(SqlError, match="Ters işlemler yalnızca yayında"):
+        psql("BEGIN; " + base.format(a=a) + "UPDATE meta.schema_change_set SET rollback = '[]' "
+             f"WHERE sys_id = '{a}'; ROLLBACK;")
+    # Geri alma bağı değişmez ve aynı set için ikinci (reddedilmemiş) geri alma açılamaz
+    two = (base.format(a=a) + publish.format(a=a)
+           + f"INSERT INTO meta.schema_change_set (sys_id, name, created_by, reverts) VALUES ('{b}', 'Geri al A', 'h', '{a}');")
+    with pytest.raises(SqlError, match="Geri alma bağı değiştirilemez"):
+        psql("BEGIN; " + two + f"UPDATE meta.schema_change_set SET reverts = NULL WHERE sys_id = '{b}'; ROLLBACK;")
+    with pytest.raises(SqlError, match="schema_change_set_one_revert"):
+        psql("BEGIN; " + two + f"INSERT INTO meta.schema_change_set (sys_id, name, created_by, reverts) "
+             f"VALUES ('{c}', 'Geri al A 2', 'h', '{a}'); ROLLBACK;")
+    # Reddedilen geri alma taslağından sonra yenisi açılabilir
+    psql("BEGIN; " + two + f"UPDATE meta.schema_change_set SET state = 'rejected', rejected_by = 'r', rejected_on = now() "
+         f"WHERE sys_id = '{b}'; INSERT INTO meta.schema_change_set (sys_id, name, created_by, reverts) "
+         f"VALUES ('{c}', 'Geri al A 2', 'h', '{a}'); ROLLBACK;")
+
+
 def test_product_swap_lifecycle_constraints():
     # Aynı rolde aynı sırayla yazan ikinci ürün reddedilir (uzlaştırma sırası belirsiz kalırdı)
     with pytest.raises(SqlError, match="data_source_role_rank_writer"):

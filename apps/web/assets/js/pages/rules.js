@@ -3,7 +3,7 @@
 import { h, append, clear, pill, tabs, formatNumber, formatDateTime } from '../lib/dom.js';
 import { setHeader } from '../lib/shell.js';
 import { icon } from '../lib/icons.js';
-import { backend, rulesView, rulesImpact, sourcesView, srcChip } from '../lib/data.js';
+import { backend, changeSets, rulesView, rulesImpact, sourcesView, srcChip } from '../lib/data.js';
 import { editIdentification, editReconciliation, editRefresh, editStaleness } from './rule-edit.js';
 import { exceptionsPanel } from './rule-exceptions.js';
 
@@ -17,6 +17,8 @@ const n = (v) => formatNumber(v || 0);
 
 export async function renderRules(view, param) {
   const [rules, sv, impact, be] = await Promise.all([rulesView(), sourcesView(), rulesImpact(DAYS).catch(() => null), backend()]);
+  // Önceki sürüme dönüş (K1.4): son kural setleri ve geri alma yolu (yalnız API modunda; setler veritabanındadır)
+  const sets = be.mode === 'api' ? await changeSets().catch(() => null) : null;
   // Kural değişikliği (K1.2): Şema tasarımcısı taslak hazırlar; onay ve yayın Veri modeli → Değişiklik setleri'nde
   const canDraft = !!be.me?.can?.schema_draft;
   const governance = rules.governance_attributes || [];
@@ -96,6 +98,21 @@ export async function renderRules(view, param) {
       canDraft ? null : 'Kural eklemek için Şema tasarımcısı rolü gerekir.');
   }
 
+  function recentRuleSets() {
+    if (!sets) return null;
+    const items = sets.items.filter((r) => r.rule_set || r.reverts).slice(0, 5);
+    return h('section', { class: 'panel', 'aria-labelledby': 'recentRulesH', id: 'recentRuleSets' },
+      h('h2', { id: 'recentRulesH' }, 'Son kural değişiklikleri'),
+      items.length
+        ? h('ul', { class: 'mini' }, items.map((r) => h('li', {},
+          h('a', { href: `#/sema/${r.id}` }, r.name), ' ',
+          h('span', { class: 'pills' }, pill(r.state_label, r.state === 'published' ? 'good' : 'neutral'),
+            r.reverts ? pill('Geri alma', 'purple') : null, r.reverted_by ? pill('Geri alındı', 'neutral') : null),
+          h('span', { class: 'cell-sub' }, r.published_on ? `Yayın: ${formatDateTime(r.published_on)}` : `Hazırlayan: ${r.created_by}`))))
+        : h('p', { class: 'muted small' }, 'Panelden yayımlanmış kural değişikliği yok.'),
+      h('p', { class: 'small muted' }, 'Yanlış giden bir değişikliği setin sayfasındaki "Geri alma taslağı…" ile önceki sürüme döndürün; geri alma da etki provası ve dört gözden geçer.'));
+  }
+
   function overview() {
     const scope = impact
       ? `Sayılar son ${DAYS} günün (uzlaştırma ve tazeleme: bugünkü kayıtlar) · ${formatDateTime(impact.generated_at)}`
@@ -104,6 +121,7 @@ export async function renderRules(view, param) {
       h('p', { class: 'muted small', id: 'rulesScope' }, scope),
       gaps(),
       h('div', { class: 'task-grid', id: 'ruleFamilies' }, rules.families.map(familyCard)),
+      recentRuleSets(),
     ];
   }
 

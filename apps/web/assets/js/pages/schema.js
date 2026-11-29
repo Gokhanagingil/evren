@@ -2,7 +2,7 @@
 // Hazırlayan onaylayamaz (API + veritabanı). Yayın, metadata/changes/ altına PR ile eklenecek dosyayı üretir.
 import { h, clear, dataTable, formatDateTime, kv, pill, section } from '../lib/dom.js';
 import { closeDetail, closeOverlay, dialog, openDetail, setHeader, toast } from '../lib/shell.js';
-import { backend, changeSetAction, changeSetDetail, changeSets, createChangeSet, schemaCatalog } from '../lib/data.js';
+import { backend, changeSetAction, changeSetDetail, changeSetRevert, changeSets, createChangeSet, schemaCatalog } from '../lib/data.js';
 
 const STATE_TONE = { draft: 'neutral', in_review: 'warn', approved: 'info', published: 'good', rejected: 'bad' };
 const TYPE_TR = { string: 'Metin', integer: 'Tam sayı', decimal: 'Ondalık', boolean: 'Evet/hayır', reference: 'Referans',
@@ -174,10 +174,24 @@ function openCreate(cat, refresh, opener, preset = null) {
   void opener;
 }
 
+function revertSection(d) {
+  const r = d.revert;
+  if (!r?.available) return null;
+  return section('Önceki sürüme dönüş', h('div', { id: 'csRevertInfo' },
+    r.reverted_by
+      ? h('p', { class: 'notice' }, 'Bu seti geri alan set: ', h('a', { href: `#/sema/${r.reverted_by.id}` }, r.reverted_by.name),
+        ` (${r.reverted_by.state_label}).`)
+      : h('p', { class: 'small muted' }, 'Yayında bu setin tersi kaydedildi. "Geri alma taslağı…" bu işlemlerle yeni bir taslak açar; etki provası ve dört göz yine geçerlidir.'),
+    h('ol', { class: 'mini' }, r.changes.map((c) => h('li', {}, h('strong', {}, c.label), h('div', { class: 'small' }, c.description))))));
+}
+
 function detailBody(d) {
   const v = d.validation;
+  const reverts = d.revert?.reverts;
   return [
-    h('div', { class: 'pills' }, pill(d.state_label, STATE_TONE[d.state])),
+    h('div', { class: 'pills' }, pill(d.state_label, STATE_TONE[d.state]), reverts ? pill('Geri alma', 'purple') : null),
+    reverts ? h('p', { class: 'notice info', id: 'csReverts' }, 'Bu set ', h('a', { href: `#/sema/${reverts.id}` }, reverts.name),
+      ' setini önceki sürüme döndürür.') : null,
     d.description ? h('p', {}, d.description) : null,
     section('İşlemler', h('ol', { class: 'mini', id: 'csChanges' }, d.changes.map((c) => h('li', {},
       h('strong', {}, c.label), h('div', { class: 'small' }, c.description))))),
@@ -202,7 +216,37 @@ function detailBody(d) {
         ? h('p', {}, 'Yaşam döngüsü değiştiği için dağıtımdan sonra: ', h('span', { class: 'mono' },
           `python -m evren_reconciler.worker --rereconcile ${d.changes.find((c) => c.op === 'set_source_lifecycle').element}`)) : null,
       h('p', { class: 'cell-sub mono', title: d.artifact_sha256 }, `SHA-256 ${d.artifact_sha256.slice(0, 20)}…`))) : null,
+    revertSection(d),
   ];
+}
+
+/** Geri alma taslağı onayı: hangi işlemlerin taslağa gireceği önceden gösterilir; taslak her set gibi onaydan geçer. */
+function confirmRevert(d, opener, onDone) {
+  const result = h('div', { 'aria-live': 'polite' });
+  const go = h('button', { class: 'btn', type: 'button', id: 'csRevertConfirm' }, 'Taslağı oluştur');
+  go.addEventListener('click', async () => {
+    go.disabled = true;
+    try {
+      const res = await changeSetRevert(d.id);
+      closeOverlay();
+      toast(res.message);
+      await onDone(res.id);
+    } catch (err) {
+      clear(result).append(h('p', { class: 'notice bad', role: 'alert' }, err.message));
+      go.disabled = false;
+    }
+  });
+  dialog({
+    title: 'Önceki sürüme dönüş',
+    body: [
+      h('p', { class: 'intro' }, `"${d.name}" setinin tersi yeni bir taslak olarak açılır. Kural taslak yayımlanıp dağıtılınca eski hâline döner; o zamana kadar hiçbir şey değişmez.`),
+      h('ol', { class: 'mini' }, d.revert.changes.map((c) => h('li', {}, h('strong', {}, c.label), h('div', { class: 'small' }, c.description)))),
+      h('p', { class: 'small muted' }, 'Sonra: Onaya gönder → etki provası → başka biri onaylar ve yayınlar.'),
+      result,
+    ],
+    footer: [h('button', { class: 'btn ghost', type: 'button', onclick: closeOverlay }, 'Vazgeç'), go],
+    focus: go, onClose: () => opener?.focus?.(),
+  });
 }
 
 /** Başka sayfadan değişiklik seti başlatır (Veri Modeli → "Bu sınıfa alan ekle"); kayıttan sonra sete gider. */
@@ -254,6 +298,8 @@ export async function renderSchema(view, param) {
       d.can_approve ? act('approve', 'Onayla') : null,
       d.can_publish ? act('publish', 'Yayınla') : null,
       d.state === 'published' ? h('a', { class: 'btn secondary', href: `/api/v1/schema/change-sets/${id}/artifact`, download: '', id: 'csDownload' }, 'Değişiklik dosyasını indir') : null,
+      d.revert?.can ? h('button', { class: 'btn secondary', type: 'button', id: 'csRevert',
+        onclick: (ev) => confirmRevert(d, ev.currentTarget, (newId) => refresh(newId)) }, 'Geri alma taslağı…') : null,
     ].filter(Boolean);
     const body = detailBody(d);
     if (d.can_approve || d.can_reject) body.push(section('Karar notu', note));
@@ -272,7 +318,8 @@ export async function renderSchema(view, param) {
       empty: 'Henüz değişiklik seti yok.', onOpen: (r, tr) => openSet(r.id, tr),
       columns: [
         { key: 'name', label: 'Ad', render: (r) => h('span', { class: 'cell-primary' }, r.name) },
-        { key: 'state', label: 'Durum', render: (r) => pill(r.state_label, STATE_TONE[r.state]) },
+        { key: 'state', label: 'Durum', render: (r) => h('span', { class: 'pills' }, pill(r.state_label, STATE_TONE[r.state]),
+          r.reverts ? pill('Geri alma', 'purple') : null, r.reverted_by ? pill('Geri alındı', 'neutral') : null) },
         { key: 'change_count', label: 'İşlem', render: (r) => String(r.change_count) },
         { key: 'created_by', label: 'Hazırlayan', render: (r) => h('span', {}, r.created_by, h('span', { class: 'cell-sub' }, formatDateTime(r.created_on))) },
         { key: 'approved_by', label: 'Onaylayan', render: (r) => r.approved_by || '—' },

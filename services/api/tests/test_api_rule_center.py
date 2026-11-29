@@ -162,3 +162,97 @@ def test_identification_preview_resolves_recent_records_as_if_fresh_without_writ
     hw = next(r for r in rules if r["applies_to"] == "cmdb_ci_hardware")
     assert {"serial_number", "name", "ip_address"} <= {a["name"] for a in hw["attribute_options"]}
     assert next(r for r in rules if r["applies_to"] == "cmdb_ci_appl")["attribute_options"] == []
+
+
+# ---------------------------------------------------------------------------------------------------------------- K1.4
+def _publish(designer, approver, name, changes):
+    import uuid
+
+    r = designer.post("/api/v1/schema/change-sets", headers=CSRF, json={
+        "name": name, "changes": changes, "idempotency_key": f"t-{uuid.uuid4()}"})
+    assert r.status_code == 201, r.text
+    sid = r.json()["id"]
+    assert designer.post(f"/api/v1/schema/change-sets/{sid}/submit", headers=CSRF, json={}).status_code == 200
+    assert approver.post(f"/api/v1/schema/change-sets/{sid}/approve", headers=CSRF,
+                         json={"note": "Sınama: geri alma senaryosu"}).status_code == 200
+    r = approver.post(f"/api/v1/schema/change-sets/{sid}/publish", headers=CSRF, json={})
+    assert r.status_code == 200, r.text
+    return sid
+
+
+def _revert(client, sid):
+    import uuid
+
+    return client.post(f"/api/v1/schema/change-sets/{sid}/revert", headers=CSRF,
+                       json={"idempotency_key": f"t-{uuid.uuid4()}"})
+
+
+def test_published_rule_set_can_be_reverted_through_a_new_draft_newest_first(client):
+    refresh = {"op": "set_refresh_rule", "table": "cmdb_ci_computer", "element": "Discovery"}
+    with _client(("evren_schema_designer",), "geri-alma-tasarimci") as designer, \
+            _client(("evren_schema_approver",), "geri-alma-onaylayan") as approver:
+        current = next(r for r in designer.get("/api/v1/rules").json()["refresh"]
+                       if r["applies_to"] == "cmdb_ci_computer" and r["role"] == "Discovery")["effective_days"]
+        a = _publish(designer, approver, "Keşif tazelik süresi uzar", [{**refresh, "payload": {"effective_days": 40}}])
+        d = designer.get(f"/api/v1/schema/change-sets/{a}").json()
+        assert d["revert"]["available"] and d["revert"]["can"] and d["revert"]["reverted_by"] is None
+        assert "gün" in d["revert"]["changes"][0]["description"]
+        assert approver.get(f"/api/v1/schema/change-sets/{a}").json()["revert"]["can"] is False  # taslak yetkisi yok
+        b = _publish(designer, approver, "Keşif tazelik süresi daha da uzar", [{**refresh, "payload": {"effective_days": 50}}])
+        # Aynı kurala sonra dokunan B varken A geri alınamaz: en yeniden eskiye
+        r = _revert(designer, a)
+        assert r.status_code == 409 and r.json()["error"]["code"] == "sonraki_degisiklik"
+        r = _revert(designer, b)
+        assert r.status_code == 201, r.text
+        b_back = r.json()["id"]
+        again = _revert(designer, b)
+        assert again.status_code == 409 and again.json()["error"]["code"] == "zaten_geri_aliniyor"
+        bd = designer.get(f"/api/v1/schema/change-sets/{b_back}").json()
+        assert bd["state"] == "draft" and bd["revert"]["reverts"]["id"] == b
+        assert bd["changes"][0]["payload"] == {"effective_days": 40}  # B'den önceki hâl
+        # Geri alma taslağı her set gibi: hazırlayan onaylayamaz, prova yine yapılır
+        assert designer.post(f"/api/v1/schema/change-sets/{b_back}/submit", headers=CSRF, json={}).status_code == 200
+        r = designer.post(f"/api/v1/schema/change-sets/{b_back}/approve", headers=CSRF, json={"note": "kendim"})
+        assert r.status_code == 403
+        sub = designer.get(f"/api/v1/schema/change-sets/{b_back}").json()
+        assert any(i.get("dry_run") for i in sub["impact"])
+        assert approver.post(f"/api/v1/schema/change-sets/{b_back}/approve", headers=CSRF,
+                             json={"note": "Sınama: geri alma onayı"}).status_code == 200
+        assert approver.post(f"/api/v1/schema/change-sets/{b_back}/publish", headers=CSRF, json={}).status_code == 200
+        # B ve B'nin geri alması birbirini götürür: artık A geri alınabilir ve kural ilk hâline döner
+        r = _revert(designer, a)
+        assert r.status_code == 201, r.text
+        a_back = r.json()["id"]
+        assert designer.get(f"/api/v1/schema/change-sets/{a_back}").json()["changes"][0]["payload"] == \
+            {"effective_days": current}
+        designer.post(f"/api/v1/schema/change-sets/{a_back}/submit", headers=CSRF, json={})
+        approver.post(f"/api/v1/schema/change-sets/{a_back}/approve", headers=CSRF, json={"note": "Sınama: geri alma onayı"})
+        assert approver.post(f"/api/v1/schema/change-sets/{a_back}/publish", headers=CSRF, json={}).status_code == 200
+        listed = {i["id"]: i for i in designer.get("/api/v1/schema/change-sets").json()["items"]}
+        assert listed[a]["reverted_by"] == a_back and listed[a_back]["reverts"] == a and listed[a]["rule_set"]
+    with psycopg.connect() as conn:
+        events = conn.execute("SELECT detail->>'reverts' FROM audit.security_event WHERE action = 'schema_draft' "
+                              "AND resource = %s", (f"schema_change_set:{a_back}",)).fetchall()
+    assert events == [(a,)]
+
+
+def test_only_rule_sets_can_be_reverted_and_revert_needs_schema_draft(client):
+    import uuid
+
+    with _client(("evren_schema_designer",), "geri-alma-sema") as designer, \
+            _client(("evren_schema_approver",), "geri-alma-sema-onay") as approver:
+        value = f"GA{uuid.uuid4().hex[:6].upper()}"
+        sid = _publish(designer, approver, "Kullanım amacına değer", [
+            {"op": "add_choice", "table": "cmdb_ci", "element": "used_for", "payload": {"value": value, "label_tr": value}}])
+        d = designer.get(f"/api/v1/schema/change-sets/{sid}").json()
+        assert d["revert"]["available"] is False and d["revert"]["can"] is False
+        r = _revert(designer, sid)
+        assert r.status_code == 409 and r.json()["error"]["code"] == "geri_alinamaz"
+        draft = designer.post("/api/v1/schema/change-sets", headers=CSRF, json={
+            "name": "Taslak", "idempotency_key": f"t-{uuid.uuid4()}", "changes": [
+                {"op": "set_refresh_rule", "table": "cmdb_ci_computer", "element": "Discovery",
+                 "payload": {"effective_days": 7}}]}).json()["id"]
+        r = _revert(designer, draft)
+        assert r.status_code == 409 and r.json()["error"]["code"] == "durum_uygun_degil"
+        assert _revert(approver, sid).status_code == 403
+    assert client.post(f"/api/v1/schema/change-sets/{sid}/revert", json={"idempotency_key": "t-12345678"}).status_code == 403

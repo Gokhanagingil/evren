@@ -2241,3 +2241,48 @@ def test_queue_item_offers_ignore_and_no_merge_exceptions(page, base_url):
     page.keyboard.press("Escape")
     expect(page.locator("#excReason")).to_have_count(0)
     expect(page.locator("#excIgnore")).to_be_focused()  # Esc odağı açan düğmeye geri verir
+
+
+def test_rule_change_is_reverted_from_rule_center_through_a_new_draft(page, base_url):
+    """K1.4 (ADR-0047): yayımlanmış kural değişikliği Kural merkezi → Son kural değişiklikleri'nden açılır; "Geri alma
+    taslağı…" ters işlemleri gösterip yeni taslak açar (klavyeyle); taslak geri aldığı seti gösterir ve her set gibi
+    onaydan geçer."""
+    import uuid
+
+    from conftest import CSRF, make_client
+
+    change = {"op": "set_refresh_rule", "table": "cmdb_ci_netgear", "element": "Network", "payload": {"effective_days": 4}}
+    with make_client(("evren_reader", "evren_schema_designer"), "kural-yazari") as designer, \
+            make_client(("evren_reader", "evren_schema_approver"), "kural-onaycisi") as approver:
+        sid = designer.post("/api/v1/schema/change-sets", headers=CSRF, json={
+            "name": f"Ağ tazelik süresi {uuid.uuid4().hex[:4]}", "changes": [change],
+            "idempotency_key": f"t-{uuid.uuid4()}"}).json()["id"]
+        designer.post(f"/api/v1/schema/change-sets/{sid}/submit", headers=CSRF, json={})
+        approver.post(f"/api/v1/schema/change-sets/{sid}/approve", headers=CSRF, json={"note": "Sınama: geri alma"})
+        assert approver.post(f"/api/v1/schema/change-sets/{sid}/publish", headers=CSRF, json={}).status_code == 200
+
+    page.goto(base_url + "/#/kurallar")
+    page.wait_for_selector("#recentRuleSets")
+    page.locator(f"#recentRuleSets a[href='#/sema/{sid}']").click()
+    page.wait_for_selector("#detail.open")
+    expect(page.locator("#csRevertInfo")).to_contain_text("Veri tazeleme kuralı")
+    page.locator("#csRevert").focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("#csRevertConfirm")).to_be_focused()
+    expect(page.locator(".dialog")).to_contain_text("3 günden eskiyse")  # önceki hâl
+    page.keyboard.press("Enter")
+    expect(page.locator("#toast")).to_contain_text("Geri alma taslağı hazır")
+    expect(page.locator("#csReverts")).to_contain_text("önceki sürüme döndürür")
+    new_id = page.evaluate("location.hash").split("/")[-1]
+    assert new_id != sid
+    shot(page, "api_rule_revert")
+    # Taslak her set gibi: hazırlayan (arayüz kullanıcısı) gönderir, başkası onaylar ve yayınlar; kural ilk hâline döner
+    with make_client(("evren_reader", "evren_schema_designer"), "arayuz-testi") as me, \
+            make_client(("evren_reader", "evren_schema_approver"), "kural-onaycisi") as approver:
+        assert me.post(f"/api/v1/schema/change-sets/{new_id}/submit", headers=CSRF, json={}).status_code == 200
+        approver.post(f"/api/v1/schema/change-sets/{new_id}/approve", headers=CSRF, json={"note": "Sınama: geri alma"})
+        assert approver.post(f"/api/v1/schema/change-sets/{new_id}/publish", headers=CSRF, json={}).status_code == 200
+    page.goto(base_url + f"/#/sema/{sid}")
+    page.wait_for_selector("#detail.open")
+    expect(page.locator("#csRevertInfo")).to_contain_text("Bu seti geri alan set")
+    assert page.locator("#csRevert").count() == 0

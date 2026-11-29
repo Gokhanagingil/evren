@@ -6,6 +6,10 @@ onaylayıcı). Hazırlayan onaylayamaz ve reddedemez (API + veritabanı kısıt�
 Doğrulama her geçişte, çalışan metadata'nın ÜZERİNE yayınlanmış ama henüz dağıtılmamış setler uygulanarak yapılır;
 böylece çakışan iki set aynı anda yayınlanamaz. Yayın, ``metadata/changes/`` altına PR ile eklenecek değişiklik
 dosyasını üretir; dağıtımda ``load_metadata`` uygular (YAML doğruluk kaynağı kalır, kural 6).
+
+Önceki sürüme dönüş (K1.4, ADR-0047): yalnız kural işlemlerinden oluşan setin tersi yayında saklanır; "geri alma
+taslağı" bu ters işlemlerden yeni bir taslak açar (yine prova, dört göz, yayın). Aynı kurala daha sonra yayımlanan
+başka bir set dokunduysa geri alma reddedilir: en yeniden eskiye geri alınır.
 """
 from __future__ import annotations
 
@@ -31,8 +35,10 @@ from evren_core.changeset import (
     ChangeError,
     apply_changes,
     describe,
+    inverse_changes,
     parse_changes,
     render_change_file,
+    rule_target,
 )
 from evren_core.model_view import model_view
 from evren_core.normalize import ascii_fold
@@ -168,23 +174,48 @@ def _caps(ctx: Ctx, row: dict[str, Any]) -> dict[str, bool]:
 def _row(cur: Any, set_id: str) -> dict[str, Any]:
     cur.execute("""SELECT sys_id, name, description, state, created_by, created_on, submitted_on, approved_by,
                           approved_on, rejected_by, rejected_on, decision_note, published_by, published_on, validation,
-                          impact, artifact_name, artifact_sha256
+                          impact, artifact_name, artifact_sha256, rollback, reverts
                      FROM meta.schema_change_set WHERE sys_id = %s""", (set_id,))
     r = cur.fetchone()
     if r is None:
         raise ApiError(404, "bulunamadi", "Değişiklik seti bulunamadı.")
     keys = ("id", "name", "description", "state", "created_by", "created_on", "submitted_on", "approved_by",
             "approved_on", "rejected_by", "rejected_on", "decision_note", "published_by", "published_on", "validation",
-            "impact", "artifact_name", "artifact_sha256")
+            "impact", "artifact_name", "artifact_sha256", "rollback", "reverts")
     return dict(zip(keys, r, strict=True))
+
+
+def _set_ref(r: Any) -> dict[str, Any] | None:
+    return {"id": r[0], "name": r[1], "state": r[2], "state_label": STATE_TR[r[2]]} if r else None
+
+
+def _reverted_by(cur: Any, set_id: str) -> dict[str, Any] | None:
+    """Bu seti geri alan (reddedilmemiş) set (K1.4)."""
+    cur.execute("""SELECT sys_id, name, state FROM meta.schema_change_set WHERE reverts = %s AND state <> 'rejected'
+                    ORDER BY created_on DESC LIMIT 1""", (set_id,))
+    return _set_ref(cur.fetchone())
+
+
+def _set_by_id(cur: Any, set_id: str) -> dict[str, Any] | None:
+    cur.execute("SELECT sys_id, name, state FROM meta.schema_change_set WHERE sys_id = %s", (set_id,))
+    return _set_ref(cur.fetchone())
 
 
 def _present(ctx: Ctx, cur: Any, row: dict[str, Any]) -> dict[str, Any]:
     changes = _changes_of(cur, row["id"])
+    rollback, reverts = row.pop("rollback"), row.pop("reverts")
     out = {k: (v.isoformat() if isinstance(v, datetime) else v) for k, v in row.items()}
+    reverted_by = _reverted_by(cur, row["id"])
+    back = [Change(c["op"], c["table"], c.get("element"), c.get("payload") or {}) for c in rollback or []]
+    revert = {"available": rollback is not None,
+              "changes": [{"label": OP_TR.get(c.op, c.op), "description": describe(c)} for c in back],
+              "reverted_by": reverted_by,
+              "reverts": _set_by_id(cur, reverts) if reverts else None,
+              "can": bool(rollback is not None and row["state"] == "published" and reverted_by is None
+                          and ctx.grant("schema", "schema_draft").allowed)}
     return {**out, "state_label": STATE_TR[row["state"]],
             "changes": [{**c.as_dict(), "label": OP_TR.get(c.op, c.op), "description": describe(c)} for c in changes],
-            **_caps(ctx, row)}
+            "revert": revert, **_caps(ctx, row)}
 
 
 def _event(ctx: Ctx, cur: Any, action: str, set_id: str, detail: dict[str, Any]) -> None:
@@ -248,12 +279,15 @@ def list_sets(ctx: Ctx = Depends(context)) -> dict[str, Any]:
     ctx.require("cmdb_ci", "read")
     with ctx.conn.cursor() as cur:
         cur.execute("""SELECT s.sys_id, s.name, s.state, s.created_by, s.created_on, s.approved_by, s.published_on,
-                              (SELECT count(*) FROM meta.schema_change c WHERE c.change_set = s.sys_id), s.artifact_name
+                              (SELECT count(*) FROM meta.schema_change c WHERE c.change_set = s.sys_id), s.artifact_name,
+                              s.rollback IS NOT NULL, s.reverts,
+                              (SELECT r.sys_id FROM meta.schema_change_set r WHERE r.reverts = s.sys_id
+                                 AND r.state <> 'rejected' LIMIT 1)
                          FROM meta.schema_change_set s ORDER BY s.created_on DESC, s.sys_id LIMIT 200""")
         items = [{"id": i, "name": n, "state": st, "state_label": STATE_TR[st], "created_by": by,
                   "created_on": on.isoformat(), "approved_by": ab, "published_on": po.isoformat() if po else None,
-                  "change_count": cnt, "artifact_name": an}
-                 for i, n, st, by, on, ab, po, cnt, an in cur.fetchall()]
+                  "change_count": cnt, "artifact_name": an, "rule_set": rule_set, "reverts": rev, "reverted_by": rby}
+                 for i, n, st, by, on, ab, po, cnt, an, rule_set, rev, rby in cur.fetchall()]
     return {"items": items, "can_draft": ctx.grant("schema", "schema_draft").allowed,
             "can_approve": ctx.grant("schema", "schema_approve").allowed}
 
@@ -389,6 +423,8 @@ def _transition(ctx: Ctx, set_id: str, action: str, body: Decision | None = None
             if not validation["ok"]:
                 raise ApiError(422, "gecersiz_degisiklik", "Değişiklik seti güncel metadata ile artık uyumsuz; reddedin.",
                                [{"hata": e} for e in validation["errors"]])
+            # Önceki sürüme dönüş (K1.4): tersi, setin uygulandığı metadata'ya göre (yalnız kural setleri)
+            back = inverse_changes(_effective_metadata(ctx, cur, exclude=set_id), changes)
             now = datetime.now(UTC)
             slug = re.sub(r"[^a-z0-9]+", "-", ascii_fold(row["name"]).lower()).strip("-")[:40] or "degisiklik"
             name = f"{now:%Y%m%d%H%M}-{set_id[:8]}-{slug}.yaml"
@@ -398,8 +434,9 @@ def _transition(ctx: Ctx, set_id: str, action: str, body: Decision | None = None
                                        "published_on": now.isoformat()}, changes)
             sha = hashlib.sha256(text.encode()).hexdigest()
             cur.execute("""UPDATE meta.schema_change_set SET state = 'published', published_by = %s, published_on = %s,
-                                  artifact_name = %s, artifact = %s, artifact_sha256 = %s WHERE sys_id = %s""",
-                        (me, now, name, text, sha, set_id))
+                                  artifact_name = %s, artifact = %s, artifact_sha256 = %s, rollback = %s
+                            WHERE sys_id = %s""",
+                        (me, now, name, text, sha, Jsonb([c.as_dict() for c in back]) if back else None, set_id))
         _event(ctx, cur, f"schema_{action}", set_id, {"note": bool(body and body.note)})
         result = _present(ctx, cur, _row(cur, set_id))
     messages = {"submit": "Onaya gönderildi.", "approve": "Onaylandı. Yayınlamak için 'Yayınla'.",
@@ -431,6 +468,73 @@ def reject_set(set_id: str, body: Decision, ctx: Ctx = Depends(context)) -> dict
 def publish_set(set_id: str, ctx: Ctx = Depends(context)) -> dict[str, Any]:
     ctx.require("schema", "schema_approve")
     return _transition(ctx, set_id, "publish")
+
+
+class RevertRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    idempotency_key: str = Field(pattern=r"^[A-Za-z0-9._:-]{8,128}$")
+
+
+@router.post("/change-sets/{set_id}/revert", dependencies=[Depends(require_csrf)], status_code=201)
+def revert_set(set_id: str, body: RevertRequest, ctx: Ctx = Depends(context)) -> JSONResponse:
+    """Önceki sürüme dönüş (K1.4): yayımlanmış kural setinin ters işlemlerinden geri alma taslağı açar. Taslak her
+    set gibi onaya gönderilir: etki provası, dört göz ve yayın yine geçerlidir; bu uç nokta kuralı değiştirmez."""
+    ctx.require("schema", "schema_draft")
+    _valid_id(set_id)
+    p = ctx.principal
+    digest = request_hash("change-set-revert", set_id)
+    with ctx.conn.transaction(), ctx.conn.cursor() as cur:
+        if (prior := replay(cur, p.audit_id, body.idempotency_key, digest)) is not None:
+            return prior
+        cur.execute("SELECT 1 FROM meta.schema_change_set WHERE sys_id = %s FOR UPDATE", (set_id,))
+        row = _row(cur, set_id)
+        if row["state"] != "published":
+            raise ApiError(409, "durum_uygun_degil", "Yalnızca yayımlanmış set geri alınabilir.", [{"durum": row["state"]}])
+        if row["rollback"] is None:
+            raise ApiError(409, "geri_alinamaz", "Bu set yalnız kural işlemlerinden oluşmuyor. Sınıf ve alan değişiklikleri "
+                                                 "değişiklik dosyasının Git'te geri alınmasıyla geri alınır (ADR-0015).")
+        if (open_ := _reverted_by(cur, set_id)) is not None:
+            raise ApiError(409, "zaten_geri_aliniyor", f"Bu set için geri alma seti zaten var: {open_['name']} "
+                                                       f"({open_['state_label']}).", [open_])
+        back = [Change(c["op"], c["table"], c.get("element"), c.get("payload") or {}) for c in row["rollback"]]
+        mine = {rule_target(c) for c in back}
+        # Sonra yayımlanan ve aynı kurala dokunan set varsa önce o geri alınır (en yeniden eskiye). Birbirini geri
+        # alan sonraki setler (A ve A'nın geri alması) yok sayılır: net etkileri yoktur.
+        cur.execute("""SELECT sys_id, name, reverts FROM meta.schema_change_set
+                        WHERE state = 'published' AND published_on > %s AND sys_id <> %s""",
+                    (row["published_on"], set_id))
+        later = {sid: (name, rev) for sid, name, rev in cur.fetchall()}
+        cancelled = {rev for _n, rev in later.values() if rev in later} | \
+                    {sid for sid, (_n, rev) in later.items() if rev in later}
+        for sid, (name, _rev) in later.items():
+            if sid in cancelled:
+                continue
+            if mine & {rule_target(c) for c in _changes_of(cur, sid)}:
+                raise ApiError(409, "sonraki_degisiklik", f"Bu kurala daha sonra yayımlanan \"{name}\" seti de dokundu. "
+                                                          "Önce onu geri alın (en yeniden eskiye).",
+                               [{"id": sid, "name": name}])
+        _result, validation = _validate(ctx, cur, back)
+        if not validation["ok"]:
+            raise ApiError(422, "gecersiz_degisiklik", "Geri alma güncel metadata ile doğrulanamadı.",
+                           [{"hata": e} for e in validation["errors"]])
+        published = row["published_on"].astimezone(UTC).strftime("%d.%m.%Y")
+        cur.execute("""INSERT INTO meta.schema_change_set (name, description, created_by, validation, reverts)
+                       VALUES (%s, %s, %s, %s, %s) RETURNING sys_id""",
+                    (f"Geri al: {row['name']}"[:120],
+                     f"\"{row['name']}\" setini ({published} yayını) önceki sürüme döndürür. Taslak yine etki provası ve "
+                     "dört gözle onaylanır.", p.audit_id, Jsonb(validation), set_id))
+        new_id = cur.fetchone()[0]  # type: ignore[index]
+        for seq, c in enumerate(back, 1):
+            cur.execute("""INSERT INTO meta.schema_change (change_set, sequence, operation, target_table, target_element,
+                                                          payload) VALUES (%s, %s, %s, %s, %s, %s)""",
+                        (new_id, seq, c.op, c.table, c.element, Jsonb(dict(c.payload))))
+        _event(ctx, cur, "schema_draft", new_id, {"changes": len(back), "reverts": set_id})
+        response = {"id": new_id, "state": "draft", "state_label": STATE_TR["draft"], "reverts": set_id,
+                    "replayed": False,
+                    "message": "Geri alma taslağı hazır. Onaya gönderin; etki provası ve dört göz yine geçerli."}
+        remember(cur, p.audit_id, body.idempotency_key, f"/api/v1/schema/change-sets/{set_id}/revert", digest, 201,
+                 response)
+    return JSONResponse(response, status_code=201)
 
 
 @router.get("/change-sets/{set_id}/artifact")

@@ -229,7 +229,7 @@ Yeni iç arayüz, dış değil: `GET /api/v1/rules/impact` (yalnızca sayı) ve 
 | T | Tanımlama kuralı değişikliğiyle sessiz yanlış birleşme (ör. yalnız IP ile eşleştirme) | Yeniden çözme provası başka CI'a gitme, bağı yokken otomatik bağlanma ve mükerrer CI risklerini ayrı sayar; toplam ≥5 ise gerekçesiz onay yok; var olan bağlar değişmez (kural 3); prova dizine ve bağlara yazamaz (salt okunur sarmalayıcı, API rolünde yazma yetkisi yok; testli) | `rule_center.identification_dry_run`, `rule_preview.py` |
 | D | Büyük CMDB'de prova veya etki sorgusunun API'yi tıkaması | En çok 5000 CI (örneklem işaretli); bağlantı başına 5 saniyelik deyim zaman aşımı; milyonlarca CI'da sayım görev çalışanına taşınır (ADR-0047 sınırı) | `rule_preview.py`, `db.py` |
 
-**Kural istisnaları (K1.3).** Yeni iç arayüz: `GET/POST /api/v1/rules/exceptions`, `POST /api/v1/rules/exceptions/{id}/decide` ve `POST /api/v1/rules/exceptions/{id}/revoke`. Tablo `ingest.rule_exception` (göç 0042).
+**Önceki sürüme dönüş (K1.4).** Yeni iç arayüz: `POST /api/v1/schema/change-sets/{id}/revert` (Şema tasarımcısı; yalnız taslak açar). **Kural istisnaları (K1.3).** Yeni iç arayüz: `GET/POST /api/v1/rules/exceptions`, `POST /api/v1/rules/exceptions/{id}/decide` ve `POST /api/v1/rules/exceptions/{id}/revoke`. Tablo `ingest.rule_exception` (göç 0042).
 
 | Tehdit | Senaryo | Denetim | Nerede |
 | --- | --- | --- | --- |
@@ -238,6 +238,7 @@ Yeni iç arayüz, dış değil: `GET /api/v1/rules/impact` (yalnızca sayı) ve 
 | T | Süresiz istisna kuralı fiilen devre dışı bırakır | En çok 365 gün (veritabanı kısıtı). Uzlaştırıcı süresi doluşu `expired` yapar ve etkiyi geri alır. Görev çalışanı süresi yaklaşanı ve doluşu kural yöneticisine bildirir. Aynı sınıf, alan ve rolde birikme olursa kural değişikliği önerilir. | `store.apply_exceptions`, `notifier.from_exceptions` |
 | T | İstisnayla yanlış birleştirmeyi gizlemek ya da kural 3'ü aşmak | Bağlı kayıt yok sayılamaz, bağlı olduğu CI'a yasak konamaz; önce ayırma gerekir. Birleştirme yasağı kuyruk kararında da denetlenir (API 422 ve uzlaştırıcı). | `rule_exceptions._validate`, `queue.decide`, `store.apply_decisions` |
 | E | API veya uzlaştırıcının yetkisini aşması | API açar ve karar sütunlarını yazar; etki bayrağını yazamaz. Uzlaştırıcı istisna açamaz, karar sütunlarını yazamaz. Görev çalışanı salt okur. Salt okur rol, bağlayıcı ve MCP göremez (testli). | göç 0042, `test_postgres` |
+| T/E | Panelden kural geri almayla sonraki bir değişikliği sessizce ezmek ya da onaysız geri almak (K1.4) | Geri alma yeni bir değişiklik setidir: etki provası, hazırlayan onaylayamaz, yayın. Aynı kurala sonra yayımlanan set varsa reddedilir (en yeniden eskiye). Ters işlemler yalnız yayında yazılır ve değişmez; geri alma bağı değişmez; bir set en çok bir kez geri alınır (testli). | `routers/schema.py`, göç 0043 |
 | I | İstisna listesiyle okuma yetkisi olmayan sınıfın görülmesi | Liste, CI sınıfında okuma izni olmayan istisnayı göstermez (yalnızca sayıya girer). Yanıtta alan değeri yoktur; yalnızca alan, kaynak ve gerekçe döner. | `rule_exceptions._row` |
 
 ## Uygulanan denetimler (bu depoda, testli)

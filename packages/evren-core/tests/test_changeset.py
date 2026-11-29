@@ -6,7 +6,17 @@ from pathlib import Path
 import pytest
 import yaml
 
-from evren_core.changeset import ChangeError, apply_changes, describe, load_change_files, parse_changes, render_change_file
+from evren_core.changeset import (
+    Change,
+    ChangeError,
+    apply_changes,
+    describe,
+    inverse_changes,
+    load_change_files,
+    parse_changes,
+    render_change_file,
+    rule_target,
+)
 from evren_core.metadata import load_metadata
 
 REPO = Path(__file__).resolve().parents[3]
@@ -124,3 +134,99 @@ def test_change_file_roundtrip_and_load_order(md, tmp_path):
     with pytest.raises(ChangeError, match=r"202611251200-bbbbbbbb\.yaml"):
         load_metadata(work)
     assert [n for n, _ in load_change_files(work / "changes")] == ["202611251100-aaaaaaaa.yaml", "202611251200-bbbbbbbb.yaml"]
+
+
+# ------------------------------------------------------------------------------------------- K1.4 önceki sürüme dönüş
+def _rules(m):
+    """Karşılaştırma için kural durumu (liste sırası ve köken işaretleri hariç)."""
+    rec = m.reconciliation
+    return {
+        "rules": sorted((r["applies_to"], tuple(sorted(r["attributes"])), tuple(sorted(r["priorities"].items())))
+                        for r in rec.get("rules", []) if isinstance(r.get("attributes"), list)),
+        "refresh": sorted((d["applies_to"], d["role"], d["effective_days"]) for d in rec.get("data_refresh", [])),
+        "staleness": sorted((x["applies_to"], x["stale_after_days"], x["absent_candidate_after_days"])
+                            for x in rec.get("staleness", [])),
+        "identification": sorted((r["applies_to"], tuple(sorted((e["priority"], tuple(e["attributes"]))
+                                                                for e in r.get("entries", []))))
+                                 for r in m.identification),
+    }
+
+
+HW = ["cpu_count", "cpu_core_count", "cpu_speed", "cpu_type", "ram", "disk_space", "virtual"]
+ROUND_TRIPS = {
+    "öncelik değişir": [Change("set_reconciliation_rule", "cmdb_ci_computer", None, {
+        "attributes": HW, "priorities": {"Discovery": 100, "Virtualization": 200, "Manual": 900}})],
+    "yeni uzlaştırma kuralı": [Change("set_reconciliation_rule", "cmdb_ci_linux_server", None, {
+        "attributes": ["warranty_expiration"], "priorities": {"ITSM": 100, "Manual": 900}, "description": "Garanti bitişi"})],
+    "tazelik değişir ve yeni tazelik": [
+        Change("set_refresh_rule", "cmdb_ci_computer", "Discovery", {"effective_days": 14}),
+        Change("set_refresh_rule", "cmdb_ci_netgear", "Monitoring", {"effective_days": 5})],
+    "tazelik kaldırılır": [Change("set_refresh_rule", "cmdb_ci_computer", "Virtualization", {"remove": True})],
+    "eskime değişir ve kaldırılır": [
+        Change("set_staleness_rule", "cmdb_ci_hardware", None, {"stale_after_days": 7, "absent_candidate_after_days": 30}),
+        Change("set_staleness_rule", "cmdb_ci_vm_instance", None, {"remove": True})],
+    "tanımlama girdileri": [Change("set_identification_rule", "cmdb_ci_hardware", None, {"entries": [
+        {"priority": 50, "attributes": ["name", "ip_address"]}, {"priority": 100, "attributes": ["serial_number"]}]})],
+    "aynı kurala iki işlem": [
+        Change("set_refresh_rule", "cmdb_ci_computer", "Discovery", {"effective_days": 20}),
+        Change("set_refresh_rule", "cmdb_ci_computer", "Discovery", {"effective_days": 30})],
+}
+
+
+@pytest.mark.parametrize("name", list(ROUND_TRIPS))
+def test_inverse_brings_rules_back_to_the_previous_version(md, name):
+    changes = ROUND_TRIPS[name]
+    after = apply_changes(md, changes)
+    assert _rules(after) != _rules(md), name
+    back = inverse_changes(md, changes)
+    assert back is not None and len(back) == len(changes)
+    restored = apply_changes(after, back)
+    assert _rules(restored) == _rules(md), name
+
+
+def test_inverse_of_a_new_rule_removes_it_and_removal_is_validated(md):
+    new = Change("set_identification_rule", "cmdb_ci_linux_server", None, {
+        "entries": [{"priority": 100, "attributes": ["serial_number"]}], "description": "Linux sunucu: seri"})
+    if any(r["applies_to"] == "cmdb_ci_linux_server" for r in md.identification):
+        pytest.skip("sınıfın kendi kuralı var")
+    [back] = inverse_changes(md, [new])
+    assert back.payload == {"remove": True} and "kaldırılır" in describe(back)
+    assert _rules(apply_changes(apply_changes(md, [new]), [back])) == _rules(md)
+    with pytest.raises(ChangeError, match="kendi tanımlama kuralı yok"):
+        apply_changes(md, [back])
+    with pytest.raises(ChangeError, match="kaldırılacak uzlaştırma kuralı yok"):
+        apply_changes(md, [Change("set_reconciliation_rule", "cmdb_ci_computer", None,
+                                  {"attributes": ["olmayan"], "remove": True})])
+    with pytest.raises(ChangeError, match="yalnızca kuralın alanları"):
+        apply_changes(md, [Change("set_reconciliation_rule", "cmdb_ci_computer", None,
+                                  {"attributes": HW, "remove": True, "priorities": {"Manual": 1}})])
+    dep = next(r["applies_to"] for r in md.identification if not r.get("independent", True))
+    with pytest.raises(ChangeError, match="bağımlı kural"):
+        apply_changes(md, [Change("set_identification_rule", dep, None, {"remove": True})])
+
+
+def test_inverse_needs_rule_only_sets_and_keeps_descriptions_valid(md):
+    assert inverse_changes(md, [Change("add_choice", "cmdb_ci", "used_for", {"value": "X", "label_tr": "X"})]) is None
+    assert inverse_changes(md, []) is None
+    # Ürün adı içeren temel açıklama (ör. "vCenter UUID") geri dönüşte nötr açıklamaya döner (kural 8 doğrulaması);
+    # girdiler aynen geri gelir. Temel kural kaldırılamaz (doğrulama defteri ona başvurur): kaldırma yalnız sonradan
+    # eklenen kuralın geri alınmasıdır.
+    vm = next(r for r in md.identification if r["applies_to"] == "cmdb_ci_vm_instance")
+    assert "vCenter" in vm["description"]
+    entries = [{"priority": e["priority"], "attributes": e["attributes"]} for e in vm["entries"]]
+    relabel = Change("set_identification_rule", "cmdb_ci_vm_instance", None,
+                     {"entries": entries, "description": "Sanal makine örneği"})
+    [back] = inverse_changes(md, [relabel])
+    assert back.payload["description"] == "Önceki sürüme dönüş" and back.payload["entries"] == entries
+    assert _rules(apply_changes(apply_changes(md, [relabel]), [back])) == _rules(md)
+    with pytest.raises(ChangeError):
+        apply_changes(md, [Change("set_identification_rule", "cmdb_ci_vm_instance", None, {"remove": True})])
+
+
+def test_rule_target_identifies_the_rule_an_operation_touches():
+    a = Change("set_reconciliation_rule", "cmdb_ci_computer", None, {"attributes": ["ram", "cpu_count"]})
+    b = Change("set_reconciliation_rule", "cmdb_ci_computer", None, {"attributes": ["cpu_count", "ram"], "remove": True})
+    assert rule_target(a) == rule_target(b)
+    assert rule_target(Change("set_refresh_rule", "cmdb_ci_computer", "Discovery", {})) != \
+        rule_target(Change("set_refresh_rule", "cmdb_ci_computer", "Monitoring", {}))
+    assert rule_target(Change("add_choice", "cmdb_ci", "used_for", {})) is None
