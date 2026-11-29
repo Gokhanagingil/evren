@@ -553,12 +553,17 @@ def test_create_ci_with_identity_check_using_keyboard(page, base_url):
         expect(result).to_contain_text(f"web-elle-{tag}")
         result.locator("a").click()
         expect(page.locator(".dialog")).to_have_count(0)
+        # Panel eşzamansız açılır; kapalı panelin başlığı önceki CI'dan kalır. Önce gerçekten açılmasını bekle
+        # (yoksa Esc açılmadan basılır, panel sonra açılıp "Yeni CI…" düğmesini örter: 28–29.11.2026 kararsızlığı)
+        expect(page.locator("#detail")).to_have_class(re.compile(r"\bopen\b"))
         expect(page.locator("#detailTitle")).to_have_text(f"web-elle-{tag}")
         assert page.evaluate("location.hash").endswith(created)
 
         # sanal makine (ad kuralı yok): aynı ad karar ister; gerekçesiz zorlanamaz, gerekçeyle açılır
         for attempt in range(2):
             page.keyboard.press("Escape")
+            expect(page.locator(".dialog")).to_have_count(0)
+            expect(page.locator("#detail")).not_to_have_class(re.compile(r"\bopen\b"))
             page.locator("#ciCreate").click()
             page.wait_for_selector('#createFields[data-class="cmdb_ci_linux_server"]')
             page.fill("#edit-name", f"vm-web-{tag}")
@@ -569,6 +574,7 @@ def test_create_ci_with_identity_check_using_keyboard(page, base_url):
             page.click("#createSave")
             if attempt == 0:
                 expect(page.locator("#toast")).to_contain_text(f"CI açıldı: vm-web-{tag}")
+                expect(page.locator("#detail")).to_have_class(re.compile(r"\bopen\b"))  # Esc'den önce açılmış olsun
         expect(page.locator("#createResult")).to_contain_text("Karar gerekiyor. Benzer CI'lar var")
         expect(page.locator("#createCandidates")).to_contain_text(f"vm-web-{tag}")
         expect(page.locator("#createReason")).to_be_focused()

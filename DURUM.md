@@ -540,7 +540,7 @@ Doğrulanınca bu bölümden kaldırılacak.
 
 ## Bilinen eksikler ve sınırlar
 
-- Kararsız tarayıcı testleri (28–29.11.2026): dört tam yerel çalışmada iki farklı API modu testi birer kez kırmızı oldu (`test_create_ci_with_identity_check_using_keyboard`, `test_connector_admin_runs_cancels_and_issues_token_once_with_keyboard`); tek başına ve sonraki tam çalışmalarda yeşil, GitHub CI'da yeşil. İkisi de klavyeyle iletişim kutusu ve ayrıntı paneli kullanıyor; kök neden bilinmiyor (hata ayrıntısı o çalışmalarda kaydedilmedi; yerel CI betiği artık tarayıcı adımının tam çıktısını saklıyor). Tekrar ederse ayrıntıdan nedeni bulunup bekleme koşulu sağlamlaştırılacak.
+- Kararsız tarayıcı testleri (28–29.11.2026): `test_create_ci_with_identity_check_using_keyboard` kök nedeni bulundu ve düzeltildi (GitHub CI günlüğünden, 6bff48b): ayrıntı paneli eşzamansız açılır, kapalı panelin başlığı önceki CI'dan kalır; test eski başlığı görüp Esc'ye panel açılmadan basıyordu, panel sonra açılıp "Yeni CI…" düğmesini örtüyordu. Test artık panelin gerçekten açılmasını (`#detail.open`) ve kapanmasını bekliyor; uygulama davranışı doğru. `test_connector_admin_runs_cancels_and_issues_token_once_with_keyboard` bir kez kırmızı oldu, ayrıntısı yok; yerel CI artık tarayıcı adımının tam çıktısını saklıyor.
 - Veritabanındaki veri **sentetiktir** (`tools/load_demo_pg.py`); arayüz bunu üst çubukta işaretler. Statik sunucuda (demo modu) kuyruk kararları yalnızca oturumluktur.
 - Entra akışı sahte kimlik sağlayıcıyla test edildi; **kurumun Entra kaydıyla canlı kabul yapılmadı.**
 - Ürün değişimi tatbikatı sentetiktir; gerçek ikinci ürün geldiğinde onunla tekrarlanmalı.
