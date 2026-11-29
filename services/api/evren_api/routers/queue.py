@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from ..deps import Ctx, context, require_csrf
 from ..errors import ApiError
 from ..idempotency import remember, replay, request_hash
+from .rule_exceptions import no_merge_targets
 
 router = APIRouter(prefix="/api/v1", tags=["eşleştirme"])
 
@@ -107,7 +108,8 @@ def queue(ctx: Ctx = Depends(context), kind: str | None = Query(None), status: s
         cur.execute("SELECT kind, count(*) FROM ingest.match_candidate WHERE status = 'open' GROUP BY 1")
         counts = dict(cur.fetchall())
     return {"items": _items(ctx, sql.SQL(" AND ").join(where), params, limit), "open_counts": counts,
-            "can_decide": ctx.grant("match_queue", "review_match").allowed}
+            "can_decide": ctx.grant("match_queue", "review_match").allowed,
+            "can_except": ctx.grant("rules", "rules_admin").allowed}
 
 
 @router.get("/match-queue/{item_id}")
@@ -127,13 +129,13 @@ def decide(item_id: str, body: Decision, ctx: Ctx = Depends(context)) -> JSONRes
     with ctx.conn.transaction(), ctx.conn.cursor() as cur:
         if (prior := replay(cur, p.audit_id, body.idempotency_key, digest)) is not None:
             return prior
-        cur.execute("""SELECT mc.status, mc.candidate_ci, mc.candidates, sr.class_hint
+        cur.execute("""SELECT mc.status, mc.candidate_ci, mc.candidates, sr.class_hint, mc.data_source, mc.source_key
                          FROM ingest.match_candidate mc JOIN ingest.source_record sr USING (data_source, source_key)
                         WHERE mc.sys_id = %s FOR UPDATE OF mc""", (item_id,))
         row = cur.fetchone()
         if row is None:
             raise ApiError(404, "bulunamadi", "Kuyruk kaydı bulunamadı.")
-        status, candidate_ci, candidates, class_hint = row
+        status, candidate_ci, candidates, class_hint, data_source, source_key = row
         if status != "open":
             raise ApiError(409, "karar_verilmis", "Bu kayıt için karar zaten verilmiş.", [{"status": status}])
         target = None
@@ -145,6 +147,9 @@ def decide(item_id: str, body: Decision, ctx: Ctx = Depends(context)) -> JSONRes
             trow = cur.fetchone()
             if trow is None:
                 raise ApiError(422, "hedef_yok", "Hedef CI bulunamadı.")
+            if target in no_merge_targets(cur, data_source, source_key):
+                raise ApiError(422, "birlestirme_yasagi", "Bu kayıt için bu CI'a birleştirme yasağı istisnası var. "
+                                                          "Başka bir CI seçin veya yeni CI açın.")
             h = ctx.state.metadata.hierarchy
             if class_hint in h and trow[0] in h and not h.compatible(class_hint, trow[0]):
                 raise ApiError(422, "sinif_uyumsuz", "Kaynak kaydının sınıfı hedef CI ile uyumsuz.",

@@ -24,12 +24,14 @@ def _group(md, description: str) -> int:
 def test_view_lists_every_family_with_a_sentence_and_where_it_is_managed(md):
     view = rules_view(md)
     ids = [f["id"] for f in view["families"]]
-    assert ids == ["identification", "reconciliation", "refresh", "staleness", "relations", "quality", "change_control"]
+    assert ids == ["identification", "reconciliation", "refresh", "staleness", "relations", "quality", "change_control",
+                   "exceptions"]
     for f in view["families"]:
         assert f["sentence"].endswith(".") and f["title"] and f["source"]
         assert bool(f.get("tab")) != bool(f.get("href")), f["id"]  # ya bu sayfada sekme ya başka sayfaya bağlantı
-    # Bugün panelden değiştirilebilen tek aile kalite ve kapsam kurallarıdır (K1.2 öncesi)
-    assert [f["id"] for f in FAMILIES if f["editable"]] == ["quality"]
+    # Doğrudan panelden yönetilen aileler: kalite ve kapsam kuralları, kural istisnaları (K1.3). Diğerleri değişiklik
+    # setiyle değişir (K1.2: taslak → onay → yayın).
+    assert [f["id"] for f in FAMILIES if f["editable"]] == ["quality", "exceptions"]
     assert len(view["reconciliation"]) == len(md.reconciliation["rules"])
     assert all(g["sentence"].startswith(("Önce ", "Yalnızca ")) for g in view["reconciliation"])
     gov = view["reconciliation"][_group(md, "Yönetişim")]

@@ -18,8 +18,9 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-__all__ = ["KINDS", "SEVERITY_RANK", "Draft", "Recipient", "Route", "TaskInfo", "alert_drafts", "delivery_targets",
-           "email_message", "safe_link", "task_drafts", "teams_card", "valid_email"]
+__all__ = ["EXCEPTION_NOTICE_DAYS", "EXCEPTION_ROLE", "KINDS", "SEVERITY_RANK", "Draft", "ExceptionInfo", "Recipient",
+           "Route", "TaskInfo", "alert_drafts", "delivery_targets", "email_message", "exception_drafts", "safe_link",
+           "task_drafts", "teams_card", "valid_email"]
 
 #: Tür → (Türkçe ad, varsayılan önem)
 KINDS: dict[str, tuple[str, str]] = {
@@ -30,10 +31,17 @@ KINDS: dict[str, tuple[str, str]] = {
     "task_unassigned": ("Sorumlusu olmayan görev", "warning"),
     "alert_firing": ("Platform uyarısı", "warning"),
     "alert_resolved": ("Uyarı çözüldü", "info"),
+    "exception_pending": ("Onay bekleyen kural istisnası", "info"),
+    "exception_expiring": ("Kural istisnasının süresi doluyor", "info"),
+    "exception_expired": ("Kural istisnasının süresi doldu", "warning"),
     "test": ("Sınama bildirimi", "info"),
 }
 SEVERITY_RANK = {"info": 0, "warning": 1, "critical": 2}
 ESCALATION_ROLE = "evren_config_manager"
+#: Kural istisnalarını açan ve onaylayan rol (``rules/rules_admin``); bildirimler bu role gider (K1.3)
+EXCEPTION_ROLE = "evren_data_steward"
+#: Süresi bu kadar gün içinde dolacak etkin istisna için hatırlatma
+EXCEPTION_NOTICE_DAYS = 7
 _EMAIL = re.compile(r"^[^@\s<>\"',;]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
 _LINK = re.compile(r"^#/[A-Za-z0-9/_=.%-]{0,200}$")
 
@@ -131,6 +139,38 @@ def alert_drafts(alert_id: str, transition: str, *, title: str, detail: str, adv
     head = title if transition == "fired" else f"Çözüldü: {title}"
     return [Draft(kind, "role", role, _trim(head, 200), _trim(text, 2000), "#/sistem-durumu/uyarilar",
                   f"alert:{alert_id}", f"alert:{alert_id}:{transition}:{role}", sev) for role in audience]
+
+
+@dataclass(frozen=True)
+class ExceptionInfo:
+    """Kural istisnası (K1.3): ``target`` CI adı, alan ve kaynak ya da kaynak kaydından kurulmuş kısa ad."""
+    sys_id: str
+    kind_label: str
+    target: str
+    status: str               # pending | active | expired
+    requested_by: str
+    days_left: int
+
+
+def exception_drafts(x: ExceptionInfo) -> list[Draft]:
+    """Kural istisnası bildirimleri kural yöneticisi rolüne: onay bekleyen (açan dışında biri onaylar), süresi
+    ``EXCEPTION_NOTICE_DAYS`` içinde dolacak ve süresi dolan. Her durum için bir kez (``dedup_key``)."""
+    head = f"{x.kind_label} · {_trim(x.target, 140)}"
+    if x.status == "pending":
+        kind, title = "exception_pending", f"Onay bekleyen istisna: {head}"
+        body = f"{x.requested_by} açtı. Açan dışında bir kural yöneticisi onaylar veya reddeder; onaydan önce hiçbir şey değişmez."
+    elif x.status == "active" and x.days_left <= EXCEPTION_NOTICE_DAYS:
+        kind = "exception_expiring"
+        title = f"İstisnanın süresi {max(x.days_left, 0)} gün içinde doluyor: {head}"
+        body = ("Süre dolunca istisna kalkar ve kural yeniden uygulanır. Hâlâ gerekiyorsa yeni istisna açın; kalıcı bir "
+                "sorunsa kuralı değiştirin.")
+    elif x.status == "expired":
+        kind, title = "exception_expired", f"İstisnanın süresi doldu: {head}"
+        body = "İstisna kalktı; kural bu kayda yeniden uygulanıyor. Sorun sürüyorsa kaynağı düzeltin veya kuralı değiştirin."
+    else:
+        return []
+    return [Draft(kind, "role", EXCEPTION_ROLE, _trim(title, 200), _trim(body, 2000), "#/kurallar/istisnalar",
+                  f"rule_exception:{x.sys_id}", f"rule_exception:{x.sys_id}:{kind}", KINDS[kind][1])]
 
 
 @dataclass(frozen=True)

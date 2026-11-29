@@ -140,7 +140,7 @@ class Worker:
         """Bekleyen tüm istekleri uygular (her tür ``batch`` kadar, iş kalmayana dek)."""
         store = ReconcilerStore(conn, self.md)
         totals = {"create": 0, "manual": 0, "relation": 0, "attest": 0, "retire": 0, "decision": 0, "split": 0,
-                  "failed": 0, "runs_closed": 0, "published": 0, "config_changes": 0, "attestations_expired": 0,
+                  "exception": 0, "failed": 0, "runs_closed": 0, "published": 0, "config_changes": 0, "attestations_expired": 0,
                   "staleness": 0}
         while not self.stop.is_set():
             results = store.apply_requests(self.config.batch)

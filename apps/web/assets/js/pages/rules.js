@@ -5,11 +5,12 @@ import { setHeader } from '../lib/shell.js';
 import { icon } from '../lib/icons.js';
 import { backend, rulesView, rulesImpact, sourcesView, srcChip } from '../lib/data.js';
 import { editIdentification, editReconciliation, editRefresh, editStaleness } from './rule-edit.js';
+import { exceptionsPanel } from './rule-exceptions.js';
 
 const DAYS = 7;
-const TABS = ['ozet', 'tanimlama', 'uzlastirma', 'tazeleme'];
+const TABS = ['ozet', 'tanimlama', 'uzlastirma', 'tazeleme', 'istisnalar'];
 const FAMILY_ICON = { identification: 'key', reconciliation: 'layers', refresh: 'clock', staleness: 'calendar',
-  relations: 'graph', quality: 'heart', change_control: 'shield' };
+  relations: 'graph', quality: 'heart', change_control: 'shield', exceptions: 'flag' };
 const ENFORCEMENT_TR = { warn: 'uyarır', enforce: 'engeller' };
 
 const n = (v) => formatNumber(v || 0);
@@ -56,6 +57,10 @@ export async function renderRules(view, param) {
           + `${n(i.relations.requests)} elle ilişki isteği, ${n(i.relations.rejected)} reddedildi`;
       case 'quality':
         return `${n(i.quality.active)} etkin kural · ${n(i.quality.opened)} yeni bulgu · ${n(i.quality.resolved)} bulgu giderildi · ${n(i.quality.open_now)} açık`;
+      case 'exceptions': {
+        const e = i.exceptions;
+        return `${n(e.active)} etkin istisna · ${n(e.pending)} onay bekliyor · son ${DAYS} günde ${n(e.ended)} istisna kalktı (süresi doldu veya geri alındı)`;
+      }
       case 'change_control': {
         const c = i.change_control;
         return `${n(c.watched_attributes)} alan izleniyor · ${n(c.observed)} değişiklik gözlendi · ${n(c.unauthorized)} yetkisiz · ${n(c.pending)} değerlendirme bekliyor`;
@@ -225,8 +230,11 @@ export async function renderRules(view, param) {
       tabs([{ id: 'ozet', label: 'Özet' },
         { id: 'tanimlama', label: 'Tanımlama (IRE)', count: rules.identification.length },
         { id: 'uzlastirma', label: 'Uzlaştırma', count: rules.reconciliation.length },
-        { id: 'tazeleme', label: 'Tazeleme ve eskime' }], tab, (t) => { tab = t; history.replaceState(null, '', `#/kurallar/${t}`); render(); }, 'Kural ailesi'),
-      tab === 'ozet' ? overview() : tab === 'tanimlama' ? identification() : tab === 'uzlastirma' ? reconciliation() : refresh(),
+        { id: 'tazeleme', label: 'Tazeleme ve eskime' },
+        { id: 'istisnalar', label: 'İstisnalar', count: impact ? impact.exceptions.pending + impact.exceptions.active : undefined }],
+      tab, (t) => { tab = t; history.replaceState(null, '', `#/kurallar/${t}`); render(); }, 'Kural ailesi'),
+      tab === 'ozet' ? overview() : tab === 'tanimlama' ? identification() : tab === 'uzlastirma' ? reconciliation()
+        : tab === 'istisnalar' ? exceptionsPanel({ onRules: () => go('uzlastirma') }) : refresh(),
     ]);
   }
   view.append(box);

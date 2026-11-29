@@ -62,6 +62,9 @@ ACTIONS: dict[str, tuple[str, str]] = {
     "quality_rule_update": ("Kalite kuralı değişti", "governance"),
     "quality_rule_run": ("Kalite kuralı çalıştırıldı", "governance"),
     "finding_exception": ("Bulguya istisna", "governance"), "finding_reopen": ("Bulgu yeniden açıldı", "governance"),
+    "rule_exception_request": ("Kural istisnası istendi", "governance"),
+    "rule_exception_decision": ("Kural istisnası kararı", "governance"),
+    "rule_exception_revoke": ("Kural istisnası geri alındı", "governance"),
     "audit_export": ("Denetim izi dışa aktarıldı", "audit"), "audit_verify": ("Mühürler doğrulandı", "audit"),
     "audit_review": ("Denetim izi incelemesi", "audit"),
     "alert_ack": ("Platform uyarısı onaylandı", "ops"), "notify_route_update": ("Bildirim yönlendirmesi değişti", "ops"),
@@ -79,13 +82,14 @@ _TASK_TR = {"created": "Görev açıldı", "delivered": "Görev kanala teslim ed
             "reassigned": "Görev yeniden atandı", "reminded": "Görev hatırlatıldı", "overdue": "Görevin süresi geçti"}
 _CI_TR = {"reconciliation": "uzlaştırma", "manual": "elle düzenleme", "merge": "birleştirme", "split": "ayırma",
           "reclassification": "sınıf değişikliği", "staleness": "eskime", "import": "içe aktarma", "schema": "şema",
-          "sn_pull": "ServiceNow'dan çekme"}
+          "sn_pull": "ServiceNow'dan çekme", "attestation": "sahiplik onayı", "exception": "kural istisnası"}
 _OPS_TR = {"read": "okuma", "create": "oluşturma", "write": "yazma", "delete": "silme", "merge": "birleştirme",
            "split": "ayırma", "review_match": "eşleştirme kararı", "schema_draft": "şema taslağı",
            "schema_approve": "şema onayı", "iam_admin": "yetki yönetimi", "audit_read": "denetim izi okuma",
            "connector_admin": "bağlayıcı yönetimi", "anomaly_review": "anomali kararı", "attest": "sahiplik onayı",
            "retire": "emekliye ayırma", "task_admin": "görev yönetimi", "audit_review": "denetim incelemesi",
-           "ops_admin": "işletim yönetimi", "replica_admin": "replika yönetimi"}
+           "ops_admin": "işletim yönetimi", "replica_admin": "replika yönetimi",
+           "rules_admin": "kural yönetimi"}
 
 
 def action_info(source: str, action: str) -> tuple[str, str]:

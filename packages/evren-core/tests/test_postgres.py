@@ -461,6 +461,23 @@ def test_segregation_of_duties_enforced():
         ("evren_app_ingest", "SELECT count(*) FROM cmdb.ci_security_posture"),
         ("evren_app_connector", "SELECT count(*) FROM cmdb.ci_security_posture"),
         ("evren_auditor_ro", "UPDATE cmdb.ci_security_posture SET risk_score = 'High' WHERE false"),
+        # 0042 (ADR-0047 K1.3): istisnayı API açar ve karar verir ama etki bayrağını yazamaz; uzlaştırıcı istisna açamaz,
+        # hedefini değiştiremez; kimse silemez; salt okur ve bağlayıcı göremez
+        ("evren_app_api", "UPDATE ingest.rule_exception SET applied = true WHERE false"),
+        ("evren_app_api", "UPDATE ingest.rule_exception SET reason = 'x' WHERE false"),
+        ("evren_app_api", "DELETE FROM ingest.rule_exception WHERE false"),
+        ("evren_app_api", "INSERT INTO ingest.rule_exception (kind, data_source, source_key, reason, valid_until, "
+                          "requested_by, status) VALUES ('ignore_record', 'BMC', 'x', 'yetki sınaması', "
+                          "now() + interval '1 day', 'x', 'active')"),
+        ("evren_app_reconciler", "INSERT INTO ingest.rule_exception (kind, data_source, source_key, reason, "
+                                 "valid_until, requested_by) VALUES ('ignore_record', 'BMC', 'x', 'yetki sınaması', "
+                                 "now() + interval '1 day', 'x')"),
+        ("evren_app_reconciler", "UPDATE ingest.rule_exception SET decided_by = 'x' WHERE false"),
+        ("evren_app_reconciler", "DELETE FROM ingest.rule_exception WHERE false"),
+        ("evren_readonly", "SELECT count(*) FROM ingest.rule_exception"),
+        ("evren_app_connector", "SELECT count(*) FROM ingest.rule_exception"),
+        ("evren_app_mcp", "SELECT count(*) FROM ingest.rule_exception"),
+        ("evren_auditor_ro", "UPDATE ingest.rule_exception SET status = 'revoked' WHERE false"),
     ],
 )
 def test_least_privilege_boundaries(role, statement):
@@ -559,6 +576,18 @@ def test_least_privilege_boundaries(role, statement):
         ("evren_app_governance", "SELECT data_source, source_key, last_seen FROM ingest.source_record LIMIT 1"),
         ("evren_app_governance", "SELECT sys_id, data_source, status, candidate_ci, candidates FROM ingest.match_candidate "
                                  "LIMIT 1"),
+        # 0042 (ADR-0047 K1.3): API istisna açar ve karar verir; uzlaştırıcı etkisini işaretler; denetçi okur
+        ("evren_app_api", "BEGIN; INSERT INTO ingest.rule_exception (kind, data_source, source_key, reason, valid_until, "
+                          "requested_by) VALUES ('ignore_record', 'BMC', 'yetki-sinamasi', 'yetki sınaması gerekçesi', "
+                          "now() + interval '1 day', 'x'); ROLLBACK"),
+        ("evren_app_api", "UPDATE ingest.rule_exception SET status = 'active', decided_by = 'y', decided_at = now(), "
+                          "decision_note = 'yetki sınaması' WHERE false"),
+        ("evren_app_reconciler", "UPDATE ingest.rule_exception SET status = 'expired', ended_at = now(), applied = false, "
+                                 "applied_at = now() WHERE false"),
+        ("evren_app_reconciler", "UPDATE ingest.match_candidate SET status = 'expired', decided_by = 'x', "
+                                 "decided_at = now() WHERE false"),
+        ("evren_auditor_ro", "SELECT kind, reason, requested_by, decided_by FROM ingest.rule_exception"),
+        ("evren_app_governance", "SELECT kind, status, valid_until, ended_at FROM ingest.rule_exception"),
     ],
 )
 def test_allowed_paths_work(role, statement):

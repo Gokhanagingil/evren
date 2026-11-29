@@ -11,12 +11,15 @@ import pytest
 from evren_core.metadata import load_metadata
 from evren_core.metrics import Counter, Gauge, Histogram, Registry, render_samples
 from evren_core.notify import (
+    EXCEPTION_ROLE,
+    ExceptionInfo,
     Recipient,
     Route,
     TaskInfo,
     alert_drafts,
     delivery_targets,
     email_message,
+    exception_drafts,
     safe_link,
     task_drafts,
     teams_card,
@@ -212,3 +215,20 @@ def test_prometheus_text_format():
     g.set(1.5, a="x")
     assert g.lines()[-1] == 'evren_g{a="x"} 1.5'
     assert Histogram("evren_h", "h").lines() == ["# HELP evren_h h", "# TYPE evren_h histogram"]
+
+
+def test_rule_exception_drafts_go_to_the_rule_admin_role_once_per_state():
+    """K1.3: onay bekleyen, süresi 7 gün içinde dolacak ve süresi dolan istisna kural yöneticisi rolüne bildirilir."""
+    def info(status, days=30):
+        return ExceptionInfo("a" * 32, "Öznitelik engeli", "srv-01 · ram alanı · vCenter", status, "acan@kurum", days)
+
+    [p] = exception_drafts(info("pending"))
+    assert (p.kind, p.audience_kind, p.audience) == ("exception_pending", "role", EXCEPTION_ROLE)
+    assert "acan@kurum açtı" in p.body and p.link == "#/kurallar/istisnalar"
+    assert exception_drafts(info("active", 30)) == []  # süresi uzak: bildirim yok
+    [s] = exception_drafts(info("active", 5))
+    assert s.kind == "exception_expiring" and "5 gün içinde" in s.title
+    [e] = exception_drafts(info("expired", 0))
+    assert e.kind == "exception_expired" and e.severity == "warning"
+    assert len({p.dedup_key, s.dedup_key, e.dedup_key}) == 3
+    assert exception_drafts(info("revoked")) == [] and exception_drafts(info("rejected")) == []

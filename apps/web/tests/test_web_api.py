@@ -2130,7 +2130,7 @@ def test_rule_change_needs_a_dry_run_before_draft_and_locks_governance_fields(pa
 def test_rule_center_tabs_with_edit_buttons_do_not_overflow_on_mobile(page, base_url):
     """K1.2: düzenleme sütunlu tablolar (ekran okuyucu başlığı dahil) ve iletişim kutusu telefonda yatay taşma yapmaz."""
     page.set_viewport_size({"width": 390, "height": 844})
-    for tab in ("ozet", "tanimlama", "uzlastirma", "tazeleme"):
+    for tab in ("ozet", "tanimlama", "uzlastirma", "istisnalar", "tazeleme"):
         page.goto(base_url + f"/#/kurallar/{tab}")
         page.wait_for_selector(f"#tab-{tab}[aria-selected=true]")
         page.wait_for_timeout(300)
@@ -2168,3 +2168,75 @@ def test_identification_rule_editor_adds_entries_and_previews_merge_risks(page, 
     new.get_by_role("button", name=re.compile("girdiyi kaldır")).click()  # girdi değişti: prova yeniden istenir
     expect(page.locator("#ruleCreate")).to_be_disabled()
     shot(page, "api_identification_rule_editor")
+
+
+def test_rule_exception_from_ci_detail_needs_a_second_person_and_can_be_revoked(page, base_url):
+    """K1.3 (ADR-0047): öznitelik engeli CI detayında değerin yanından açılır (klavyeyle); açan kendi isteğine karar
+    veremez; ikinci kişi onaylayınca uzlaştırıcı uygular ve değer sıradaki kaynağa geçer; geri alınınca değer döner."""
+    from conftest import CSRF, make_client
+    from scenarios import apply_pending_exceptions, make_wrong_merge
+
+    ci, _links, tag = make_wrong_merge()
+    apply_pending_exceptions()
+    page.goto(base_url + f"/#/ci/{ci}")
+    page.wait_for_selector("#detail.open")
+    page.locator("#attr-ram summary").click()
+    page.locator("#excOpen-ram").focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("#excChoice")).to_be_focused()
+    expect(page.locator("#excChoice option:checked")).to_contain_text("vCenter (bugün kazanan)")
+    page.fill("#excReason", "kısa")
+    page.click("#excSubmit")
+    expect(page.locator("#excResult")).to_contain_text("en az 10 karakter")
+    page.fill("#excReason", "Sanallaştırma bu sunucunun belleğini yanlış bildiriyor; üretici kaydı açıldı")
+    page.fill("#excDays", "14")
+    page.click("#excSubmit")
+    expect(page.locator("#toast")).to_contain_text("onaya gönderildi")
+    expect(page.locator("#ciExceptions")).to_contain_text("Onay bekliyor")
+
+    page.goto(base_url + "/#/kurallar/istisnalar")
+    row = page.locator("#excTable tbody tr", has_text=f"wm-{tag}")
+    expect(row).to_contain_text("Başka bir kural yöneticisi onaylar")  # dört göz: kendi isteğine düğme yok
+    assert row.locator("button").count() == 0
+    sid = row.get_attribute("id").removeprefix("exc-")
+    with make_client(("evren_reader", "evren_data_steward"), "arayuz-ikinci-kisi") as other:
+        r = other.post(f"/api/v1/rules/exceptions/{sid}/decide", headers=CSRF, json={"decision": "approve"})
+        assert r.status_code == 200, r.text
+    assert "exception_applied" in apply_pending_exceptions()
+    page.reload()
+    row = page.locator("#excTable tbody tr", has_text=f"wm-{tag}")
+    expect(row).to_contain_text("Etkin")
+    expect(row).to_contain_text("gün kaldı")
+    shot(page, "api_rule_exceptions")
+    row.locator(f"#excRevoke-{sid}").focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("#excRevokeNote")).to_be_focused()
+    page.fill("#excRevokeNote", "Kaynakta düzeltildi")
+    page.click("#excRevokeConfirm")
+    expect(page.locator("#toast")).to_contain_text("geri alındı")
+    assert "exception_lifted" in apply_pending_exceptions()
+    page.goto(base_url + f"/#/ci/{ci}")
+    page.wait_for_selector("#detail.open")
+    expect(page.locator("#attr-ram .v")).to_contain_text("16")  # değer geri geldi (16 GB / 16384 MB)
+
+
+def test_queue_item_offers_ignore_and_no_merge_exceptions(page, base_url):
+    """K1.3: eşleştirme kuyruğunda kural yöneticisi kaydı yok sayabilir veya bir adayla birleşmesini yasaklayabilir."""
+    from scenarios import make_review_item
+
+    item, target, _key = make_review_item()
+    page.goto(base_url + f"/#/kuyruk/{item}")
+    page.wait_for_selector("#detail.open")
+    page.locator("#excNoMerge").click()
+    expect(page.locator("#excChoice")).to_be_focused()
+    assert page.locator("#excChoice option").count() == 2
+    page.select_option("#excChoice", target)
+    page.fill("#excReason", "Aynı adlı başka bir sunucu; seri numaraları farklı")
+    page.click("#excSubmit")
+    expect(page.locator("#toast")).to_contain_text("Birleştirme yasağı onaya gönderildi")
+    page.locator("#excIgnore").focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("#excReason")).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(page.locator("#excReason")).to_have_count(0)
+    expect(page.locator("#excIgnore")).to_be_focused()  # Esc odağı açan düğmeye geri verir

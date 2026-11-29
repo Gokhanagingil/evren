@@ -9,6 +9,7 @@ import { openEditDialog } from './ci-edit.js';
 import { openCreateDialog } from './ci-create.js';
 import { openImportDialog } from './ci-import.js';
 import { confirmRemoveRelation, openAddRelationDialog } from './ci-relations.js';
+import { ciExceptionList, openExceptionDialog } from './rule-exceptions.js';
 
 // KISITLI güvenlik duruşu (ADR-0023): API yalnızca Güvenlik okuyucu/Denetçi rolüne döndürür; her gösterim denetim izinde.
 const POSTURE_TONE = { None: 'good', Informational: 'good', Low: 'good', Medium: 'warn', High: 'bad' };
@@ -160,10 +161,16 @@ export async function renderCis(view, param) {
     if (nextCursor) listBox.append(h('div', { class: 'toolbar' }, more));
   }
 
-  function attrRow(a) {
+  function attrRow(a, c, opener) {
     const contested = a.overridden.length > 0;
-    return h('details', { class: `attr${contested ? ' contested' : ''}` },
-      h('summary', {}, h('span', { class: 'k' }, a.label), h('span', { class: 'v' }, shown(a)), srcChip(a.source, a.role)),
+    // Öznitelik engeli (K1.3): bu CI'da bu alan için bir kaynağın değerini yok say. Elle girilen değer düzenlemeyle kalkar.
+    const blockable = c && mode === 'api' && c.can_except
+      ? [...new Set([a.source, ...a.overridden.map((o) => o.source)])].filter((src) => src && !['Manual', 'Evren', '—'].includes(src)
+        && !(a.excepted || []).includes(src) && !(c.exceptions || []).some((x) => x.attribute === a.attribute && x.blocked_source === src))
+      : [];
+    return h('details', { class: `attr${contested ? ' contested' : ''}`, id: `attr-${a.attribute}` },
+      h('summary', {}, h('span', { class: 'k' }, a.label), h('span', { class: 'v' }, shown(a)), srcChip(a.source, a.role),
+        a.excepted?.length ? pill('İstisna', 'purple') : null),
       h('div', { class: 'why' },
         h('div', {}, h('strong', {}, 'Gerekçe: '), a.reason),
         a.observed_at ? h('div', {}, `Gözlem: ${formatDateTime(a.observed_at)} · Rol: ${ROLE_TR[a.role] || a.role}`) : null,
@@ -171,7 +178,13 @@ export async function renderCis(view, param) {
           h('ul', {}, a.overridden.map((o) => h('li', {}, `${o.source}: ${o.display}`)))) : null,
         a.shadow?.length ? h('div', {}, h('strong', {}, 'Gölge kaynak (karşılaştırma, yazmaz): '),
           a.shadow.map((o) => `${o.source}: ${o.display}`).join(', ')) : null,
-        a.unauthorized.length ? h('div', {}, h('strong', {}, 'Yetkisiz kaynak: '), a.unauthorized.join(', '), ' (bu alan bu kaynağın rolüne kapalı)') : null));
+        a.unauthorized.length ? h('div', {}, h('strong', {}, 'Yetkisiz kaynak: '), a.unauthorized.join(', '), ' (bu alan bu kaynağın rolüne kapalı)') : null,
+        a.excepted?.length ? h('div', {}, h('strong', {}, 'İstisna: '), `${a.excepted.join(', ')} değeri bu CI'da yok sayılıyor (kural merkezi → istisnalar).`) : null,
+        blockable.length ? h('div', {}, h('button', { class: 'btn small secondary', type: 'button', id: `excOpen-${a.attribute}`,
+          onclick: (ev) => openExceptionDialog({ kind: 'attribute_block', target: { ci_sys_id: c.sys_id, attribute: a.attribute },
+            summary: `${c.name} · ${a.label}`, choiceField: 'blocked_source', choiceLabel: 'Yok sayılacak kaynak',
+            choices: blockable.map((src) => ({ value: src, label: src === a.source ? `${src} (bugün kazanan)` : src })),
+            opener: ev.currentTarget, onDone: () => open(c.sys_id, opener) }) }, 'İstisna aç…')) : null));
   }
 
   /** Ayırma onayı: hangi değerlerin etkileneceği önceden gösterilir; gerekçe denetim izine yazılır. */
@@ -558,7 +571,9 @@ export async function renderCis(view, param) {
         c.rejected.length ? h('div', { class: 'notice warn' }, h('strong', {}, 'Yetkisiz kaynak denemesi. '),
           c.rejected.map((r) => `${r.attempts.map((x) => x.source).join(', ')} "${r.label}" alanına ${r.attempts.map((x) => x.display).join(', ')} yazmaya çalıştı; bu alan bu kaynağın rolüne kapalı, değer alınmadı.`).join(' ')) : null,
         section('Öznitelikler ve kaynakları', h('p', { class: 'muted small' }, 'Bir satırı açın: değeri veren kaynak, uygulanan kural ve ezilen değerler. Turuncu nokta: kaynaklar farklı değer bildiriyor.'),
-          h('div', { class: 'attrs' }, c.attributes.map(attrRow))),
+          h('div', { class: 'attrs' }, c.attributes.map((a) => attrRow(a, c, opener)))),
+        c.exceptions?.length ? section('Kural istisnaları', ciExceptionList(c.exceptions),
+          h('p', { class: 'muted small' }, h('a', { href: '#/kurallar/istisnalar' }, 'Kural merkezi → İstisnalar'), ': onay, ret ve geri alma.')) : null,
         c.security_posture ? postureSection(c.security_posture) : null,
         changeSection(c.change_control, reviewFor(c, opener)),
         findingSection(c.findings),

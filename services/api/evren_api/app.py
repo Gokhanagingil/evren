@@ -51,6 +51,7 @@ from .routers import (
     refs,
     replica,
     reports,
+    rule_exceptions,
     schema,
     search,
     sn_table,
@@ -215,6 +216,7 @@ def create_app(settings: Settings, *, pool: Any | None = None, entra: Entra | No
               connectors.router, insight.router, manual.router, attestation.router, staleness.router, impact.router,
               timeline.router, graph.router, system.router, admin.router, iam.router, tasks.router, campaigns.router,
               quality.router, integrations.router, audit.router, notifications.router, replica.router, proposals.router, mcp.router,
+              rule_exceptions.router,
               sn_table.router, auth.router):
         app.include_router(r)
 

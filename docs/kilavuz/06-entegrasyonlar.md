@@ -41,6 +41,13 @@ Tanımlama kuralında prova, son kayıtlar bugün ilk kez gelseydi nasıl eşle�
 
 Kalite ve kapsam kurallarını [CMDB Sağlığı → Kurallar](#/saglik/kurallar) sayfasından tanımlayabilirsiniz.
 
+**İstisna açmak** (Veri sorumlusu): Kural doğru ama tek bir kayıtta yanlış sonuç veriyorsa kuralı değiştirmeyin, istisna açın.
+
+- **Öznitelik engeli:** CI detayında değerin satırını açın, **İstisna aç…** düğmesine basın ve yok sayılacak kaynağı seçin. Sıradaki kaynağın değeri geçer.
+- **Kaydı yok say** veya **Birleştirme yasağı:** [Eşleştirme kuyruğunda](#/kuyruk) kaydı açın ve ilgili düğmeye basın.
+
+Gerekçe yazın ve en çok 365 günlük süre verin. İstisnayı başka bir Veri sorumlusu [İstisnalar](#/kurallar/istisnalar) sekmesinde onaylar. Süre dolunca istisna kendiliğinden kalkar; isterseniz daha önce **Geri al…** ile kaldırın. Aynı alanda istisnalar birikirse sayfa kuralı değiştirmenizi önerir.
+
 ## ServiceNow replikası
 
 Evren ana kaynaktır; ServiceNow CMDB'si Evren'in kopyasıdır. [ServiceNow Replikası](#/replika) sayfasında replika önce **gölge** modda çalışır: ServiceNow'a yazılmaz, kayıtların nasıl tanınacağı denenir. Çelişki yoksa **etkin** moda geçilir. ServiceNow bir kaydı beklenenden başka bir kayıtla eşleştirirse yazılmaz; **Karar bekleyenler** listesinde kabul edin, dışarıda tutun veya yeniden deneyin. Çok sayıda değişiklik birden gidecekse Evren onayınızı bekler.

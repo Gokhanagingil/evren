@@ -266,6 +266,10 @@ def rules_impact(ctx: Ctx = Depends(context),
         cur.execute("""SELECT verdict, count(*) FROM insight.config_change WHERE recorded_at >= %s GROUP BY 1""",
                     (since,))
         verdicts = dict(cur.fetchall())
+        cur.execute("""SELECT count(*) FILTER (WHERE status = 'pending'), count(*) FILTER (WHERE status = 'active'),
+                              count(*) FILTER (WHERE status IN ('revoked', 'expired') AND ended_at >= %s)
+                         FROM ingest.rule_exception""", (since,))
+        x_pending, x_active, x_ended = cur.fetchone()
     view = ctx.state.rules_view
     return {
         "days": days, "since": since.isoformat(), "generated_at": now.isoformat(),
@@ -275,6 +279,7 @@ def rules_impact(ctx: Ctx = Depends(context),
         "quality": {"active": q_active, "idle": q_idle, "opened": f_opened, "resolved": f_resolved,
                     "open_now": f_open, "excepted": f_excepted},
         "relations": {**view["relations"], "requests": rel_requests, "rejected": rel_rejected},
+        "exceptions": {"pending": x_pending, "active": x_active, "ended": x_ended},
         "change_control": {**view["change_control"], "observed": sum(verdicts.values()),
                            **{k: int(verdicts.get(k, 0)) for k in ("authorized", "unauthorized", "pending", "suppressed")}},
     }
@@ -408,11 +413,14 @@ def _worker_status(cur: Any) -> dict[str, Any]:
                           (SELECT count(*) FROM ingest.split_request WHERE status = 'pending'),
                           (SELECT count(*) FROM ingest.manual_edit WHERE status = 'pending'),
                           (SELECT count(*) FROM ingest.manual_create WHERE status = 'pending'),
+                          (SELECT count(*) FROM ingest.rule_exception WHERE status IN ('active', 'revoked', 'expired')
+                              AND applied <> (status = 'active' AND valid_until > now())),
                           (SELECT count(*) FROM ingest.match_candidate WHERE apply_error IS NOT NULL)
+                          + (SELECT count(*) FROM ingest.rule_exception WHERE apply_error IS NOT NULL)
                           + (SELECT count(*) FROM ingest.split_request WHERE result_note LIKE 'Uygulanamadı:%%')
                           + (SELECT count(*) FROM ingest.manual_edit WHERE result_note LIKE 'Uygulanamadı:%%')
                           + (SELECT count(*) FROM ingest.manual_create WHERE result_note LIKE 'Uygulanamadı:%%')""")
-    decisions, splits, edits, creates, failed = cur.fetchone()
+    decisions, splits, edits, creates, exceptions, failed = cur.fetchone()
     cur.execute("""SELECT seen_at, poll_seconds, stopped_at IS NULL AND seen_at > now() - 2 * poll_seconds * interval '1 second'
                      FROM ingest.worker_heartbeat WHERE kind = 'requests' ORDER BY seen_at DESC LIMIT 1""")
     row = cur.fetchone()
@@ -420,7 +428,7 @@ def _worker_status(cur: Any) -> dict[str, Any]:
     return {"state": state, "last_seen": row[0].isoformat() if row else None,
             "poll_seconds": row[1] if row else None, "failed": failed,
             "pending": {"decisions": decisions, "splits": splits, "edits": edits, "creates": creates,
-                        "total": decisions + splits + edits + creates},
+                        "exceptions": exceptions, "total": decisions + splits + edits + creates + exceptions},
             "ingest": _ingest_status(cur)}
 
 

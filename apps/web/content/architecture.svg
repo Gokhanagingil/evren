@@ -161,6 +161,7 @@
 <path data-edge="dependent_ids:match_queue" d="M430.0 954.0H450.0" stroke="#637b89" stroke-width="2" fill="none" stroke-linejoin="round" marker-end="url(#arrow)" stroke-dasharray="6 5"/>
 <path data-edge="analytics:gov_tasks" d="M1140.0 1003.0V1043.0" stroke="#637b89" stroke-width="2" fill="none" stroke-linejoin="round" marker-end="url(#arrow)"/>
 <path data-edge="unauthorized:gov_tasks" d="M940.0 1003.0V1043.0" stroke="#637b89" stroke-width="2" fill="none" stroke-linejoin="round" marker-end="url(#arrow)" stroke-dasharray="6 5"/>
+<path data-edge="rule_center:match_queue" d="M640.0 1043.0V1003.0" stroke="#637b89" stroke-width="2" fill="none" stroke-linejoin="round" marker-end="url(#arrow)" stroke-dasharray="6 5"/>
 <g class="node" id="n-change_filter" data-node="change_filter" data-chapter="sense" tabindex="0" role="button" aria-label="Değişim süzgeci: İçerik özeti aynıysa işlem yok">
 <rect x="50.0" y="767.0" width="180.0" height="98.0" rx="10" fill="#183349" stroke="#183349" stroke-width="1.6"/>
 <rect x="190.0" y="776.0" width="30" height="18" rx="9" fill="#2a617d" stroke="#ffffff" stroke-width="1"/>
@@ -243,6 +244,14 @@
 <text x="864.0" y="1069.0" fill="#5c3f0c" font-size="15" font-weight="700" text-anchor="start">Yönetişim görevleri</text>
 <text x="864.0" y="1087.0" fill="#7a5a24" font-size="12" font-weight="400" text-anchor="start">Zamanlanmış kampanya + bulgu kuralı</text>
 <text x="864.0" y="1103.0" fill="#7a5a24" font-size="12" font-weight="400" text-anchor="start">→ sorumluya görev (ServiceNow / Evren)</text>
+</g>
+<g class="node" id="n-rule_center" data-node="rule_center" data-chapter="sense" tabindex="0" role="button" aria-label="Kural merkezi: Kural değişikliği: etki provası istisna: gerekçeli, süreli, dört göz">
+<rect x="450.0" y="1043.0" width="380.0" height="79.0" rx="10" fill="#fff6e6" stroke="#b07a1f" stroke-width="1.6"/>
+<rect x="790.0" y="1052.0" width="30" height="18" rx="9" fill="#3f7f5f"/>
+<text x="805.0" y="1065.0" fill="#ffffff" font-size="11" font-weight="700" text-anchor="middle">F1</text>
+<text x="464.0" y="1069.0" fill="#5c3f0c" font-size="15" font-weight="700" text-anchor="start">Kural merkezi</text>
+<text x="464.0" y="1087.0" fill="#7a5a24" font-size="12" font-weight="400" text-anchor="start">Kural değişikliği: etki provası</text>
+<text x="464.0" y="1103.0" fill="#7a5a24" font-size="12" font-weight="400" text-anchor="start">istisna: gerekçeli, süreli, dört göz</text>
 </g>
 </g>
 <g id="ch-store" data-chapter="store">

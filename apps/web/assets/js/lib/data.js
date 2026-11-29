@@ -93,6 +93,28 @@ export function ruleChangePreview(changes) {
   return api('/api/v1/schema/rule-preview', { method: 'POST', body: JSON.stringify({ changes }) });
 }
 
+/** Kural istisnaları (K1.3, ADR-0047). Demo modunda istisna kaydı yok (null). */
+export async function ruleExceptions(status = 'open') {
+  if (!(await isApi())) return null;
+  return api(`/api/v1/rules/exceptions?status=${encodeURIComponent(status)}`);
+}
+
+/** İstisna açar (onaya gönderir); başka bir kural yöneticisi onaylayınca uzlaştırıcı uygular. */
+export function ruleExceptionCreate(body) {
+  return api('/api/v1/rules/exceptions', { method: 'POST',
+    body: JSON.stringify({ ...body, idempotency_key: `ui-${crypto.randomUUID()}` }) });
+}
+
+export function ruleExceptionDecide(id, decision, note) {
+  return api(`/api/v1/rules/exceptions/${encodeURIComponent(id)}/decide`, { method: 'POST',
+    body: JSON.stringify({ decision, note: note || '' }) });
+}
+
+export function ruleExceptionRevoke(id, note) {
+  return api(`/api/v1/rules/exceptions/${encodeURIComponent(id)}/revoke`, { method: 'POST',
+    body: JSON.stringify({ note }) });
+}
+
 /** Kural merkezi (K1.1, ADR-0047): her kuralın son ``days`` günde ne yaptığı. Demo modunda veri yok (null). */
 export async function rulesImpact(days = 7) {
   if (!(await isApi())) return null;

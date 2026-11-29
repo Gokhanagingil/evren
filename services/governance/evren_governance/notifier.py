@@ -18,16 +18,20 @@ from typing import Any
 import psycopg
 
 from evren_core.notify import (
+    EXCEPTION_NOTICE_DAYS,
     Draft,
+    ExceptionInfo,
     Recipient,
     Route,
     TaskInfo,
     alert_drafts,
     delivery_targets,
     email_message,
+    exception_drafts,
     task_drafts,
     teams_card,
 )
+from evren_core.rule_center import EXCEPTION_KINDS
 
 from .delivery import DeliveryError, EmailChannel, TeamsChannel
 from .ops_watch import Transition
@@ -77,6 +81,25 @@ class Notifier:
             if rows:
                 conn.execute("UPDATE notify.cursor SET last_id = %s, updated_at = now() WHERE stream = 'task_event'",
                              (rows[-1][0],))
+        return made
+
+    def from_exceptions(self, conn: psycopg.Connection[Any]) -> int:
+        """Kural istisnaları (K1.3): onay bekleyen, süresi yaklaşan ve son bir haftada süresi dolan. Tekrar üretilmez
+        (``dedup_key``); tablo küçüktür ve her tur taranır."""
+        rows = conn.execute(
+            """SELECT e.sys_id, e.kind, e.status, e.requested_by, extract(day FROM e.valid_until - now())::int,
+                      coalesce(c.name, '(adsız)'), e.attribute, e.blocked_source, e.data_source, e.source_key
+                 FROM ingest.rule_exception e LEFT JOIN cmdb.cmdb_ci c ON c.sys_id = e.ci_sys_id
+                WHERE e.status = 'pending'
+                   OR (e.status = 'active' AND e.valid_until <= now() + make_interval(days => %s))
+                   OR (e.status = 'expired' AND e.ended_at >= now() - interval '7 days')
+                ORDER BY e.requested_at LIMIT %s""", (EXCEPTION_NOTICE_DAYS, self.batch)).fetchall()
+        made = 0
+        for sid, kind, status, by, days, ci, attr, blocked, ds, key in rows:
+            target = {"attribute_block": f"{ci} · {attr} alanı · {blocked}", "ignore_record": f"{ds} · {key}",
+                      "no_merge": f"{ds} · {key} ↛ {ci}"}[kind]
+            made += insert_drafts(conn, exception_drafts(ExceptionInfo(sid, EXCEPTION_KINDS[kind], target, status, by,
+                                                                       days)))
         return made
 
     def from_alerts(self, conn: psycopg.Connection[Any], transitions: Iterable[Transition]) -> int:

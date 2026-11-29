@@ -411,6 +411,8 @@ body.resizing #detail { transition: none; }
 .family-card h3 .pill { margin-left: 8px; vertical-align: 1px; }
 .gap-list { margin: 6px 0 4px; padding-left: 18px; }
 .gap-list li { margin: 4px 0; }
+.exc-reason { max-width: 36ch; white-space: normal; overflow-wrap: anywhere; }
+.cell-sub.bad { color: var(--bad); }
 .gap-list .btn { margin-left: 6px; }
 .prio-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px 14px; margin: 4px 0 14px; }
 .prio-item { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; font-weight: 600; min-width: 0; }

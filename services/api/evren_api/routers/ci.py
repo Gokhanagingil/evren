@@ -30,6 +30,7 @@ from .insight import ANOMALY_STATUS
 from .manual import manual_relation_keys
 from .platform import _SERVER, _and, _coverage_sql, _not
 from .quality import ci_findings
+from .rule_exceptions import exceptions_for_ci
 from .staleness import ci_staleness
 
 router = APIRouter(prefix="/api/v1", tags=["ci"])
@@ -286,6 +287,7 @@ def get_ci(sys_id: str, ctx: Ctx = Depends(context)) -> dict[str, Any]:
             "overridden": [{"source": s, "value": v, "display": pres.display(name, v, refs)} for s, v in w.get("overridden", [])],
             "unauthorized": w.get("unauthorized", []),
             "shadow": [{"source": s, "display": pres.display(name, v, refs)} for s, v in w.get("shadow", [])],
+            "excepted": w.get("excepted", []),  # istisnayla yok sayılan kaynaklar (K1.3)
         })
     rejected = [{"attribute": a, "label": fields.get(a, {}).get("label_tr", a),
                  "attempts": [{"source": s, "display": pres.display(a, v, refs)} for s, v in att]}
@@ -341,6 +343,7 @@ def get_ci(sys_id: str, ctx: Ctx = Depends(context)) -> dict[str, Any]:
         "coverage": coverage, "unauthorized_count": len(rejected), "change_control": change_control,
         "unauthorized_changes": change_control["open_unauthorized"],
         "attestation": ci_attestation(ctx, sys_id, cls, doc),
+        "exceptions": exceptions_for_ci(ctx, sys_id), "can_except": ctx.grant("rules", "rules_admin").allowed,
         "dependents": [{"sys_id": d, "name": n or "(adsız)", "class": c, "class_label": pres.class_label(c), "key": k}
                        for d, n, c, k in dep_rows if ctx.grant(c, "read").allowed],
         "depends_on": [{"sys_id": d, "name": n or "(adsız)", "class": c, "class_label": pres.class_label(c)}

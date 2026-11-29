@@ -96,7 +96,15 @@ FAMILIES: tuple[dict[str, Any], ...] = (
     {"id": "change_control", "title": "Yetkisiz değişiklik", "href": "#/kontroller", "editable": False,
      "source": "metadata/change_control.yaml",
      "sentence": "Keşfin gördüğü yapılandırma değişikliğini onaylı değişiklik penceresiyle karşılaştırır."},
+    {"id": "exceptions", "title": "Kural istisnaları", "tab": "istisnalar", "editable": True,
+     "source": "Panel (dört göz onayı)",
+     "sentence": "Kuralı değiştirmeden tek bir CI'ın tek bir alanına ya da tek bir kaynak kaydına uygulanır: kaynağın "
+                 "değerini yok say, kaydı yok say, bu CI ile birleştirme. Gerekçeli, süreli ve iki kişiyle onaylı."},
 )
+
+#: Kural istisnası türleri (K1.3, göç 0042) — API, arayüz ve bildirimler aynı adları kullanır
+EXCEPTION_KINDS = {"attribute_block": "Öznitelik engeli", "ignore_record": "Kaynak kaydını yok say",
+                   "no_merge": "Birleştirme yasağı"}
 
 #: Uzlaştırıcının tazeleme gerekçesi (``Reconciler.reconcile_report``): eskiyen kaynağın adı ayıklanır.
 REFRESH_REASON = re.compile(r"^Veri tazeleme kuralı: (?P<source>.+?) verisi ")

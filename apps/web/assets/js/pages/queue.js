@@ -3,6 +3,7 @@
 import { h, clear, dataTable, formatDateTime, kv, pill, section, tabs, fold } from '../lib/dom.js';
 import { closeDetail, openDetail, setHeader, toast } from '../lib/shell.js';
 import { backend, decide, queueView, srcChip, undoDemoDecision } from '../lib/data.js';
+import { openExceptionDialog } from './rule-exceptions.js';
 
 const COMPARE = [['name', 'Ad'], ['fqdn', 'FQDN'], ['serial_number', 'Seri numarası'], ['bios_uuid', 'BIOS UUID'],
   ['ip_address', 'IP adresi'], ['os', 'İşletim sistemi'], ['used_for', 'Kullanım amacı']];
@@ -158,6 +159,17 @@ export async function renderQueue(view, param) {
           : null,
         canDecide ? picker : null,
         canDecide ? section('Gerekçe', note) : null,
+        mode === 'api' && open.can_except && !q.decision ? section('Kural istisnası',
+          h('p', { class: 'muted small' }, 'Kural bu kayıtta yanlış sonuç veriyorsa: test veya hayalet kaydı yok sayın; aynı adlı başka bir sunucuyla birleşmesini yasaklayın. Başka bir kural yöneticisi onaylar.'),
+          h('div', { class: 'panel-actions' },
+            h('button', { class: 'btn small secondary', type: 'button', id: 'excIgnore',
+              onclick: (ev) => openExceptionDialog({ kind: 'ignore_record', target: { data_source: q.data_source, source_key: q.source_key },
+                summary: `${q.data_source} · ${q.source_key}`, opener: ev.currentTarget }) }, 'Kaydı yok say…'),
+            cands.length ? h('button', { class: 'btn small secondary', type: 'button', id: 'excNoMerge',
+              onclick: (ev) => openExceptionDialog({ kind: 'no_merge', target: { data_source: q.data_source, source_key: q.source_key },
+                summary: `${q.data_source} · ${q.source_key}`, choiceField: 'ci_sys_id', choiceLabel: 'Birleşmeyecek CI',
+                choices: cands.map((c, i) => ({ value: c.sys_id, label: `Aday ${i + 1}: ${c.name} · ${c.class_label}` })),
+                opener: ev.currentTarget }) }, 'Birleştirme yasağı…') : null)) : null,
         !open.can_decide && !q.decision ? h('p', { class: 'notice' }, 'Karar vermek için Eşleştirme analisti rolü gerekir.') : null,
       ],
       footer,

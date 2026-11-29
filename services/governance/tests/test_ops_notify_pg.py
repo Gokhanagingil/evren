@@ -230,3 +230,31 @@ def test_notification_settings_are_validated_and_secrets_stay_out_of_messages(tm
     with pytest.raises(ConfigError) as exc:
         GovernanceConfig.from_env({**base, "EVREN_TEAMS_WEBHOOKS_FILE": str(hooks)})
     assert "gizli" not in str(exc.value) and "https" in str(exc.value)
+
+
+def test_rule_exception_notifications_reach_the_rule_admin_role_once(tx):
+    """K1.3: onay bekleyen, süresi yaklaşan ve süresi dolan istisna bildirimi; ikinci turda tekrar yok; görev çalışanı
+    istisnayı yalnızca okur."""
+    ci = tx.execute("SELECT sys_id FROM cmdb.cmdb_ci ORDER BY sys_id LIMIT 1").fetchone()[0]
+    tag = uuid.uuid4().hex[:8]
+    rows = []
+    for status, ago, left in (("pending", 0, 30), ("active", 20, 3), ("expired", 40, -1)):
+        rows.append(tx.execute(
+            """INSERT INTO ingest.rule_exception (kind, ci_sys_id, attribute, blocked_source, reason, valid_until,
+                                                  status, requested_by, requested_at, decided_by, decided_at, ended_at)
+               VALUES ('attribute_block', %s, %s, 'vCenter', 'Bildirim sınaması gerekçesi',
+                       now() + make_interval(days => %s), %s, 'acan@kurum', now() - make_interval(days => %s),
+                       CASE WHEN %s <> 'pending' THEN 'onay@kurum' END, CASE WHEN %s <> 'pending' THEN now() END,
+                       CASE WHEN %s = 'expired' THEN now() - interval '1 day' END) RETURNING sys_id""",
+            (ci, f"alan_{tag}_{status}", left, status, ago, status, status, status)).fetchone()[0])
+    as_worker(tx)
+    made = notifier().from_exceptions(tx)
+    got = {r[0]: r[1] for r in tx.execute(
+        "SELECT source, kind FROM notify.notification WHERE source = ANY(%s)", ([f"rule_exception:{s}" for s in rows],))}
+    assert got == {f"rule_exception:{rows[0]}": "exception_pending", f"rule_exception:{rows[1]}": "exception_expiring",
+                   f"rule_exception:{rows[2]}": "exception_expired"} and made >= 3
+    assert tx.execute("SELECT DISTINCT audience FROM notify.notification WHERE source = ANY(%s)",
+                      ([f"rule_exception:{s}" for s in rows],)).fetchall() == [("evren_data_steward",)]
+    assert notifier().from_exceptions(tx) == 0  # aynı durum için ikinci bildirim yok
+    with pytest.raises(psycopg.errors.InsufficientPrivilege), tx.transaction():
+        tx.execute("UPDATE ingest.rule_exception SET status = 'revoked' WHERE false")

@@ -229,6 +229,17 @@ Yeni iç arayüz, dış değil: `GET /api/v1/rules/impact` (yalnızca sayı) ve 
 | T | Tanımlama kuralı değişikliğiyle sessiz yanlış birleşme (ör. yalnız IP ile eşleştirme) | Yeniden çözme provası başka CI'a gitme, bağı yokken otomatik bağlanma ve mükerrer CI risklerini ayrı sayar; toplam ≥5 ise gerekçesiz onay yok; var olan bağlar değişmez (kural 3); prova dizine ve bağlara yazamaz (salt okunur sarmalayıcı, API rolünde yazma yetkisi yok; testli) | `rule_center.identification_dry_run`, `rule_preview.py` |
 | D | Büyük CMDB'de prova veya etki sorgusunun API'yi tıkaması | En çok 5000 CI (örneklem işaretli); bağlantı başına 5 saniyelik deyim zaman aşımı; milyonlarca CI'da sayım görev çalışanına taşınır (ADR-0047 sınırı) | `rule_preview.py`, `db.py` |
 
+**Kural istisnaları (K1.3).** Yeni iç arayüz: `GET/POST /api/v1/rules/exceptions`, `POST /api/v1/rules/exceptions/{id}/decide` ve `POST /api/v1/rules/exceptions/{id}/revoke`. Tablo `ingest.rule_exception` (göç 0042).
+
+| Tehdit | Senaryo | Denetim | Nerede |
+| --- | --- | --- | --- |
+| E/T | Tek kişinin istisnayla golden record değerini değiştirmesi (ör. doğru değeri engelleyip yanlışı öne almak) | Dört göz: açan onaylayamaz (API 403, veritabanı kısıtı). Yetki `rules/rules_admin`. Etkiyi yalnızca uzlaştırıcı uygular (kural 1). Değişen değer denetimde `exception` nedeniyle görünür. Açma, karar ve geri alma güvenlik olayıdır (testli). | `routers/rule_exceptions.py`, göç 0042 |
+| R | İstisnayı sonradan değiştirip izi bozmak, silmek | Hedef, gerekçe ve süre değişmez; durum yalnızca izinli geçişlerle ilerler; silme yok. Tetikleyici sahip rolünde de çalışır (testli). | `ingest.tg_rule_exception_guard` |
+| T | Süresiz istisna kuralı fiilen devre dışı bırakır | En çok 365 gün (veritabanı kısıtı). Uzlaştırıcı süresi doluşu `expired` yapar ve etkiyi geri alır. Görev çalışanı süresi yaklaşanı ve doluşu kural yöneticisine bildirir. Aynı sınıf, alan ve rolde birikme olursa kural değişikliği önerilir. | `store.apply_exceptions`, `notifier.from_exceptions` |
+| T | İstisnayla yanlış birleştirmeyi gizlemek ya da kural 3'ü aşmak | Bağlı kayıt yok sayılamaz, bağlı olduğu CI'a yasak konamaz; önce ayırma gerekir. Birleştirme yasağı kuyruk kararında da denetlenir (API 422 ve uzlaştırıcı). | `rule_exceptions._validate`, `queue.decide`, `store.apply_decisions` |
+| E | API veya uzlaştırıcının yetkisini aşması | API açar ve karar sütunlarını yazar; etki bayrağını yazamaz. Uzlaştırıcı istisna açamaz, karar sütunlarını yazamaz. Görev çalışanı salt okur. Salt okur rol, bağlayıcı ve MCP göremez (testli). | göç 0042, `test_postgres` |
+| I | İstisna listesiyle okuma yetkisi olmayan sınıfın görülmesi | Liste, CI sınıfında okuma izni olmayan istisnayı göstermez (yalnızca sayıya girer). Yanıtta alan değeri yoktur; yalnızca alan, kaynak ve gerekçe döner. | `rule_exceptions._row` |
+
 ## Uygulanan denetimler (bu depoda, testli)
 
 - `0003_security.sql`: 7 grup rolü, şema ve tablo düzeyinde yetkiler, salt ekleme denetim izi, rol atama denetimi, kısıtlı güvenlik tablosu.

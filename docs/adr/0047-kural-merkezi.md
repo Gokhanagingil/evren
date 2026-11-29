@@ -1,6 +1,6 @@
 # ADR-0047: Kural merkezi
 
-- Durum: Kabul edildi (K1.1, K1.2a, K1.2b); K1.3 aşağıda planlı, her parça bu kayda eklenir
+- Durum: Kabul edildi (K1.1, K1.2a, K1.2b, K1.3)
 - Tarih: 29.11.2026
 - Karar verenler: Proje sahibi (tespit: "Kaynaklar → Kurallar'da kural tanımları görüyorum ama kural ekleyemiyor ya da düzenleyemiyorum", 28.11.2026; sıra onayı 29.11.2026), mimari
 
@@ -132,12 +132,57 @@ Bu işlemler gelişmiş değişiklik seti formunda yer almaz; yalnızca Kural me
 
 Yalnızca IP'si olan kayıt her iki kuralda da "kimlik yetersiz" kalır; çözümleyici IP'yi tek başına kimlik saymaz.
 
-### Sonraki parçalar (planlandı)
+### K1.3 — İstisna kayıtları
 
-- **K1.3 İstisna kayıtları:**
-  - Türler: birleştirme yasağı, öznitelik kilidi veya rol engeli, kaynak kaydını yok sayma, kural muafiyeti.
-  - Her istisna gerekçeli, süreli ve onaylıdır; denetim izine yazılır ve uzlaştırıcı tarafından uygulanır.
-  - Süresi dolanın sahibine bildirim gider. Aynı kalıpta istisna birikirse kural değişikliği önerilir.
+Kural herkese uygulanır. İstisna kuralı değiştirmez; tek bir CI'ın tek bir alanına ya da tek bir kaynak kaydına
+uygulanır. Üç tür vardır (göç 0042, `ingest.rule_exception`):
+
+| Tür | Ne yapar | Nereden açılır |
+|---|---|---|
+| Öznitelik engeli (`attribute_block`) | Bu CI'da bu alan için bu veri kaynağının değeri yok sayılır. Sıradaki yetkili kaynak kazanır; başka kaynak yoksa alan temizlenir. | CI detayı → değerin satırı → "İstisna aç…" |
+| Kaynak kaydını yok say (`ignore_record`) | Kayıt saklanır ama kimlik çözümlemesine girmez: CI açmaz, bağlanmaz, kuyruğa düşmez. Açık kuyruk kaydı kapanır. | Eşleştirme kuyruğu → "Kaydı yok say…" |
+| Birleştirme yasağı (`no_merge`) | Kayıt bu CI'a otomatik bağlanmaz; kural veya skor eşleştirse de kuyruğa gider. Kuyruk kararıyla da bu CI'a bağlanamaz (API 422, uzlaştırıcı ikinci savunma hattı). | Eşleştirme kuyruğu → "Birleştirme yasağı…" |
+
+- **Gerekçe, süre, dört göz.**
+  - Gerekçe 10–2000 karakterdir. Süre en çok 365 gündür ve istek anından sayılır.
+  - Açan onaylayamaz: API 403 `hazirlayan_onaylayamaz` döner; veritabanı kısıtı `decided_by <> requested_by` da zorlar.
+  - Geri almak riski azaltır; bu yüzden tek kişi yeterlidir.
+  - Yetki: `rules/rules_admin` (Veri sorumlusu).
+- **Hedef doğrulanır.**
+  - Alan CI'ın sınıfında olmalıdır. Sistem alanları istisnaya konu olmaz.
+  - Engellenen kaynak CI'a bağlı olmalı ve o alanı bildirmelidir.
+  - Elle girilen değer istisnayla kaldırılmaz; elle düzenlemeyle kalkar.
+  - Bağlı kayıt yok sayılamaz. Kaydın bağlı olduğu CI'a yasak konamaz; önce birleştirme ayrılır (kural 3).
+  - Bağımlı sınıfın kaydına istisna açılmaz; istisna ana kayda açılır.
+  - Aynı hedefte yalnızca bir açık istisna olabilir.
+- **Etkiyi uzlaştırıcı uygular (kural 1).**
+  - Onay, ret, geri alma ve süre dolumu uzlaştırıcıyı uyandırır (bildirim tetikleyicisi). Uzlaştırıcı süresi dolanı `expired` yapar.
+  - Öznitelik engeli, CI'ı yeniden uzlaştırır. İstisnanın değiştirdiği değerler denetimde `exception` nedeniyle görünür. Uzlaştırma durumunda kazanan kaynağın yanında `excepted` listesi tutulur.
+  - Yok sayma kalkınca kayıt, içeriği değişmemiş olsa da hemen yeniden çözümlenir.
+  - Uygulanamayan istisna bir saat sonra yeniden denenir; durum değişince hemen denenir. Hata kimliği `apply_error` alanındadır.
+- **Kayıt korunur.**
+  - İstisna silinmez. Hedefi, gerekçesi ve süresi değişmez; değişmesi gerekiyorsa yeni istisna açılır.
+  - Durum yalnızca izinli geçişlerle ilerler: `pending → active | rejected`, `active → revoked | expired`. Bunu tetikleyici zorlar; sahip rolü bile bu kuralları aşamaz.
+  - Açma, karar ve geri alma güvenlik olayıdır: `rule_exception_request`, `rule_exception_decision`, `rule_exception_revoke`.
+- **Birikme uyarısı.**
+  - Aynı sınıf, alan ve kaynak rolünde en az 3 açık öznitelik engeli varsa İstisnalar sekmesi kural değişikliği önerir ve Uzlaştırma kurallarına götürür.
+  - İstisna kuralın yerine geçmemelidir.
+- **Bildirimler.** Görev çalışanı şunları kural yöneticisi rolüne bildirir; her durum için bir kez (bildirim merkezi, ADR-0040):
+  - onay bekleyen istisna,
+  - süresi 7 gün içinde dolacak istisna,
+  - süresi dolan istisna.
+- **Kural merkezi.**
+  - Sekizinci aile "Kural istisnaları" eklendi ve İstisnalar sekmesi açıldı. Sekmede liste, onay/ret, geri alma ve birikme uyarısı vardır.
+  - Özet kartı etkin, onay bekleyen ve son 7 günde kalkan istisnaları sayar.
+  - Kalite bulgularına verilen istisnalar CMDB Sağlığı'nda kalır; burada yalnızca sayısı ve bağlantısı görünür.
+
+Demo verisinde sınandı:
+
+| Senaryo | Sonuç |
+|---|---|
+| Sanallaştırmanın belleğini engellemek | Keşfin değeri kazanır. Geri alınınca sanallaştırmanın son değeri döner. |
+| Yok sayılan kayıt | Kuyruktan düşer. Yasak kalkınca yeniden kuyruğa girer. |
+| Birleştirme yasağı | Seri eşleşmesine rağmen kayıt kuyruğa gider. Kuyruk kararında yasaklı CI 422 ile reddedilir. |
 
 ### Değişmeyenler
 
@@ -156,8 +201,16 @@ Yalnızca IP'si olan kayıt her iki kuralda da "kimlik yetersiz" kalır; çözü
   - Değişiklik seti uygulanırken değişiklik denetimi, sahiplik onayı, uyarı ve replika politikaları düşüyordu (önceki bir hata). Yalnızca doğrulamayı etkiliyordu, çalışan servisleri etkilemiyordu; K1.2a ile düzeltildi.
   - Tanımlama girdisi etiketi (`rule_ref`) geçmişte boş yazılmış bağlar "eşlenemeyen" sayılır.
   - Uzlaştırma ve tazeleme sayıları dönemlik değil, bugünkü kayıtlara göredir; ekranda böyle yazar.
+  - **K1.3 sınırları:**
+    - Planda geçen "rol engeli" (bir CI'da bir rolün bütün alanları) ve "kural muafiyeti" yoktur. İstisna alan başınadır. Kalite kuralı muafiyeti zaten bulgu istisnası olarak CMDB Sağlığı'ndadır.
+    - Toplu istisna açılmaz; bu bilinçli bir seçimdir. Çok CI'ı kapsayan bir sorun kural değişikliğidir.
+    - Süre istek anından sayılır: onayı geciken istisnanın süresi kısalır. Onaydan önce süresi dolarsa onaylanamaz.
+    - Bildirim, istisnayı açan kişiye değil, kural yöneticisi rolüne gider. İstek sahibi oturum kimliğiyle tutulur ve kişi kaydına eşlenmez.
+    - Engel varken sonraki uzlaştırmalar denetimde `reconciliation` nedeniyle görünür. `exception` nedeni yalnızca istisnanın etkisinin uygulandığı ya da kalktığı turdadır.
 
 ## Değerlendirilen seçenekler
 
 - **Kuralları doğrudan panelden düzenlenebilir yapmak:** En hızlı yol bu olurdu. Ama kural 6'yı (değişiklik seti) ve kural 1'i (tek yazar) aşındırır, tanımlama kuralında da yüksek risk taşır. Reddedildi; K1.2 değişiklik seti ve etki provasıyla gelir.
+- **İstisnayı kural dosyasına yazmak (metadata):** Her istisna bir değişiklik seti ve dağıtım gerektirirdi. Tek bir yanlış okuma için bu yol çok ağırdır; ayrıca istisnanın süresi dolunca kendiliğinden kalkması gerekir. Reddedildi: istisna veri olarak tutulur, kural metadata'da kalır.
+- **Tek kişi onayı:** Daha hızlı olurdu. Ama istisna golden record'u değiştirir; açan kendi isteğini onaylarsa denetim izi tek kişinin sözüne dayanır. Reddedildi: açmada dört göz, geri almada tek kişi.
 - **Etkiyi ayrı bir özet tablosunda tutmak:** Bugünkü hacimde gereksiz bir göç ve yazar olurdu. Ölçek sınırına gelince görev çalışanına taşınır.

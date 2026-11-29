@@ -102,6 +102,10 @@ class RunClosure:
     verdict: BreakerVerdict
 
 
+class ExceptionBlocked(Exception):
+    """İstisna (K1.3) isteğin uygulanmasını engelliyor: istek anlaşılır bir notla reddedilir."""
+
+
 def _record_from_row(row: dict[str, Any]) -> IngestRecord:
     """``ingest.source_record`` satırından (sözlük) kaynak kaydını yeniden kurar."""
     return IngestRecord(
@@ -414,6 +418,9 @@ class ReconcilerStore:
                 assert dep_rule is not None
                 return self._process_dependent(cur, record, dep_rule, digest, links, linked, row)
             self._upsert_source_record(cur, record, digest)
+            if attach_to is None and not linked and self._ignored(cur, record.data_source, record.source_key):
+                # İstisna (K1.3): kayıt saklanır ama çözümlenmez, CI açmaz, bağlanmaz
+                return ApplyResult("ignored", None, [], "İstisna: kayıt yok sayılıyor")
             index = PostgresCandidateIndex(cur)
             resolver = IdentityResolver(self.rules, index, links)
             sr = source_record_from_ingest(record)
@@ -431,6 +438,12 @@ class ReconcilerStore:
                 return ApplyResult("linked", attach_to, changes, "İlk yükleme" if created else "Elle bağlandı")
 
             res = resolver.resolve(sr, keys)
+            if res.outcome in (Outcome.RULE_MATCH, Outcome.SCORE_MATCH) and res.ci_sys_id in self._no_merge(
+                    cur, record.data_source, record.source_key):
+                # İstisna (K1.3): bu kayıt bu CI'a otomatik bağlanmaz; insan karar verir
+                res = Resolution(Outcome.REVIEW, None, res.probability, res.rule, res.features,
+                                 tuple(c for c in res.candidates if c[0] != res.ci_sys_id),
+                                 ("İstisna: bu kayıt eşleşen CI ile birleştirilmez (birleştirme yasağı)",))
             if res.outcome in (Outcome.LINKED, Outcome.RULE_MATCH, Outcome.SCORE_MATCH):
                 ci = res.ci_sys_id
                 assert ci is not None
@@ -930,8 +943,11 @@ class ReconcilerStore:
                 WHERE l.ci_sys_id = %s AND l.active AND sr.status IN ('active', 'missing')
                 ORDER BY sr.data_source, sr.source_key""", (ci,))
         rows = cur.fetchall()
-        input_hash = hashlib.sha256(
-            json.dumps([[r[0], r[3], r[2].isoformat()] for r in rows]).encode()).hexdigest()
+        blocks = self._attribute_blocks(cur, ci)
+        digest_input: list[Any] = [[r[0], r[3], r[2].isoformat()] for r in rows]
+        if blocks:  # istisna yoksa özet eskisiyle aynı kalır (gereksiz yeniden uzlaştırma yok)
+            digest_input.append(["istisna", sorted(blocks)])
+        input_hash = hashlib.sha256(json.dumps(digest_input).encode()).hexdigest()
         with self.conn.cursor(row_factory=dict_row) as dcur:
             dcur.execute("SELECT * FROM cmdb.cmdb_ci WHERE sys_id = %s FOR UPDATE", (ci,))
             current = dcur.fetchone()
@@ -952,7 +968,9 @@ class ReconcilerStore:
                                 "reason": "reclassification"})
                 cls = new_cls
 
-        inputs = [SourceValues(r[0], r[1], r[2]) for r in rows]
+        # İstisna (K1.3): engellenen (alan, kaynak) değeri uzlaştırmaya girmez; sıradaki yetkili kaynak kazanır
+        inputs = [SourceValues(r[0], {k: v for k, v in (r[1] or {}).items() if (k, r[0]) not in blocks}
+                               if blocks else r[1], r[2]) for r in rows]
         report = self.reconciler.reconcile_report(cls, inputs, self.clock())
         fields = self.md.fields_of(cls)
         columns: dict[str, Any] = {}
@@ -969,6 +987,9 @@ class ReconcilerStore:
             winners[name] = {"source": d.data_source, "role": d.role, "reason": d.reason,
                              "observed_at": d.observed_at.isoformat(), "overridden": [list(o) for o in d.overridden],
                              "unauthorized": list(d.unauthorized), "shadow": [list(s) for s in d.shadow]}
+            excepted = sorted(src for attr, src in blocks if attr == name)
+            if excepted:
+                winners[name]["excepted"] = excepted
             old = current[name] if where == "column" else attrs.get(name)
             if old != value:
                 changes.append({"attribute": name, "old": _jsonable(old), "new": value, "source": d.data_source,
@@ -1151,6 +1172,10 @@ class ReconcilerStore:
                         results.append(handle(req))
                 except psycopg.OperationalError:
                     raise
+                except ExceptionBlocked as blocked:
+                    note = f"Uygulanamadı: {blocked}"
+                    fail(dcur, req, note)
+                    results.append(ApplyResult(f"{kind}_blocked", req.get("ci_sys_id"), [], note))
                 except Exception:
                     error_id = uuid4().hex[:12]
                     log.exception("istek uygulanamadı: tür=%s istek=%s hata_kimliği=%s", kind, req["sys_id"], error_id)
@@ -1169,6 +1194,9 @@ class ReconcilerStore:
             with self.conn.cursor() as cur:
                 record = _record_from_row(row)
                 result = ApplyResult("decision_rejected", None, [], "Kaynakta düzeltilecek")
+                if row["status"] == "accepted" and row["decision_ci"] in self._no_merge(
+                        cur, row["data_source"], row["source_key"]):
+                    raise ExceptionBlocked("Birleştirme yasağı istisnası bu CI'a bağlamayı engelliyor")
                 if row["status"] in ("accepted", "created_new"):
                     ci = row["decision_ci"] if row["status"] == "accepted" else self._create_ci(cur, record)
                     index = PostgresCandidateIndex(cur)
@@ -1590,13 +1618,90 @@ class ReconcilerStore:
         row = cur.fetchone()
         return set(row[0]) if row and row[0] else set()
 
+    # ------------------------------------------------------------------ istisnalar (K1.3, ADR-0047)
+
+    def _attribute_blocks(self, cur: psycopg.Cursor[Any], ci: str) -> set[tuple[str, str]]:
+        cur.execute("""SELECT attribute, blocked_source FROM ingest.rule_exception
+                        WHERE kind = 'attribute_block' AND ci_sys_id = %s AND status = 'active'
+                          AND valid_until > now()""", (ci,))
+        return {(a, b) for a, b in cur.fetchall()}
+
+    def _ignored(self, cur: psycopg.Cursor[Any], data_source: str, source_key: str) -> bool:
+        cur.execute("""SELECT 1 FROM ingest.rule_exception WHERE kind = 'ignore_record' AND data_source = %s
+                          AND source_key = %s AND status = 'active' AND valid_until > now()""",
+                    (data_source, source_key))
+        return cur.fetchone() is not None
+
+    def _no_merge(self, cur: psycopg.Cursor[Any], data_source: str, source_key: str) -> set[str]:
+        cur.execute("""SELECT ci_sys_id FROM ingest.rule_exception WHERE kind = 'no_merge' AND data_source = %s
+                          AND source_key = %s AND status = 'active' AND valid_until > now()""",
+                    (data_source, source_key))
+        return {str(r[0]) for r in cur.fetchall()}
+
+    def apply_exceptions(self, limit: int = 100) -> list[ApplyResult]:
+        """Onaylanan, geri alınan veya süresi dolan istisnanın etkisini uygular (K1.3).
+
+        Süresi dolan etkin istisna "expired" olur. Etkisi değişen öznitelik engelinde CI yeniden uzlaştırılır (engel
+        kalkınca kaynağın değeri geri gelir; engellenen kaynaktan başka değer yoksa alan temizlenir). Yok sayılan
+        kaydın açık kuyruk kaydı kapanır; yok sayma kalkınca kayıt hemen yeniden çözümlenir. Birleştirme yasağının
+        uygulanacak bir etkisi yoktur (yalnızca sonraki eşleşmelerde ve kuyruk kararlarında denetlenir).
+        """
+        with self.conn.transaction(), self.conn.cursor() as cur:
+            cur.execute("""UPDATE ingest.rule_exception SET status = 'expired', ended_at = valid_until
+                            WHERE status = 'active' AND valid_until <= now()""")
+
+        def handle(row: dict[str, Any]) -> ApplyResult:
+            want = bool(row["want"])
+            changes: list[dict[str, Any]] = []
+            ci = row.get("ci_sys_id")
+            with self.conn.cursor() as cur:
+                if row["kind"] == "attribute_block":
+                    changes = self._reconcile(cur, row["ci_sys_id"], None, force=True, reason="exception",
+                                              released=row["blocked_source"] if want else None)
+                elif row["kind"] == "ignore_record" and want:
+                    cur.execute("""UPDATE ingest.match_candidate SET status = 'expired', decided_by = %s,
+                                          decided_at = now(), decision_note = 'İstisna: kayıt yok sayılıyor',
+                                          applied_at = now()
+                                    WHERE data_source = %s AND source_key = %s AND status = 'open'""",
+                                (self.actor, row["data_source"], row["source_key"]))
+                elif row["kind"] == "ignore_record":
+                    # Yok sayma kalktı: kayıt içeriği değişmemiş olsa da hemen yeniden çözümlenir
+                    with self.conn.cursor(row_factory=dict_row) as scur:
+                        scur.execute("""SELECT * FROM ingest.source_record WHERE data_source = %s AND source_key = %s
+                                           AND status = 'active'""", (row["data_source"], row["source_key"]))
+                        src = scur.fetchone()
+                    if src is not None and not PostgresLinkStore(cur).get(src["data_source"], src["source_key"]):
+                        cur.execute("""UPDATE ingest.source_record SET content_hash = ''
+                                        WHERE data_source = %s AND source_key = %s""",
+                                    (src["data_source"], src["source_key"]))
+                        res = self._process(_record_from_row(src), attach_to=None, method=None)
+                        changes, ci = res.changes, res.ci_sys_id
+                cur.execute("""UPDATE ingest.rule_exception SET applied = %s, applied_at = now(), apply_error = NULL,
+                                      apply_failed_at = NULL WHERE sys_id = %s""", (want, row["sys_id"]))
+            return ApplyResult("exception_" + ("applied" if want else "lifted"), ci, changes,
+                               "İstisna uygulandı" if want else "İstisnanın etkisi kaldırıldı")
+
+        def fail(cur: psycopg.Cursor[Any], row: dict[str, Any], note: str) -> None:
+            # Etki bayrağı değişmez; bir saat sonra (veya durum değişince, tetikleyici sıfırlar) yeniden denenir
+            cur.execute("""UPDATE ingest.rule_exception SET apply_error = %s, apply_failed_at = now()
+                            WHERE sys_id = %s""", (note[:500], row["sys_id"]))
+
+        return self._drain("exception", """
+            SELECT sys_id, kind, data_source, source_key, ci_sys_id, blocked_source,
+                   (status = 'active' AND valid_until > now()) AS want
+              FROM ingest.rule_exception
+             WHERE status IN ('active', 'revoked', 'expired') AND applied <> (status = 'active' AND valid_until > now())
+               AND (apply_failed_at IS NULL OR apply_failed_at < now() - interval '1 hour')
+             ORDER BY requested_at, sys_id
+             LIMIT 1 FOR UPDATE SKIP LOCKED""", handle, fail, limit)
+
     def apply_requests(self, limit: int = 100) -> dict[str, list[ApplyResult]]:
         """Tüm insan isteklerini bir tur uygular: elle oluşturma, elle düzenleme, elle ilişki, sahiplik onayı, eskime
         kararı, kuyruk kararı, ayırma (bu sırayla)."""
         return {"create": self.apply_manual_creates(limit), "manual": self.apply_manual_edits(limit),
                 "relation": self.apply_manual_relations(limit), "attest": self.apply_attestations(limit),
                 "retire": self.apply_retirements(limit), "decision": self.apply_decisions(limit),
-                "split": self.apply_splits(limit)}
+                "split": self.apply_splits(limit), "exception": self.apply_exceptions(limit)}
 
     # ------------------------------------------------------------------ eskime işletimi (ADR-0028)
     def _observer_sources(self) -> list[str]:

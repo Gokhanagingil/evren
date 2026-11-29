@@ -1319,6 +1319,14 @@
     "editable": false,
     "source": "metadata/change_control.yaml",
     "sentence": "Keşfin gördüğü yapılandırma değişikliğini onaylı değişiklik penceresiyle karşılaştırır."
+   },
+   {
+    "id": "exceptions",
+    "title": "Kural istisnaları",
+    "tab": "istisnalar",
+    "editable": true,
+    "source": "Panel (dört göz onayı)",
+    "sentence": "Kuralı değiştirmeden tek bir CI'ın tek bir alanına ya da tek bir kaynak kaydına uygulanır: kaynağın değerini yok say, kaydı yok say, bu CI ile birleştirme. Gerekçeli, süreli ve iki kişiyle onaylı."
    }
   ],
   "reconciliation": [
