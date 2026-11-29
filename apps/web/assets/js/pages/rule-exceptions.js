@@ -1,7 +1,7 @@
 // Kural istisnaları (K1.3, ADR-0047): kuralı değiştirmeden tek bir CI'ın tek bir alanına ya da tek bir kaynak kaydına.
 // Gerekçeli, süreli (en çok 365 gün) ve dört gözle onaylı. Açma yeri bağlamdır: öznitelik engeli CI detayında değerin
 // yanında, kayıt yok sayma ve birleştirme yasağı eşleştirme kuyruğunda. Burada liste, onay/ret ve geri alma var.
-import { h, clear, pill, formatDateTime, formatNumber } from '../lib/dom.js';
+import { h, append, clear, pill, formatDateTime, formatNumber } from '../lib/dom.js';
 import { closeOverlay, dialog, toast } from '../lib/shell.js';
 import { ruleExceptions, ruleExceptionCreate, ruleExceptionDecide, ruleExceptionRevoke } from '../lib/data.js';
 
@@ -170,7 +170,7 @@ export function exceptionsPanel({ onRules }) {
       x.can_revoke ? h('button', { class: 'btn small secondary', type: 'button', id: `excRevoke-${x.sys_id}`,
         onclick: (ev) => revokeDialog(x, ev.currentTarget, load) }, 'Geri al…') : null,
       x.status === 'pending' && x.own ? h('span', { class: 'cell-sub' }, 'Başka bir kural yöneticisi onaylar') : null)));
-    clear(box).append(
+    append(clear(box), [
       h('div', { class: 'notice info', role: 'note', id: 'exceptionsHelp' },
         h('strong', {}, 'İstisna kuralı değiştirmez. '),
         'Tek bir CI\'ın tek bir alanına ya da tek bir kaynak kaydına uygulanır; gerekçeli, en çok 365 gün süreli ve dört gözle onaylıdır. ',
@@ -181,7 +181,8 @@ export function exceptionsPanel({ onRules }) {
         h('strong', {}, 'İstisnalar birikiyor: kural yanlış olabilir. '),
         h('ul', { class: 'gap-list' }, data.patterns.map((p) => h('li', {}, p.message))),
         h('button', { class: 'btn small secondary', type: 'button', id: 'exceptionPatternsGo', onclick: onRules }, 'Uzlaştırma kurallarına git')) : null,
-      h('div', { class: 'toolbar' }, h('label', { for: 'excStatus' }, 'Göster'), select,
+      h('div', { class: 'toolbar' },
+        h('span', { class: 'exc-filter' }, h('label', { for: 'excStatus' }, 'Göster'), select),
         h('span', { class: 'muted small' }, `Kalite bulgularına verilen istisnalar (${n(data.finding_exceptions.excepted)}) `,
           h('a', { href: data.finding_exceptions.href }, 'CMDB Sağlığı\'nda'), ' yönetilir.')),
       data.items.length
@@ -189,7 +190,7 @@ export function exceptionsPanel({ onRules }) {
           h('thead', {}, h('tr', {}, h('th', {}, 'Tür'), h('th', {}, 'Hedef'), h('th', {}, 'Gerekçe'), h('th', {}, 'Durum'),
             h('th', {}, 'Kişiler'), h('th', {}, h('span', { class: 'sr-only' }, 'İşlem')))),
           h('tbody', {}, rows)))
-        : h('p', { class: 'muted', id: 'excEmpty' }, status === 'open' ? 'Açık istisna yok.' : 'Kayıt yok.'));
+        : h('p', { class: 'muted', id: 'excEmpty' }, status === 'open' ? 'Açık istisna yok.' : 'Kayıt yok.')]);
   }
   load();
   return box;

@@ -412,6 +412,8 @@ body.resizing #detail { transition: none; }
 .gap-list { margin: 6px 0 4px; padding-left: 18px; }
 .gap-list li { margin: 4px 0; }
 .exc-reason { max-width: 36ch; white-space: normal; overflow-wrap: anywhere; }
+.exc-filter { display: inline-flex; align-items: center; gap: 8px; }
+.exc-filter select { width: auto; }
 .cell-sub.bad { color: var(--bad); }
 .gap-list .btn { margin-left: 6px; }
 .prio-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px 14px; margin: 4px 0 14px; }

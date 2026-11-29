@@ -169,8 +169,8 @@ export async function renderCis(view, param) {
         && !(a.excepted || []).includes(src) && !(c.exceptions || []).some((x) => x.attribute === a.attribute && x.blocked_source === src))
       : [];
     return h('details', { class: `attr${contested ? ' contested' : ''}`, id: `attr-${a.attribute}` },
-      h('summary', {}, h('span', { class: 'k' }, a.label), h('span', { class: 'v' }, shown(a)), srcChip(a.source, a.role),
-        a.excepted?.length ? pill('İstisna', 'purple') : null),
+      h('summary', {}, h('span', { class: 'k' }, a.label, a.excepted?.length ? [' ', pill('İstisna', 'purple')] : null),
+        h('span', { class: 'v' }, shown(a)), srcChip(a.source, a.role)),
       h('div', { class: 'why' },
         h('div', {}, h('strong', {}, 'Gerekçe: '), a.reason),
         a.observed_at ? h('div', {}, `Gözlem: ${formatDateTime(a.observed_at)} · Rol: ${ROLE_TR[a.role] || a.role}`) : null,

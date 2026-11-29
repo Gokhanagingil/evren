@@ -2197,6 +2197,7 @@ def test_rule_exception_from_ci_detail_needs_a_second_person_and_can_be_revoked(
     page.goto(base_url + "/#/kurallar/istisnalar")
     row = page.locator("#excTable tbody tr", has_text=f"wm-{tag}")
     expect(row).to_contain_text("Başka bir kural yöneticisi onaylar")  # dört göz: kendi isteğine düğme yok
+    assert "null" not in page.locator("#exceptionsBox").inner_text()  # boş bölüm metin olarak yazılmaz
     assert row.locator("button").count() == 0
     sid = row.get_attribute("id").removeprefix("exc-")
     with make_client(("evren_reader", "evren_data_steward"), "arayuz-ikinci-kisi") as other:
