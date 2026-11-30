@@ -186,7 +186,7 @@ function deliveriesTable(item, items, canManage, refresh) {
 function explainStatus(item) {
   if (item.status === 'suspended') {
     return h('div', { class: 'notice bad', id: 'hookSuspended', role: 'status' }, h('strong', {}, 'Askıda. '),
-      `Teslim ${item.failures} kez üst üste başarısız oldu${item.last_error ? ` (${item.last_error})` : ''}. Yeni olaylar biriktirilir, gönderilmez. Alıcıyı düzeltip "Sürdür"e basın; bekleyen teslimler hemen denenir.`);
+      `Teslim ${item.failures} kez üst üste başarısız oldu${item.last_error ? `: ${item.last_error}` : ''}. Yeni olaylar biriktirilir, gönderilmez. Alıcıyı düzeltip "Sürdür"e basın; bekleyen teslimler hemen denenir.`);
   }
   if (item.status === 'paused') {
     return h('p', { class: 'notice', id: 'hookPaused' }, 'Duraklatıldı: olaylar biriktirilir, gönderilmez. Sürdürünce sırayla gönderilir.');
