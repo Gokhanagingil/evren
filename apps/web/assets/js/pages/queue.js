@@ -85,7 +85,8 @@ function openBulkDecision(ids, opener, done) {
     applyBtn.disabled = !ok || note.value.trim().length < 10;
     applyBtn.textContent = ok ? `Uygula (${ok} kayıt)` : 'Uygula';
   };
-  const radios = h('fieldset', { class: 'section', id: 'bulkChoice' }, h('legend', {}, 'Karar'),
+  const radios = h('fieldset', { class: 'section', id: 'bulkChoice' }, h('legend', { class: 'sr-only' }, 'Karar'),
+    h('h3', {}, 'Karar'),
     BULK.map(([v, label, hint], i) => h('label', { class: 'choice' },
       h('input', { type: 'radio', name: 'bulkDecision', value: v, checked: i === 0,
         onchange: () => { decision = v; previewed = null; clear(result); sync(); } }),

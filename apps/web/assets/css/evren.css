@@ -295,6 +295,7 @@ body.resizing #detail { transition: none; }
 .btn.danger:hover { filter: brightness(.92); }
 .panel-actions { display: flex; justify-content: flex-end; gap: 8px; margin: -4px 0 12px; }
 .edit-form fieldset { border: 0; padding: 0; margin: 0 0 8px; }
+fieldset.section { border: 0; padding: 0; margin-inline: 0; min-width: 0; }
 .edit-form legend { font-weight: 700; font-size: 14px; margin-bottom: 4px; }
 .edit-form select, .edit-form input, .edit-form textarea { width: 100%; }
 .edit-row { padding: 2px 0 8px; min-width: 0; }
