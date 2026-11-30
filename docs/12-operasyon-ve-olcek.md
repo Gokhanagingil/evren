@@ -15,7 +15,7 @@
 
 ## Başlangıç kapasitesi (öneri)
 
-Üretim öncesi yük testiyle doğrulanacak.
+Sentetik yük testi (aşağıda, 30.11.2026) tek 4 çekirdekli makinede alımın ve sorguların ölçeklendiğini gösterdi; bu donanımla üretim donanımında yinelenmeli.
 
 | Bileşen | Düğüm | Kaynak |
 | --- | --- | --- |
@@ -125,13 +125,76 @@ python tools/dev_stack.py down         # durdur; --volumes veriyi de siler
 - **Psql ile kurulmuş mevcut veritabanı:** `python tools/migrate.py --baseline 0011_change_sets` (veritabanına son uygulanan göç) o sürüme kadarki göçleri bir kez deftere alır; sonrasında `python tools/migrate.py` yalnızca yeni göçleri uygular.
 - **Geliştirme kolaylıkları üretimde yoktur:** dev oturumu (`EVREN_DEV_CONTAINER`), Kafka düz metin, OpenSearch güvenlik eklentisi kapalı. Üretimde Entra, Kafka SASL/TLS + konu ACL'leri, OpenSearch güvenlik eklentisi + TLS zorunludur.
 
-## Yük testi (F0 sonu)
+## Yük testi (F1-20, 30.11.2026)
 
-Sentetik 5 milyon kaynak kaydı ve 3 milyon CI ile ölçülecekler:
+`tools/load_test.py` boş bir veritabanında sentetik kaynak kayıtlarını gerçek uzlaştırıcıdan geçirir: kimlik çözümleme, uzlaştırma, denetim izi ve outbox. Paralel çalışanlar Kafka bölümü gibi davranır: kayıt `<kaynak>:<anahtar>`'a göre bölümlenir ve her çalışanın kendi bağlantısı olur. Kafka ve alım geçidi bu ölçümün dışındadır.
 
-- İlk yükleme süresi.
-- Günlük artımlı işleme süresi.
-- Arama gecikmesi.
-- Etki analizi gecikmesi (derinlik 4).
+```bash
+python tools/load_test.py --servers 40000 --network 100000 --workers 4 --report build/load-test.json
+python tools/load_test.py --reuse --report build/load-test-yeniden.json   # aynı veride görev çalışanı ve API (dizin değişikliğinden sonra)
+```
 
-Sonuçlar `DURUM.md`'ye kaydedilir.
+**Hacim.** 40.000 sunucu ve 100.000 ağ cihazı. Kapsama oranları:
+
+| Kaynak | Sunucular | Ağ cihazları |
+| --- | --- | --- |
+| ServiceNow (sys_id ile ilk yükleme) | %90 | %60 |
+| Keşif | %100 | — |
+| Ağ | — | %100 |
+| İzleme | %85 | %50 |
+| Uç nokta güvenliği | %90 | — |
+
+Toplam 356.000 kaynak kaydı, 140.000 CI ve 718.000 değişim satırı (veritabanı 1,4 GB). Kaynak başına altı geçmiş çalışma tohumlanır, böylece devre kesici taban çizgisiyle karar verir.
+
+**Ortam.** 4 vCPU ve 15 GB'lık geliştirme konteyneri. Uygulama ve PostgreSQL 16 aynı makinededir. Ayarlar varsayılandır: `shared_buffers` 128 MB, `synchronous_commit` açık. Üretim boyutlandırması değildir; önerilen kapasite yukarıdaki tablodadır.
+
+### Sonuçlar (4 çalışan, 20 kayıtlık işlem)
+
+| Aşama | Kayıt | İlk ölçüm | İyileştirmeden sonra |
+| --- | --- | --- | --- |
+| ServiceNow ilk yükleme | 96.000 | 183 sn · 524 kayıt/sn | 177 sn · 542 kayıt/sn |
+| Birinci gün: keşif, ağ, izleme, uç nokta güvenliği aynı anda | 260.000 | 1.174 sn · 221 kayıt/sn | 431 sn · 603 kayıt/sn |
+| Günlük tekrar, değişiklik yok (izleme) | 84.000 | 24 sn · 3.447 kayıt/sn | 23 sn · 3.588 kayıt/sn |
+| Günlük tekrar, %5 değişti (keşif) | 40.000 | 26 sn · 1.561 kayıt/sn | 24 sn · 1.686 kayıt/sn |
+| Toplam alım | 480.000 | 1.432 sn | 679 sn |
+| Çalışma kapanışı (devre kesici, görülmeyenler) | çalışma başına | ≤ 0,3 sn | ≤ 0,3 sn |
+| Kapsam kuralı (28.000 üretim sunucusu, 3.600 bulgu, öncelikli görev) | — | 611 sn | 36 sn |
+| CMDB sağlık ölçümü | — | 0,4 sn | 0,5 sn |
+
+**Bütünlük.** İki koşuda da her sentetik nesne tek CI çıktı: 140.000 CI, aynı adı taşıyan ikinci CI yok, eşleştirme kuyruğunda bekleyen kayıt yok. Yeniden deneme olmadı, bütün devre kesiciler OK verdi. Birinci gün dört kaynak aynı anda gönderdiği için aynı sunucunun kayıtları farklı çalışanlara düştü; mükerrer çıkmaması kimlik kilidinin (ADR-0048) sonucudur.
+
+**API gecikmesi** (istek içi, iyileştirmeden sonra; 30 tekrar, p50 / p95):
+
+| Uç nokta | p50 | p95 |
+| --- | --- | --- |
+| CI listesi, ilk sayfa | 11 ms | 13 ms |
+| CI listesi, sınıf süzgeci | 49 ms | 65 ms |
+| CI listesi, ad süzgeci (`q`) | 100 ms | 119 ms |
+| CI listesi, kaynak süzgeci | 190 ms | 238 ms |
+| CI ayrıntısı | 11–13 ms | 14–23 ms |
+| Kapsam dosyası | 11 ms | 15 ms |
+| Etki analizi (yukarı, derinlik 4) | 9 ms | 11 ms |
+| Kalite bulguları (ilk 100) | 166 ms | 224 ms |
+| Kural merkezi etkisi (7 gün) | 811 ms | 870 ms |
+
+### Bulunan ve düzeltilen
+
+Ayrıntı ve gerekçe ADR-0048'dedir.
+
+1. **Paralel tüketicide mükerrer CI riski.** Kilit yalnız kaynak anahtarındaydı. Bağı olmayan kaydın kimlik anahtarlarına işlem kilidi eklendi.
+2. **Kayıt başına işlem onayı.** Tüketici artık 20 kayıtlık işlem kullanır, her kayıt kendi kayıt noktasındadır. Tek çalışanla değişmeyen tekrar 384'ten 768 kayıt/sn'ye çıktı. 200 kayıtlık işlem paralel birinci günü sıraya sokuyordu (4 çalışanla 105 kayıt/sn).
+3. **Aday başına profil sorgusu.** Profiller artık tek sorguda okunur.
+4. **Ortak ad öneki.** Tek önek 100.000 satır taşıyordu; önek başına 50 aday sınırı kondu.
+5. **Kapsam kuralının mükerrer ipucu.** Kısa ad karşılaştırması dizinsizdi; ifade dizini eklendi (göç 0047).
+6. **CI listesinin sıralaması.** Sıralama için dizin yoktu; ad sırası dizini eklendi (göç 0047).
+7. **Süzülmüş liste dizinden yürüyordu.** Süzgeç varken artık önce süzülür, sonra sıralanır.
+
+### Sınırlar (dürüstçe)
+
+- Veri sentetiktir. Adlar düzenlidir (`lt-srv-…`, `lt-net-…`). Gerçek veride kirli ad, eksik seri ve yeniden kullanılan IP kuyruğu ve aday sayısını artırır. Canlı kabul değildir (U10).
+- Kafka ve alım geçidi ölçülmedi. Geçit bölümleri ayrıca sınanmıştır (ADR-0017); üretimde tüketici sayısı bölüm sayısıyla sınırlıdır (6).
+- Hacim tahminindeki bağımlı CI'lar ölçülmedi: ağ adaptörü, IP, yazılım kurulumu (milyonlar). İlişki ve dizinleyici (OpenSearch) de ölçüm dışıdır. F0 planındaki 5 milyon kaynak kaydı / 3 milyon CI hedefi bu ölçümle karşılanmadı. Bağımlı CI kapsamı genişleyince (F1-23) aynı araçla yinelenmeli.
+- Ad süzgeci (`q`, `%…%`) PostgreSQL'de tam taramadır: 140.000 CI'da 100 ms, milyonlarca CI'da saniyeler. Ctrl+K araması OpenSearch'tedir (ADR-0018).
+- Kural merkezi etkisi (811 ms) değer kaynağını her istekte sayar. Milyonlarca CI'da görev çalışanının periyodik özetine taşınmalıdır (K1.1'de yazılı sınır).
+- Ad öneki adayı ölçekte bulanık eşleştirme sağlamaz (ADR-0048).
+- Ölçüm tek makinede yapıldı: uygulama ve veritabanı aynı 4 çekirdeği paylaştı. Ayrı veritabanı sunucusunda ve ayarlı PostgreSQL'de (`shared_buffers`, `effective_io_concurrency`) sayıların artması beklenir; bu bir tahmindir, ölçülmedi.
