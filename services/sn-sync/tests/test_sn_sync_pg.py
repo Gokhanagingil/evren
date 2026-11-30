@@ -7,6 +7,7 @@ Her test tek işlemde çalışır ve geri alınır. Kapsam testte yalnızca demo
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import psycopg
 import pytest
@@ -293,3 +294,56 @@ def test_accepted_conflict_is_verified_then_written(tx):
     r = row(tx, c)
     assert r[0] == "in_sync" and r[1] == "7" * 32 and sim.cis["7" * 32].values["serial_number"] == "S-KABUL"
     assert tx.execute("SELECT accepted_sn_sys_id FROM sync.sn_ci_map WHERE evren_sys_id = %s", (c,)).fetchone()[0] is None
+
+
+# --- F1-12 (ADR-0051): ServiceNow'da elle yapılan değişiklikler -------------------------------------------------------
+def pulled(conn, sn_id, sim):
+    """ServiceNow CMDB kaynağı kaydı çekti: son çekilen ServiceNow zamanı kaynak kaydında."""
+    conn.execute("""INSERT INTO ingest.source_record (data_source, source_key, class_hint, content_hash, external_ids)
+                    VALUES ('ServiceNow', %s, %s, 'x', jsonb_build_object('sn_updated_on', %s::text))
+                    ON CONFLICT (data_source, source_key) DO UPDATE SET external_ids = EXCLUDED.external_ids""",
+                 (sn_id, CLS, sim.cis[sn_id].updated_on))
+
+
+def test_reverted_servicenow_edit_is_rewritten_even_with_same_content(tx):
+    mode(tx, "active")
+    b = ci(tx, "elle-01", serial="S-E1")
+    sim = IreSimulator()
+    w = worker(sim)
+    cycle(tx, w)
+    sn = row(tx, b)[1]
+    assert sim.cis[sn].updated_by == "evren.integration"
+    commits = sim.commits
+    sim.human_edit(sn, "ayse.demir", name="elle-degisti")  # Evren'in yönettiği alan ServiceNow'da değişti
+    pulled(tx, sn, sim)
+    tx.execute("""INSERT INTO sync.sn_edit (ci_sys_id, sn_sys_id, attribute, sn_value, evren_value, edited_by, outcome)
+                  VALUES (%s, %s, 'name', 'elle-degisti', 'elle-01', 'ayse.demir', 'reverted')""", (b, sn))
+    cycle(tx, w)  # Evren'deki içerik aynı (özet aynı) ama düzeltme yazılır
+    assert sim.commits == commits + 1 and sim.cis[sn].values["name"] == "elle-01"
+    assert tx.execute("SELECT repushed_at IS NOT NULL FROM sync.sn_edit WHERE ci_sys_id = %s", (b,)).fetchone()[0]
+    cycle(tx, w)
+    assert sim.commits == commits + 1  # bir kez
+
+
+def test_unpulled_servicenow_edit_is_not_overwritten(tx):
+    mode(tx, "active")
+    b = ci(tx, "cekilmemis-01", serial="S-C1")
+    sim = IreSimulator()
+    w = worker(sim)
+    cycle(tx, w)
+    sn = row(tx, b)[1]
+    commits = sim.commits
+    sim.clock = lambda: datetime.now(UTC) + timedelta(minutes=1)  # kişi itmeden sonra düzenliyor
+    sim.human_edit(sn, "ayse.demir", short_description="ServiceNow'da elle yazıldı")
+    tx.execute("UPDATE cmdb.cmdb_ci SET name = 'cekilmemis-01-yeni' WHERE sys_id = %s", (b,))  # Evren'de değişti
+    out = cycle(tx, w)
+    # ServiceNow'daki değişiklik henüz çekilmedi: itilseydi kimin değerinin kazanacağı bilinmeden üzerine yazılırdı
+    assert sim.commits == commits and sim.cis[sn].values["name"] == "cekilmemis-01"
+    assert row(tx, b)[5] == ReplicaWorker.HELD_MESSAGE and out.get("held_edits") == 1
+    assert sim.calls[-1][0] == "table"  # yalnızca son güncelleyen ve zaman okundu
+    # Çekme ServiceNow'daki değişikliği gördü (uzlaştırıcı işledi); sonraki denemede Evren değeri yazılır
+    pulled(tx, sn, sim)
+    tx.execute("UPDATE sync.sn_ci_map SET next_try_at = NULL WHERE evren_sys_id = %s", (b,))
+    cycle(tx, w)
+    assert sim.commits == commits + 1 and sim.cis[sn].values["name"] == "cekilmemis-01-yeni"
+    assert sim.cis[sn].values["short_description"] == "ServiceNow'da elle yazıldı"  # gönderilmeyen alan korunur

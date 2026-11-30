@@ -52,5 +52,7 @@ lookup:
   mac_addresses: {from: mac_address}
 external_ids:
   sn_sys_id: {from: sys_id}
+  sn_updated_on: {from: sys_updated_on}   # replikadan geri okuma: yankı mı elle değişiklik mi (F1-12)
+  sn_updated_by: {from: sys_updated_by}
 # Sunucunun ebeveyn olduğu bağımlılık ilişkileri (ör. uygulama örneği değil, sunucu → depolama; ADR-0030)
 relations_from: {from: _relations}

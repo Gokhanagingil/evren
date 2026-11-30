@@ -29,6 +29,13 @@ class Presenter:
         self.choices = {(c["table"], c["element"]): {str(v["value"]): v["label_tr"] for v in c["values"]}
                         for c in md.choices}
         self.roles = {r["name"]: r for r in md.source_roles}
+        self.field_labels: dict[str, str] = {}
+        for c in md.classes:
+            for f in c.get("fields") or []:
+                self.field_labels.setdefault(f["name"], f.get("label_tr") or f["name"])
+
+    def field_label(self, attribute: str) -> str:
+        return self.field_labels.get(attribute, attribute)
 
     def class_label(self, cls: str) -> str:
         return self.labels.get(cls, cls)

@@ -55,6 +55,26 @@ def _audit(ctx: Ctx, action: str, resource: str, detail: dict[str, Any]) -> None
                      "VALUES (%s, %s, %s, 'allow', %s)", (ctx.principal.audit_id, action, resource, Jsonb(detail)))
 
 
+EDIT_TR = {"accepted": "Evren'e alındı", "reverted": "Evren değeri geri yazılacak"}
+
+
+def sn_edit_rows(ctx: Ctx, rows: list[tuple[Any, ...]]) -> list[dict[str, Any]]:
+    """ServiceNow'da elle yapılan değişikliklerin satırları (CI ayrıntısı ve replika sayfası ortak; F1-12). Satır:
+    CI, CI adı, alan, ServiceNow değeri, Evren değeri, kim, ne zaman, sonuç, kazanan kaynak, geri yazılma, tespit.
+    Başvuru değerleri (destek grubu, kişi) adlarıyla gösterilir."""
+    pres = ctx.state.presenter
+    refs = pres.resolve_refs(ctx.conn, [v for r in rows for v in (r[3], r[4]) if v])
+    out = []
+    for ci, ci_name, attribute, sn_value, evren_value, edited_by, edited_on, outcome, winner, repushed_at, at in rows:
+        label = "Evren değeri geri yazıldı" if outcome == "reverted" and repushed_at else EDIT_TR[outcome]
+        out.append({"ci": ci, "ci_name": ci_name, "attribute": attribute, "attribute_label": pres.field_label(attribute),
+                    "sn_value": sn_value, "sn_display": pres.display(attribute, sn_value, refs),
+                    "evren_value": evren_value, "evren_display": pres.display(attribute, evren_value, refs),
+                    "edited_by": edited_by, "edited_on": edited_on, "outcome": outcome, "outcome_label": label,
+                    "winner": winner, "repushed_at": repushed_at, "detected_at": at})
+    return out
+
+
 @router.get("/replica")
 def replica(ctx: Ctx = Depends(context)) -> dict[str, Any]:
     _require_view(ctx)
@@ -87,6 +107,16 @@ def replica(ctx: Ctx = Depends(context)) -> dict[str, Any]:
             ORDER BY 2""").fetchall()
     shadow_done = c.execute("SELECT EXISTS (SELECT 1 FROM sync.replica_run WHERE mode = 'shadow' AND status = 'done')"
                             ).fetchone()[0]
+    # ServiceNow'da elle yapılan değişiklikler (F1-12, ADR-0051): son 7 gün
+    edits = c.execute("""SELECT count(*) FILTER (WHERE outcome = 'accepted'),
+                                count(*) FILTER (WHERE outcome = 'reverted'),
+                                count(*) FILTER (WHERE outcome = 'reverted' AND repushed_at IS NULL)
+                           FROM sync.sn_edit WHERE detected_at > now() - interval '7 days'""").fetchone()
+    recent_edits = c.execute(
+        """SELECT e.ci_sys_id, ci.name, e.attribute, e.sn_value, e.evren_value, e.edited_by, e.edited_on, e.outcome,
+                  e.winner, e.repushed_at, e.detected_at
+             FROM sync.sn_edit e JOIN cmdb.cmdb_ci ci ON ci.sys_id = e.ci_sys_id
+            ORDER BY e.detected_at DESC, e.id DESC LIMIT 20""").fetchall()
     return {
         "setting": {"mode": mode, "mode_label": MODES[mode], "max_changes": max_changes, "updated_by": by,
                     "updated_at": at, "note": note},
@@ -101,6 +131,8 @@ def replica(ctx: Ctx = Depends(context)) -> dict[str, Any]:
         "scope": [{"class": r[0], "label": r[1], "enabled": r[2], "include_descendants": r[3], "notes": r[4],
                    "ci_count": int(r[5])} for r in scope],
         "shadow_done": bool(shadow_done),
+        "manual_edits": {"accepted": int(edits[0]), "reverted": int(edits[1]), "pending_repush": int(edits[2]),
+                         "recent": sn_edit_rows(ctx, recent_edits)},
         "can_admin": ctx.grant("platform", "replica_admin").allowed,
         "labels": {"modes": MODES, "states": STATES, "shadow": SHADOW_TR},
     }

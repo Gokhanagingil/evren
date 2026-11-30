@@ -430,6 +430,17 @@ export async function renderCis(view, param) {
       h('div', { class: 'cell-sub' }, [f.text, f.task ? `görev ${f.task.number}${f.task.assignee ? ` · ${f.task.assignee}` : ''}` : null].filter(Boolean).join(' · '))))));
   }
 
+  // ServiceNow replikasında elle yapılan değişiklikler (F1-12, ADR-0051): Evren'e alınan veya Evren değeri geri yazılan
+  function snEditSection(list) {
+    if (!list?.length) return null;
+    return section('ServiceNow\'da elle değişiklikler', h('ul', { class: 'mini', id: 'ciSnEdits' }, list.map((e) => h('li', {},
+      h('div', { class: 'pills' }, pill(e.outcome_label, e.outcome === 'accepted' ? 'good' : e.repushed_at ? 'neutral' : 'warn')),
+      h('span', {}, `${e.attribute_label}: ServiceNow'da ${e.sn_display}`),
+      h('div', { class: 'cell-sub' }, [e.outcome === 'reverted' ? `Evren değeri ${e.evren_display}${e.winner ? ` (${e.winner})` : ''}` : null,
+        e.edited_by, e.edited_on ? formatDateTime(e.edited_on) : null].filter(Boolean).join(' · '))))),
+    h('p', { class: 'muted small' }, 'Alanı hangi tarafın yönettiğini uzlaştırma kuralları belirler. Evren\'in yönettiği alanda ServiceNow\'daki değişiklik Evren değeriyle düzeltilir.'));
+  }
+
   // Eskime (U7.1, ADR-0028): açık öneri veya son karar; Veri sorumlusuna Emekliye ayır / Koru
   function stalenessSection(c, opener) {
     const s = c.staleness;
@@ -582,6 +593,7 @@ export async function renderCis(view, param) {
         c.security_posture ? postureSection(c.security_posture) : null,
         changeSection(c.change_control, reviewFor(c, opener)),
         findingSection(c.findings),
+        snEditSection(c.sn_edits),
         mode === 'api' ? section('Etki', impactBox) : null,
         stalenessSection(c, opener),
         attestationSection(c, opener),

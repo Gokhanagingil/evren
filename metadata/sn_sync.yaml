@@ -13,6 +13,14 @@ version: 1
 # (F2-02: ServiceNow tarafında tanımlanır; iş kuralı, ACL veya görev alanı değişikliği gerekmez).
 source_name: Evren
 
+# Replikadan geri okuma (F1-12, ADR-0051). Geçiş döneminde ServiceNow'da elle yapılan değişiklikler ServiceNow CMDB
+# kaynağının çekmesiyle gelir. Son güncelleyeni Evren'in entegrasyon kullanıcısı olan kayıt Evren'in kendi yazdığının
+# yankısıdır ve alınmaz. İnsanın yaptığı değişiklik uzlaştırmadan geçer: ServiceNow (ITSM rolü) kazanırsa Evren'e alınır,
+# Evren'in yönettiği alansa Evren değeri replikaya geri yazılır ve değişiklik kayda geçer. Kullanıcı adı sır değildir;
+# kurum hesabıyla canlı kabulde (U10) eşitlenir.
+integration_user: evren.integration
+replica_data_source: ServiceNow
+
 classes:
   - {name: cmdb_ci_server, enabled: true, notes: "Sunucular (Linux, Windows, UNIX ve alt sınıfları)"}
   - {name: cmdb_ci_netgear, enabled: true, notes: "Ağ cihazları (anahtar, yönlendirici, güvenlik duvarı)"}

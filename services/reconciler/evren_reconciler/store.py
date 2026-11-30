@@ -45,6 +45,7 @@ from evren_core.identity.rules import IdentificationRule
 from evren_core.metadata import CORE_COLUMNS, Metadata
 from evren_core.reconcile import Reconciler, SourceValues
 from evren_core.reference import ROLE_TABLES, ReferenceDataError, coerce_reference, is_reference
+from evren_core.replica import ALWAYS_EXCLUDED, REPLICA_FIELDS_SQL, edited_fields, same_value
 from evren_core.rule_center import reconcile_fingerprints, rollout_scope
 from evren_core.staleness import RETIRED_VALUES
 from evren_core.staleness import Observation as Sighting
@@ -106,6 +107,27 @@ class RunClosure:
 
 class ExceptionBlocked(Exception):
     """İstisna (K1.3) isteğin uygulanmasını engelliyor: istek anlaşılır bir notla reddedilir."""
+
+
+#: Kaydın değerleri CI'a işlenmediği sonuçlar (kuyruk, bekletme, istisna)
+_NOT_APPLIED = frozenset({"review", "insufficient", "deferred", "ignored", "unmatched_shadow", "unmatched_retiring"})
+
+
+def _parse_sn_time(value: Any) -> datetime | None:
+    """ServiceNow zamanı (``YYYY-MM-DD hh:mm:ss``, UTC) veya ISO 8601; okunamazsa ``None``."""
+    if not value:
+        return None
+    try:
+        t = datetime.fromisoformat(str(value).replace(" ", "T"))
+    except ValueError:
+        return None
+    return t if t.tzinfo else t.replace(tzinfo=UTC)
+
+
+def _clip(value: Any, n: int = 1000) -> str | None:
+    if value is None or value == "":
+        return None
+    return (json.dumps(value, ensure_ascii=False) if isinstance(value, dict | list) else str(value))[:n]
 
 
 def _record_from_row(row: dict[str, Any]) -> IngestRecord:
@@ -185,6 +207,12 @@ class ReconcilerStore:
         self.actor = actor
         self.clock = clock or (lambda: datetime.now(UTC))
         self.policy = metadata.change_policy
+        # Replikadan geri okuma (F1-12, ADR-0051): hangi kaynak replikayı okur, Evren'in ServiceNow kullanıcısı kim
+        sn_sync = metadata.sn_sync or {}
+        self.replica_source: str | None = sn_sync.get("replica_data_source")
+        self.integration_user: str | None = sn_sync.get("integration_user")
+        self._replica_excluded = set(sn_sync.get("exclude_fields") or []) | set(ALWAYS_EXCLUDED)
+        self._replica_fields: dict[str, set[str]] = {}
         self.attestation = metadata.attestation_policy
         self.staleness = metadata.staleness_policy
         self.relation_rules = metadata.relations
@@ -329,6 +357,11 @@ class ReconcilerStore:
         ``apply_reference``."""
         if is_reference(record.class_hint):
             return self.apply_reference(record)
+        if self.replica_source and record.data_source == self.replica_source and not record.deleted:
+            return self._apply_replica_pull(record)
+        return self._apply_ci(record)
+
+    def _apply_ci(self, record: IngestRecord) -> ApplyResult:
         src = self.registry.source(record.data_source)
         if src.sys_id_key and _SYSID.match(record.source_key) and self.registry.may_create_ci(src.name):
             with self.conn.cursor() as cur:
@@ -341,6 +374,80 @@ class ReconcilerStore:
             if not linked:
                 return self.import_record(record, target)
         return self._process(record, attach_to=None, method=None)
+
+    # ------------------------------------------------------------------ replikadan geri okuma (F1-12, ADR-0051)
+    def _apply_replica_pull(self, record: IngestRecord) -> ApplyResult:
+        """Replikayı okuyan kaynağın (ServiceNow CMDB) kaydı. Geçiş döneminde ServiceNow'da elle değişiklik olabilir;
+        Evren de replikaya yazar. İkisi kaydın son güncelleyeninden ayrılır:
+
+        * **Yankı:** son güncelleyen Evren'in entegrasyon kullanıcısı → değerler Evren'in kendi yazdığıdır. Kaynak
+          kaydının önceki değerleri korunur (replika Evren'i beslemez), yalnızca görüldüğü işlenir (çalışma sayacı).
+        * **İnsan değişikliği** (CI replikaya en az bir kez itildiyse): kayıt her zamanki yoldan uzlaştırılır; insanın
+          değiştirdiği replika alanları (``edited_fields``) uzlaştırmanın sonucuna göre ``sync.sn_edit``'e yazılır:
+          ServiceNow kazandıysa ``accepted`` (Evren'e alındı), başka kaynak kazandıysa ``reverted`` (Evren değeri
+          replikaya yeniden yazılacak; sn-sync içerik özeti aynı olsa da iter).
+
+        Replikaya hiç itilmemiş CI'da (ilk yükleme, gölge) ServiceNow sıradan ITSM kaynağıdır."""
+        who = record.external_ids.get("sn_updated_by")
+        with self.conn.cursor() as cur:
+            linked = PostgresLinkStore(cur).get(record.data_source, record.source_key)
+            pushed = None
+            if linked:
+                cur.execute("SELECT last_pushed_at FROM sync.sn_ci_map WHERE evren_sys_id = %s AND sn_sys_id = %s "
+                            "AND last_pushed_at IS NOT NULL", (linked, record.source_key))
+                pushed = cur.fetchone()
+        if linked and who and who == self.integration_user:
+            with self.conn.transaction(), self.conn.cursor() as cur:
+                cur.execute("""UPDATE ingest.source_record SET last_seen = GREATEST(last_seen, %s), last_run = %s,
+                                      status = 'active'
+                                WHERE data_source = %s AND source_key = %s""",
+                            (record.observed_at, record.run_id, record.data_source, record.source_key))
+                if cur.rowcount:
+                    return ApplyResult("unchanged", linked, [], "Replikadan yankı: Evren'in yazdığı değer alınmadı")
+        if not (linked and pushed and who):
+            return self._apply_ci(record)
+        with self.conn.transaction(), self.conn.cursor() as cur:
+            cur.execute("SELECT attributes FROM ingest.source_record WHERE data_source = %s AND source_key = %s",
+                        (record.data_source, record.source_key))
+            prev_row = cur.fetchone()
+            previous = (prev_row[0] if prev_row else None) or {}
+            cls, before = self._golden_values(cur, linked)
+            res = self._apply_ci(record)
+            if res.ci_sys_id != linked or res.outcome in _NOT_APPLIED:
+                return res  # kuyruğa düşen (ör. kimlik çelişkisi, kural 7) insan kararını bekler
+            fields = self._replica_field_names(cur, cls)
+            edited = edited_fields(fields & (set(record.attributes) | set(previous)),
+                                   record.model_dump(mode="json")["attributes"], previous, before)
+            if edited:
+                _cls, after = self._golden_values(cur, linked)
+                cur.execute("SELECT winners FROM cmdb.ci_reconciliation_state WHERE ci_sys_id = %s", (linked,))
+                wrow = cur.fetchone()
+                winners = (wrow[0] if wrow else None) or {}
+                new_values = record.model_dump(mode="json")["attributes"]
+                edited_on = _parse_sn_time(record.external_ids.get("sn_updated_on"))
+                for f in edited:
+                    accepted = same_value(after.get(f), new_values.get(f))
+                    win = (winners.get(f) or {}).get("source") if isinstance(winners.get(f), dict) else None
+                    cur.execute(
+                        """INSERT INTO sync.sn_edit (ci_sys_id, sn_sys_id, attribute, sn_value, evren_value, edited_by,
+                                                     edited_on, outcome, winner, run_id)
+                           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+                        (linked, record.source_key, f, _clip(new_values.get(f)), _clip(after.get(f)), who[:100],
+                         edited_on, "accepted" if accepted else "reverted", win, record.run_id))
+        return res
+
+    def _golden_values(self, cur: psycopg.Cursor[Any], ci: str) -> tuple[str, dict[str, Any]]:
+        """CI'ın bugünkü değerleri (kolonlar + sınıf öznitelikleri), JSON biçiminde."""
+        cur.execute("SELECT sys_class_name, to_jsonb(ci) - 'class_attributes', class_attributes "
+                    "FROM cmdb.cmdb_ci ci WHERE sys_id = %s", (ci,))
+        cls, cols, attrs = cur.fetchone()  # type: ignore[misc]
+        return cls, {**(cols or {}), **(attrs or {})}
+
+    def _replica_field_names(self, cur: psycopg.Cursor[Any], cls: str) -> set[str]:
+        if cls not in self._replica_fields:
+            cur.execute(REPLICA_FIELDS_SQL, (cls,))
+            self._replica_fields[cls] = {r[0] for r in cur.fetchall()} - self._replica_excluded
+        return self._replica_fields[cls]
 
     def apply_reference(self, record: IngestRecord) -> ApplyResult:
         """ServiceNow referans veya değişiklik kaydı → ``ref.<tablo>`` (ADR-0022, ADR-0025). Kaynak kaydı ve çalışma

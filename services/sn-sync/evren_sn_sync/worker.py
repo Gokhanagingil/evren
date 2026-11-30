@@ -35,6 +35,7 @@ from evren_core.connectors.http import HttpClient, HttpError, Transport, UrllibT
 from evren_core.metadata import load_metadata
 from evren_core.replica import (
     ALWAYS_EXCLUDED,
+    REPLICA_FIELDS_SQL,
     BuiltItem,
     CiSnapshot,
     IreClient,
@@ -102,6 +103,17 @@ def _split_same_identity(items: list[tuple[BuiltItem, dict[str, Any]]]) -> tuple
     return first, later
 
 
+def _sn_time(value: Any) -> datetime | None:
+    """ServiceNow zamanı (``YYYY-MM-DD hh:mm:ss``, UTC) → zaman; okunamazsa ``None``."""
+    if not value:
+        return None
+    try:
+        v = datetime.fromisoformat(str(value).replace(" ", "T"))
+    except ValueError:
+        return None
+    return v if v.tzinfo else v.replace(tzinfo=UTC)
+
+
 def _backoff(attempts: int) -> timedelta:
     return timedelta(minutes=min(2 ** max(attempts - 1, 0), MAX_BACKOFF_MIN))
 
@@ -119,10 +131,14 @@ class ReplicaWorker:
         sn = load_metadata(REPO_ROOT / "metadata").sn_sync or {}
         self.source_name = config.source_name or str(sn.get("source_name") or "Evren")
         self.excluded = set(ALWAYS_EXCLUDED) | set(sn.get("exclude_fields") or [])
+        # Replikadan geri okuma (F1-12, ADR-0051): itmeden önce çekilmemiş elle değişiklik denetimi
+        self.integration_user: str | None = sn.get("integration_user")
+        self.replica_source: str | None = sn.get("replica_data_source")
         self.simulator: IreSimulator | None = None
         self._seeded = False
         if transport is None and config.simulate:
-            self.simulator = IreSimulator(allowed_sources=(self.source_name,))
+            self.simulator = IreSimulator(allowed_sources=(self.source_name,),
+                                          writer=self.integration_user or "evren.integration")
             transport = self.simulator
         self.transport = transport
         self.client: IreClient | None = None
@@ -160,12 +176,7 @@ class ReplicaWorker:
         """Sınıfın ServiceNow'a giden alanları: sözlükte ``sn_sync``, ServiceNow'da da var olan (Evren'e özgü
         olmayan) ve kısıtlı olmayan alanlar; dışlananlar hariç."""
         if class_name not in self._fields:
-            rows = conn.execute(
-                """SELECT d.element, d.internal_type, d.reference
-                     FROM meta.class_closure cc JOIN meta.sys_dictionary d ON d.name = cc.ancestor
-                    WHERE cc.descendant = %s AND d.active AND d.sn_sync AND d.origin <> 'evren'
-                      AND d.sensitivity <> 'restricted'
-                    ORDER BY d.element""", (class_name,)).fetchall()
+            rows = conn.execute(REPLICA_FIELDS_SQL, (class_name,)).fetchall()
             self._fields[class_name] = [ReplicaField(r[0], r[1], r[2]) for r in rows if r[0] not in self.excluded]
         return self._fields[class_name]
 
@@ -195,7 +206,11 @@ class ReplicaWorker:
                  AND (m.next_try_at IS NULL OR m.next_try_at <= now())"""
     # Değişiklik CI'ın sürümüyle (golden_version) izlenir: zaman damgası karşılaştırmasındaki yarış (itme sırasında
     # başlayıp sonra işlenen güncelleme) değişikliği kaçırmaz.
-    _ACTIVE = " AND (m.evren_sys_id IS NULL OR m.state <> 'in_sync' OR m.pushed_version IS DISTINCT FROM c.golden_version)"
+    # ServiceNow'da elle değiştirilip Evren'in yönettiği alan (F1-12): içerik özeti aynı olsa da yeniden yazılır
+    _REPUSH = ("EXISTS (SELECT 1 FROM sync.sn_edit e WHERE e.ci_sys_id = c.sys_id AND e.outcome = 'reverted' "
+               "AND e.repushed_at IS NULL)")
+    _ACTIVE = (" AND (m.evren_sys_id IS NULL OR m.state <> 'in_sync' OR m.pushed_version IS DISTINCT FROM c.golden_version"
+               " OR " + _REPUSH + ")")
     _SHADOW = " AND (m.evren_sys_id IS NULL OR m.shadow_version IS DISTINCT FROM c.golden_version)"
 
     def candidates(self, conn: psycopg.Connection[Any], mode: str,
@@ -207,7 +222,8 @@ class ReplicaWorker:
             cur.execute(self._SCOPE + """ SELECT c.*, m.evren_sys_id AS m_ci, m.sn_sys_id AS m_sn, m.state AS m_state,
                                                  m.accepted_sn_sys_id AS m_accepted,
                                                  m.last_pushed_hash AS m_hash, m.shadow_hash AS m_shadow_hash,
-                                                 m.attempts AS m_attempts""" + self._BASE + pred + page +
+                                                 m.attempts AS m_attempts, m.last_pushed_at AS m_pushed_at, """
+                        + self._REPUSH + " AS m_repush" + self._BASE + pred + page +
                         " ORDER BY c.sys_updated_on, c.sys_id LIMIT %s", (*(after or ()), self.config.limit))
             return cur.fetchall()
 
@@ -223,7 +239,8 @@ class ReplicaWorker:
             for r in rows:
                 b = self.build(conn, r)
                 same = b.hash == (r["m_hash"] if mode == "active" else r["m_shadow_hash"])
-                if same and (mode == "shadow" or r["m_state"] == "in_sync"):
+                repush = mode == "active" and bool(r.get("m_repush"))
+                if same and not repush and (mode == "shadow" or r["m_state"] == "in_sync"):
                     col = "pushed_version" if mode == "active" else "shadow_version"
                     conn.execute(sql.SQL("UPDATE sync.sn_ci_map SET {} = %s WHERE evren_sys_id = %s").format(
                         sql.Identifier(col)), (r["golden_version"], b.evren_sys_id))
@@ -294,6 +311,9 @@ class ReplicaWorker:
                      last_pushed_at = now(), attempts = 0, last_error = NULL, last_operation = EXCLUDED.last_operation,
                      identified_sn_sys_id = NULL, accepted_sn_sys_id = NULL, message = NULL, skipped_fields = EXCLUDED.skipped_fields,
                      next_try_at = NULL, last_run = EXCLUDED.last_run, updated_at = now()""", common)
+            # ServiceNow'daki elle değişikliğin üzerine Evren değeri yazıldı (F1-12)
+            conn.execute("""UPDATE sync.sn_edit SET repushed_at = now()
+                             WHERE ci_sys_id = %s AND outcome = 'reverted' AND repushed_at IS NULL""", (b.evren_sys_id,))
             return
         state = "conflict" if v.state == "conflict" else "error"
         nxt = datetime.now(UTC) + _backoff(attempts + 1) if state == "error" else None
@@ -462,9 +482,48 @@ class ReplicaWorker:
                             attempts=int(r["m_attempts"] or 0))
                 t["conflicts"] += 1
             return
+        # Önce çek: ServiceNow'da Evren'in henüz çekmediği elle değişiklik varsa itme ertelenir (üzerine yazılmasın)
+        verified = self.hold_unpulled_edits(conn, verified, run, t)
         # Önce doğrula: eşlemesi doğrulanmamış CI ServiceNow'da denenir; yalnızca beklenen kayıtla eşleşen yazılır
         passed = self._send(conn, first, expected, run, t, commit=False, probe=True)
         self._send(conn, verified + passed, expected, run, t, commit=True)
+
+    HELD_MESSAGE = "ServiceNow'da henüz çekilmemiş elle değişiklik var; önce Evren'e çekilir, sonra yazılır"
+
+    def hold_unpulled_edits(self, conn: psycopg.Connection[Any], items: list[tuple[BuiltItem, dict[str, Any]]],
+                            run: int, t: dict[str, int]) -> list[tuple[BuiltItem, dict[str, Any]]]:
+        """Var olan ServiceNow kaydını güncellemeden önce (F1-12, ADR-0051): son güncelleyeni Evren olmayan ve o
+        güncellemesi Evren'e henüz çekilmemiş kayıt beklemeye alınır. Karşılaştırma ServiceNow'un kendi zamanıyladır:
+        replikayı okuyan kaynağın son çektiği ``sn_updated_on`` (yoksa son itme anı). İkisi de yoksa (eski kurulum)
+        engellenmez. Beklemedeki CI 10 dakika sonra yeniden denenir; ServiceNow CMDB'nin artımlı çekmesi araya girer."""
+        if not items or not self.integration_user or self.client is None:
+            return items
+        by_sn = {r["m_sn"]: (b, r) for b, r in items if r.get("m_sn")}
+        others = self.client.updated_by_others(list(by_sn), self.integration_user)
+        if not others:
+            return items
+        pulled: dict[str, str] = {}
+        if self.replica_source:
+            rows = conn.execute("""SELECT source_key, external_ids->>'sn_updated_on' FROM ingest.source_record
+                                    WHERE data_source = %s AND source_key = ANY(%s)""",
+                                (self.replica_source, list(others))).fetchall()
+            pulled = {k: v for k, v in rows if v}
+        held: set[str] = set()
+        for sn_id, sn_time in others.items():
+            b, r = by_sn[sn_id]
+            changed = _sn_time(sn_time)
+            seen = _sn_time(pulled.get(sn_id))
+            pushed_at = r.get("m_pushed_at")
+            # ServiceNow saniye hassasiyetindedir: çekilen zamanla eşitlik "görüldü", itme anıyla eşitlik belirsizdir
+            unseen = (changed > seen) if (changed and seen) else bool(
+                changed and pushed_at and changed >= pushed_at.replace(microsecond=0))
+            if unseen:
+                held.add(sn_id)
+                conn.execute("""UPDATE sync.sn_ci_map SET message = %s, next_try_at = now() + interval '10 minutes',
+                                       last_run = %s, updated_at = now()
+                                 WHERE evren_sys_id = %s""", (self.HELD_MESSAGE, run, b.evren_sys_id))
+                t["held_edits"] = t.get("held_edits", 0) + 1
+        return [(b, r) for b, r in items if r.get("m_sn") not in held]
 
     def _send(self, conn: psycopg.Connection[Any], items: list[tuple[BuiltItem, dict[str, Any]]],
               expected: dict[str, str | None], run: int, t: dict[str, int], *, commit: bool,

@@ -196,6 +196,13 @@ def test_segregation_of_duties_enforced():
         ("evren_app_api", "UPDATE ingest.match_candidate SET applied_at = now()"),
         # 0048: API yalnız atama ve karar sütunlarını yazar; adaylar ve kanıtlar uzlaştırıcının
         ("evren_app_api", "UPDATE ingest.match_candidate SET candidates = '[]'::jsonb WHERE false"),
+        # 0050: elle değişiklik kaydını yalnız uzlaştırıcı yazar, sn-sync yalnız geri yazma anını; API yazamaz; sn-sync
+        # kaynak kaydının değerlerini okuyamaz (yalnız ServiceNow zamanı)
+        ("evren_app_api", "INSERT INTO sync.sn_edit (ci_sys_id, sn_sys_id, attribute, outcome) "
+                          "VALUES ('eeee0000000000000000000000000004', 'eeee0000000000000000000000000004', 'name', 'accepted')"),
+        ("evren_app_sync", "UPDATE sync.sn_edit SET outcome = 'accepted' WHERE false"),
+        ("evren_app_sync", "SELECT attributes FROM ingest.source_record LIMIT 1"),
+        ("evren_app_sync", "SELECT count(*) FROM ingest.source_run"),
         ("evren_app_api", "UPDATE ingest.split_request SET status = 'applied'"),
         ("evren_app_api", "INSERT INTO ingest.identity_link (data_source, source_key, ci_sys_id, method, decided_by) "
                           "VALUES ('X', 'y', 'eeee0000000000000000000000000004', 'split', 't')"),
@@ -629,6 +636,13 @@ def test_least_privilege_boundaries(role, statement):
         ("evren_app_api", "UPDATE ingest.match_candidate SET assigned_user = NULL, assigned_group = NULL, assigned_by = NULL, "
                           "assigned_at = NULL, decision_batch = NULL WHERE false"),
         ("evren_auditor_ro", "SELECT assigned_user, assigned_group, decision_batch FROM ingest.match_candidate LIMIT 1"),
+        # 0050 (ADR-0051 F1-12): uzlaştırıcı ServiceNow'daki elle değişikliği yazar; sn-sync geri yazdığını işaretler ve
+        # son çekilen ServiceNow zamanını okur; API ve denetçi okur
+        ("evren_app_reconciler", "SELECT count(*) FROM sync.sn_edit"),
+        ("evren_app_sync", "UPDATE sync.sn_edit SET repushed_at = now() WHERE false"),
+        ("evren_app_sync", "SELECT data_source, source_key, external_ids FROM ingest.source_record LIMIT 1"),
+        ("evren_app_api", "SELECT attribute, outcome, edited_by FROM sync.sn_edit LIMIT 1"),
+        ("evren_auditor_ro", "SELECT attribute, outcome, repushed_at FROM sync.sn_edit LIMIT 1"),
     ],
 )
 def test_allowed_paths_work(role, statement):

@@ -181,6 +181,18 @@ def list_cis(ctx: Ctx = Depends(context), q: str | None = Query(None, max_length
     return {"items": items, "count": total if total <= 10000 else "10000+", "next_cursor": nxt, "limit": limit}
 
 
+def _sn_edits(ctx: Ctx, sys_id: str) -> list[dict[str, Any]]:
+    """ServiceNow replikasında bu CI'da elle yapılan son değişiklikler (F1-12, ADR-0051)."""
+    from .replica import sn_edit_rows
+
+    rows = ctx.conn.execute(
+        """SELECT e.ci_sys_id, NULL, e.attribute, e.sn_value, e.evren_value, e.edited_by, e.edited_on, e.outcome,
+                  e.winner, e.repushed_at, e.detected_at
+             FROM sync.sn_edit e WHERE e.ci_sys_id = %s ORDER BY e.detected_at DESC, e.id DESC LIMIT 10""",
+        (sys_id,)).fetchall()
+    return sn_edit_rows(ctx, rows)
+
+
 @router.get("/ci/{sys_id}")
 def get_ci(sys_id: str, ctx: Ctx = Depends(context)) -> dict[str, Any]:
     _valid_sysid(sys_id)
@@ -359,6 +371,7 @@ def get_ci(sys_id: str, ctx: Ctx = Depends(context)) -> dict[str, Any]:
                        for d, n, c in parent_rows if ctx.grant(c, "read").allowed],
         "staleness": ci_staleness(ctx, sys_id, cls),
         "findings": ci_findings(ctx, sys_id),
+        "sn_edits": _sn_edits(ctx, sys_id),
         "golden_version": doc.get("golden_version"), "sys_updated_on": doc.get("sys_updated_on"),
         **({"security_posture": posture} if posture is not None else {}),
     }

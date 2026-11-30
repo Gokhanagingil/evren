@@ -2571,3 +2571,38 @@ def test_relation_rule_and_impact_change_are_drafted_from_data_model(page, base_
     page.click("#ruleImpactBtn")
     expect(page.locator("#rulePreviewNotes")).to_contain_text("ilişkinin etki yönü değişir")
     shot(page, "api_relation_rules")
+
+
+def test_servicenow_manual_edits_on_ci_and_replica_page_with_keyboard(page, base_url):
+    """F1-12 (ADR-0051): ServiceNow'da elle yapılan değişiklik CI ayrıntısında (sonuç, kim, Evren değeri) ve SN
+    replikası sayfasında özet olarak görünür; özet klavyeyle açılır."""
+    import psycopg
+
+    with psycopg.connect(autocommit=True) as conn:
+        ci, name = conn.execute("""SELECT sys_id, name FROM cmdb.cmdb_ci
+                                    WHERE sys_class_name IN ('cmdb_ci_linux_server', 'cmdb_ci_win_server')
+                                    ORDER BY sys_id LIMIT 1""").fetchone()
+        conn.execute("""INSERT INTO sync.sn_edit (ci_sys_id, sn_sys_id, attribute, sn_value, evren_value, edited_by,
+                                                  edited_on, outcome, winner)
+                        VALUES (%s, %s, 'os', 'RHEL 9.2 (webtest)', 'RHEL 9.4', 'ayse.demir', now(), 'reverted', 'BMC')""",
+                     (ci, ci))
+    try:
+        page.goto(base_url + f"/#/ci/{ci}")
+        edits = page.locator("#ciSnEdits")
+        expect(edits).to_contain_text("Evren değeri geri yazılacak")
+        expect(edits).to_contain_text("RHEL 9.2 (webtest)")
+        expect(edits).to_contain_text("Evren değeri RHEL 9.4 (BMC)")
+        expect(edits).to_contain_text("ayse.demir")
+        page.goto(base_url + "/#/replika")
+        summary = page.locator("#replicaEdits summary")
+        expect(summary).to_contain_text("Evren değeriyle düzeltildi")
+        summary.focus()
+        page.keyboard.press("Enter")
+        expect(page.locator("#replicaEdits")).to_have_attribute("open", "")
+        expect(page.locator("#replicaEdits")).to_contain_text(name)
+        shot(page, "web_api_sn_manual_edits")
+    finally:
+        with psycopg.connect(autocommit=True) as conn:
+            conn.execute("ALTER TABLE sync.sn_edit DISABLE TRIGGER sn_edit_guard")
+            conn.execute("DELETE FROM sync.sn_edit WHERE ci_sys_id = %s", (ci,))
+            conn.execute("ALTER TABLE sync.sn_edit ENABLE TRIGGER sn_edit_guard")

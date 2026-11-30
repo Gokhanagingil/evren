@@ -54,6 +54,16 @@ Kaçındığımız değişiklik tam olarak budur.
 
 ServiceNow tarafında yapılacaklar (veri kaynağı değeri, uzlaştırma kuralı, entegrasyon kullanıcısı) ADR-0042'de listelidir.
 
+## ServiceNow'da elle yapılan değişiklikler (S1.4, ADR-0051)
+
+Geçiş döneminde kişiler CI'ları ServiceNow formunda düzenlemeye devam edebilir. ServiceNow CMDB kaynağı replikayı artımlı çeker (`sys_updated_on`).
+
+- **Yankı alınmaz:** son güncelleyeni Evren'in entegrasyon kullanıcısı (`metadata/sn_sync.yaml` → `integration_user`) olan kayıt Evren'in kendi yazdığıdır.
+- **İnsan değişikliği uzlaştırmadan geçer:** ServiceNow'un yönettiği alanda (ör. destek grubu; ITSM önceliği) Evren'e alınır. Başka kaynağın yönettiği alanda (ör. işletim sistemi: keşif) Evren değeri replikaya yeniden yazılır. İkisi de CI ayrıntısında ve SN replikası sayfasında görünür (`sync.sn_edit`).
+- **Önce çek, sonra yaz:** sn-sync, Evren'in henüz çekmediği bir elle değişikliğin üzerine yazmaz; itmeyi erteler, çekme araya girer.
+
+Bir alanın yönetimini ServiceNow'dan Evren'e almak, uzlaştırma kuralından ITSM'i kaldırmaktır (kural merkezi, değişiklik seti). ServiceNow tarafında değişiklik gerekmez.
+
 ## Eski tüketicilerin Evren'e yönlenmesi (U9.3a, ADR-0044)
 
 ServiceNow CMDB'sini Table API ile okuyan betik ve entegrasyonlar (raporlar, otomasyonlar, GRC Platformu'nun CMDB modülü) Evren'in uyumlu ucunu okur: `GET /api/now/table/{tablo}`.

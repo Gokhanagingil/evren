@@ -56,6 +56,8 @@ Gerekçe yazın ve en çok 365 günlük süre verin. İstisnayı başka bir Veri
 
 Evren ana kaynaktır; ServiceNow CMDB'si Evren'in kopyasıdır. [ServiceNow Replikası](#/replika) sayfasında replika önce **gölge** modda çalışır: ServiceNow'a yazılmaz, kayıtların nasıl tanınacağı denenir. Çelişki yoksa **etkin** moda geçilir. ServiceNow bir kaydı beklenenden başka bir kayıtla eşleştirirse yazılmaz; **Karar bekleyenler** listesinde kabul edin, dışarıda tutun veya yeniden deneyin. Çok sayıda değişiklik birden gidecekse Evren onayınızı bekler.
 
+Geçiş döneminde ServiceNow'da CI'ları elle düzenlemeye devam edebilirsiniz. Evren bu değişiklikleri çeker. Alanı ServiceNow yönetiyorsa (ör. destek grubu) değer Evren'e alınır. Alanı başka bir kaynak yönetiyorsa (ör. keşfin bildirdiği işletim sistemi) Evren'in değeri ServiceNow'a yeniden yazılır. İkisi de CI ayrıntısında **ServiceNow'da elle değişiklikler** bölümünde ve replika sayfasında görünür. Evren, henüz çekmediği bir değişikliğin üzerine yazmaz.
+
 ## Yapay zekâ ajanları (MCP)
 
 Kurumun yapay zekâ ajanları Evren'i yalnızca sizin yetkinizle sorgular; Evren'e yazamaz. Bir düzeltme önerirse öneri [Öneriler](#/oneriler) sayfasına düşer. Gerekçesini okuyun, kabul edin veya reddedin. Kendi önerinize karar veremezsiniz.

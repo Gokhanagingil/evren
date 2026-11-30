@@ -38,9 +38,9 @@ from typing import Any
 from .connectors.http import HttpClient, HttpResponse
 
 __all__ = [
-    "ALWAYS_EXCLUDED", "MODES", "STATES", "BuiltItem", "CiSnapshot", "IreClient", "IreSimulator", "ItemResult",
-    "RelationResult", "ReplicaField", "Verdict", "build_item", "judge", "parse_response", "payload_hash", "sn_value",
-    "validate_sn_sync",
+    "ALWAYS_EXCLUDED", "MODES", "REPLICA_FIELDS_SQL", "STATES", "BuiltItem", "CiSnapshot", "IreClient", "IreSimulator",
+    "ItemResult", "RelationResult", "ReplicaField", "Verdict", "build_item", "edited_fields", "judge", "parse_response",
+    "payload_hash", "same_value", "sn_value", "validate_sn_sync",
 ]
 
 #: Replika modu: kapalı → gölge (yalnızca deneme, ServiceNow'a yazılmaz) → etkin (yazılır)
@@ -56,16 +56,29 @@ UNKNOWN = "Unknown"
 _NAME = re.compile(r"^[a-z][a-z0-9_]{1,79}$")
 _SYSID = re.compile(r"^[0-9a-f]{32}$")
 _SOURCE = re.compile(r"^[A-Za-z][A-Za-z0-9 _.-]{1,39}$")
+_USER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._@-]{1,99}$")
 
 
-def validate_sn_sync(doc: Mapping[str, Any] | None, *, classes: set[str], fields: set[str]) -> list[str]:
-    """``metadata/sn_sync.yaml`` doğrulaması: sınıflar sözlükte, dışlanan alanlar bilinen alanlar, kaynak adı geçerli."""
+def validate_sn_sync(doc: Mapping[str, Any] | None, *, classes: set[str], fields: set[str],
+                     data_sources: Mapping[str, str] | None = None) -> list[str]:
+    """``metadata/sn_sync.yaml`` doğrulaması: sınıflar sözlükte, dışlanan alanlar bilinen alanlar, kaynak adı geçerli;
+    replikadan geri okuyan veri kaynağı ITSM rolünde ve entegrasyon kullanıcısı adı geçerli (F1-12, ADR-0051).
+    ``data_sources``: veri kaynağı adı → rol."""
     if not doc:
         return []
     errors: list[str] = []
     name = doc.get("source_name", "Evren")
     if not isinstance(name, str) or not _SOURCE.match(name):
         errors.append("sn_sync.source_name: 2–40 karakter, harfle başlayan ad olmalı")
+    user = doc.get("integration_user")
+    if user is not None and (not isinstance(user, str) or not _USER.match(user)):
+        errors.append("sn_sync.integration_user: ServiceNow kullanıcı adı (harf, rakam, . _ - @; 2–100 karakter)")
+    rds = doc.get("replica_data_source")
+    if rds is not None and data_sources is not None:
+        if rds not in data_sources:
+            errors.append(f"sn_sync.replica_data_source: tanımsız veri kaynağı {rds!r}")
+        elif data_sources[rds] != "ITSM":
+            errors.append(f"sn_sync.replica_data_source: {rds} ITSM rolünde değil (replikayı geri okuyan kaynak)")
     seen: set[str] = set()
     for i, c in enumerate(doc.get("classes") or []):
         cname = (c or {}).get("name")
@@ -80,6 +93,34 @@ def validate_sn_sync(doc: Mapping[str, Any] | None, *, classes: set[str], fields
         if f not in fields:
             errors.append(f"sn_sync.exclude_fields: sözlükte olmayan alan {f!r}")
     return errors
+
+
+#: Sınıfın ServiceNow'a giden alanları (sn-sync ve replikadan geri okuma aynı listeyi kullanır): sözlükte ``sn_sync``,
+#: ServiceNow'da da var olan (Evren'e özgü olmayan) ve kısıtlı olmayan alanlar. Parametre: sınıf adı.
+REPLICA_FIELDS_SQL = """SELECT d.element, d.internal_type, d.reference
+                          FROM meta.class_closure cc JOIN meta.sys_dictionary d ON d.name = cc.ancestor
+                         WHERE cc.descendant = %s AND d.active AND d.sn_sync AND d.origin <> 'evren'
+                           AND d.sensitivity <> 'restricted'
+                         ORDER BY d.element"""
+
+
+def same_value(a: Any, b: Any) -> bool:
+    """İki değer ServiceNow'daki metin karşılığıyla aynı mı (``sn_value``; boş ve yok eşittir). Replikadan geri
+    okunan değer ile Evren değerini karşılaştırmak için (F1-12)."""
+    return sn_value(a, "") == sn_value(b, "")
+
+
+def edited_fields(fields: Iterable[str], incoming: Mapping[str, Any], previous: Mapping[str, Any],
+                  golden: Mapping[str, Any]) -> list[str]:
+    """ServiceNow'da insanın değiştirdiği replika alanları (F1-12, ADR-0051): gelen değer kaynağın önceki kaydından
+    farklı **ve** Evren'in bugünkü değerinden farklı. İkinci koşul, Evren'in son çekmeden sonra ittiği değeri (ör.
+    keşiften gelen yeni sürüm) insan düzenlemesi saymamak içindir. Boşaltılan alan da düzenlemedir."""
+    out = []
+    for f in sorted(fields):
+        new = incoming.get(f)
+        if not same_value(new, previous.get(f)) and not same_value(new, golden.get(f)):
+            out.append(f)
+    return out
 
 
 # ----------------------------------------------------------------------------------------------------- yük
@@ -301,6 +342,29 @@ class IreClient:
             body["relations"] = list(relations)
         return parse_response(self.http.post_json(path, body, ok=(200,)))
 
+    TABLE = "/api/now/table/cmdb_ci"
+
+    def updated_by_others(self, sn_sys_ids: Sequence[str], integration_user: str) -> dict[str, str]:
+        """Son güncelleyeni Evren'in entegrasyon kullanıcısı olmayan replika kayıtları: ServiceNow sys_id → son
+        güncelleme (``YYYY-MM-DD hh:mm:ss``, UTC). Table API, yalnızca ``sys_id`` ve ``sys_updated_on`` okunur
+        (F1-12, ADR-0051: itmeden önce çekilmemiş elle değişiklik denetimi). Kimlikler ve kullanıcı adı doğrulanır;
+        sorguya başka değer girmez."""
+        ids = [i for i in sn_sys_ids if _SYSID.match(i)]
+        if not ids:
+            return {}
+        if not _USER.match(integration_user):
+            raise ValueError("Geçersiz entegrasyon kullanıcısı adı")
+        out: dict[str, str] = {}
+        for start in range(0, len(ids), 100):
+            chunk = ids[start:start + 100]
+            doc = self.http.get_json(self.TABLE, sysparm_query=f"sys_idIN{','.join(chunk)}^sys_updated_by!={integration_user}",
+                                     sysparm_fields="sys_id,sys_updated_on", sysparm_limit=len(chunk),
+                                     sysparm_exclude_reference_link="true")
+            for row in (doc or {}).get("result") or []:
+                if isinstance(row, Mapping) and _SYSID.match(str(row.get("sys_id", ""))):
+                    out[str(row["sys_id"])] = str(row.get("sys_updated_on") or "")
+        return out
+
 
 # --------------------------------------------------------------------------------------------- simülatör
 @dataclass
@@ -309,6 +373,8 @@ class _SnCi:
     class_name: str
     values: dict[str, str]
     sources: set[tuple[str, str]] = field(default_factory=set)
+    updated_by: str = "admin"
+    updated_on: str = "2026-11-01 00:00:00"
 
 
 class IreSimulator:
@@ -319,7 +385,10 @@ class IreSimulator:
     ``/query`` yazmaz. ``seed`` ServiceNow'da önceden var olan kaydı ekler. ``fail_next`` sonraki istekleri 503 yapar.
     Basic veya Bearer kimlik doğrulaması zorunludur; ``sysparm_data_source`` ``allowed_sources``'ta olmalıdır."""
 
-    def __init__(self, *, allowed_sources: Iterable[str] = ("Evren",), fail_next: int = 0) -> None:
+    def __init__(self, *, allowed_sources: Iterable[str] = ("Evren",), fail_next: int = 0,
+                 writer: str = "evren.integration", clock: Callable[[], datetime] | None = None) -> None:
+        self.writer = writer  # IRE ile yazanın kullanıcı adı (ServiceNow'da sys_updated_by)
+        self.clock = clock or (lambda: datetime.now(UTC))
         self.cis: dict[str, _SnCi] = {}
         self.relations: set[tuple[str, str, str]] = set()
         self.allowed_sources = set(allowed_sources)
@@ -332,9 +401,32 @@ class IreSimulator:
         self.cis[sys_id] = _SnCi(sys_id, class_name, {"sys_class_name": class_name, **values},
                                  {source} if source else set())
 
+    def human_edit(self, sys_id: str, user: str, **values: str) -> None:
+        """Bir kişinin ServiceNow formunda kaydı elle değiştirmesi (sys_updated_by = kişi)."""
+        ci = self.cis[sys_id]
+        ci.values.update(values)
+        ci.updated_by, ci.updated_on = user, self._now()
+
+    def _now(self) -> str:
+        return self.clock().astimezone(UTC).strftime("%Y-%m-%d %H:%M:%S")
+
     @staticmethod
     def _json(status: int, payload: Any) -> HttpResponse:
         return HttpResponse(status, {"content-type": "application/json"}, json.dumps(payload).encode("utf-8"))
+
+    def _table(self, q: Mapping[str, str]) -> HttpResponse:
+        """``GET /api/now/table/cmdb_ci`` alt kümesi: ``sys_idIN…^sys_updated_by!=…`` sorgusu, istenen alanlar."""
+        m = re.fullmatch(r"sys_idIN([0-9a-f,]*)\^sys_updated_by!=(.+)", q.get("sysparm_query", ""))
+        if not m:
+            return self._json(400, {"error": {"message": "Unsupported query"}, "status": "failure"})
+        ids, user = set(filter(None, m.group(1).split(","))), m.group(2)
+        fields = [f for f in q.get("sysparm_fields", "sys_id").split(",") if f]
+        rows = []
+        for c in self.cis.values():
+            if c.sys_id in ids and c.updated_by != user:
+                rec = {"sys_id": c.sys_id, "sys_updated_on": c.updated_on, "sys_updated_by": c.updated_by, **c.values}
+                rows.append({f: rec.get(f, "") for f in fields})
+        return self._json(200, {"result": rows})
 
     def _identify(self, item: Mapping[str, Any]) -> tuple[str | None, list[dict[str, Any]], tuple[str, str] | None]:
         values = item.get("values") or {}
@@ -381,9 +473,12 @@ class IreSimulator:
         auth = str(headers.get("Authorization", ""))
         if not ((auth.startswith("Basic ") and base64.b64decode(auth[6:])) or auth.startswith("Bearer ")):
             return self._json(401, {"error": {"message": "User Not Authenticated"}, "status": "failure"})
+        q = dict(urllib.parse.parse_qsl(parts.query))
+        if method == "GET" and parts.path == IreClient.TABLE:
+            self.calls.append(("table", 0))
+            return self._table(q)
         if method != "POST" or parts.path not in (IreClient.COMMIT, IreClient.QUERY):
             return self._json(400, {"error": {"message": "Invalid request"}, "status": "failure"})
-        q = dict(urllib.parse.parse_qsl(parts.query))
         if q.get("sysparm_data_source") not in self.allowed_sources:
             return self._json(400, {"error": {"message": "Invalid data source"}, "status": "failure"})
         commit = parts.path == IreClient.COMMIT
@@ -410,6 +505,8 @@ class IreSimulator:
                 op = "UPDATE" if changed else "NO_CHANGE"
                 if commit:
                     ci.values.update(values)
+                    if changed:  # ServiceNow değişmeyen kaydın güncelleyenini değiştirmez
+                        ci.updated_by, ci.updated_on = self.writer, self._now()
                     if all(key):
                         ci.sources.add(key)
                 sys_id = found
@@ -417,7 +514,8 @@ class IreSimulator:
                 op = "INSERT"
                 sys_id = uuid.uuid4().hex
                 if commit:
-                    self.cis[sys_id] = _SnCi(sys_id, str(item.get("className")), values, {key} if all(key) else set())
+                    self.cis[sys_id] = _SnCi(sys_id, str(item.get("className")), values, {key} if all(key) else set(),
+                                             self.writer, self._now())
             resolved.append(sys_id)
             out_items.append({"className": item.get("className"), "operation": op, "sysId": sys_id,
                               "identifierEntrySysId": "0" * 32, "identificationAttempts": attempts,

@@ -147,3 +147,34 @@ def test_conflict_decisions(cm):
     assert events("replica_resolve") == before + 3
     assert cm.post(f"/api/v1/replica/items/{uuid.uuid4().hex}/resolve", json={"action": "retry", "note": NOTE},
                    headers=CSRF).status_code == 404
+
+
+def test_servicenow_manual_edits_show_on_ci_and_replica_page(cm):
+    """F1-12 (ADR-0051): ServiceNow'da elle yapılan değişiklikler CI ayrıntısında ve replika özetinde; başvuru değeri
+    adıyla, sonuç Türkçe. Kayıtlar değişmez (silinemez); test sonunda tetikleyici sahibince kapatılıp temizlenir."""
+    with owner() as o:
+        c = ci(o, "api-elle-01")
+        group, name = o.execute("SELECT sys_id, name FROM ref.sys_user_group ORDER BY sys_id LIMIT 1").fetchone() or (
+            uuid.uuid4().hex, None)
+        o.execute("""INSERT INTO sync.sn_edit (ci_sys_id, sn_sys_id, attribute, sn_value, evren_value, edited_by,
+                                                edited_on, outcome, winner)
+                     VALUES (%s, %s, 'os', 'RHEL 9.2', 'RHEL 9.4', 'ayse.demir', now(), 'reverted', 'BMC'),
+                            (%s, %s, 'support_group', %s, %s, 'ayse.demir', now(), 'accepted', 'ServiceNow')""",
+                  (c, c, c, c, group, group))
+    try:
+        with make_client(("evren_reader",), "okur-elle") as r:
+            detail = r.get(f"/api/v1/ci/{c}").json()["sn_edits"]
+        by = {e["attribute"]: e for e in detail}
+        assert by["os"]["outcome_label"] == "Evren değeri geri yazılacak" and by["os"]["winner"] == "BMC"
+        assert by["os"]["attribute_label"] != "os" and by["os"]["sn_display"] == "RHEL 9.2"
+        assert by["support_group"]["outcome_label"] == "Evren'e alındı"
+        if name:
+            assert by["support_group"]["sn_display"] == name  # başvuru adıyla
+        rep = cm.get("/api/v1/replica").json()["manual_edits"]
+        assert rep["accepted"] >= 1 and rep["reverted"] >= 1 and rep["pending_repush"] >= 1
+        assert any(e["ci"] == c and e["ci_name"] == "api-elle-01" for e in rep["recent"])
+    finally:
+        with owner() as o:
+            o.execute("ALTER TABLE sync.sn_edit DISABLE TRIGGER sn_edit_guard")
+            o.execute("DELETE FROM sync.sn_edit WHERE ci_sys_id = %s", (c,))
+            o.execute("ALTER TABLE sync.sn_edit ENABLE TRIGGER sn_edit_guard")

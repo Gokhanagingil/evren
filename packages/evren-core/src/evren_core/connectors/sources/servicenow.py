@@ -7,6 +7,8 @@
   export" belgesindeki desen budur; offset her sayfada önceki satırları yeniden okur ve değişen tabloda kayıt
   atlatabilir. Erişim kuralları (ACL) bazı satırları gizlerse sayfa istenenden kısa gelebilir; bu yüzden istemci kısa
   sayfada durmaz, **boş sayfa** gelene kadar devam eder.
+* **Son güncelleyen** (``sys_updated_by``, F1-12): kaynak kaydına ``sn_updated_by`` olarak taşınır; Evren'in
+  entegrasyon kullanıcısının yazdığı kayıt replikanın yankısıdır, insanın yaptığı elle değişikliktir (ADR-0051).
 * **Delta:** ``sys_updated_on>=<since>`` (UTC). ServiceNow sorgudaki tarihi entegrasyon kullanıcısının saat dilimine
   göre yorumlar; entegrasyon kullanıcısının saat dilimi **UTC** olmalıdır (docs/04). Delta silinen kaydı göstermez;
   delta çalışması "görülmeyeni eksik say" işlemine girmez (ADR-0017).
@@ -50,7 +52,7 @@ FIELDS = (
     "sys_id", "sys_class_name", "name", "fqdn", "ip_address", "serial_number", "mac_address", "os", "os_version",
     "support_group", "owned_by", "managed_by", "used_for", "location", "company", "cost_center", "model_id",
     "operational_status", "install_status", "short_description", "busines_criticality", "service_classification",
-    "it_application_owner", "sys_updated_on",
+    "it_application_owner", "sys_updated_on", "sys_updated_by",
 )
 #: Okunan ilişki tipleri (ADR-0030): bağımlılık taşıyan tipler; sahiplik ve fiziksel bağlantı keşiften gelir
 RELATION_TYPES = ("Depends on::Used by", "Runs on::Runs", "Consumes::Consumed by", "Uses::Used by",

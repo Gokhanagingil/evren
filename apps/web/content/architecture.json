@@ -1073,10 +1073,11 @@
       "kind_label": "Evren bileşeni",
       "chapter": "servicenow",
       "phase": "F1",
-      "text": "ServiceNow'da elle yapılan değişiklikler sys_updated_on ile çekilir ve \"ServiceNow\" kaynak kaydı olarak uzlaştırmaya girer. ServiceNow tarafında business rule gerekmez.",
+      "text": "ServiceNow'da elle yapılan değişiklikler sys_updated_on ile artımlı çekilir ve \"ServiceNow\" kaynak kaydı olarak uzlaştırmaya girer. Evren'in kendi yazdığının yankısı (son güncelleyen entegrasyon kullanıcısı) alınmaz. ServiceNow tarafında business rule gerekmez (ADR-0051).",
       "tech": [
         "Table API",
-        "Artımlı çekme"
+        "Artımlı çekme",
+        "sys_updated_by"
       ],
       "security": []
     },
@@ -1090,9 +1091,10 @@
       "kind_label": "ServiceNow",
       "chapter": "servicenow",
       "phase": "F1",
-      "text": "Geçiş döneminde kullanıcılar bazı yönetişim alanlarını ServiceNow'da düzenlemeye devam edebilir. Hangi alanın nerede yönetileceği uzlaştırma kurallarıyla belirlenir.",
+      "text": "Geçiş döneminde kullanıcılar CI'ları ServiceNow'da düzenlemeye devam edebilir. Hangi alanın nerede yönetileceğini uzlaştırma kuralları belirler: ServiceNow'un yönettiği alandaki değişiklik Evren'e alınır, Evren'in yönettiği alandaki değişiklik replikaya yeniden yazılır; ikisi de CI ayrıntısında görünür. sn-sync çekilmemiş elle değişikliğin üzerine yazmaz (önce çek, sonra yaz; ADR-0051).",
       "tech": [
-        "reconciliation_rules.yaml"
+        "reconciliation_rules.yaml",
+        "sync.sn_edit"
       ],
       "security": []
     },

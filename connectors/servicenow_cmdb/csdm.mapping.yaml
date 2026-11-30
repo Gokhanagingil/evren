@@ -36,4 +36,7 @@ attributes:
   it_application_owner: {from: it_application_owner}
   operational_status: {from: operational_status, transform: int}
   install_status: {from: install_status, transform: int}
+external_ids:
+  sn_updated_on: {from: sys_updated_on}   # replikadan geri okuma: yankı mı elle değişiklik mi (F1-12)
+  sn_updated_by: {from: sys_updated_by}
 relations_from: {from: _relations}

@@ -503,7 +503,8 @@ def validate(md: Metadata) -> ValidationReport:
     r.errors.extend(validate_priority(md.priority, hierarchy=md.hierarchy, fields_of=md.fields_of,
                                       products=sorted(_product_words(md))))
     r.errors.extend(validate_sn_sync(md.sn_sync, classes=set(md.class_map),
-                                     fields={f["name"] for c in md.classes for f in c.get("fields") or []}))
+                                     fields={f["name"] for c in md.classes for f in c.get("fields") or []},
+                                     data_sources={d["name"]: d.get("role") for d in md.data_sources}))
     if not r.errors:
         r.errors.extend(validate_verification(md))
     return r

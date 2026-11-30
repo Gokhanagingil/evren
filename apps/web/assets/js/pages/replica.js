@@ -186,10 +186,27 @@ export async function renderReplica(view) {
       worker, held,
       h('section', { class: 'section', 'aria-labelledby': 'replicaAttH' }, h('h2', { id: 'replicaAttH', class: 'sys-group-title' }, 'Karar bekleyenler'),
         attention(d, items.items, load)),
+      editsBox(d.manual_edits),
       h('details', { class: 'inherited', id: 'replicaScopeBox' }, h('summary', {}, `Kapsam (${d.scope.filter((x) => x.enabled).length} sınıf)`), scopeList(d, load)),
       h('details', { class: 'inherited', id: 'replicaRuns' }, h('summary', {}, 'Son çalışmalar'), runsTable(d)),
     ]);
   }
   await load();
   return {};
+}
+
+// ServiceNow'da elle yapılan değişiklikler (F1-12, ADR-0051): son 7 gün özeti, açınca son kayıtlar
+function editsBox(m) {
+  if (!m) return null;
+  const total = m.accepted + m.reverted;
+  const sum = total
+    ? `ServiceNow'da elle değişiklik, son 7 gün: ${m.accepted} Evren'e alındı, ${m.reverted} Evren değeriyle düzeltildi${m.pending_repush ? ` (${m.pending_repush} yazılmayı bekliyor)` : ''}`
+    : 'ServiceNow\'da elle değişiklik: son 7 günde yok';
+  return h('details', { class: 'inherited', id: 'replicaEdits' }, h('summary', {}, sum),
+    m.recent.length ? h('ul', { class: 'mini' }, m.recent.map((e) => h('li', {},
+      h('div', { class: 'pills' }, pill(e.outcome_label, e.outcome === 'accepted' ? 'good' : e.repushed_at ? 'neutral' : 'warn')),
+      h('a', { href: `#/ci/${e.ci}` }, e.ci_name || e.ci), ` · ${e.attribute_label}: ${e.sn_display}`,
+      h('div', { class: 'cell-sub' }, [e.outcome === 'reverted' ? `Evren değeri ${e.evren_display}${e.winner ? ` (${e.winner})` : ''}` : null,
+        e.edited_by, e.edited_on ? formatDateTime(e.edited_on) : null].filter(Boolean).join(' · '))))) : null,
+    h('p', { class: 'muted small' }, 'ServiceNow CMDB kaynağı çektikçe güncellenir. Evren\'in kendi yazdığı değerler (entegrasyon kullanıcısı) değişiklik sayılmaz.'));
 }
