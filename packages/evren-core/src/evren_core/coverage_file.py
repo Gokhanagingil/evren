@@ -147,11 +147,14 @@ def summarize(ci_name: str, rows: Sequence[Mapping[str, Any]], policy: CoverageP
         tone = "good"
     parts = [head]
     svc = (priority or {}).get("service")
-    if svc:
+    open_gap = bool(gaps) and running  # öncelik yalnız giderilecek bir eksik varken anlamlıdır
+    if svc and open_gap:
         parts.append(f"{svc.get('name')} hizmetini taşıyor, öncelik {priority.get('priority_tr')}")  # type: ignore[union-attr]
-    elif gaps and running and priority:
+    elif svc:
+        parts.append(f"{svc.get('name')} hizmetini taşıyor (iş kritikliği {svc.get('criticality')})")
+    elif open_gap and priority:
         parts.append(f"taşıdığı hizmet bilinmiyor, öncelik {priority.get('priority_tr')} (tahmin)")
-    if gaps and running:
+    if open_gap:
         if identity_only:
             parts.append("kaynak bu CI'ı büyük olasılıkla tanıyor, kaydı eşleştirme kuyruğunda")
         elif task:

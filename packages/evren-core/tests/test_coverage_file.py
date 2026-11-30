@@ -102,3 +102,16 @@ def test_summary_without_task_says_it_comes_next():
     text, _ = summarize("web-02", rs, POLICY, now=NOW)
     assert text == ("web-02: İzleme rolü hiç görmedi; Uç nokta güvenliği rolü hiç görmedi; görev henüz açılmadı "
                     "(sonraki değerlendirmede).")
+
+
+def test_priority_is_named_only_when_there_is_a_gap_to_fix():
+    prio = {"priority": 1, "priority_tr": "1 - Kritik",
+            "service": {"name": "Online Satış", "criticality": "1 - most critical"}}
+    covered = rows([link("vCenter", "Virtualization", "2026-11-30T07:00:00+00:00"),
+                    link("Zabbix", "Monitoring", "2026-11-29T09:00:00+00:00"),
+                    link("Defender", "EndpointSecurity", "2026-11-29T09:00:00+00:00")])
+    text, tone = summarize("web-01", covered, POLICY, priority=prio, now=NOW)
+    assert tone == "good" and text.endswith("; Online Satış hizmetini taşıyor (iş kritikliği 1 - most critical).")
+    off = rows([link("vCenter", "Virtualization", "2026-11-20T07:00:00+00:00")])
+    text, _ = summarize("web-01", off, POLICY, priority=prio, now=NOW)
+    assert "öncelik" not in text and "Online Satış hizmetini taşıyor (iş kritikliği" in text
