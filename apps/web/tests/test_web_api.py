@@ -2494,3 +2494,78 @@ def test_rule_center_shows_rereconciliation_progress_after_deployment(page, base
         with psycopg.connect() as conn:
             conn.execute("UPDATE meta.rule_rollout SET done = total, status = 'done', finished_at = now() WHERE sys_id = %s",
                          (rid,))
+
+
+def test_queue_bulk_decision_and_assignment_with_keyboard(page, base_url):
+    """F1-29: kayıtlar klavyeyle seçilir, toplu karar önizlenir (gerekçesiz uygulanamaz), uygulanır; kayıt gruba
+    atanır ve "Atanmamış" süzgecinden çıkar. Pencere Esc ile kapanır, odak açan düğmeye döner."""
+    from scenarios import make_review_item
+
+    a, _, _ = make_review_item()
+    b, _, _ = make_review_item()
+    page.goto(base_url + "/#/kuyruk")
+    page.wait_for_selector(f"input[data-pick='{a}']")
+    for item in (a, b):
+        page.focus(f"input[data-pick='{item}']")
+        page.keyboard.press("Space")
+    expect(page.locator("#bulkCount")).to_have_text("2 kayıt seçildi")
+    page.focus("#bulkDecide")
+    page.keyboard.press("Enter")
+    page.check("input[name=bulkDecision][value=defer]")
+    page.click("#bulkPreviewBtn")
+    expect(page.locator("#bulkSummary")).to_contain_text("2 kayıt: Ertelendi")
+    expect(page.locator("#bulkApply")).to_be_disabled()  # gerekçe yok
+    page.fill("#bulkNote", "Kaynak sahibinden yanıt bekleniyor")
+    expect(page.locator("#bulkApply")).to_have_text("Uygula (2 kayıt)")
+    page.click("#bulkApply")
+    page.wait_for_selector("#toast.show")
+    assert "2 kayıt için karar kaydedildi" in page.locator("#toast").inner_text()
+    expect(page.locator("#bulkBar")).to_have_count(0)  # seçim temizlendi
+
+    # Atama: pencere Esc ile kapanır, odak geri döner; sonra gruba atanır
+    page.focus(f"input[data-pick='{a}']")
+    page.keyboard.press("Space")
+    page.click("#bulkAssign")
+    expect(page.locator("#assignSearch")).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(page.locator("#bulkAssign")).to_be_focused()
+    page.click("#bulkAssign")
+    page.wait_for_selector("#assignGroup option:nth-child(2)", state="attached")
+    group = page.locator("#assignGroup option").nth(1)
+    group_name = group.inner_text()
+    page.select_option("#assignGroup", group.get_attribute("value"))
+    page.click("#assignSave")
+    page.wait_for_selector("#toast.show")
+    expect(page.locator(f"tr[data-id='{a}']")).to_contain_text(group_name)
+    page.select_option("#queueAssigned", "none")
+    expect(page.locator(f"tr[data-id='{b}']")).to_have_count(1)
+    expect(page.locator(f"tr[data-id='{a}']")).to_have_count(0)
+    shot(page, "api_queue_bulk")
+
+
+def test_relation_rule_and_impact_change_are_drafted_from_data_model(page, base_url):
+    """F1-22: Veri modeli → İlişki kuralları'ndan kural eklenir (prova olmadan taslak yok) ve tipin etki yönü değişikliği
+    var olan ilişki sayısını gösterir."""
+    page.goto(base_url + "/#/veri-modeli/iliskiler")
+    page.wait_for_selector("#relRules")
+    expect(page.locator("#relTypes")).to_contain_text("Ebeveyn çocuğa bağımlı")
+    page.click("#relRuleAdd")
+    expect(page.locator("#relParent")).to_be_focused()
+    page.select_option("#relParent", "cmdb_ci_appl")
+    page.select_option("#relType", "Uses::Used by")
+    page.select_option("#relChild", "cmdb_ci_database")
+    page.fill("#relDesc", "Uygulama veritabanını kullanır")
+    expect(page.locator("#ruleCreate")).to_be_disabled()
+    page.click("#ruleImpactBtn")
+    expect(page.locator("#rulePreviewNotes")).to_contain_text("yeni gelen ilişkilere")
+    page.click("#ruleCreate")
+    expect(page.locator("#ruleDraftDone")).to_contain_text("Taslak oluşturuldu")
+    assert re.fullmatch(r"#/sema/[0-9a-f]{32}", page.locator("#ruleDraftLink").get_attribute("href"))
+    page.keyboard.press("Escape")
+
+    page.locator("#relTypes tr", has_text="Instantiates::Instantiated by").get_by_role("button").click()
+    page.select_option("#relImpact", "child")
+    expect(page.locator("#relImpactHelp")).to_contain_text("Ebeveyn düşerse")
+    page.click("#ruleImpactBtn")
+    expect(page.locator("#rulePreviewNotes")).to_contain_text("ilişkinin etki yönü değişir")
+    shot(page, "api_relation_rules")

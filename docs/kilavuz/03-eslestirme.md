@@ -12,6 +12,16 @@ Evren gelen bir kaydı mevcut bir CI ile eşleştirmekten emin değilse kendisi 
    - **Ertele:** şimdilik karar verilemiyor.
 3. Karar uzlaştırıcı tarafından uygulanır.
 
+## Çok kayıt birden
+
+Aynı nedenle bekleyen birçok kayıt için:
+
+1. Kayıtları soldaki kutularla seçin ya da bir kaydı açıp **Benzerlerini seç**'e basın.
+2. **Toplu karar…** → kararı seçin → **Önizle**. Evren her kayıt için ne olacağını gösterir. Adaylar zayıfsa veya birbirine çok yakınsa kayıt atlanır; bunlara tek tek karar verin.
+3. Gerekçe yazın ve **Uygula**.
+
+**Ata…** ile kayıtları bir kişiye veya gruba verebilirsiniz. Size atananlar **Atama: Bana atananlar** süzgecinde ve **Size düşen işler**de görünür. (Taslak — ayrıntılar en sonda tamamlanacak.)
+
 ## Yanlış karar verdiyseniz
 
 **Karar verilenler** sekmesinde **Kararı geri al** kullanılabilir. Uygulanmış yanlış bir birleştirme ise CI panelindeki **Ayır…** ile geri alınır; kaynak kaydı ayrı bir CI'a taşınır.
@@ -22,3 +32,4 @@ Evren gelen bir kaydı mevcut bir CI ile eşleştirmekten emin değilse kendisi 
 
 - [Kimlik çözümleme](belge:03-kimlik-ve-uzlastirma)
 - [Birleştirmeyi ayırma (karar kaydı)](belge:adr/0011-birlestirmeyi-ayirma)
+- [Toplu karar ve atama (karar kaydı)](belge:adr/0049-toplu-kuyruk-karari-ve-iliski-modeli)

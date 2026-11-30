@@ -57,9 +57,12 @@ function previewBox(res, roleLabel) {
 }
 
 /**
- * ``spec``: { title, intro, fields: Node[], read(): {change, name} | {error}, focus }. Ortak akış: prova → taslak.
+ * ``spec``: { title, intro, fields: Node[], read(): {change, name} | {error}, focus, preview?, render?, done? }.
+ * Ortak akış: prova → taslak. ``preview(changes)`` ve ``render(res)`` verilmezse kural provası (kuru çalıştırma).
  */
-function openFlow(spec, roleLabel, opener) {
+export function openFlow(spec, roleLabel, opener) {
+  const preview = spec.preview || ruleChangePreview;
+  const render = spec.render || ((res) => previewBox(res, roleLabel));
   const result = h('div', { id: 'rulePreviewBox', 'aria-live': 'polite' });
   let previewedKey = null;
   const previewBtn = h('button', { class: 'btn secondary', type: 'button', id: 'ruleImpactBtn' }, 'Etkiyi gör');
@@ -80,8 +83,8 @@ function openFlow(spec, roleLabel, opener) {
     previewBtn.disabled = true;
     clear(result).append(h('p', { class: 'muted small' }, 'Prova çalışıyor…'));
     try {
-      const res = await ruleChangePreview([r.change]);
-      clear(result).append(previewBox(res, roleLabel));
+      const res = await preview([r.change]);
+      clear(result).append(render(res));
       previewedKey = res.ok ? keyOf(r) : null;
       createBtn.disabled = !res.ok;
       if (res.ok) createBtn.focus();
@@ -102,7 +105,7 @@ function openFlow(spec, roleLabel, opener) {
         h('strong', {}, 'Taslak oluşturuldu. '),
         'Onaya göndermek için değişiklik setini açın; hazırlayan dışında biri onaylar ve yayınlar. ',
         h('a', { href: `#/sema/${res.id}`, id: 'ruleDraftLink', onclick: () => closeOverlay() }, 'Değişiklik setini aç')));
-      toast('Kural değişikliği taslak olarak kaydedildi.');
+      toast(spec.done || 'Kural değişikliği taslak olarak kaydedildi.');
       document.getElementById('ruleDraftLink')?.focus();
     } catch (err) {
       clear(result).append(h('div', { class: 'notice bad', role: 'alert' }, err.message,

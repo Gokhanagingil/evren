@@ -194,6 +194,8 @@ def test_segregation_of_duties_enforced():
         ("evren_app_ingest", "INSERT INTO meta.source_role (name, label_tr, kind) VALUES ('X', 'x', 'discovery')"),
         # 0006–0007: API kararı/ayırmayı yalnızca istek olarak yazar; bağı ve durumu uzlaştırıcı değiştirir
         ("evren_app_api", "UPDATE ingest.match_candidate SET applied_at = now()"),
+        # 0048: API yalnız atama ve karar sütunlarını yazar; adaylar ve kanıtlar uzlaştırıcının
+        ("evren_app_api", "UPDATE ingest.match_candidate SET candidates = '[]'::jsonb WHERE false"),
         ("evren_app_api", "UPDATE ingest.split_request SET status = 'applied'"),
         ("evren_app_api", "INSERT INTO ingest.identity_link (data_source, source_key, ci_sys_id, method, decided_by) "
                           "VALUES ('X', 'y', 'eeee0000000000000000000000000004', 'split', 't')"),
@@ -623,6 +625,10 @@ def test_least_privilege_boundaries(role, statement):
                                  "due_at = due_at, priority_sent = priority_sent WHERE false"),
         ("evren_app_api", "SELECT priority, priority_basis, priority_sent FROM gov.task LIMIT 1"),
         ("evren_auditor_ro", "SELECT priority, priority_basis FROM gov.task LIMIT 1"),
+        # 0048 (ADR-0049 F1-29): API kuyruk kaydını atar ve toplu karar kimliğini yazar; denetçi okur
+        ("evren_app_api", "UPDATE ingest.match_candidate SET assigned_user = NULL, assigned_group = NULL, assigned_by = NULL, "
+                          "assigned_at = NULL, decision_batch = NULL WHERE false"),
+        ("evren_auditor_ro", "SELECT assigned_user, assigned_group, decision_batch FROM ingest.match_candidate LIMIT 1"),
     ],
 )
 def test_allowed_paths_work(role, statement):

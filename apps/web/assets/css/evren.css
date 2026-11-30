@@ -143,6 +143,9 @@ a.metric:hover, button.metric:hover { border-color: #b9bec7; box-shadow: 0 2px 6
 
 /* ---------- liste, tablo, form */
 .toolbar { display: flex; gap: 9px; align-items: center; flex-wrap: wrap; justify-content: space-between; margin-bottom: 14px; }
+/* Toplu işlem çubuğu (F1-29): seçim sayısı solda, eylemler sağda */
+.bulk-bar { display: flex; gap: 9px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+.bulk-bar strong { margin-right: auto; }
 .filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .filters > * { min-width: 0; max-width: 100%; }
 input, select { background: #fff; border: 1px solid var(--stroke2); border-radius: 8px; font-size: 13.5px; padding: 8px 11px; min-height: 38px; }

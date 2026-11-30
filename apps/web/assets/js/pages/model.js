@@ -5,6 +5,7 @@ import { h, append, clear, dataTable, fold, formatNumber, kv, metric, pill, sect
 import { closeDetail, openDetail, setHeader } from '../lib/shell.js';
 import { dataModel } from '../lib/data.js';
 import { openFieldWizard } from './schema-wizard.js';
+import { IMPACT_TR, addRelationRule, addRelationType, editRelationType, removeRelationRule } from './relation-edit.js';
 
 const TYPE_TR = { string: 'Metin', integer: 'Tam sayı', decimal: 'Ondalık', boolean: 'Evet/hayır', reference: 'Referans',
   glide_date: 'Tarih', glide_date_time: 'Tarih-saat' };
@@ -237,19 +238,35 @@ export async function renderModel(view, param) {
 
   function relationsTab() {
     const rr = m.relationship_rules;
+    const edit = !!m.can_draft;
+    const btn = (text, id, onclick, aria) => h('button', { class: 'btn small secondary', type: 'button', id, 'aria-label': aria || null,
+      onclick: (ev) => onclick(ev.currentTarget) }, text);
     return [
       h('div', { class: 'notice' }, h('strong', {}, `Zorlama kipi: ${ENF_TR[rr.enforcement]}. `), ENF_TEXT[rr.enforcement],
         ' ServiceNow bu listeyi yalnızca önerir; Evren denetler ve ters yönü ayrıca tanır.'),
-      h('div', { class: 'tablewrap' }, h('table', { 'aria-label': 'İzinli ilişki kuralları' },
-        h('thead', {}, h('tr', {}, h('th', {}, 'Ebeveyn'), h('th', {}, 'İlişki'), h('th', {}, 'Çocuk'), h('th', {}, 'Açıklama'))),
+      edit ? h('div', { class: 'toolbar', id: 'relToolbar' },
+        h('button', { class: 'btn', type: 'button', id: 'relRuleAdd',
+          onclick: (ev) => addRelationRule({ classes: m.classes, types: m.relationship_types, opener: ev.currentTarget }) }, 'Kural ekle…'),
+        h('span', { class: 'muted small' }, 'Değişiklik setiyle: etki provası, onay ve yayın; hazırlayan onaylayamaz.')) : null,
+      h('div', { class: 'tablewrap' }, h('table', { 'aria-label': 'İzinli ilişki kuralları', id: 'relRules' },
+        h('thead', {}, h('tr', {}, h('th', {}, 'Ebeveyn'), h('th', {}, 'İlişki'), h('th', {}, 'Çocuk'), h('th', {}, 'Açıklama'),
+          edit ? h('th', {}, h('span', { class: 'sr-only' }, 'Eylem')) : null)),
         h('tbody', {}, rr.rules.map((r) => h('tr', {},
           h('td', {}, classLink(r.parent)), h('td', {}, descriptor(r.type, 'parent'), h('span', { class: 'cell-sub mono' }, r.type)),
-          h('td', {}, classLink(r.child)), h('td', {}, r.description || '—', r.verify ? ' ' : null, verifyPill(r.verify))))))),
+          h('td', {}, classLink(r.child)), h('td', {}, r.description || '—', r.verify ? ' ' : null, verifyPill(r.verify)),
+          edit ? h('td', {}, btn('Kaldır…', null, (o) => removeRelationRule({ rule: r, opener: o }),
+            `Kuralı kaldır: ${r.parent} ${r.type} ${r.child}`)) : null))))),
       section(`İlişki tipleri (${m.relationship_types.length})`,
-        h('div', { class: 'tablewrap' }, h('table', { 'aria-label': 'İlişki tipleri' },
-          h('thead', {}, h('tr', {}, h('th', {}, 'Tip'), h('th', {}, 'Türkçe'))),
+        edit ? h('div', { class: 'toolbar' }, btn('İlişki tipi ekle…', 'relTypeAdd', (o) => addRelationType({ opener: o }))) : null,
+        h('p', { class: 'muted small' }, 'Etki yönü, etki analizinin ve görev önceliğinin (taşıdığı hizmet) bu ilişkide hangi yöne yürüyeceğini belirler.'),
+        h('div', { class: 'tablewrap' }, h('table', { 'aria-label': 'İlişki tipleri', id: 'relTypes' },
+          h('thead', {}, h('tr', {}, h('th', {}, 'Tip'), h('th', {}, 'Türkçe'), h('th', {}, 'Etki yönü'),
+            edit ? h('th', {}, h('span', { class: 'sr-only' }, 'Eylem')) : null)),
           h('tbody', {}, m.relationship_types.map((t) => h('tr', {}, h('td', { class: 'mono' }, t.name),
-            h('td', {}, t.label_tr || '—', t.verify ? ' ' : null, verifyPill(t.verify)))))))),
+            h('td', {}, t.label_tr || '—', t.verify ? ' ' : null, verifyPill(t.verify)),
+            h('td', {}, IMPACT_TR[t.impact || 'none'] || t.impact),
+            edit ? h('td', {}, btn('Değiştir…', null, (o) => editRelationType({ type: t, opener: o }), `Tipi değiştir: ${t.name}`))
+              : null)))))),
     ];
   }
 

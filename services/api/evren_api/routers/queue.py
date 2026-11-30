@@ -1,10 +1,16 @@
-"""Eşleştirme kuyruğu: liste, ayrıntı, karar (``idempotency_key`` ile tekrar güvenli).
+"""Eşleştirme kuyruğu: liste, ayrıntı, karar, toplu karar ve atama (``idempotency_key`` ile tekrar güvenli).
 
 API kimlik bağına ve golden record'a yazmaz: kararı ``ingest.match_candidate``'e ve ``events.outbox``'a yazar,
-uzlaştırıcı uygular (``ReconcilerStore.apply_decisions``). Veritabanı yetkisi de buna izin vermez (göç 0006).
+uzlaştırıcı uygular (``ReconcilerStore.apply_decisions``). Veritabanı yetkisi de buna izin vermez (göç 0006, 0048).
+
+Toplu karar (F1-29, ADR-0049) tek kararın kurallarını kayıt başına uygular ve daha sıkıdır: birleştirme yalnızca
+inceleme kaydında, en iyi aday güçlüyse (olasılık ≥ %50) ve ikinci adaydan açıkça ayrılıyorsa (fark ≥ 0,2); birleştirme
+yasağı ve sınıf uyumsuzluğu kaydı atlar. Önizleme yazmaz; uygulama aynı denetimi kilitli satırlarda yeniden yapar,
+atlananları nedeniyle döner. Gerekçe zorunludur ve her kayda yazılır; kayıtlar aynı toplu karar kimliğini taşır.
 """
 from __future__ import annotations
 
+import uuid
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query
@@ -25,6 +31,11 @@ STATUS_FOR = {"merge": "accepted", "new_ci": "created_new", "fix_at_source": "re
 LABELS = {"merge": "Birleştirildi", "new_ci": "Yeni CI olarak açıldı", "fix_at_source": "Kaynakta düzeltilecek",
           "defer": "Ertelendi"}
 COMPARE = ("name", "fqdn", "serial_number", "ip_address", "used_for")
+#: Toplu kararın sınırları (F1-29): istek başına kayıt; birleştirmede en iyi adayın olasılığı ve ikinciyle farkı
+BULK_LIMIT = 200
+BULK_MIN_PROBABILITY = 0.5
+BULK_MIN_MARGIN = 0.2
+ASSIGNED = ("me", "none")
 
 
 class Decision(BaseModel):
@@ -35,6 +46,33 @@ class Decision(BaseModel):
     idempotency_key: str = Field(pattern=r"^[A-Za-z0-9._:-]{8,128}$")
 
 
+class BulkPreview(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ids: list[str] = Field(min_length=1, max_length=BULK_LIMIT)
+    decision: Literal["merge", "new_ci", "defer", "fix_at_source"]
+
+
+class BulkDecision(BulkPreview):
+    note: str = Field(min_length=10, max_length=2000)
+    idempotency_key: str = Field(pattern=r"^[A-Za-z0-9._:-]{8,128}$")
+
+
+class Assign(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ids: list[str] = Field(min_length=1, max_length=BULK_LIMIT)
+    user: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    group: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    me: bool = False
+    idempotency_key: str = Field(pattern=r"^[A-Za-z0-9._:-]{8,128}$")
+
+
+def _ids(raw: list[str]) -> list[str]:
+    ids = sorted({i for i in raw})
+    if any(len(i) != 32 or any(ch not in "0123456789abcdef" for ch in i) for i in ids):
+        raise ApiError(422, "gecersiz_kayit", "Kuyruk kaydı kimliği geçersiz.")
+    return ids
+
+
 def _items(ctx: Ctx, where: sql.Composable, params: list[Any], limit: int) -> list[dict[str, Any]]:
     pres = ctx.state.presenter
     reg = ctx.state.metadata.sources
@@ -43,9 +81,13 @@ def _items(ctx: Ctx, where: sql.Composable, params: list[Any], limit: int) -> li
             """SELECT mc.sys_id, mc.kind, mc.status, mc.data_source, mc.source_key, mc.reason, mc.probability,
                        mc.features, mc.candidates, mc.priority, mc.created_at, mc.decision, mc.decision_ci,
                        mc.decided_by, mc.decided_at, mc.decision_note, mc.applied_at, mc.apply_error,
-                       sr.class_hint, sr.attributes, sr.lookup, sr.last_seen
+                       sr.class_hint, sr.attributes, sr.lookup, sr.last_seen,
+                       mc.assigned_user, coalesce(u.name, u.user_name), mc.assigned_group, g.name, mc.assigned_by,
+                       mc.assigned_at, mc.decision_batch
                   FROM ingest.match_candidate mc
                   JOIN ingest.source_record sr USING (data_source, source_key)
+                  LEFT JOIN ref.sys_user u ON u.sys_id = mc.assigned_user
+                  LEFT JOIN ref.sys_user_group g ON g.sys_id = mc.assigned_group
                  WHERE {} ORDER BY mc.priority, mc.created_at, mc.sys_id LIMIT %s""").format(where),
             (*params, limit))
         rows = cur.fetchall()
@@ -67,12 +109,19 @@ def _items(ctx: Ctx, where: sql.Composable, params: list[Any], limit: int) -> li
                               "attributes": {k: v for k, v in attrs.items() if v is not None}}
     out = []
     for (sid, kind, status, ds, key, reason, _prob, features, candidates, prio, created, decision, dci, by, at, note,
-         applied, apply_error, cls, attrs, lookup, seen) in rows:
+         applied, apply_error, cls, attrs, lookup, seen, a_user, a_user_name, a_group, a_group_name, a_by, a_at,
+         batch) in rows:
         out.append({
             "id": sid, "code": f"EQ-{sid[:6].upper()}", "kind": kind, "status": status, "data_source": ds,
             "role": reg.role_of(ds) if ds in reg.sources else None, "source_key": key,
             "class_label": pres.class_label(cls), "observed_at": seen.isoformat(), "created_at": created.isoformat(),
-            "summary": reason.split(";")[0], "rule": None, "reasons": [p.strip() for p in reason.split(";")[1:] if p.strip()],
+            "summary": reason.split(";")[0], "rule": None,
+            # Benzer kayıt: aynı tür, kaynak, sınıf ve aynı neden (toplu karar için "benzerlerini seç")
+            "group_key": f"{kind}|{ds}|{cls}|{reason.split(';')[0].strip()}",
+            "assigned": None if not (a_user or a_group) else {
+                "user": {"sys_id": a_user, "name": a_user_name or "(adsız)"} if a_user else None,
+                "group": {"sys_id": a_group, "name": a_group_name or "(adsız)"} if a_group else None,
+                "by": a_by, "at": a_at.isoformat() if a_at else None}, "reasons": [p.strip() for p in reason.split(";")[1:] if p.strip()],
             "record": {k: str(v) for k, v in attrs.items()}, "priority": prio,
             "lookup": {"ip": lookup.get("ip_addresses", []), "mac": lookup.get("mac_addresses", [])},
             "features": features,
@@ -81,17 +130,26 @@ def _items(ctx: Ctx, where: sql.Composable, params: list[Any], limit: int) -> li
             "decision": None if decision is None else {"decision": decision, "label": LABELS[decision], "ci_sys_id": dci,
                                                        "by": by, "at": at.isoformat() if at else None, "note": note,
                                                        "applied": applied is not None and apply_error is None,
-                                                       "error": apply_error},
+                                                       "error": apply_error, "batch": str(batch) if batch else None},
         })
     return out
 
 
 @router.get("/match-queue")
 def queue(ctx: Ctx = Depends(context), kind: str | None = Query(None), status: str = Query("open"),
-          limit: int = Query(200, ge=1, le=1000)) -> dict[str, Any]:
+          assigned: str | None = Query(None), limit: int = Query(200, ge=1, le=1000)) -> dict[str, Any]:
     ctx.require("cmdb_ci", "read")
     where: list[sql.Composable] = [sql.SQL("true")]
     params: list[Any] = []
+    me_user, me_groups = _me(ctx)
+    if assigned:
+        if assigned not in ASSIGNED:
+            raise ApiError(400, "gecersiz_atama", "Atama süzgeci tanımsız.", [{"izinli": list(ASSIGNED)}])
+        if assigned == "none":
+            where.append(sql.SQL("mc.assigned_user IS NULL AND mc.assigned_group IS NULL"))
+        else:
+            where.append(sql.SQL("(mc.assigned_user = %s OR mc.assigned_group = ANY(%s::bpchar[]))"))
+            params += [me_user, me_groups]
     if kind:
         if kind not in KINDS:
             raise ApiError(400, "gecersiz_tur", "Kuyruk türü tanımsız.", [{"izinli": list(KINDS)}])
@@ -107,9 +165,23 @@ def queue(ctx: Ctx = Depends(context), kind: str | None = Query(None), status: s
     with ctx.conn.cursor() as cur:
         cur.execute("SELECT kind, count(*) FROM ingest.match_candidate WHERE status = 'open' GROUP BY 1")
         counts = dict(cur.fetchall())
+        cur.execute("""SELECT count(*) FROM ingest.match_candidate WHERE status = 'open'
+                          AND (assigned_user = %s OR assigned_group = ANY(%s::bpchar[]))""", (me_user, me_groups))
+        mine = cur.fetchone()[0]  # type: ignore[index]
     return {"items": _items(ctx, sql.SQL(" AND ").join(where), params, limit), "open_counts": counts,
+            "assigned_to_me": mine, "me": {"user": me_user is not None},
             "can_decide": ctx.grant("match_queue", "review_match").allowed,
-            "can_except": ctx.grant("rules", "rules_admin").allowed}
+            "can_except": ctx.grant("rules", "rules_admin").allowed, "bulk_limit": BULK_LIMIT}
+
+
+def _me(ctx: Ctx) -> tuple[str | None, list[str]]:
+    """Oturumdaki kişinin ``ref.sys_user`` kaydı ve grupları ("bana atananlar"). Eşlenemezse boş."""
+    user = ctx.sys_user()
+    if not user:
+        return None, []
+    groups = [r[0] for r in ctx.conn.execute('SELECT "group" FROM ref.sys_user_grmember WHERE "user" = %s',
+                                             (user["sys_id"],)).fetchall()]
+    return user["sys_id"], groups
 
 
 @router.get("/match-queue/{item_id}")
@@ -172,4 +244,168 @@ def decide(item_id: str, body: Decision, ctx: Ctx = Depends(context)) -> JSONRes
                     "message": "Karar kaydedildi; uzlaştırıcı uyguladığında kimlik bağı ve CI güncellenir."}
         remember(cur, p.audit_id, body.idempotency_key, f"/api/v1/match-queue/{item_id}/decision", digest, 200,
                  response)
+    return JSONResponse(response)
+
+
+# ------------------------------------------------------------------------------------------------ toplu karar (F1-29)
+def _plan(ctx: Ctx, cur: Any, ids: list[str], decision: str, *, lock: bool) -> list[dict[str, Any]]:
+    """Kayıt başına ne olacağı: ``{id, code, name, ok, target, reason}``. ``lock``: satırlar FOR UPDATE ile kilitlenir
+    (uygulama). Tek kararın kurallarına ek olarak birleştirmede zayıf ve birbirine yakın adaylar atlanır."""
+    cur.execute(sql.SQL("""SELECT mc.sys_id, mc.kind, mc.status, mc.candidates, sr.class_hint, mc.data_source,
+                                  mc.source_key, sr.attributes->>'name'
+                             FROM ingest.match_candidate mc JOIN ingest.source_record sr USING (data_source, source_key)
+                            WHERE mc.sys_id = ANY(%s::bpchar[]) ORDER BY mc.priority, mc.created_at, mc.sys_id {}""").format(
+        sql.SQL("FOR UPDATE OF mc") if lock else sql.SQL("")), (ids,))
+    rows = cur.fetchall()
+    found = {r[0] for r in rows}
+    h = ctx.state.metadata.hierarchy
+    targets = sorted({(r[3] or [{}])[0].get("sys_id") for r in rows if r[3]} - {None})
+    tclass: dict[str, str] = {}
+    tname: dict[str, str] = {}
+    if targets:
+        cur.execute("SELECT sys_id, sys_class_name, name FROM cmdb.cmdb_ci WHERE sys_id = ANY(%s::bpchar[])", (targets,))
+        for sid, cls, name in cur.fetchall():
+            tclass[sid], tname[sid] = cls, name or "(adsız)"
+    out: list[dict[str, Any]] = []
+    for sid, kind, status, candidates, class_hint, ds, key, name in rows:
+        item: dict[str, Any] = {"id": sid, "code": f"EQ-{sid[:6].upper()}", "name": name or key, "ok": False,
+                                "target": None, "reason": None}
+        cands = sorted(candidates or [], key=lambda c: -float(c.get("probability") or 0))
+        if status != "open":
+            item["reason"] = "Karar zaten verilmiş."
+        elif decision in ("new_ci", "defer") and kind != "review":
+            item["reason"] = "Bu karar yalnızca inceleme kayıtlarında verilir."
+        elif decision == "fix_at_source" and kind == "review":
+            item["reason"] = "İnceleme kaydı kaynakta düzeltilmez; birleştirin, yeni CI açın veya erteleyin."
+        elif decision == "merge":
+            best = cands[0] if cands else None
+            p1 = float(best.get("probability") or 0) if best else 0.0
+            p2 = float(cands[1].get("probability") or 0) if len(cands) > 1 else 0.0
+            target = best.get("sys_id") if best else None
+            if kind != "review":
+                item["reason"] = "Kimliği yetersiz veya eşleşmeyen kayıt tek tek bağlanır."
+            elif not target or target not in tclass:
+                item["reason"] = "Aday CI yok."
+            elif p1 < BULK_MIN_PROBABILITY:
+                item["reason"] = f"En iyi aday zayıf (%{round(p1 * 100)}); tek tek karar verin."
+            elif len(cands) > 1 and p1 - p2 < BULK_MIN_MARGIN:
+                item["reason"] = "Adaylar birbirine çok yakın; hangisiyle birleşeceğine tek tek karar verin."
+            elif target in no_merge_targets(cur, ds, key):
+                item["reason"] = "Bu CI ile birleştirme yasağı istisnası var."
+            elif class_hint in h and tclass[target] in h and not h.compatible(class_hint, tclass[target]):
+                item["reason"] = "Kaynak kaydının sınıfı aday CI ile uyumsuz."
+            else:
+                item.update(ok=True, target={"sys_id": target, "name": tname[target], "probability": round(p1, 3)})
+        else:
+            item["ok"] = True
+        out.append(item)
+    out += [{"id": i, "code": f"EQ-{i[:6].upper()}", "name": None, "ok": False, "target": None,
+             "reason": "Kuyruk kaydı bulunamadı."} for i in ids if i not in found]
+    return out
+
+
+@router.post("/match-queue/bulk-preview", dependencies=[Depends(require_csrf)])
+def bulk_preview(body: BulkPreview, ctx: Ctx = Depends(context)) -> dict[str, Any]:
+    """Toplu kararın önizlemesi: yazmaz. Kayıt başına uygulanacak mı, hedef CI, atlanıyorsa nedeni."""
+    ctx.require("match_queue", "review_match")
+    with ctx.conn.cursor() as cur:
+        plan = _plan(ctx, cur, _ids(body.ids), body.decision, lock=False)
+    ok = sum(1 for p in plan if p["ok"])
+    return {"decision": body.decision, "label": LABELS[body.decision], "items": plan, "ok_count": ok,
+            "skipped_count": len(plan) - ok}
+
+
+@router.post("/match-queue/bulk-decision", dependencies=[Depends(require_csrf)])
+def bulk_decide(body: BulkDecision, ctx: Ctx = Depends(context)) -> JSONResponse:
+    """Toplu karar: önizlemenin denetimi kilitli satırlarda yeniden yapılır; uygun kayıtlara karar yazılır, atlananlar
+    nedeniyle döner. Hiçbir kayıt uygun değilse 422 (boş toplu karar kaydedilmez)."""
+    ctx.require("match_queue", "review_match")
+    p = ctx.principal
+    ids = _ids(body.ids)
+    digest = request_hash("match-bulk", body.model_dump(exclude={"idempotency_key"}))
+    with ctx.conn.transaction(), ctx.conn.cursor() as cur:
+        if (prior := replay(cur, p.audit_id, body.idempotency_key, digest)) is not None:
+            return prior
+        plan = _plan(ctx, cur, ids, body.decision, lock=True)
+        apply = [x for x in plan if x["ok"]]
+        if not apply:
+            raise ApiError(422, "uygun_kayit_yok", "Seçilen kayıtların hiçbirine bu karar uygulanamaz.",
+                           [{"kayit": x["code"], "neden": x["reason"]} for x in plan[:20]])
+        batch = uuid.uuid4()
+        status = STATUS_FOR[body.decision]
+        note = body.note.strip()
+        for x in apply:
+            target = x["target"]["sys_id"] if x["target"] else None
+            cur.execute("""UPDATE ingest.match_candidate SET status = %s, decision = %s, decision_ci = %s, decided_by = %s,
+                                  decided_at = now(), decision_note = %s, decision_batch = %s
+                            WHERE sys_id = %s""", (status, body.decision, target, p.audit_id, note, batch, x["id"]))
+            cur.execute("INSERT INTO events.outbox (aggregate_type, aggregate_id, event_type, payload) "
+                        "VALUES ('match_candidate', %s, 'evren.match.decided.v1', %s)",
+                        (x["id"], Jsonb({"id": x["id"], "decision": body.decision, "ci_sys_id": target, "by": p.audit_id,
+                                         "batch": str(batch)})))
+            cur.execute("INSERT INTO audit.security_event (principal, action, resource, decision, detail) "
+                        "VALUES (%s, 'match_decision', %s, 'allow', %s)",
+                        (p.audit_id, f"match_candidate:{x['id']}",
+                         Jsonb({"decision": body.decision, "ci_sys_id": target, "batch": str(batch)})))
+        skipped = [{"id": x["id"], "code": x["code"], "reason": x["reason"]} for x in plan if not x["ok"]]
+        cur.execute("INSERT INTO audit.security_event (principal, action, resource, decision, detail) "
+                    "VALUES (%s, 'match_bulk_decision', %s, 'allow', %s)",
+                    (p.audit_id, f"match_batch:{batch}",
+                     Jsonb({"decision": body.decision, "applied": len(apply), "skipped": len(skipped)})))
+        response = {"batch": str(batch), "decision": body.decision, "label": LABELS[body.decision],
+                    "applied": len(apply), "skipped": skipped, "replayed": False,
+                    "message": f"{len(apply)} kayıt için karar kaydedildi"
+                               + (f", {len(skipped)} kayıt atlandı" if skipped else "")
+                               + "; uzlaştırıcı uyguladığında kimlik bağları ve CI'lar güncellenir."}
+        remember(cur, p.audit_id, body.idempotency_key, "/api/v1/match-queue/bulk-decision", digest, 200, response)
+    return JSONResponse(response)
+
+
+@router.post("/match-queue/assign", dependencies=[Depends(require_csrf)])
+def assign(body: Assign, ctx: Ctx = Depends(context)) -> JSONResponse:
+    """Kuyruk kaydını kişiye ve/veya gruba atar (``me``: kendine); ikisi de boşsa atama kaldırılır. Yalnızca açık
+    kayıtlar. Atanan kişi ve grup etkin olmalı."""
+    ctx.require("match_queue", "review_match")
+    p = ctx.principal
+    ids = _ids(body.ids)
+    user = body.user
+    if body.me:
+        me = ctx.sys_user()
+        if me is None:
+            raise ApiError(422, "kisi_eslenemedi", "Oturumunuz bir kişi kaydıyla eşlenemedi; kendinize atayamazsınız.")
+        if user and user != me["sys_id"]:
+            raise ApiError(422, "gecersiz_atama", "Kendinize atarken başka kişi seçilemez.")
+        user = me["sys_id"]
+    digest = request_hash("match-assign", body.model_dump(exclude={"idempotency_key"}))
+    with ctx.conn.transaction(), ctx.conn.cursor() as cur:
+        if (prior := replay(cur, p.audit_id, body.idempotency_key, digest)) is not None:
+            return prior
+        names: dict[str, str | None] = {"user": None, "group": None}
+        if user:
+            row = cur.execute("SELECT coalesce(name, user_name) FROM ref.sys_user WHERE sys_id = %s AND active",
+                              (user,)).fetchone()
+            if row is None:
+                raise ApiError(422, "kisi_yok", "Kişi bulunamadı veya etkin değil.")
+            names["user"] = row[0]
+        if body.group:
+            row = cur.execute("SELECT name FROM ref.sys_user_group WHERE sys_id = %s AND active", (body.group,)).fetchone()
+            if row is None:
+                raise ApiError(422, "grup_yok", "Grup bulunamadı veya etkin değil.")
+            names["group"] = row[0]
+        cur.execute("""UPDATE ingest.match_candidate SET assigned_user = %s, assigned_group = %s,
+                              assigned_by = %s, assigned_at = CASE WHEN %s::text IS NULL AND %s::text IS NULL
+                                                                   THEN NULL ELSE now() END
+                        WHERE sys_id = ANY(%s::bpchar[]) AND status = 'open' RETURNING sys_id""",
+                    (user, body.group, p.audit_id if (user or body.group) else None, user, body.group, ids))
+        done = [r[0] for r in cur.fetchall()]
+        cur.execute("INSERT INTO audit.security_event (principal, action, resource, decision, detail) "
+                    "VALUES (%s, 'match_assign', %s, 'allow', %s)",
+                    (p.audit_id, "match_queue", Jsonb({"items": done, "user": user, "group": body.group})))
+        who = " · ".join(n for n in (names["user"], names["group"]) if n) or None
+        response = {"assigned": len(done), "skipped": len(ids) - len(done), "user": names["user"],
+                    "group": names["group"], "replayed": False,
+                    "message": (f"{len(done)} kayıt {who} için atandı" if who else f"{len(done)} kaydın ataması kaldırıldı")
+                               + (f"; {len(ids) - len(done)} kayıt kapalı veya yok, atlandı." if len(done) < len(ids)
+                                  else ".")}
+        remember(cur, p.audit_id, body.idempotency_key, "/api/v1/match-queue/assign", digest, 200, response)
     return JSONResponse(response)

@@ -28,6 +28,7 @@ from evren_core.changeset import (
     LIFECYCLE_TR,
     OP_TR,
     OPERATIONS,
+    RELATION_OPERATIONS,
     RULE_OPERATIONS,
     SENSITIVITIES,
     TRANSITIONS,
@@ -42,6 +43,7 @@ from evren_core.changeset import (
 )
 from evren_core.model_view import model_view
 from evren_core.normalize import ascii_fold
+from evren_core.relations import RelationRules
 
 from ..deps import Ctx, context, require_csrf
 from ..errors import ApiError
@@ -146,6 +148,8 @@ def _impact(ctx: Ctx, cur: Any, changes: list[Change]) -> list[dict[str, Any]]:
                     item["sole_winner_attributes"] = cur.fetchone()[0]
                     item["notes"].append(f"{item['sole_winner_attributes']} öznitelik değerini bu kaynak veriyor; "
                                          "emeklilikte başka kaynak vermiyorsa sahipsiz kalır (önce tatbikat/önizleme).")
+        if c.op in RELATION_OPERATIONS:
+            item.update(_relation_impact(ctx, cur, c))
         out.append(item)
     if any(c.op in RULE_OPERATIONS for c in changes):
         # Kural değişikliği (K1.2): bugünkü kaynak kayıtları üzerinde eski/yeni kuralla kuru çalıştırma
@@ -155,6 +159,75 @@ def _impact(ctx: Ctx, cur: Any, changes: list[Change]) -> list[dict[str, Any]]:
             out.append({"change": "Kural değişikliğinin etki provası", "notes": dry["notes"], "high": dry["high"],
                         "dry_run": dry})
     return out
+
+
+#: İlişki işleminde yüksek etki eşiği: bu kadar var olan ilişkinin izin durumu veya etki yönü değişirse onay gerekçe ister
+RELATION_HIGH = 50
+
+
+def _relation_impact(ctx: Ctx, cur: Any, c: Change) -> dict[str, Any]:
+    """İlişki işleminin etkisi (F1-22): bugünkü ``cmdb_rel_ci``'da kaç ilişkinin izin durumu veya etki yönü değişir.
+    Sınıf çifti başına sayılır, kural motoru eski ve yeni kurallarla değerlendirilir (yalnızca sayı)."""
+    base = _effective_metadata(ctx, cur)
+    p = c.payload
+    rtype = str(p.get("type") or c.element or "")
+    cur.execute("""SELECT pc.sys_class_name, cc.sys_class_name, count(*)
+                     FROM cmdb.cmdb_rel_ci r JOIN cmdb.cmdb_rel_type t ON t.sys_id = r.type
+                     JOIN cmdb.cmdb_ci pc ON pc.sys_id = r.parent JOIN cmdb.cmdb_ci cc ON cc.sys_id = r.child
+                    WHERE t.name = %s GROUP BY 1, 2""", (rtype,))
+    groups = cur.fetchall()
+    total = sum(n for _p, _c, n in groups)
+    if c.op == "add_relationship_type":
+        return {"relation_count": 0, "notes": [
+            "Yeni tip. İzinli ilişki kuralı eklenmeden kaynaktan gelen bu tipteki ilişki izinsiz sayılır.",
+            "Tip adı ServiceNow'daki cmdb_rel_type adıyla birebir aynı olmalı; içe aktarma ve replika adla eşler."]}
+    if c.op == "modify_relationship_type":
+        old = base.impact_directions.get(rtype, "none")
+        new = p.get("impact", old)
+        notes = []
+        high = False
+        if new != old:
+            notes.append(f"{total} ilişkinin etki yönü değişir. Etki analizi ve görev önceliği (taşıdığı hizmet) bu "
+                         "ilişkilerde yeni yönde yürür; bir sunucunun hangi hizmeti taşıdığı değişebilir.")
+            high = total >= RELATION_HIGH
+        if "label_tr" in p:
+            notes.append("Türkçe ad yalnızca ekranlarda görünür; ilişkiler değişmez.")
+        return {"relation_count": total, "notes": notes, "high": high}
+    try:
+        after = apply_changes(base, [c])
+    except ChangeError:
+        return {"relation_count": total, "notes": []}
+    old_rules = RelationRules.from_metadata(base.relationship_rules or {}, base.hierarchy)
+    new_rules = RelationRules.from_metadata(after.relationship_rules or {}, after.hierarchy)
+    gained = lost = 0
+    for pcls, ccls, n in groups:
+        was, now = old_rules.check(pcls, rtype, ccls).allowed, new_rules.check(pcls, rtype, ccls).allowed
+        gained += n if now and not was else 0
+        lost += n if was and not now else 0
+    mode = (base.relationship_rules or {}).get("enforcement", "warn")
+    notes = []
+    if c.op == "add_relation_rule":
+        covering = old_rules.check(str(p.get("parent")), rtype, str(p.get("child")))
+        if covering.allowed and covering.rule is not None:
+            r = covering.rule
+            notes.append(f"Bu ilişki zaten daha genel bir kuralla izinli ({r.parent} --{r.type}--> {r.child}); yeni "
+                         "kural yalnızca daha özel açıklama getirir.")
+        notes.append(f"{gained} var olan ilişki izinli hâle gelir; açık \"izinli olmayan ilişki\" bulguları sonraki "
+                     "değerlendirmede kapanır." if gained else
+                     "Bugün bu sınıflar arasında izinsiz sayılan bu tipte ilişki yok; kural yeni gelen ilişkilere uygulanır.")
+    else:
+        key = f"{p.get('parent')} --{rtype}--> {p.get('child')}"
+        if any(i.get("kind") == "relationship_rules" and str(i.get("key")) == key
+               for i in (base.verification or {}).get("items") or []):
+            notes.append("Bu kural ServiceNow belgesiyle doğrulama defterinde kayıtlı; kaldırılınca defter kaydı da düşer "
+                         "(karar bu değişiklik setinde kayıtlı kalır).")
+        notes.append(f"{lost} var olan ilişki izinsiz hâle gelir. İlişki silinmez; " + (
+            "zorlama kipi 'uyar': \"izinli olmayan ilişki\" kalite kuralı etkinse bulgu açılır." if mode == "warn" else
+            "zorlama kipi 'zorla': yeni gelen bu ilişki reddedilir, kaynak kaydı kuyruğa düşer." if mode == "enforce" else
+            "zorlama kipi 'kapalı': denetlenmez.") if lost else
+            "Bugün bu kurala dayanan ilişki yok.")
+    return {"relation_count": total, "became_allowed": gained, "became_not_allowed": lost, "notes": notes,
+            "high": lost >= RELATION_HIGH}
 
 
 def _high_impact(row: dict[str, Any]) -> bool:
@@ -277,8 +350,10 @@ def catalog(ctx: Ctx = Depends(context)) -> dict[str, Any]:
                      "lifecycle_label": LIFECYCLE_TR[s.lifecycle], "role_rank": s.role_rank,
                      "transitions": [{"value": t, "label": LIFECYCLE_TR[t]} for t in TRANSITIONS[s.lifecycle]]}
                     for s in sorted(reg.sources.values(), key=lambda s: (s.role, s.role_rank, s.name))],
-        # Kural işlemleri Kural merkezi'nden (etki provasıyla) hazırlanır; gelişmiş formda yer almaz (K1.2)
-        "operations": [{"op": op, "label": OP_TR[op]} for op in OPERATIONS if op not in RULE_OPERATIONS],
+        # Kural işlemleri Kural merkezi'nden (etki provasıyla), ilişki işlemleri Veri modeli → İlişki kuralları'ndan
+        # hazırlanır; gelişmiş formda yer almaz (K1.2, F1-22)
+        "operations": [{"op": op, "label": OP_TR[op]} for op in OPERATIONS
+                       if op not in RULE_OPERATIONS and op not in RELATION_OPERATIONS],
         "field_types": list(FIELD_TYPES), "sensitivities": list(SENSITIVITIES),
         "can_draft": ctx.grant("schema", "schema_draft").allowed,
         "can_approve": ctx.grant("schema", "schema_approve").allowed,

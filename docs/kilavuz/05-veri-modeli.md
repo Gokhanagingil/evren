@@ -11,7 +11,9 @@ Veri modeli (sınıflar, alanlar, seçim listeleri) ServiceNow ile uyumludur. De
 
 ## Ne değiştirilebilir?
 
-Yeni sınıf, alan ve seçim değeri; alanın değiştirilmesi veya kullanımdan kaldırılması; yeni veri kaynağı ve veri kaynağının yaşam döngüsü (gölge, etkin, devir, emekli). İlişki tipleri bugün yalnızca geliştirme ekibince eklenir.
+Yeni sınıf, alan ve seçim değeri; alanın değiştirilmesi veya kullanımdan kaldırılması; yeni veri kaynağı ve veri kaynağının yaşam döngüsü (gölge, etkin, devir, emekli).
+
+İlişkiler için [Veri Modeli → İlişki kuralları](#/veri-modeli/iliskiler)'nda **Kural ekle…**, kuralın yanında **Kaldır…** ve ilişki tipinin yanında **Değiştir…** (etki yönü, Türkçe ad) kullanılır. **Etkiyi gör** kaç ilişkinin izinli veya izinsiz olacağını gösterir. (Taslak — ayrıntılar en sonda tamamlanacak.)
 
 > **Neden bu kadar adım?** Veri modeli bütün kayıtları etkiler. Dört göz ilkesi ve dosya ile yayın, hatalı bir değişikliğin üretime sessizce girmesini önler.
 
@@ -19,3 +21,4 @@ Yeni sınıf, alan ve seçim değeri; alanın değiştirilmesi veya kullanımdan
 
 - [Veri modeli](belge:02-veri-modeli)
 - [Değişiklik setleri (karar kaydı)](belge:adr/0015-degisiklik-setleri-git-ile-yayin)
+- [İlişki modelinin yönetimi (karar kaydı)](belge:adr/0049-toplu-kuyruk-karari-ve-iliski-modeli)

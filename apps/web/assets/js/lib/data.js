@@ -128,7 +128,7 @@ export async function controlsView() {
 
 const demoDecisions = new Map(); // demo modunda kararlar yalnızca oturumluk
 
-export async function queueView(status = 'open') {
+export async function queueView(status = 'open', assigned = '') {
   if (!(await isApi())) {
     const d = await demo();
     const items = d.queue.map((q) => ({ ...q, code: q.id, status: demoDecisions.has(q.id) ? 'decided' : 'open',
@@ -136,8 +136,24 @@ export async function queueView(status = 'open') {
     return { items: status === 'decided' ? items.filter((q) => q.decision) : items.filter((q) => !q.decision),
       can_decide: true, persistent: false };
   }
-  const res = await api(`/api/v1/match-queue?status=${encodeURIComponent(status)}`);
+  const p = new URLSearchParams({ status });
+  if (assigned) p.set('assigned', assigned);
+  const res = await api(`/api/v1/match-queue?${p}`);
   return { ...res, persistent: true };
+}
+
+/** Toplu karar (F1-29, ADR-0049): önizleme yazmaz; uygulama aynı denetimi yeniden yapar, atlananları döner. */
+export function queueBulkPreview(ids, decision) {
+  return api('/api/v1/match-queue/bulk-preview', { method: 'POST', body: JSON.stringify({ ids, decision }) });
+}
+export function queueBulkDecide(ids, decision, note) {
+  return api('/api/v1/match-queue/bulk-decision', { method: 'POST',
+    body: JSON.stringify({ ids, decision, note, idempotency_key: `ui-${crypto.randomUUID()}` }) });
+}
+/** Atama: ``target`` = { user?, group?, me? }; ikisi de yoksa atama kaldırılır. */
+export function queueAssign(ids, target) {
+  return api('/api/v1/match-queue/assign', { method: 'POST',
+    body: JSON.stringify({ ids, ...target, idempotency_key: `ui-${crypto.randomUUID()}` }) });
 }
 
 export async function queueCounts() {

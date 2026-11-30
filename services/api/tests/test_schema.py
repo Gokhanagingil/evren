@@ -165,3 +165,60 @@ def test_product_swap_set_and_permissions(designer, reader):
     assert reader.post("/api/v1/schema/change-sets", json=_field_set("u_x"), headers=CSRF).status_code == 403
     assert any(i["id"] == r.json()["id"] for i in reader.get("/api/v1/schema/change-sets").json()["items"])
     assert designer.get("/api/v1/schema/change-sets/NOT-AN-ID").status_code == 400
+
+
+# --------------------------------------------------------------------------- ilişki modeli (F1-22, ADR-0049)
+def _validate(client, *changes):
+    return client.post("/api/v1/schema/change-sets/validate", json={"changes": list(changes)}, headers=CSRF).json()
+
+
+def test_relation_changes_report_impact_on_existing_relations(designer, reader):
+    # Kaldırma: demo verisinde uygulama "Runs on" Linux sunucu ilişkileri bu kurala dayanır → izinsiz hâle gelir
+    remove = {"op": "remove_relation_rule", "table": "cmdb_rel_rule",
+              "payload": {"parent": "cmdb_ci_appl", "type": "Runs on::Runs", "child": "cmdb_ci_computer"}}
+    doc = _validate(designer, remove)
+    assert doc["ok"] is True
+    [item] = doc["impact"]
+    assert item["became_not_allowed"] >= 10 and item["became_allowed"] == 0
+    assert "izinsiz hâle gelir" in " ".join(item["notes"]) and "silinmez" in " ".join(item["notes"])
+    # Eklemenin tersi: kural geri gelince aynı ilişkiler yeniden izinli (kural kalkmış hâli üzerinden değil, bugünkü
+    # kurallarla değerlendirildiği için zaten izinli → "daha genel kural" yok, sayım 0)
+    add = {"op": "add_relation_rule", "table": "cmdb_rel_rule",
+           "payload": {"parent": "cmdb_ci_appl", "type": "Uses::Used by", "child": "cmdb_ci_database",
+                       "description": "Uygulama veritabanını kullanır"}}
+    doc = _validate(designer, add)
+    assert doc["ok"] is True and doc["impact"][0]["became_allowed"] == 0
+    assert "yeni gelen ilişkilere" in doc["impact"][0]["notes"][-1]
+    # Etki yönü: kaç ilişkinin yönü değişir; yön aynıysa reddedilir; tip adı değişmez
+    flip = {"op": "modify_relationship_type", "table": "cmdb_rel_type", "element": "Instantiates::Instantiated by",
+            "payload": {"impact": "child"}}
+    doc = _validate(designer, flip)
+    assert doc["ok"] is True and doc["impact"][0]["relation_count"] >= 29 and "etki yönü değişir" in doc["impact"][0]["notes"][0]
+    same = _validate(designer, {**flip, "payload": {"impact": "parent"}})
+    assert same["ok"] is False and "değişiklik yok" in same["errors"][0]
+    reverse = _validate(designer, {"op": "add_relation_rule", "table": "cmdb_rel_rule",
+                                   "payload": {"parent": "cmdb_ci_linux_server", "type": "Runs on::Runs",
+                                               "child": "cmdb_ci_appl"}})
+    assert reverse["ok"] is False and "ters yönlü" in reverse["errors"][0]
+    assert reader.post("/api/v1/schema/change-sets/validate", json={"changes": [add]}, headers=CSRF).status_code == 403
+    # İlişki işlemleri gelişmiş formda yer almaz (Veri modeli → İlişki kuralları'ndan hazırlanır)
+    ops = {o["op"] for o in designer.get("/api/v1/schema/catalog").json()["operations"]}
+    assert not ops & {"add_relationship_type", "modify_relationship_type", "add_relation_rule", "remove_relation_rule"}
+
+
+def test_relation_rule_set_is_drafted_with_impact_and_needs_reason_when_high(designer, approver):
+    name = f"İlişki kuralı kaldırma {uuid.uuid4().hex[:6]}"
+    r = designer.post("/api/v1/schema/change-sets", headers=CSRF, json={
+        "name": name, "description": "Uygulama yalnızca sunucuda çalışır", "idempotency_key": _key(),
+        "changes": [{"op": "remove_relation_rule", "table": "cmdb_rel_rule",
+                     "payload": {"parent": "cmdb_ci_appl", "type": "Runs on::Runs", "child": "cmdb_ci_computer"}}]})
+    assert r.status_code == 201
+    set_id = r.json()["id"]
+    sub = designer.post(f"/api/v1/schema/change-sets/{set_id}/submit", headers=CSRF)
+    assert sub.status_code == 200
+    detail = designer.get(f"/api/v1/schema/change-sets/{set_id}").json()
+    impact = detail["impact"][0]
+    assert impact["became_not_allowed"] >= 10 and detail["changes"][0]["op"] == "remove_relation_rule"
+    # Yerelde demo verisinde etki < 50: gerekçesiz onaylanabilir; set reddedilerek temizlenir
+    assert approver.post(f"/api/v1/schema/change-sets/{set_id}/reject", json={"note": "Test seti"},
+                         headers=CSRF).status_code == 200

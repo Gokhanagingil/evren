@@ -230,3 +230,73 @@ def test_rule_target_identifies_the_rule_an_operation_touches():
     assert rule_target(Change("set_refresh_rule", "cmdb_ci_computer", "Discovery", {})) != \
         rule_target(Change("set_refresh_rule", "cmdb_ci_computer", "Monitoring", {}))
     assert rule_target(Change("add_choice", "cmdb_ci", "used_for", {})) is None
+
+
+# --------------------------------------------------------------------------- ilişki modeli işlemleri (F1-22, ADR-0049)
+def _rel_rules(m):
+    return sorted((r["parent"], r["type"], r["child"], r.get("description")) for r in m.relationship_rules["rules"])
+
+
+def _rule(op, parent, rtype, child, **extra):
+    return Change(op, "cmdb_rel_rule", None, {"parent": parent, "type": rtype, "child": child, **extra})
+
+
+def test_relation_rule_add_and_remove_round_trip_through_inverse(md):
+    add = _rule("add_relation_rule", "cmdb_ci_appl", "Uses::Used by", "cmdb_ci_database",
+                description="Uygulama veritabanını kullanır")
+    after = apply_changes(md, [add])
+    assert ("cmdb_ci_appl", "Uses::Used by", "cmdb_ci_database", "Uygulama veritabanını kullanır") in _rel_rules(after)
+    assert after.relations.check("cmdb_ci_appl_tomcat" if "cmdb_ci_appl_tomcat" in md.class_map else "cmdb_ci_appl",
+                                      "Uses::Used by", "cmdb_ci_database").allowed
+    [back] = inverse_changes(md, [add])
+    assert back.op == "remove_relation_rule"
+    assert _rel_rules(apply_changes(after, [back])) == _rel_rules(md)
+    # Kaldırmanın tersi açıklamasıyla geri ekler
+    existing = next(r for r in md.relationship_rules["rules"] if r.get("description"))
+    remove = _rule("remove_relation_rule", existing["parent"], existing["type"], existing["child"])
+    [readd] = inverse_changes(md, [remove])
+    assert readd.op == "add_relation_rule" and readd.payload["description"] == existing["description"][:200]
+    assert _rel_rules(apply_changes(apply_changes(md, [remove]), [readd])) == _rel_rules(md)
+    assert rule_target(add) == rule_target(back) != rule_target(remove)
+    assert describe(add) == "İzinli ilişki eklenir: cmdb_ci_appl --Uses::Used by--> cmdb_ci_database"
+
+
+@pytest.mark.parametrize(("change", "fragment"), [
+    # Ters yön kalıtımla da tanınır: uygulama → bilgisayar kuralı varken Linux sunucu → uygulama reddedilir
+    (_rule("add_relation_rule", "cmdb_ci_linux_server", "Runs on::Runs", "cmdb_ci_appl"), "ters yönlü kural var"),
+    (_rule("add_relation_rule", "cmdb_ci_appl", "Runs on::Runs", "cmdb_ci_computer"), "zaten var"),
+    (_rule("add_relation_rule", "cmdb_ci_yok", "Runs on::Runs", "cmdb_ci_appl"), "sınıf tanımsız"),
+    (_rule("add_relation_rule", "cmdb_ci_appl", "Yok::Yok", "cmdb_ci_computer"), "ilişki tipi tanımsız"),
+    (_rule("add_relation_rule", "cmdb_ci_appl", "Uses::Used by", "cmdb_ci_database", description="x" * 201), "200"),
+    (_rule("add_relation_rule", "cmdb_ci_appl", "Uses::Used by", "cmdb_ci_database", verify=True), "tanımsız alan"),
+    (_rule("remove_relation_rule", "cmdb_ci_appl", "Uses::Used by", "cmdb_ci_database"), "böyle bir izinli ilişki"),
+    (Change("modify_relationship_type", "cmdb_rel_type", "Yok::Yok", {"impact": "none"}), "tanımsız"),
+    (Change("modify_relationship_type", "cmdb_rel_type", "Runs on::Runs", {"impact": "parent"}), "değişiklik yok"),
+    (Change("modify_relationship_type", "cmdb_rel_type", "Runs on::Runs", {"name": "X::Y"}), "ServiceNow anahtarı"),
+    (Change("modify_relationship_type", "cmdb_rel_type", "Runs on::Runs", {"impact": "both"}), "etki yönü"),
+    (Change("add_relationship_type", "cmdb_rel_type", "Runs on::Runs", {"label_tr": "A::B", "impact": "none"}), "zaten var"),
+    (Change("add_relationship_type", "cmdb_rel_type", "runs ON::runs", {"label_tr": "A::B", "impact": "none"}), "zaten var"),
+    (Change("add_relationship_type", "cmdb_rel_type", "Tek taraf", {"label_tr": "A::B", "impact": "none"}), "biçiminde"),
+    (Change("add_relationship_type", "cmdb_rel_type", "Backs up::Backed up by", {"label_tr": "Yedekler", "impact": "none"}),
+     "Türkçe ad"),
+])
+def test_invalid_relation_changes_are_rejected(md, change, fragment):
+    with pytest.raises(ChangeError) as exc:
+        apply_changes(md, [change])
+    assert fragment in " ".join(exc.value.errors)
+
+
+def test_relationship_type_add_and_impact_change(md):
+    add = Change("add_relationship_type", "cmdb_rel_type", "Backs up::Backed up by",
+                 {"label_tr": "Yedekler::Yedeklenir", "impact": "child"})
+    flip = Change("modify_relationship_type", "cmdb_rel_type", "Connects to::Connected by", {"impact": "parent"})
+    after = apply_changes(md, [add, flip, _rule("add_relation_rule", "cmdb_ci_server", "Backs up::Backed up by",
+                                                "cmdb_ci_database")])
+    assert after.impact_directions["Backs up::Backed up by"] == "child" and after.impact_directions["Connects to::Connected by"] == "parent"
+    assert md.impact_directions["Connects to::Connected by"] == "none"  # girdi değişmez
+    # Etki yönü değişikliği geri alınır; tip eklemenin tersi yok (tip ServiceNow anahtarı, ilişkiler ona bağlanır)
+    [back] = inverse_changes(md, [flip])
+    assert back.payload == {"impact": "none"}
+    assert inverse_changes(md, [add]) is None
+    assert "etki yönü → ebeveyn çocuğa bağımlı" in describe(flip)
+    assert rule_target(flip) == ("relation_type", "Connects to::Connected by")

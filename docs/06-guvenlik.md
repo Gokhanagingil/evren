@@ -245,6 +245,14 @@ Yeni iç arayüz, dış değil: `GET /api/v1/rules/impact` (yalnızca sayı) ve 
 | D/T | Dağıtım sonrası yeniden uzlaştırmanın (K1.5) veritabanını tıkaması ya da değer silmesi | 200 CI'lık partiler, tur başına en çok 25 parti (insan istekleri bekletilmez), `SKIP LOCKED`, kaldığı yerden devam; yalnız etkin kaynak bağı olan CI; kazananı kalmayan değer silinmez (kural 4); işi ve izi yalnız uzlaştırıcı yazar, API yalnız okur (testli) | `store.apply_rule_rollouts`, göç 0044 |
 | I | İstisna listesiyle okuma yetkisi olmayan sınıfın görülmesi | Liste, CI sınıfında okuma izni olmayan istisnayı göstermez (yalnızca sayıya girer). Yanıtta alan değeri yoktur; yalnızca alan, kaynak ve gerekçe döner. | `rule_exceptions._row` |
 
+**Toplu kuyruk kararı, atama ve ilişki modeli (S1.2, ADR-0049).** Yeni iç arayüzler: `POST /api/v1/match-queue/bulk-preview`, `/bulk-decision`, `/assign` (Eşleştirme analisti; CSRF, tekrar güvenli); değişiklik setinde dört ilişki işlemi (Şema tasarımcısı hazırlar, Şema onaylayıcı onaylar).
+
+| Tehdit | Senaryo | Denetim | Nerede |
+| --- | --- | --- | --- |
+| T | Tek gerekçeyle çok sayıda yanlış birleştirme (toplu karar) | Kayıt başına tek kararın kuralları ve daha sıkısı: birleştirme yalnız inceleme kaydında, en iyi aday ≥ %50 ve ikinciden ≥ 0,2 ayrık; birleştirme yasağı ve sınıf uyumsuzluğu atlanır. Önizleme yazmaz; uygulama kilitli satırlarda yeniden denetler. Gerekçe zorunlu (≥10), istek başına en çok 200 kayıt. Toplu karar kimliği ve kayıt başına olay denetim izinde; yanlış birleştirme ayırmayla geri alınır (kural 3) | api `queue._plan`, `queue.bulk_decide`, göç 0048 |
+| E | Atamayla karar yetkisi kazanmak ya da başkasının kaydını gizlemek | Atama karar yetkisi vermez; yalnız `review_match` yetkilisi atar. Atanan kişi ve grup etkin olmalı; "bana ata" oturumun kişi kaydına (Entra'da değişmez nesne kimliği). API yalnız atama ve karar sütunlarını yazabilir; atama denetim izinde (`match_assign`) | api `queue.assign`, göç 0048, `test_postgres.py` |
+| T | İlişki kuralını kaldırarak veya etki yönünü çevirerek etki analizini ve görev önceliğini saptırmak | Değişiklik seti: hazırlayan onaylayamaz, var olan ilişkilerde etki sayımı (izinli/izinsiz olacak, yönü değişecek ilişki), ≥50'de onay gerekçesi, dosya ile yayın, geri alma taslağı. Ters yönlü kural (kalıtımla da) reddedilir; tip adı (ServiceNow anahtarı) değişmez; ilişkiler silinmez | `changeset._apply_relation`, api `schema._relation_impact` |
+
 ## Uygulanan denetimler (bu depoda, testli)
 
 - `0003_security.sql`: 7 grup rolü, şema ve tablo düzeyinde yetkiler, salt ekleme denetim izi, rol atama denetimi, kısıtlı güvenlik tablosu.

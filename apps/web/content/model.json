@@ -5759,81 +5759,97 @@
  },
  "relationship_types": [
   {
+   "impact": "parent",
    "label_tr": "Bağımlı::Kullanılır",
    "name": "Depends on::Used by",
    "verify": false
   },
   {
+   "impact": "parent",
    "label_tr": "Üzerinde çalışır::Çalıştırır",
    "name": "Runs on::Runs",
    "verify": false
   },
   {
+   "impact": "parent",
    "label_tr": "Barındırılır::Barındırır",
    "name": "Hosted on::Hosts",
    "verify": false
   },
   {
+   "impact": "parent",
    "label_tr": "Sanallaştırılır::Sanallaştırır",
    "name": "Virtualized by::Virtualizes",
    "verify": false
   },
   {
+   "impact": "child",
    "label_tr": "İçerir::İçinde",
    "name": "Contains::Contained by",
    "verify": false
   },
   {
+   "impact": "parent",
    "label_tr": "Üyeleri::Üyesi",
    "name": "Members::Member of",
    "verify": false
   },
   {
+   "impact": "child",
    "label_tr": "Kümesi::Küme",
    "name": "Cluster of::Cluster",
    "verify": false
   },
   {
+   "impact": "none",
    "label_tr": "Bağlanır::Bağlanılır",
    "name": "Connects to::Connected by",
    "verify": false
   },
   {
+   "impact": "none",
    "label_tr": "IP bağlantısı::IP bağlantısı",
    "name": "IP Connection::IP Connection",
    "verify": false
   },
   {
+   "impact": "parent",
    "label_tr": "Kullanır::Kullanılır",
    "name": "Uses::Used by",
    "verify": false
   },
   {
+   "impact": "parent",
    "label_tr": "Tüketir::Tüketilir",
    "name": "Consumes::Consumed by",
    "verify": false
   },
   {
+   "impact": "none",
    "label_tr": "Sahibidir::Sahiplenilir",
    "name": "Owns::Owned by",
    "verify": false
   },
   {
+   "impact": "child",
    "label_tr": "Veri gönderir::Veri alır",
    "name": "Sends data to::Receives data from",
    "verify": false
   },
   {
+   "impact": "parent",
    "label_tr": "Kayıtlı::Kayıtlı barındırır",
    "name": "Registered on::Has registered",
    "verify": false
   },
   {
+   "impact": "parent",
    "label_tr": "Örneklendirir::Örneklendirilir",
    "name": "Instantiates::Instantiated by",
    "verify": false
   },
   {
+   "impact": "parent",
    "label_tr": "Sağlanır::Sağlar",
    "name": "Provided by::Provides",
    "verify": false

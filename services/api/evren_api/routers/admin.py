@@ -45,6 +45,16 @@ def attention(ctx: Ctx = Depends(context)) -> dict[str, Any]:
             if n:
                 items.append(_item("queue", "Eşleştirme kuyruğunda karar bekleyen kayıt", n, "#/kuyruk",
                                    "Evren bu kayıtları emin olamadığı için size soruyor."))
+            user = ctx.sys_user()
+            if user:  # F1-29: kişiye veya grubuna atanmış açık kayıtlar
+                cur.execute("""SELECT count(*) FROM ingest.match_candidate WHERE status = 'open'
+                                  AND (assigned_user = %s OR assigned_group IN (
+                                       SELECT "group" FROM ref.sys_user_grmember WHERE "user" = %s))""",
+                            (user["sys_id"], user["sys_id"]))
+                n = cur.fetchone()[0]
+                if n:
+                    items.append(_item("queue_assigned", "Size atanan eşleştirme kaydı", n, "#/kuyruk",
+                                       "Kuyrukta \"Atama: Bana atananlar\" süzgeciyle görünür.", "bad"))
             cur.execute("""SELECT count(*) FROM insight.finding WHERE state = 'open'
                              AND coalesce((details->>'identity_only')::boolean, false)""")
             n = cur.fetchone()[0]

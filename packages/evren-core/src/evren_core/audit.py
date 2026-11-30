@@ -46,6 +46,7 @@ ACTIONS: dict[str, tuple[str, str]] = {
     "ci_relation": ("İlişki ekleme/kaldırma", "cmdb"), "ci_import": ("Toplu içe aktarma", "cmdb"),
     "ci_split": ("Birleştirme ayırma", "cmdb"), "ci_retire_decision": ("Emekliye ayırma / koruma kararı", "cmdb"),
     "ci_attest": ("Sahiplik onayı", "cmdb"), "match_decision": ("Eşleştirme kararı", "cmdb"),
+    "match_bulk_decision": ("Toplu eşleştirme kararı", "cmdb"), "match_assign": ("Eşleştirme kaydı atandı", "cmdb"),
     "anomaly_review": ("Yetkisiz değişiklik kararı", "cmdb"), "evidence_snapshot": ("Kanıt anlık görüntüsü", "cmdb"),
     "schema_draft": ("Değişiklik seti taslağı", "schema"), "schema_submit": ("Değişiklik seti onaya gönderildi", "schema"),
     "schema_approve": ("Değişiklik seti onaylandı", "schema"), "schema_reject": ("Değişiklik seti reddedildi", "schema"),

@@ -42,14 +42,20 @@ from typing import Any
 
 import yaml
 
-__all__ = ["OPERATIONS", "PRIORITY_RANGE", "RULE_OPERATIONS", "TRANSITIONS", "Change", "ChangeError", "apply_changes",
-           "describe", "inverse_changes", "load_change_files", "parse_changes", "render_change_file", "rule_target"]
+__all__ = ["OPERATIONS", "PRIORITY_RANGE", "RELATION_OPERATIONS", "RULE_OPERATIONS", "TRANSITIONS", "Change",
+           "ChangeError", "apply_changes", "describe", "inverse_changes", "load_change_files", "parse_changes",
+           "render_change_file", "rule_target"]
 
 OPERATIONS = ("add_class", "add_field", "modify_field", "deprecate_field", "add_choice", "add_data_source",
               "set_source_lifecycle", "set_reconciliation_rule", "set_refresh_rule", "set_staleness_rule",
-              "set_identification_rule")
+              "set_identification_rule", "add_relationship_type", "modify_relationship_type", "add_relation_rule",
+              "remove_relation_rule")
 #: Kural işlemleri: değişiklik seti ekranında ve Kural merkezi'nde etki provası bunlar için yapılır.
 RULE_OPERATIONS = ("set_reconciliation_rule", "set_refresh_rule", "set_staleness_rule", "set_identification_rule")
+#: İlişki modeli işlemleri (F1-22): Veri modeli → İlişki kuralları'ndan hazırlanır; etki, ilişki sayımıyla.
+RELATION_OPERATIONS = ("add_relationship_type", "modify_relationship_type", "add_relation_rule", "remove_relation_rule")
+#: Geri alınabilen işlemler (K1.4): tip eklemenin tersi yok (tip ServiceNow anahtarıdır, ilişkiler ona bağlanır).
+_INVERTIBLE = (*RULE_OPERATIONS, "modify_relationship_type", "add_relation_rule", "remove_relation_rule")
 #: Uzlaştırma önceliği aralığı (küçük kazanır) ve kural açıklaması üst sınırı.
 PRIORITY_RANGE = (1, 999)
 FIELD_TYPES = ("string", "integer", "decimal", "boolean", "reference", "glide_date", "glide_date_time")
@@ -62,9 +68,15 @@ OP_TR = {"add_class": "Sınıf ekle", "add_field": "Alan ekle", "modify_field": 
          "deprecate_field": "Alanı kullanımdan kaldır", "add_choice": "Seçim değeri ekle",
          "add_data_source": "Veri kaynağı ekle (gölge)", "set_source_lifecycle": "Yaşam döngüsünü değiştir",
          "set_reconciliation_rule": "Uzlaştırma kuralı", "set_refresh_rule": "Veri tazeleme kuralı",
-         "set_staleness_rule": "Eskime kuralı", "set_identification_rule": "Tanımlama kuralı"}
+         "set_staleness_rule": "Eskime kuralı", "set_identification_rule": "Tanımlama kuralı",
+         "add_relationship_type": "İlişki tipi ekle", "modify_relationship_type": "İlişki tipini değiştir",
+         "add_relation_rule": "İzinli ilişki kuralı ekle", "remove_relation_rule": "İzinli ilişki kuralını kaldır"}
+IMPACT_TR = {"parent": "ebeveyn çocuğa bağımlı", "child": "çocuk ebeveyne bağımlı", "none": "bağımlılık yok"}
 _CUSTOM = re.compile(r"^u_[a-z][a-z0-9_]{0,60}$")
 _SOURCE = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{1,63}$")
+#: ServiceNow ilişki tipi adı: "ebeveyn tanımlayıcı::çocuk tanımlayıcı" (harf, rakam, boşluk, tire; her yan 2–40)
+_REL_SIDE = r"[A-Za-z0-9ÇĞİÖŞÜçğıöşü][A-Za-z0-9ÇĞİÖŞÜçğıöşü '\-]{0,38}[A-Za-z0-9ÇĞİÖŞÜçğıöşü]"
+_REL_NAME = re.compile(rf"^{_REL_SIDE}::{_REL_SIDE}$")
 
 
 class ChangeError(ValueError):
@@ -153,6 +165,20 @@ def describe(c: Change) -> str:
             return f"{c.table} eskime kuralı kaldırılır"
         return (f"{c.table}: {p.get('stale_after_days')} gün görülmezse eskimiş, {p.get('absent_candidate_after_days')} "
                 "gün görülmezse emekliye ayırma adayı")
+    if c.op == "add_relationship_type":
+        return (f"\"{c.element}\" ilişki tipi eklenir (\"{p.get('label_tr')}\", etki yönü: "
+                f"{IMPACT_TR.get(str(p.get('impact')), p.get('impact'))})")
+    if c.op == "modify_relationship_type":
+        parts = []
+        if "impact" in p:
+            parts.append(f"etki yönü → {IMPACT_TR.get(str(p['impact']), p['impact'])}")
+        if "label_tr" in p:
+            parts.append(f"Türkçe ad → \"{p['label_tr']}\"")
+        return f"\"{c.element}\" ilişki tipi değişir: " + ", ".join(parts)
+    if c.op == "add_relation_rule":
+        return f"İzinli ilişki eklenir: {p.get('parent')} --{p.get('type')}--> {p.get('child')}"
+    if c.op == "remove_relation_rule":
+        return f"İzinli ilişki kaldırılır: {p.get('parent')} --{p.get('type')}--> {p.get('child')}"
     return c.op  # pragma: no cover
 
 
@@ -173,17 +199,22 @@ def apply_changes(md: Any, changes: Iterable[Change]) -> Any:
 
     def rebuild(base: Any, **kw: Any) -> Any:
         return Metadata(classes=kw.get("classes", base.classes), reference_tables=base.reference_tables,
-                        relationship_types=base.relationship_types, choices=kw.get("choices", base.choices),
+                        relationship_types=kw.get("relationship_types", base.relationship_types),
+                        choices=kw.get("choices", base.choices),
                         data_sources=kw.get("data_sources", base.data_sources),
                         identification=kw.get("identification", base.identification),
                         reconciliation=kw.get("reconciliation", base.reconciliation), source_roles=base.source_roles,
-                        health=base.health, relationship_rules=base.relationship_rules, verification=base.verification,
+                        health=base.health, relationship_rules=kw.get("relationship_rules", base.relationship_rules),
+                        verification=kw.get("verification", base.verification),
                         change_control=base.change_control, attestation=base.attestation, alerts=base.alerts,
                         sn_sync=base.sn_sync)
 
     cur = rebuild(md, classes=copy.deepcopy(md.classes), choices=copy.deepcopy(md.choices),
                   data_sources=copy.deepcopy(md.data_sources), reconciliation=copy.deepcopy(md.reconciliation),
-                  identification=copy.deepcopy(md.identification))
+                  identification=copy.deepcopy(md.identification),
+                  relationship_types=copy.deepcopy(md.relationship_types),
+                  relationship_rules=copy.deepcopy(md.relationship_rules or {}),
+                  verification=copy.deepcopy(md.verification or {}))
     errors: list[str] = []
     for i, c in enumerate(changes, 1):
         where = f"{i}. işlem ({OP_TR.get(c.op, c.op)})"
@@ -311,6 +342,8 @@ def apply_changes(md: Any, changes: Iterable[Change]) -> Any:
                     src["role_rank"] = rank
             elif c.op in RULE_OPERATIONS:
                 _apply_rule(cur, c, p, where)
+            elif c.op in RELATION_OPERATIONS:
+                _apply_relation(cur, c, p, where)
         except ChangeError as exc:
             errors.extend(exc.errors)
     if errors:
@@ -320,6 +353,86 @@ def apply_changes(md: Any, changes: Iterable[Change]) -> Any:
     if report.errors:
         raise ChangeError([f"Doğrulama: {e}" for e in report.errors])
     return result
+
+
+def _apply_relation(cur: Any, c: Change, p: Mapping[str, Any], where: str) -> None:
+    """İlişki modeli işlemi (F1-22): ``cur.relationship_types`` / ``cur.relationship_rules`` yerinde değişir.
+
+    Tip adı ServiceNow anahtarıdır, değişmez; yalnızca Türkçe ad ve etki yönü değişir. Kural eklenirken aynı tipte ters
+    yönlü kural varsa reddedilir (yön ebeveyn tanımlayıcının ağzından okunur, ADR-0019). Tam doğrulama sonda."""
+    from .metadata import IMPACT_DIRECTIONS  # döngüsel içe aktarmayı önler
+
+    types = cur.relationship_types
+    rules = cur.relationship_rules.setdefault("rules", [])
+
+    def label_ok(v: Any) -> bool:
+        return isinstance(v, str) and bool(_REL_NAME.match(v.strip()))
+
+    if c.op == "add_relationship_type":
+        if c.table != "cmdb_rel_type" or not (c.element and _REL_NAME.match(c.element)):
+            raise ChangeError([f"{where}: tip adı \"ebeveyn tanımlayıcı::çocuk tanımlayıcı\" biçiminde olmalı "
+                               "(her yan 2–40 karakter; harf, rakam, boşluk, tire)"])
+        if any(t["name"].casefold() == c.element.casefold() for t in types):
+            raise ChangeError([f"{where}: bu ilişki tipi zaten var"])
+        if set(p) - {"label_tr", "impact"} or not label_ok(p.get("label_tr")):
+            raise ChangeError([f"{where}: Türkçe ad \"ebeveyn::çocuk\" biçiminde zorunlu"])
+        if p.get("impact") not in IMPACT_DIRECTIONS:
+            raise ChangeError([f"{where}: etki yönü parent, child veya none olmalı"])
+        types.append({"name": c.element, "label_tr": p["label_tr"].strip(), "impact": p["impact"]})
+        return
+    if c.op == "modify_relationship_type":
+        t = next((x for x in types if x["name"] == c.element), None)
+        if t is None:
+            raise ChangeError([f"{where}: ilişki tipi tanımsız"])
+        if not p or set(p) - {"label_tr", "impact"}:
+            raise ChangeError([f"{where}: yalnızca Türkçe ad ve etki yönü değiştirilebilir (tip adı ServiceNow anahtarıdır)"])
+        if "label_tr" in p and not label_ok(p["label_tr"]):
+            raise ChangeError([f"{where}: Türkçe ad \"ebeveyn::çocuk\" biçiminde olmalı"])
+        if "impact" in p and p["impact"] not in IMPACT_DIRECTIONS:
+            raise ChangeError([f"{where}: etki yönü parent, child veya none olmalı"])
+        if all(t.get(k) == v for k, v in p.items()):
+            raise ChangeError([f"{where}: değişiklik yok (değerler aynı)"])
+        t.update({k: (v.strip() if isinstance(v, str) else v) for k, v in p.items()})
+        return
+    triple = (p.get("parent"), p.get("type"), p.get("child"))
+    if c.table != "cmdb_rel_rule" or not all(isinstance(x, str) and x for x in triple):
+        raise ChangeError([f"{where}: ebeveyn sınıf, ilişki tipi ve çocuk sınıf zorunlu"])
+    existing = next((r for r in rules if (r["parent"], r["type"], r["child"]) == triple), None)
+    if c.op == "remove_relation_rule":
+        if existing is None:
+            raise ChangeError([f"{where}: böyle bir izinli ilişki kuralı yok"])
+        rules.remove(existing)
+        # ServiceNow belgesiyle doğrulama kaydı (F0-07) temel öğeyi anlatır; onaylı setle kaldırılan kuralın kaydı da düşer
+        # (kararın kaydı yayınlanan değişiklik setidir, Git'te)
+        key = f"{triple[0]} --{triple[1]}--> {triple[2]}"
+        ledger = cur.verification or {}
+        if ledger.get("items"):
+            ledger["items"] = [i for i in ledger["items"] if not (i.get("kind") == "relationship_rules"
+                                                                    and str(i.get("key")) == key)]
+        return
+    parent, rtype, child = triple
+    if set(p) - {"parent", "type", "child", "description"}:
+        raise ChangeError([f"{where}: tanımsız alan"])
+    if parent not in cur.class_map or child not in cur.class_map:
+        raise ChangeError([f"{where}: sınıf tanımsız"])
+    if rtype not in {t["name"] for t in types}:
+        raise ChangeError([f"{where}: ilişki tipi tanımsız"])
+    if existing is not None:
+        raise ChangeError([f"{where}: bu kural zaten var"])
+    from .relations import RelationRules
+
+    verdict = RelationRules.from_metadata(cur.relationship_rules, cur.hierarchy).check(parent, rtype, child)
+    if verdict.outcome == "reversed" and verdict.rule is not None:
+        r = verdict.rule
+        raise ChangeError([f"{where}: aynı tipte ters yönlü kural var ({r.parent} --{r.type}--> {r.child}); yön ebeveyn "
+                           "tanımlayıcının ağzından okunur, ikisi birlikte olamaz"])
+    desc = p.get("description")
+    if desc is not None and not (isinstance(desc, str) and len(desc.strip()) <= 200):
+        raise ChangeError([f"{where}: açıklama en fazla 200 karakter"])
+    rule: dict[str, Any] = {"parent": parent, "type": rtype, "child": child}
+    if isinstance(desc, str) and desc.strip():
+        rule["description"] = desc.strip()
+    rules.append(rule)
 
 
 def _int_in(value: Any, low: int, high: int) -> bool:
@@ -508,11 +621,16 @@ def rule_target(c: Change) -> tuple[str, ...] | None:
         return ("staleness", c.table)
     if c.op == "set_identification_rule":
         return ("identification", c.table)
+    if c.op in ("add_relation_rule", "remove_relation_rule"):
+        p = c.payload
+        return ("relation_rule", str(p.get("parent")), str(p.get("type")), str(p.get("child")))
+    if c.op in ("add_relationship_type", "modify_relationship_type"):
+        return ("relation_type", str(c.element))
     return None
 
 
 def _inverse(md: Any, c: Change) -> Change:
-    """Tek bir kural işleminin tersi: ``md`` işlemden hemen önceki metadata."""
+    """Tek bir kural veya ilişki işleminin tersi: ``md`` işlemden hemen önceki metadata."""
     from .metadata import _product_words  # döngüsel içe aktarmayı önler
 
     def desc(text: Any) -> str:
@@ -522,8 +640,21 @@ def _inverse(md: Any, c: Change) -> Change:
             return "Önceki sürüme dönüş"
         return t
 
-    rec = md.reconciliation
     p = c.payload
+    if c.op == "add_relation_rule":
+        return Change("remove_relation_rule", "cmdb_rel_rule", None,
+                      {"parent": p["parent"], "type": p["type"], "child": p["child"]})
+    if c.op == "remove_relation_rule":
+        old = next(r for r in (md.relationship_rules or {}).get("rules") or []
+                   if (r["parent"], r["type"], r["child"]) == (p["parent"], p["type"], p["child"]))
+        back_rule: dict[str, Any] = {"parent": p["parent"], "type": p["type"], "child": p["child"]}
+        if old.get("description"):
+            back_rule["description"] = str(old["description"])[:200]
+        return Change("add_relation_rule", "cmdb_rel_rule", None, back_rule)
+    if c.op == "modify_relationship_type":
+        old_t = next(t for t in md.relationship_types if t["name"] == c.element)
+        return Change(c.op, c.table, c.element, {k: old_t.get(k, "none" if k == "impact" else "") for k in p})
+    rec = md.reconciliation
     if c.op == "set_reconciliation_rule":
         attrs = sorted(p.get("attributes") or [])
         old = next((r for r in rec.get("rules", []) if r["applies_to"] == c.table
@@ -558,7 +689,7 @@ def inverse_changes(md: Any, changes: Iterable[Change]) -> list[Change] | None:
     duruma göre alınır ve ters sırayla döner; tersin uygulanması seti öncesine götürür. Kural dışı işlem varsa
     ``None`` (sınıf/alan eklemenin tersi yok; o setler ``git revert`` ile geri alınır, ADR-0015)."""
     items = list(changes)
-    if not items or any(c.op not in RULE_OPERATIONS for c in items):
+    if not items or any(c.op not in _INVERTIBLE for c in items):
         return None
     out: list[Change] = []
     cur = md
