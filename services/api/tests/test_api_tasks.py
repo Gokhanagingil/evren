@@ -206,7 +206,7 @@ def test_channel_handover_steps_guards_and_permissions(admin):
         card = next(ch for ch in admin.get("/api/v1/task-channels").json()["channels"] if ch["name"] == name)
         assert card["handover"]["step"] == "moving" and card["transfer_pending"] == 2
         detail = admin.get(f"/api/v1/tasks/{t1['sys_id']}").json()
-        assert [e["action"] for e in detail["events"]][0] == "transfer_requested"
+        assert detail["events"][0]["action"] == "transfer_requested"
         with psycopg.connect(autocommit=True) as c:   # görev çalışanının taşıması (ayrıntısı görev çalışanı testinde)
             c.execute("UPDATE gov.task SET channel = transfer_to, transfer_to = NULL WHERE channel = %s", (name,))
         card = next(ch for ch in admin.get("/api/v1/task-channels").json()["channels"] if ch["name"] == name)
