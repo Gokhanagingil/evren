@@ -30,6 +30,7 @@ from psycopg.types.json import Jsonb
 from evren_core.governance import NOT_RETIRED_SQL
 from evren_core.health import DIMENSIONS, Ratio, completeness_ratio, dimension_score, grade, overall_score
 from evren_core.metadata import Metadata, metadata_field_resolver
+from evren_core.priority import services_sql
 from evren_core.quality import (
     DIMENSION_TR,
     closure_evidence,
@@ -40,7 +41,7 @@ from evren_core.quality import (
     relation_violations,
 )
 
-from .tasks import NoChannel, open_ci_tasks
+from .tasks import NoChannel, open_ci_tasks, priority_basis
 
 __all__ = ["RULE_ACTOR", "RuleEvaluator", "measure_health"]
 
@@ -174,9 +175,9 @@ class RuleEvaluator:
 
     def evaluate(self, conn: psycopg.Connection[Any], rid: str, run: int, totals: dict[str, int]) -> None:
         r = conn.execute("""SELECT name, check_kind, params, scope_class, scope_query, open_task, task_title,
-                                   task_instructions, due_days, channel, max_findings
+                                   task_instructions, due_days, channel, max_findings, severity
                               FROM insight.quality_rule WHERE sys_id = %s""", (rid,)).fetchone()
-        name, kind, params, scope_class, scope_query, open_task, title, instructions, due_days, channel, limit = r
+        name, kind, params, scope_class, scope_query, open_task, title, instructions, due_days, channel, limit, sev = r
 
         def finish(status: str, note: str | None, **n: int) -> None:
             conn.execute("""UPDATE insight.quality_rule_run SET status = %s, note = %s, finished_at = now(),
@@ -234,6 +235,8 @@ class RuleEvaluator:
             (rid,)).fetchall()}
         gone = [ci for ci in current if ci not in matched]
         closures = self._closures(conn, plan, kind, params, run, gone, current, matched, role_labels)
+        for ci, prio in self.priorities(conn, list(matched), sev, due_days).items():
+            matched[ci]["priority"] = prio
         for d in matched.values():
             d["text"] = describe_details(kind, d, labels, role_labels=role_labels)
         opened = resolved = 0
@@ -251,6 +254,7 @@ class RuleEvaluator:
                              "WHERE sys_id = %s", (Jsonb(closures[ci]), current[ci][0]))
                 resolved += 1
         tasks = self.open_tasks(conn, rid, name, title, instructions, due_days, channel) if open_task else 0
+        totals["tasks_reprioritized"] += self.reprioritize(conn, rid)
         finish("done", None, in_scope=in_scope, matched=len(matched), opened=opened, resolved=resolved, tasks=tasks)
         totals["findings_opened"] += opened
         totals["findings_resolved"] += resolved
@@ -291,6 +295,38 @@ class RuleEvaluator:
             out[ci] = details
         return out
 
+    def priorities(self, conn: psycopg.Connection[Any], cis: list[str], severity: str,
+                   due_days: int) -> dict[str, dict[str, Any]]:
+        """Bulgu başına öncelik (P1.4): CI'ın etki zinciriyle taşıdığı hizmetlerin en yüksek kritikliği × kuralın önemi.
+        Politika kapalıysa boş."""
+        policy = self.md.priority_policy
+        if not policy.enabled or not cis:
+            return {}
+        query, params = services_sql(self.md, policy)
+        found: dict[str, list[dict[str, Any]]] = {}
+        for start, sid, sname, cls, crit, depth in conn.execute(query, {**params, "starts": cis}).fetchall():
+            found.setdefault(start, []).append({"sys_id": sid, "name": sname, "class": cls, "criticality": crit,
+                                                "depth": depth})
+        return {ci: policy.decide(severity, found.get(ci, []), rule_due_days=due_days) for ci in cis}
+
+    def reprioritize(self, conn: psycopg.Connection[Any], rid: str) -> int:
+        """Hizmetin kritikliği (veya kuralın önemi) değişti: açık görevin önceliği bulgununkine çekilir. Süre yalnızca
+        kısalır, uzatılmaz; en erken yarın. Değişiklik görev olayıdır (denetim izi). Döner: güncellenen görev sayısı."""
+        rows = conn.execute(
+            """SELECT t.sys_id, t.priority, t.due_at, t.created_at, f.details->'priority'
+                 FROM gov.task t JOIN insight.finding f ON f.sys_id = t.source_ref
+                WHERE t.source = 'rule' AND t.state = 'open' AND f.rule = %s AND f.state = 'open'
+                  AND f.details ? 'priority'
+                  AND t.priority IS DISTINCT FROM (f.details->'priority'->>'priority')::smallint""", (rid,)).fetchall()
+        for task, old, due_at, created, prio in rows:
+            target = max(created + timedelta(days=int(prio["due_days"])), datetime.now(UTC) + timedelta(days=1))
+            new_due = min(due_at, target)
+            conn.execute("UPDATE gov.task SET priority = %s, priority_basis = %s, due_at = %s WHERE sys_id = %s",
+                         (prio["priority"], Jsonb(priority_basis(prio)), new_due, task))
+            self._event(conn, task, "priority_changed",
+                        {"from": old, "to": prio["priority"], "due_at": new_due.isoformat(), "reason": prio.get("text")})
+        return len(rows)
+
     def open_tasks(self, conn: psycopg.Connection[Any], rid: str, name: str, title: str, instructions: str,
                    due_days: int, channel: str | None) -> int:
         """Açık (ayıklamada olmayan) ve açık görevi olmayan bulgulara görev. Sorumlu görevi reddettiyse, CI'ın
@@ -310,9 +346,12 @@ class RuleEvaluator:
         items = []
         for fid, ci, ci_name, owned, managed, group, triage, details, rejected in rows:
             text = (details or {}).get("text") or ""
+            prio = (details or {}).get("priority")
             items.append({"ci": ci, "owned_by": owned, "managed_by": managed, "support_group": group,
                           "source_ref": fid, "dedup_key": f"rule:{rid}:{ci}", "title": f"{title} — {ci_name}",
-                          "description": "\n\n".join(p for p in (f"Bulgu: {text}" if text else "", instructions) if p),
+                          "priority": prio,
+                          "description": "\n\n".join(p for p in (f"Bulgu: {text}" if text else "",
+                                                                  (prio or {}).get("text", ""), instructions) if p),
                           "triage": triage,
                           "skip_if": (lambda who, rej=rejected, t=triage: bool(t) and rej is not None
                                       and [who.user, who.group] == list(rej))})

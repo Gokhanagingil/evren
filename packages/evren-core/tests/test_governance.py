@@ -66,6 +66,19 @@ def test_payload_has_only_standard_task_fields_and_link():
     assert _channel(sim, default_group=G1).deliverable(task(assigned_to=None)) is True
 
 
+def test_priority_goes_as_standard_field_and_can_be_updated():
+    """P1.4: öncelik standart ``task.priority`` alanıyla gider; kritiklik değişince yalnızca öncelik ve son tarih yazılır."""
+    sim = ServiceNowTaskSimulator()
+    ch = _channel(sim)
+    assert "priority" not in ch.payload(task())  # öncelik hesaplanmayan görev (kampanya, elle)
+    rec = ch.create(task(priority=2))
+    assert sim.rows[rec.sys_id]["priority"] == "2"
+    ch.reprioritize(rec.sys_id, priority=1, due_at=datetime(2026, 12, 5, 9, 0, tzinfo=UTC))
+    row = sim.rows[rec.sys_id]
+    assert (row["priority"], row["due_date"], row["state"]) == ("1", "2026-12-05 09:00:00", "1")
+    assert not sim.unknown_fields and "priority" in ALLOWED_SN_FIELDS
+
+
 def test_simulated_round_trip_create_find_close_and_interpret():
     sim = ServiceNowTaskSimulator()
     ch = _channel(sim)

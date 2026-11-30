@@ -461,6 +461,7 @@ def _finding(r: tuple[Any, ...], ctx: Ctx) -> dict[str, Any]:
     return {  # kapanan bulgunun durumu kapanış nedenidir: "Giderildi" yalnız kanıtla (P1.3)
         "sys_id": r[0], "state": r[1], "state_tr": (closure or {}).get("reason_tr") or FINDING_STATE_TR[r[1]],
         "closure_outcome": (closure or {}).get("outcome"), "triage": r[2],
+        "priority": details.get("priority") if isinstance(details.get("priority"), dict) else None,
         "text": details.get("text") or details.get("summary") or "", "details": details,
         "first_seen_at": r[4].isoformat(), "last_seen_at": r[5].isoformat(),
         "resolved_at": r[6].isoformat() if r[6] else None,
@@ -499,7 +500,8 @@ def list_findings(ctx: Ctx = Depends(context), rule: str | None = Query(None, pa
     where = " AND ".join(conds) or "true"
     with ctx.conn.cursor() as cur:
         cur.execute(f"""{_FINDING_SELECT} WHERE {where}
-                        ORDER BY (f.state = 'open') DESC, array_position(ARRAY['critical','high','medium','low'], q.severity),
+                        ORDER BY (f.state = 'open') DESC, coalesce((f.details->'priority'->>'priority')::int, 3),
+                                 array_position(ARRAY['critical','high','medium','low'], q.severity),
                                  f.first_seen_at LIMIT %s OFFSET %s""", (*params, limit + 1, offset))
         rows = cur.fetchall()
         cur.execute(f"""SELECT count(*) FILTER (WHERE f.state = 'open'), count(*) FILTER (WHERE f.state = 'excepted'),

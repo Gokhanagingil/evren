@@ -7,6 +7,7 @@ import uuid
 
 import psycopg
 import pytest
+from psycopg.types.json import Jsonb
 
 from .conftest import CSRF, make_client
 
@@ -277,3 +278,52 @@ def test_source_run_trigger_and_closure_evidence_are_shown(admin):
     busy = admin.post(f"/api/v1/quality/rules/{rid}/run", json={"reason": "Elle yeniden tarama"}, headers=CSRF)
     assert busy.status_code == 409 and busy.json()["error"]["code"] == "calisiyor"
     worker_cycle()
+
+
+def test_priority_from_carried_service_is_shown_on_finding_task_and_attention(admin):
+    """P1.4: sunucu → uygulama → "1 - most critical" iş hizmeti; yüksek önemli kural → öncelik 1, süre 3 gün. Bulgu,
+    görev ve "Size düşen işler" önceliği söyler; görev listesi önceliğe göre sıralanır."""
+    tag = f"qp{uuid.uuid4().hex[:6]}"
+    sahip_adi = f"q-oncelik-{tag}"
+    sahip = owner_user(sahip_adi)
+    with psycopg.connect(autocommit=True) as conn:
+        def new_ci(cls: str, name: str, attrs: dict | None = None, owner: str | None = None) -> str:
+            return conn.execute("INSERT INTO cmdb.cmdb_ci (sys_class_name, name, owned_by, class_attributes) "
+                                "VALUES (%s, %s, %s, %s) RETURNING sys_id",
+                                (cls, name, owner, Jsonb(attrs or {}))).fetchone()[0]
+
+        def rel(parent: str, child: str, rtype: str) -> None:
+            conn.execute("INSERT INTO cmdb.cmdb_rel_ci (parent, child, type) SELECT %s, %s, sys_id "
+                         "FROM cmdb.cmdb_rel_type WHERE name = %s", (parent, child, rtype))
+
+        kritik = new_ci("cmdb_ci_linux_server", f"{tag}-a-kritik", owner=sahip)
+        new_ci("cmdb_ci_linux_server", f"{tag}-b-sade", owner=sahip)  # hizmet bağı yok
+        app = new_ci("cmdb_ci_appl", f"{tag}-uygulama")
+        svc = new_ci("cmdb_ci_service_business", f"{tag} Online Satış", {"busines_criticality": "1 - most critical"})
+        rel(app, kritik, "Runs on::Runs")
+        rel(svc, app, "Depends on::Used by")
+        conn.execute("UPDATE insight.quality_rule SET state = 'paused' WHERE state = 'active'")
+    r = admin.post("/api/v1/quality/rules", json=body(tag, name=f"Destek grubu boş {tag}", check_kind="missing_fields",
+                                                      params={"fields": ["support_group"]}, scope_class="cmdb_ci_server",
+                                                      severity="high", scope_query=f"nameSTARTSWITH{tag}-"),
+                   headers=CSRF)
+    assert r.status_code == 201, r.text
+    rid = r.json()["sys_id"]
+    assert admin.patch(f"/api/v1/quality/rules/{rid}", json={"state": "active", "reason": "Öncelik sınaması başlıyor"},
+                       headers=CSRF).status_code == 200
+    worker_cycle()
+    items = admin.get("/api/v1/quality/findings", params={"rule": rid}).json()["items"]
+    assert [f["ci"]["name"] for f in items] == [f"{tag}-a-kritik", f"{tag}-b-sade"]  # önce yüksek öncelik
+    fk = items[0]
+    assert fk["priority"]["priority"] == 1 and fk["priority"]["service"]["sys_id"] == svc
+    assert fk["priority"]["due_days"] == 3 and items[1]["priority"]["priority"] == 3
+    with make_client(("evren_reader",), sahip_adi) as me:
+        mine = me.get("/api/v1/tasks").json()["items"]
+        own = [t for t in mine if t["title"].endswith((f"{tag}-a-kritik", f"{tag}-b-sade"))]
+        assert [t["priority"] for t in own] == [1, 3] and own[0]["priority_tr"] == "1 - Kritik"
+        detail = me.get(f"/api/v1/tasks/{own[0]['sys_id']}").json()
+        assert detail["priority_basis"]["service"]["name"] == f"{tag} Online Satış"
+        assert "Online Satış hizmetini taşıyor" in detail["description"]
+        work = me.get("/api/v1/admin/attention").json()
+        task_item = next(i for i in work["items"] if i["id"] == "tasks")
+        assert "kritik veya yüksek öncelikli" in task_item["hint"] and task_item["tone"] == "bad"

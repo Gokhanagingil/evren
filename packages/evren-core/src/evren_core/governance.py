@@ -44,7 +44,7 @@ DECISIONS = tuple(k for k in OUTCOMES if k not in ("cancelled", "resolved"))
 #: ServiceNow'a yazılan alanlar: yalnızca ``task`` tablosunun standart alanları (özel alan, iş kuralı, ACL gerekmez)
 ALLOWED_SN_FIELDS = frozenset({
     "short_description", "description", "assignment_group", "assigned_to", "cmdb_ci", "due_date", "correlation_id",
-    "correlation_display", "state", "close_notes",
+    "correlation_display", "state", "close_notes", "priority",
 })
 
 _TABLE = re.compile(r"^[a-z][a-z0-9_]{1,79}$")
@@ -123,6 +123,7 @@ class TaskForChannel:
     assignment_group: str | None = None   # ServiceNow sys_user_group sys_id'si
     cmdb_ci: str | None = None            # ServiceNow'da da bulunan CI'ın sys_id'si
     link: str | None = None               # Evren'deki görev sayfası
+    priority: int | None = None           # 1 Kritik … 5 Planlı (P1.4); standart ``task.priority`` alanı
 
 
 @dataclass(frozen=True)
@@ -171,6 +172,8 @@ class ServiceNowTaskChannel:
             body["assignment_group"] = group
         if task.cmdb_ci:
             body["cmdb_ci"] = task.cmdb_ci
+        if task.priority:
+            body["priority"] = str(task.priority)
         return _standard_only(body)
 
     def deliverable(self, task: TaskForChannel) -> bool:
@@ -201,6 +204,12 @@ class ServiceNowTaskChannel:
 
     def get(self, ref: str) -> ExternalRecord:
         res = self.http.get_json(f"{self.path}/{ref}", sysparm_fields="sys_id,number,state,active")
+        return self._record(res.get("result") or {})
+
+    def reprioritize(self, ref: str, *, priority: int, due_at: datetime) -> ExternalRecord:
+        """Öncelik ve son tarih değişti (hizmetin kritikliği değişti; P1.4): yalnızca bu iki standart alan yazılır."""
+        body = _standard_only({"priority": str(priority), "due_date": _sn_time(due_at)})
+        res = self.http.request("PATCH", f"{self.path}/{ref}?sysparm_fields=sys_id,number,state,active", body).json()
         return self._record(res.get("result") or {})
 
     def close(self, ref: str, *, outcome: str, note: str) -> ExternalRecord:

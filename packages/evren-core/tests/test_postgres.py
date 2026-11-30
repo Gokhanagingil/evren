@@ -493,6 +493,11 @@ def test_segregation_of_duties_enforced():
         ("evren_app_api", "UPDATE insight.quality_rule_run SET source_run = NULL WHERE false"),
         ("evren_app_governance", "SELECT attributes FROM ingest.source_record"),
         ("evren_app_governance", "SELECT baseline FROM ingest.source_run"),
+        # 0046 (ADR-0046 P1.4): öncelik hesaplanır; API ve sorumlu yazamaz, görev çalışanı kararı değiştiremez
+        ("evren_app_api", "UPDATE gov.task SET priority = 1 WHERE false"),
+        ("evren_app_api", "UPDATE gov.task SET priority_sent = 1 WHERE false"),
+        ("evren_app_api", "UPDATE gov.task SET due_at = now() WHERE false"),
+        ("evren_app_governance", "UPDATE gov.task SET outcome = 'confirmed' WHERE false"),
     ],
 )
 def test_least_privilege_boundaries(role, statement):
@@ -613,6 +618,11 @@ def test_least_privilege_boundaries(role, statement):
                                  "LIMIT 1"),
         ("evren_app_governance", "SELECT data_source, source_key, last_seen, last_run FROM ingest.source_record LIMIT 1"),
         ("evren_app_api", "SELECT trigger, source_run, data_source FROM insight.quality_rule_run LIMIT 1"),
+        # 0046 (ADR-0046 P1.4): görev çalışanı önceliği yazar ve ServiceNow'a gönderdiğini işaretler; API ve denetçi okur
+        ("evren_app_governance", "UPDATE gov.task SET priority = priority, priority_basis = priority_basis, "
+                                 "due_at = due_at, priority_sent = priority_sent WHERE false"),
+        ("evren_app_api", "SELECT priority, priority_basis, priority_sent FROM gov.task LIMIT 1"),
+        ("evren_auditor_ro", "SELECT priority, priority_basis FROM gov.task LIMIT 1"),
     ],
 )
 def test_allowed_paths_work(role, statement):

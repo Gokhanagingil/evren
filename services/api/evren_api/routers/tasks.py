@@ -19,6 +19,7 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
 from evren_core.governance import DECISIONS, OUTCOMES, ChannelSettings, Party, pick_assignee
+from evren_core.priority import PRIORITY_TR
 
 from ..deps import Ctx, context, require_csrf
 from ..errors import ApiError
@@ -56,7 +57,7 @@ def _my_groups(ctx: Ctx, user: dict[str, str] | None) -> list[str]:
 _SELECT = """SELECT t.sys_id, t.number, t.kind, t.title, t.state, t.outcome, t.due_at, t.created_at, t.closed_at,
                     t.channel, ch.label_tr, ch.kind, t.delivery_status, t.external_number, t.external_closed,
                     t.ci_sys_id, ci.name, ci.sys_class_name, t.assignee_user, coalesce(u.name, u.user_name),
-                    t.assignee_group, g.name, t.assignee_basis, t.source
+                    t.assignee_group, g.name, t.assignee_basis, t.source, t.priority, t.priority_basis
                FROM gov.task t
                JOIN gov.task_channel ch ON ch.name = t.channel
                LEFT JOIN cmdb.cmdb_ci ci ON ci.sys_id = t.ci_sys_id
@@ -77,6 +78,9 @@ def _item(r: tuple[Any, ...]) -> dict[str, Any]:
         "assignee": {"user": r[18], "user_name": r[19], "group": r[20], "group_name": r[21], "basis": r[22],
                      "basis_tr": BASIS_TR.get(r[22], r[22])},
         "source": r[23],
+        # Öncelik (P1.4): kural görevinde hesaplanır (hizmet kritikliği × kural önemi); diğer görevlerde yok
+        "priority": r[24], "priority_tr": PRIORITY_TR.get(r[24]) if r[24] else None,
+        "priority_basis": r[25],
     }
 
 
@@ -115,7 +119,8 @@ def list_tasks(ctx: Ctx = Depends(context),
         params += [like, like, like]
     where = " AND ".join(conds) or "true"
     with ctx.conn.cursor() as cur:
-        cur.execute(f"{_SELECT} WHERE {where} ORDER BY (t.state = 'open') DESC, t.due_at, t.number LIMIT %s OFFSET %s",
+        cur.execute(f"{_SELECT} WHERE {where} ORDER BY (t.state = 'open') DESC, coalesce(t.priority, 3), t.due_at, t.number "
+                    "LIMIT %s OFFSET %s",
                     (*params, limit + 1, offset))
         rows = cur.fetchall()
         cur.execute("""SELECT count(*) FILTER (WHERE assignee_user = %s OR assignee_group = ANY(%s)),

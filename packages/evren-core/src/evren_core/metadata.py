@@ -25,6 +25,7 @@ from .change_control import ChangePolicy, validate_change_control
 from .classes import ClassHierarchy
 from .identity.rules import ATTRIBUTE_KEY_TYPES
 from .ops import validate_alerts
+from .priority import PriorityPolicy, validate_priority
 from .relations import ENFORCEMENT_MODES, RelationRules
 from .replica import validate_sn_sync
 from .schedule import CronError, CronSchedule
@@ -108,6 +109,8 @@ class Metadata:
     alerts: dict[str, Any] = field(default_factory=dict)
     #: ServiceNow replikası kapsamı (ADR-0042): ``metadata/sn_sync.yaml``
     sn_sync: dict[str, Any] = field(default_factory=dict)
+    #: Görev önceliği (P1.4, ADR-0046): ``metadata/priority.yaml``
+    priority: dict[str, Any] = field(default_factory=dict)
     #: ``load_metadata`` ile uygulanan değişiklik dosyaları (ad sırasıyla; K1.5 dağıtım sonrası uygulama)
     applied_changes: tuple[str, ...] = ()
     hierarchy: ClassHierarchy = field(init=False)
@@ -129,6 +132,11 @@ class Metadata:
     def attestation_policy(self) -> AttestationPolicy:
         """Sahiplik onayı politikası (ADR-0027); dosya yoksa onay kapalı."""
         return AttestationPolicy.from_document(self.attestation or None)
+
+    @property
+    def priority_policy(self) -> PriorityPolicy:
+        """Görev önceliği (P1.4): hizmet kritikliği × kural önemi; dosya yoksa kapalı."""
+        return PriorityPolicy.from_document(self.priority or None)
 
     @property
     def impact_directions(self) -> dict[str, str]:
@@ -208,6 +216,7 @@ def _load_base(d: Path) -> Metadata:
         attestation=_read(d / "attestation.yaml") if (d / "attestation.yaml").exists() else {},
         alerts=_read(d / "alerts.yaml") if (d / "alerts.yaml").exists() else {},
         sn_sync=_read(d / "sn_sync.yaml") if (d / "sn_sync.yaml").exists() else {},
+        priority=_read(d / "priority.yaml") if (d / "priority.yaml").exists() else {},
     )
 
 
@@ -489,6 +498,8 @@ def validate(md: Metadata) -> ValidationReport:
     r.errors.extend(validate_attestation(md.attestation, hierarchy=md.hierarchy, fields_of=md.fields_of,
                                          choice_values=_choice_values, products=sorted(_product_words(md))))
     r.errors.extend(validate_alerts(md.alerts, products=sorted(_product_words(md))))
+    r.errors.extend(validate_priority(md.priority, hierarchy=md.hierarchy, fields_of=md.fields_of,
+                                      products=sorted(_product_words(md))))
     r.errors.extend(validate_sn_sync(md.sn_sync, classes=set(md.class_map),
                                      fields={f["name"] for c in md.classes for f in c.get("fields") or []}))
     if not r.errors:

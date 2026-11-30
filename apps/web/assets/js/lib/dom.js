@@ -99,6 +99,12 @@ export function pill(text, tone = '') {
   return h('span', { class: `pill ${tone}`.trim() }, text);
 }
 
+/** Görev önceliği (P1.4): 1 Kritik … 5 Planlı; hesaplanmamışsa (kampanya, elle görev) null. */
+const PRIORITY_TONE = { 1: 'bad', 2: 'bad', 3: 'warn', 4: 'neutral', 5: 'neutral' };
+export function priorityPill(priority, label) {
+  return priority ? pill(label || String(priority), PRIORITY_TONE[priority] || 'neutral') : null;
+}
+
 export function formatDate(iso) {
   const [y, m, d] = String(iso).split('-');
   return d && m && y ? `${d}.${m}.${y.slice(0, 4)}` : String(iso);

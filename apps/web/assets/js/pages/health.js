@@ -2,7 +2,7 @@
 // Genel bakış: genel puan ve dört boyut (tamlık, doğruluk, uyum, kapsam), her boyutun ölçümleri, 30 günlük eğilim.
 // Kurallar: Konfigürasyon yöneticisi panelden kural tanımlar (şablondan başlayarak), önizler, etkinleştirir; görev
 // çalışanı değerlendirir, bulgu açar ve sorumluya görev verir. Bulgular: neden, sorumlu ve görev; istisna.
-import { h, s, append, clear, dataTable, formatDateTime, formatNumber, kv, metric, pill, section, tabs } from '../lib/dom.js';
+import { h, s, append, clear, dataTable, formatDateTime, formatNumber, kv, metric, pill, priorityPill, section, tabs } from '../lib/dom.js';
 import { closeDetail, closeOverlay, dialog, openDetail, setHeader, toast } from '../lib/shell.js';
 import {
   backend, findingDetail, findingException, findingReopen, findingsList, healthView, qualityFields, qualityRule,
@@ -241,6 +241,22 @@ function closureSection(f) {
     h('h3', { id: 'findingRecoveredTitle' }, 'Giderilen roller'),
     h('p', { class: 'muted small' }, 'Bu roller artık CI\'ı görüyor; bulgu kalan roller için açık. Kapanınca bu kanıtlar da kapanış notuna girer.'),
     h('ul', { class: 'mini' }, rec.map(seenItem)));
+}
+
+// Kritikliğe göre öncelik (P1.4): etki (taşıdığı hizmetin iş kritikliği) × aciliyet (kuralın önemi)
+function prioritySection(f) {
+  const p = f.priority;
+  if (!p || f.state === 'resolved') return null;
+  return h('div', { class: 'section', id: 'findingPriority', role: 'group', 'aria-labelledby': 'findingPriorityTitle' },
+    h('h3', { id: 'findingPriorityTitle' }, 'Öncelik'),
+    h('div', { class: 'pills' }, priorityPill(p.priority, p.priority_tr)),
+    kv([
+      ['Taşıdığı hizmet', p.service ? h('a', { href: `#/ci/${p.service.sys_id}` }, p.service.name) : h('span', { class: 'muted' }, 'Bulunamadı (hizmet bağı yok)')],
+      p.service ? ['İş kritikliği', `${p.service.criticality} · ${p.service.depth} ilişki adımı`] : null,
+      ['Etki × aciliyet', `${p.impact_tr} × ${p.urgency_tr} (kuralın önemi ${f.rule.severity_tr.toLocaleLowerCase('tr')})`],
+      ['Süre', `${p.due_days} gün`],
+    ]),
+    !p.service ? h('p', { class: 'muted small' }, 'Hizmet bağı olmadığı için öncelik kuralın önemine göre tahmin edildi. CI\'ı taşıdığı uygulama ve hizmete bağlayın; öncelik sonraki değerlendirmede güncellenir.') : null);
 }
 
 function multiSelect(id, options, selected, label) {
@@ -591,7 +607,9 @@ async function findingsTab(body, { onRoute, filter }) {
       columns: [
         { key: 'ci', label: 'CI', render: (f) => h('div', {}, h('strong', {}, f.ci.name), h('div', { class: 'cell-sub' }, f.ci.class_label)), sortValue: (f) => f.ci.name },
         { key: 'rule', label: 'Kural ve neden', sortable: false, render: (f) => h('div', {}, f.rule.name, h('div', { class: 'cell-sub' }, f.text)) },
-        { key: 'severity', label: 'Önem', render: (f) => pill(f.rule.severity_tr, SEV_TONE[f.rule.severity]), sortValue: (f) => ['low', 'medium', 'high', 'critical'].indexOf(f.rule.severity) },
+        { key: 'priority', label: 'Öncelik', render: (f) => h('div', {}, priorityPill(f.priority?.priority, f.priority?.priority_tr) || pill(f.rule.severity_tr, SEV_TONE[f.rule.severity]),
+          h('div', { class: 'cell-sub' }, f.priority?.service ? f.priority.service.name : `Kural önemi: ${f.rule.severity_tr}`)),
+        sortValue: (f) => (f.priority?.priority ?? 9) * 10 - ['low', 'medium', 'high', 'critical'].indexOf(f.rule.severity) },
         { key: 'task', label: 'Görev', sortable: false, render: (f) => (f.task ? h('div', {}, f.task.number, h('div', { class: 'cell-sub' }, f.task.assignee || 'Atanmamış')) : '—') },
         { key: 'state', label: 'Durum', render: (f) => h('div', { class: 'pills' }, pill(f.state_tr, findingTone(f)), f.triage ? pill('Sorumlusu reddetti', 'bad') : null) },
       ],
@@ -636,6 +654,7 @@ async function findingsTab(body, { onRoute, filter }) {
         f.triage ? h('p', { class: 'notice warn' }, 'Sorumlu bu görevin kendisine ait olmadığını söyledi. CI\'ın sahibini düzeltince görev yeni sorumluya kendiliğinden açılır.') : null,
         identitySection(f.details || {}),
         closureSection(f),
+        prioritySection(f),
         f.exception ? h('p', { class: 'notice' }, `İstisna ${formatDateTime(f.exception.until)} tarihine kadar · ${f.exception.by}: ${f.exception.note || ''}`) : null,
         section('Bulgu', kv([['CI', h('a', { href: `#/ci/${f.ci.sys_id}` }, f.ci.name)], ['Sınıf', f.ci.class_label],
           ['Kural', h('a', { href: `#/saglik/kurallar/${f.rule.sys_id}` }, f.rule.name)], ['Neden önemli', f.rule.why || '—'],

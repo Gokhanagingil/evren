@@ -152,7 +152,8 @@ class GovernanceWorker:
         self._last_cycle = time.monotonic()
         totals = {"delivered": 0, "kept": 0, "failed": 0, "synced": 0, "external_closed": 0, "closed": 0,
                   "campaign_tasks": 0, "reminded": 0, "overdue": 0, "exceptions_expired": 0, "rules_inconclusive": 0,
-                  "rules_triggered": 0, "findings_opened": 0, "findings_resolved": 0, "rule_tasks": 0}
+                  "rules_triggered": 0, "findings_opened": 0, "findings_resolved": 0, "rule_tasks": 0,
+                  "tasks_reprioritized": 0, "priority_pushed": 0}
         self.campaigns(conn, totals)
         evaluated = RuleEvaluator(self.metadata, self._event).cycle(conn, totals)
         self.due_events(conn, totals)
@@ -164,6 +165,7 @@ class GovernanceWorker:
         if sn is not None and self.sn_ready:
             ch = self.channel(sn)
             self.deliver(conn, ch, totals)
+            self.push_priority(conn, ch, totals)
             self.sync(conn, ch, totals)
             self.close(conn, ch, totals)
         self.heartbeat(conn, failed_now=totals["failed"] > 0)
@@ -197,7 +199,7 @@ class GovernanceWorker:
 
     def deliver(self, conn: psycopg.Connection[Any], ch: ServiceNowTaskChannel, totals: dict[str, int]) -> None:
         rows = conn.execute(
-            """SELECT t.sys_id, t.number, t.title, t.description, t.due_at, t.delivery_attempts,
+            """SELECT t.sys_id, t.number, t.title, t.description, t.due_at, t.delivery_attempts, t.priority,
                       CASE WHEN u.source = 'servicenow' AND u.active THEN u.sys_id END,
                       CASE WHEN g.source = 'servicenow' AND g.active THEN g.sys_id END,
                       CASE WHEN EXISTS (SELECT 1 FROM ingest.identity_link l JOIN ingest.data_source d
@@ -210,9 +212,9 @@ class GovernanceWorker:
                  LEFT JOIN ref.sys_user_group g ON g.sys_id = t.assignee_group
                 WHERE t.state = 'open' AND t.delivery_status IN ('pending', 'failed') AND t.delivery_attempts < %s
                 ORDER BY t.created_at LIMIT %s""", (self.config.max_attempts, self.config.batch)).fetchall()
-        for sys_id, number, title, desc, due, attempts, user, group, ci in rows:
+        for sys_id, number, title, desc, due, attempts, prio, user, group, ci in rows:
             link = f"{self.config.public_url}/#/gorevler/{sys_id}" if self.config.public_url else None
-            task = TaskForChannel(sys_id, number, title, desc or "", due, user, group, ci, link)
+            task = TaskForChannel(sys_id, number, title, desc or "", due, user, group, ci, link, prio)
             if not ch.deliverable(task):
                 conn.execute("""UPDATE gov.task SET delivery_status = 'kept_in_evren', delivery_note = %s
                                  WHERE sys_id = %s AND delivery_status IN ('pending', 'failed')""",
@@ -232,11 +234,30 @@ class GovernanceWorker:
                 continue
             conn.execute("""UPDATE gov.task SET delivery_status = 'delivered', delivery_note = NULL,
                                    delivery_attempts = delivery_attempts + 1, external_ref = %s, external_number = %s,
-                                   external_state = %s, external_closed = false, last_synced_at = now()
-                             WHERE sys_id = %s""", (rec.sys_id, rec.number, rec.state, sys_id))
+                                   external_state = %s, external_closed = false, last_synced_at = now(),
+                                   priority_sent = %s
+                             WHERE sys_id = %s""", (rec.sys_id, rec.number, rec.state, prio, sys_id))
             self._event(conn, sys_id, "delivered", {"number": rec.number, "table": ch.settings.table})
             totals["delivered"] += 1
             self.processed += 1
+
+    def push_priority(self, conn: psycopg.Connection[Any], ch: ServiceNowTaskChannel, totals: dict[str, int]) -> None:
+        """Teslimden sonra önceliği değişen açık görev (hizmetin kritikliği değişti; P1.4): ServiceNow kaydına öncelik
+        ve son tarih yazılır. Hata olursa sonraki turda yeniden denenir."""
+        rows = conn.execute(
+            """SELECT sys_id, external_ref, priority, due_at FROM gov.task
+                WHERE state = 'open' AND delivery_status = 'delivered' AND NOT external_closed AND priority IS NOT NULL
+                  AND priority IS DISTINCT FROM priority_sent
+                ORDER BY priority, due_at LIMIT %s""", (self.config.batch,)).fetchall()
+        for sys_id, ref, prio, due in rows:
+            try:
+                ch.reprioritize(ref, priority=prio, due_at=due)
+            except HttpError as exc:
+                log.warning("öncelik ServiceNow'a yazılamadı: %s (%s)", sys_id, exc)
+                totals["failed"] += 1
+                continue
+            conn.execute("UPDATE gov.task SET priority_sent = %s WHERE sys_id = %s", (prio, sys_id))
+            totals["priority_pushed"] = totals.get("priority_pushed", 0) + 1
 
     def sync(self, conn: psycopg.Connection[Any], ch: ServiceNowTaskChannel, totals: dict[str, int]) -> None:
         rows = conn.execute(

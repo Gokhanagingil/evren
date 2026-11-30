@@ -1,7 +1,7 @@
 // Yönetişim görevleri (U8.4, ADR-0035, F1-24): bana atanan görevler ve kararı; Konfigürasyon yöneticisi için bütün
 // görevler, atanmamışlar, dikkat isteyenler, görev açma ve kanal ayarı. Görev ServiceNow'da açıldıysa karar yine burada
 // verilir; görev çalışanı ServiceNow kaydını kararla kapatır.
-import { h, append, clear, dataTable, formatDateTime, kv, pill, section, tabs } from '../lib/dom.js';
+import { h, append, clear, dataTable, formatDateTime, kv, pill, priorityPill, section, tabs } from '../lib/dom.js';
 import { closeDetail, closeOverlay, dialog, openDetail, setHeader, toast } from '../lib/shell.js';
 import {
   backend, ciSearch, refSearch, taskCancel, taskChannels, taskChannelUpdate, taskComplete, taskCreate, taskDetail,
@@ -22,8 +22,9 @@ const EVENT_TR = {
   kept_in_evren: 'Evren\'de tutuldu (ServiceNow\'da karşılık yok)', synced: 'Eşitlendi',
   external_closed: 'ServiceNow\'da karar verilmeden kapatıldı', completed: 'Karar verildi', cancelled: 'İptal edildi',
   closed_sent: 'ServiceNow kaydı kapatıldı', reassigned: 'Yeniden atandı', reminded: 'Hatırlatıldı (son tarih yaklaşıyor)',
-  overdue: 'Süresi geçti',
+  overdue: 'Süresi geçti', priority_changed: 'Öncelik değişti (taşıdığı hizmetin kritikliği)',
 };
+const eventSub = (e) => (e.action === 'priority_changed' && e.detail ? ` · ${e.detail.from ?? '—'} → ${e.detail.to}` : '');
 
 function stateCell(t) {
   if (t.state !== 'open') return pill(t.outcome_tr || 'Kapalı', t.state === 'cancelled' ? 'neutral' : 'good');
@@ -269,6 +270,7 @@ export async function renderTasks(view, param) {
         empty: active === 'mine' ? 'Size atanmış açık görev yok.' : 'Bu görünümde görev yok.',
         columns: [
           { key: 'number', label: 'Görev', render: (t) => h('div', {}, h('strong', {}, t.title), h('div', { class: 'cell-sub' }, `${t.number} · ${t.kind_tr}`)) },
+          { key: 'priority', label: 'Öncelik', render: (t) => priorityPill(t.priority, t.priority_tr) || h('span', { class: 'muted' }, '—'), sortValue: (t) => t.priority ?? 9 },
           { key: 'ci', label: 'CI', render: (t) => (t.ci ? t.ci.name : '—'), sortValue: (t) => t.ci?.name || '' },
           { key: 'assignee', label: 'Sorumlu', sortable: false, render: (t) => assigneeText(t.assignee) },
           { key: 'due_at', label: 'Son tarih', render: (t) => formatDateTime(t.due_at) },
@@ -300,7 +302,7 @@ export async function renderTasks(view, param) {
       kicker: `Görev · ${t.number}`, title: t.title, opener,
       onClose: () => { selected = null; history.replaceState(null, '', active === 'mine' ? '#/gorevler' : `#/gorevler/${SLUG[active]}`); },
       body: [
-        h('div', { class: 'pills' }, stateCell(t), pill(t.kind_tr, 'neutral')),
+        h('div', { class: 'pills' }, stateCell(t), priorityPill(t.priority, t.priority_tr), pill(t.kind_tr, 'neutral')),
         t.external_closed && t.state === 'open' ? h('p', { class: 'notice warn' }, `ServiceNow'daki ${t.external_number} kaydı karar verilmeden kapatıldı. Kararı burada verin; görev Evren'de açık.`) : null,
         t.delivery_status === 'failed' ? h('p', { class: 'notice bad' }, `ServiceNow'a teslim edilemedi: ${t.delivery_note || 'bilinmeyen hata'}. Görev çalışanı yeniden deneyecek.`) : null,
         t.delivery_status === 'kept_in_evren' ? h('p', { class: 'notice' }, t.delivery_note) : null,
@@ -315,13 +317,16 @@ export async function renderTasks(view, param) {
           ['CI', t.ci ? h('a', { href: `#/ci/${t.ci.sys_id}` }, t.ci.name) : '—'],
           ['Sorumlu', assigneeText(t.assignee)],
           ['Son tarih', formatDateTime(t.due_at)],
+          t.priority ? ['Öncelik', h('div', { id: 'taskPriority' }, t.priority_tr,
+            h('div', { class: 'cell-sub' }, (t.priority_basis?.text || '').replace(/^Öncelik [^:]+: /, '')),
+            t.priority_basis?.service ? h('a', { href: `#/ci/${t.priority_basis.service.sys_id}`, class: 'small' }, `${t.priority_basis.service.name} (hizmet)`) : null)] : null,
           ['Kanal', `${t.channel_tr} · ${t.delivery_tr}${t.external_number ? ` · ${t.external_number}` : ''}`],
           t.source === 'campaign' && t.source_ref ? ['Kampanya', readAll ? h('a', { href: `#/gorevler/kampanyalar/${t.source_ref}` }, 'Kampanyayı aç') : 'Zamanlanmış kampanya'] : null,
           ['Açan', t.created_by], ['Açılış', formatDateTime(t.created_at)],
         ])),
         t.state !== 'open' ? section('Karar', kv([['Karar', t.outcome_tr], ['Açıklama', t.outcome_note || '—'], ['Veren', t.closed_by], ['Zaman', formatDateTime(t.closed_at)]])) : null,
         section('Geçmiş', h('ul', { class: 'mini', id: 'taskEvents' }, t.events.map((e) => h('li', {},
-          h('strong', {}, EVENT_TR[e.action] || e.action), h('div', { class: 'cell-sub' }, `${formatDateTime(e.at)} · ${e.actor}`))))),
+          h('strong', {}, EVENT_TR[e.action] || e.action), h('div', { class: 'cell-sub' }, `${formatDateTime(e.at)} · ${e.actor}${eventSub(e)}`))))),
       ],
       footer,
     });

@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 
 import psycopg
 import pytest
+from psycopg.types.json import Jsonb
 
 from evren_core.governance import ALLOWED_SN_FIELDS, ServiceNowTaskSimulator
 from evren_governance import GovernanceConfig, GovernanceWorker
@@ -311,3 +312,27 @@ def test_worker_cannot_change_campaign_definition():
         c.execute("SET ROLE evren_app_governance")
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             c.execute("UPDATE gov.campaign SET state = 'active' WHERE sys_id = %s", (cid,))
+
+
+def test_priority_is_delivered_and_pushed_again_when_it_changes(worker, sim):
+    """P1.4: öncelik ServiceNow'a standart ``priority`` alanıyla gider; Evren'de değişince yalnızca öncelik ve son tarih
+    yeniden yazılır. Kapanan görevin önceliği değişmez."""
+    t = task(user=person())
+    with owner() as c:
+        c.execute("UPDATE gov.task SET priority = 2, priority_basis = %s WHERE sys_id = %s",
+                  (Jsonb({"priority": 2, "text": "sınama"}), t))
+    cycle(worker)
+    r = row(t)
+    assert sim.rows[r["external_ref"]]["priority"] == "2" and r["priority_sent"] == 2
+    with owner() as c:
+        c.execute("UPDATE gov.task SET priority = 1, due_at = now() + interval '2 days' WHERE sys_id = %s", (t,))
+    totals = cycle(worker)
+    r = row(t)
+    sn = sim.rows[r["external_ref"]]
+    assert totals["priority_pushed"] >= 1 and sn["priority"] == "1" and r["priority_sent"] == 1
+    assert sn["due_date"] == r["due_at"].astimezone(UTC).strftime("%Y-%m-%d %H:%M:%S") and not sim.unknown_fields
+    with owner() as c:
+        c.execute("UPDATE gov.task SET state = 'done', outcome = 'confirmed', closed_by = 'x', closed_at = now() "
+                  "WHERE sys_id = %s", (t,))
+        with pytest.raises(psycopg.errors.CheckViolation, match="önceliği"):
+            c.execute("UPDATE gov.task SET priority = 3 WHERE sys_id = %s", (t,))

@@ -112,15 +112,19 @@ def attention(ctx: Ctx = Depends(context)) -> dict[str, Any]:
     if user_ := ctx.sys_user():
         # Yönetişim görevleri (U8.4): kişiye veya grubuna atanan açık görevler; süresi geçenler önce
         row = ctx.conn.execute(
-            """SELECT count(*), count(*) FILTER (WHERE due_at < now()) FROM gov.task
+            """SELECT count(*), count(*) FILTER (WHERE due_at < now()), count(*) FILTER (WHERE priority <= 2)
+                 FROM gov.task
                 WHERE state = 'open' AND (assignee_user = %s OR assignee_group IN
                       (SELECT "group" FROM ref.sys_user_grmember WHERE "user" = %s))""",
             (user_["sys_id"], user_["sys_id"])).fetchone()
         if row and row[0]:
-            late = f" ({row[1]} tanesinin süresi geçti)" if row[1] else ""
+            # Kritik veya yüksek öncelikli olanlar (taşıdığı hizmetin kritikliği; P1.4) ve süresi geçenler söylenir
+            notes = [f"{row[2]} tanesi kritik veya yüksek öncelikli" if row[2] else "",
+                     f"{row[1]} tanesinin süresi geçti" if row[1] else ""]
+            late = "; ".join(n for n in notes if n)
             items.append(_item("tasks", "Size atanmış açık görev", row[0], "#/gorevler",
-                               f"Kararınızı Evren'de verin; ServiceNow'daki kaydı Evren kapatır.{late}",
-                               "bad" if row[1] else "warn"))
+                               "Kararınızı Evren'de verin; ServiceNow'daki kaydı Evren kapatır."
+                               + (f" ({late})" if late else ""), "bad" if row[1] or row[2] else "warn"))
     if ctx.grant("governance", "task_admin").allowed:
         row = ctx.conn.execute(
             """SELECT count(*) FILTER (WHERE delivery_status = 'failed' OR external_closed),

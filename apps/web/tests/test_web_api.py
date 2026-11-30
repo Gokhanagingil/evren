@@ -2098,6 +2098,66 @@ def test_closed_coverage_finding_shows_closure_evidence_and_trigger(page, base_u
     expect(page.locator("#ruleRuns li").first).to_contain_text("Kaynak çalışması · Zabbix")
 
 
+def test_finding_and_task_show_priority_from_the_carried_service(page, base_url):
+    """P1.4 (ADR-0046): sunucu "1 - most critical" hizmeti taşıyor → bulgu listesinde ve ayrıntısında öncelik ve hizmet;
+    hizmet bağı olmayan sunucuda bunun tahmin olduğu söylenir. (Görev ayrıntısındaki öncelik: test_api_quality.)"""
+    import uuid
+
+    import psycopg
+    from psycopg.types.json import Jsonb
+
+    from evren_core.governance import ServiceNowTaskSimulator
+    from evren_governance.config import GovernanceConfig
+    from evren_governance.worker import GovernanceWorker
+
+    tag = f"kpu{uuid.uuid4().hex[:5]}"
+    with psycopg.connect(autocommit=True) as conn:
+        conn.execute("UPDATE insight.quality_rule SET state = 'paused' WHERE state = 'active'")  # yalnız bu kural
+
+        def new_ci(cls: str, name: str, attrs: dict | None = None) -> str:
+            return conn.execute("INSERT INTO cmdb.cmdb_ci (sys_class_name, name, class_attributes) VALUES (%s, %s, %s) "
+                                "RETURNING sys_id", (cls, name, Jsonb(attrs or {}))).fetchone()[0]
+
+        def rel(parent: str, child: str, rtype: str) -> None:
+            conn.execute("INSERT INTO cmdb.cmdb_rel_ci (parent, child, type) SELECT %s, %s, sys_id "
+                         "FROM cmdb.cmdb_rel_type WHERE name = %s", (parent, child, rtype))
+
+        srv = new_ci("cmdb_ci_linux_server", f"{tag}-a-kritik")
+        new_ci("cmdb_ci_linux_server", f"{tag}-b-sade")
+        app = new_ci("cmdb_ci_appl", f"{tag}-uygulama")
+        svc = new_ci("cmdb_ci_service_business", f"{tag} Online Satış", {"busines_criticality": "1 - most critical"})
+        rel(app, srv, "Runs on::Runs")
+        rel(svc, app, "Depends on::Used by")
+        (rid,) = conn.execute(
+            """INSERT INTO insight.quality_rule (name, check_kind, params, scope_class, scope_query, dimension, severity,
+                                                 task_title, channel, state, next_run_at, created_by)
+               VALUES (%s, 'missing_fields', %s, 'cmdb_ci_server', %s, 'completeness', 'high', 'Destek grubunu girin',
+                       'evren', 'active', now() - interval '1 minute', 'test') RETURNING sys_id""",
+            (f"Destek grubu {tag}", Jsonb({"fields": ["support_group"]}), f"nameSTARTSWITH{tag}-")).fetchone()
+    w = GovernanceWorker(GovernanceConfig(conninfo="", public_url="https://evren.ornek.test", worker_id=f"arayuz-{tag}",
+                                          sync_minutes=1), transport=ServiceNowTaskSimulator(), connect=lambda: psycopg.connect())
+    with w.open() as conn:
+        w.cycle(conn)
+    page.goto(base_url + f"/#/saglik/bulgular/kural/{rid}")
+    rows = page.locator("#findingList tbody tr")
+    expect(rows.first).to_contain_text(f"{tag}-a-kritik")  # önce yüksek öncelik
+    expect(rows.first).to_contain_text("1 - Kritik")
+    expect(rows.first).to_contain_text(f"{tag} Online Satış")
+    rows.first.click()
+    box = page.locator("#findingPriority")
+    expect(box).to_contain_text("1 - Kritik")
+    expect(box.locator("a")).to_have_attribute("href", f"#/ci/{svc}")
+    expect(box).to_contain_text("1 - most critical · 2 ilişki adımı")
+    expect(box).to_contain_text("3 gün")
+    shot(page, "web_api_finding_priority")
+    page.keyboard.press("Escape")
+    page.goto(base_url + f"/#/saglik/bulgular/kural/{rid}")
+    page.locator("#findingList tbody tr", has_text=f"{tag}-b-sade").click()
+    expect(page.locator("#findingPriority")).to_contain_text("hizmet bağı yok")
+    expect(page.locator("#findingPriority")).to_contain_text("tahmin edildi")
+    page.keyboard.press("Escape")
+
+
 def test_rule_center_shows_live_impact_and_where_values_came_from(page, base_url):
     """K1.1 (ADR-0047): API modunda kartlar gerçek etki sayılarını gösterir; Uzlaştırma sekmesinde "bu değer nereden
     geldi?" tablosu kural başına değer sayısını ve kazanan rolleri, Tanımlama sekmesi girdi başına eşleşmeyi verir."""

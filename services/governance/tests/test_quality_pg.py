@@ -5,6 +5,7 @@ Veriler sentetiktir."""
 from __future__ import annotations
 
 import uuid
+from datetime import timedelta
 
 import psycopg
 import pytest
@@ -554,3 +555,77 @@ def test_source_run_trigger_respects_pending_requests_and_shadow_sources(worker)
         with owner() as c:
             c.execute("DELETE FROM ingest.source_run WHERE data_source = %s", (shadow,))
             c.execute("DELETE FROM ingest.data_source WHERE name = %s", (shadow,))
+
+
+# ------------------------------------------------------------------ kritikliğe göre öncelik (P1.4)
+def service(name: str, criticality: str | None) -> str:
+    with owner() as c:
+        return c.execute("""INSERT INTO cmdb.cmdb_ci (sys_class_name, name, class_attributes)
+                            VALUES ('cmdb_ci_service_business', %s, %s) RETURNING sys_id""",
+                         (name, Jsonb({"busines_criticality": criticality} if criticality else {}))).fetchone()[0]
+
+
+def carry(server: str, svc_id: str, tag: str) -> None:
+    """Sunucu → üzerinde çalışan uygulama → uygulamaya bağımlı hizmet (etki yönü, ADR-0030)."""
+    app = ci(f"{tag}-uyg-{uuid.uuid4().hex[:4]}", "cmdb_ci_appl")
+    relate(app, server, "Runs on::Runs")
+    relate(svc_id, app, "Depends on::Used by")
+
+
+def test_task_priority_follows_criticality_of_the_carried_service(worker):
+    """Sunucunun taşıdığı hizmet "1 - most critical": orta önemli kural → öncelik 2 (Yüksek), süre 7 gün (kuralınki 14);
+    hizmet bağı olmayan sunucu → öncelik 4, kuralın süresi. Kritiklik düşerse öncelik düşer ama süre uzamaz; bağ
+    kurulursa öncelik yükselir ve süre kısalır. Her değişiklik görev olayıdır."""
+    tag = f"kpr{uuid.uuid4().hex[:6]}"
+    sahip = person()
+    kritik = ci(f"{tag}-a-kritik", "cmdb_ci_linux_server", owned_by=sahip)
+    sade = ci(f"{tag}-b-sade", "cmdb_ci_linux_server", owned_by=sahip)
+    satis = service(f"{tag} Online Satış", "1 - most critical")
+    carry(kritik, satis, tag)
+    rid = rule(tag, "missing_fields", {"fields": ["support_group"]}, scope_class="cmdb_ci_server",
+               query=f"nameSTARTSWITH{tag}-")
+    cycle(worker)
+    fs = {f["ci_sys_id"]: f for f in findings(rid)}
+    p = fs[kritik]["details"]["priority"]
+    assert (p["priority"], p["impact"], p["urgency"], p["due_days"]) == (2, 1, 2, 7)
+    assert p["service"]["name"] == f"{tag} Online Satış" and p["service"]["depth"] == 2
+    [t1] = tasks(fs[kritik]["sys_id"])
+    assert t1["priority"] == 2 and t1["priority_basis"]["service"]["sys_id"] == satis
+    assert timedelta(days=6) < t1["due_at"] - t1["created_at"] <= timedelta(days=7, minutes=1)
+    assert "Online Satış hizmetini taşıyor" in t1["description"]
+    [t2] = tasks(fs[sade]["sys_id"])
+    assert t2["priority"] == 4 and "hizmet bağı yok" in t2["priority_basis"]["text"]
+    assert timedelta(days=13) < t2["due_at"] - t2["created_at"] <= timedelta(days=14, minutes=1)
+    # Hizmetin kritikliği düştü: öncelik 4, süre aynı kalır
+    with owner() as c:
+        c.execute("UPDATE cmdb.cmdb_ci SET class_attributes = %s WHERE sys_id = %s",
+                  (Jsonb({"busines_criticality": "3 - less critical"}), satis))
+    # Sade sunucu artık en kritik hizmeti taşıyor: öncelik 2, süre kısalır
+    carry(sade, service(f"{tag} Ödeme", "1 - most critical"), tag)
+    request_run(rid)
+    totals = cycle(worker)
+    assert totals["tasks_reprioritized"] == 2
+    a, b = tasks(fs[kritik]["sys_id"])[0], tasks(fs[sade]["sys_id"])[0]
+    assert (a["priority"], a["due_at"]) == (4, t1["due_at"])
+    assert b["priority"] == 2 and b["due_at"] < t2["due_at"]
+    assert timedelta(days=6) < b["due_at"] - b["created_at"] <= timedelta(days=7, minutes=1)
+    ev = task_events(t1["sys_id"])[-1]
+    assert ev["action"] == "priority_changed" and (ev["detail"]["from"], ev["detail"]["to"]) == (2, 4)
+    # Değişmeyen öncelik yeniden olay üretmez
+    request_run(rid)
+    assert cycle(worker)["tasks_reprioritized"] == 0
+
+
+def test_priority_service_walk_ignores_retired_services_and_non_dependency_relations(worker):
+    tag = f"kpw{uuid.uuid4().hex[:6]}"
+    srv = ci(f"{tag}-srv", "cmdb_ci_linux_server")
+    eski = service(f"{tag} Emekli hizmet", "1 - most critical")
+    carry(srv, eski, tag)
+    with owner() as c:
+        c.execute("UPDATE cmdb.cmdb_ci SET install_status = 7 WHERE sys_id = %s", (eski,))
+    yan = service(f"{tag} Yan hizmet", "1 - most critical")
+    relate(yan, srv, "Connects to::Connected by")  # bağımlılık değil (impact: none)
+    rid = rule(tag, "missing_fields", {"fields": ["support_group"]}, scope_class="cmdb_ci_server", open_task=False)
+    cycle(worker)
+    [f] = findings(rid)
+    assert f["details"]["priority"]["impact"] == 3 and "service" not in f["details"]["priority"]

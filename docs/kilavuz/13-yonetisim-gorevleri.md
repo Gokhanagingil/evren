@@ -9,6 +9,8 @@ Evren, verinin güncel kalması için sorumlulara görev açar:
 
 Görevler şimdilik ServiceNow'da açılır; ileride Evren'in kendi görev ekranından da yürütülebilir. Tanımlar [yönetim panelinden](kilavuz:yonetim-paneli) yapılır.
 
+Görev listesi önce önceliğe, sonra son tarihe göre sıralanır. Kural görevinin önceliği, CI'ın taşıdığı hizmetin kritikliğinden gelir ([CMDB sağlığı](kilavuz:saglik)); kampanya ve elle açılan görevlerin önceliği yoktur.
+
 ## Zamanlanmış kampanyalar
 
 Konfigürasyon yöneticisi **Görevler → Kampanyalar** sekmesinden kampanya tanımlar: ne istenecek, hangi CI'lar için, ne sıklıkla ve kaç günde. Kapsamdaki her CI için sorumlusuna (sahip → yöneten → destek grubu) bir görev açılır; aynı CI için açık görev varsa yenisi açılmaz.

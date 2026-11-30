@@ -1,6 +1,6 @@
 # ADR-0046: Kapalı döngü kapsam güvencesi
 
-- Durum: Kabul edildi (P1.1, P1.2, P1.3); sonraki parçalar aşağıda, her parça bu kayda eklenir
+- Durum: Kabul edildi (P1.1, P1.2, P1.3, P1.4); sonraki parçalar aşağıda, her parça bu kayda eklenir
 - Tarih: 28.11.2026
 - Karar verenler: Proje sahibi (öneri: "akıl katmanı ters yönlü de çalışabilir mi?", 28.11.2026), mimari
 
@@ -87,9 +87,35 @@ Sorumlu düzeltti; Evren bunu bir gün sonraki zamanlanmış değerlendirmede de
   - Açık bulguda "Giderilen roller" bölümü bulunur.
 - **En az yetki:** Görev çalışanına çalışma kimliği ve kaydı son gören çalışmanın kimliği okuma yetkisi eklendi (sütun yetkisi). API kaynak çalışması tetiği yazamaz (testli).
 
+### P1.4 — Kritikliğe göre öncelik
+
+Bütün kapsam boşlukları eşit değildir: izlenmeyen bir test sunucusu ile en kritik iş hizmetini taşıyan bir sunucu aynı sırada ve aynı sürede beklememelidir.
+
+- **Desen:** ServiceNow'daki etki × aciliyet. Ekip tanıdık bir dil görür; ServiceNow'a giden görevde de aynı alan (`priority`) dolar.
+  - **Etki:** CI'ın etki zinciriyle taşıdığı hizmetlerin en yüksek iş kritikliğidir (`busines_criticality`, ServiceNow yazımıyla).
+    - Zincir, ilişki tiplerinin bağımlılık yönüdür (ADR-0030): sunucu → üzerinde çalışan uygulama → uygulamayı kullanan hizmet. En çok 6 adım yürünür; emekli hizmet ve bağımlılık taşımayan ilişki (ör. "bağlanır") sayılmaz.
+    - Hizmet bulunamazsa etki "düşük" sayılır ve bu açıkça yazılır: öncelik kuralın önemine göre tahmindir.
+  - **Aciliyet:** kuralın önemidir.
+  - **Öncelik:** 3 × 3 matristen gelir (1 Kritik … 5 Planlı). Süre, önceliğin süresi (1: 3 gün … 5: 60 gün) ile kuralın süresinden kısa olanıdır.
+- **Politika metadata'da:** Etki ve aciliyet eşlemesi, matris, süreler ve derinlik `metadata/priority.yaml`'dadır. Yükleyici doğrular: 3 × 3 matris, beş süre, sınıfta kritiklik alanı, ürün adı yok (kural 8). Dosya yoksa öncelik kapalıdır.
+- **Görev çalışanı:**
+  - Her değerlendirmede bulgu başına öncelik hesaplanır (`details.priority`: öncelik, etki, aciliyet, belirleyen hizmet, adım sayısı, süre, açıklama).
+  - Hizmet zinciri bütün bulgular için tek sorguda yürünür. Sorgu `UNION` ile tekrarları atar ve derinlikle sınırlıdır; yoğun ilişki ağında yol sayısı patlamaz.
+  - Görev öncelik ve gerekçeyle açılır (`gov.task.priority`, `priority_basis`). Görev açıklaması gerekçeyi de yazar: "Öncelik 1 - Kritik: Online Satış hizmetini taşıyor (iş kritikliği 1 - most critical, 2 adım)."
+- **Kritiklik değişirse:**
+  - Açık görevin önceliği bulgununkine çekilir.
+  - Süre yalnızca kısalır (en erken yarın), uzatılmaz: sorumluya verilmiş bir süre sessizce uzamasın.
+  - Değişiklik görev olayıdır (`priority_changed`, denetim izi).
+  - ServiceNow kaydına yalnızca öncelik ve son tarih yeniden yazılır; ikisi de standart alandır, kural 11 korunur.
+- **Sıralama:**
+  - Görev ve bulgu listeleri önce önceliğe göre sıralanır. Önceliği olmayan görev (kampanya, elle) orta sayılır.
+  - "Size düşen işler" kaç görevin kritik veya yüksek öncelikli olduğunu söyler.
+- **En az yetki:**
+  - Önceliği yalnızca görev çalışanı yazar. API ve sorumlu yazamaz; elle yükseltme ayrı bir karar olur.
+  - Kapanan görevin önceliği ve süresi değişmez (tetikleyici).
+
 ### Sonraki parçalar (planlandı)
 
-- **P1.4 Öncelik:** Görev süresi ve sırası, CI'ın taşıdığı hizmetin kritikliğine göre belirlenir.
 - **P1.5 Kapsam dosyası ekranı:** Tek cümle özet; ardından istenince açılan rol × kaynak × son görülme tablosu, taşıdığı hizmet, sorumlu ve görev durumu.
 
 ### Değişmeyenler
@@ -106,6 +132,8 @@ Sorumlu düzeltti; Evren bunu bir gün sonraki zamanlanmış değerlendirmede de
   - Olay tetiği kural düzeyindedir: sağlıklı çalışma kuralı baştan değerlendirir, yalnızca o kaynağın gördüğü CI'ları değil. Çok sayıda kural aynı rolde ise bir çalışma hepsini tetikler; görev çalışanı turda en çok 10 istek işler, kalanlar sonraki turlara kalır.
   - Kanıt metnindeki saat İstanbul saatidir. Makinenin okuyacağı zaman ISO biçiminde ayrıca saklanır.
   - Kanıt, kaynak kaydının en son görülme bilgisidir. Kaynağın ham yükü arşivdedir (ADR-0024), kanıta eklenmez.
+  - Öncelik hizmet haritası kadar iyidir: sunucu → uygulama → hizmet bağı olmayan CI için öncelik tahmindir ve bu ekranda söylenir. Sentetik demo verisinde hizmet katmanı yoktur; gerçek pilotta hizmet bağları ServiceNow CSDM verisinden (F0-08) veya keşfin uygulama haritasından gelir.
+  - ServiceNow'da `sc_task` önceliğini etki ve aciliyetten hesaplayan bir kural varsa, Evren'in yazdığı değeri ezebilir. Esas olan Evren'deki önceliktir; canlı kabulde (U10) denetlenir.
   - Görev açıklaması görev açıldığı andaki eksikleri yazar. Güncel durum bulgudadır.
 
 ## Değerlendirilen seçenekler
