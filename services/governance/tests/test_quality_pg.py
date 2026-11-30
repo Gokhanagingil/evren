@@ -94,6 +94,16 @@ def worker():
     return GovernanceWorker(cfg, transport=ServiceNowTaskSimulator(), connect=lambda: psycopg.connect())
 
 
+@pytest.fixture(autouse=True)
+def _only_this_tests_rules():
+    """Önceki sınamaların kuralları duraklatılır: kaynak çalışması tetiği (P1.3) her sağlıklı çalışmada role bağlı bütün
+    etkin kuralları değerlendirir; sınama yalnız kendi kuralını görsün."""
+    with owner() as c:
+        c.execute("UPDATE insight.quality_rule SET state = 'paused' WHERE state = 'active'")
+        c.execute("UPDATE insight.quality_rule_run SET status = 'failed', finished_at = now(), note = 'Sınama yalıtımı' "
+                  "WHERE status IN ('requested', 'running')")
+
+
 def cycle(worker: GovernanceWorker) -> dict:
     with worker.open() as conn:
         return worker.cycle(conn)
@@ -273,14 +283,16 @@ def healthy_runs(*roles: str) -> None:
                       (src,))
 
 
-def seen(ci_id: str, source: str, days_ago: float) -> None:
-    """CI'ın ``source`` tarafından ``days_ago`` gün önce görülmesi (kaynak kaydı + etkin bağ)."""
+def seen(ci_id: str, source: str, days_ago: float, run: str | None = None) -> None:
+    """CI'ın ``source`` tarafından ``days_ago`` gün önce (``run`` çalışmasında) görülmesi (kaynak kaydı + etkin bağ)."""
     key = f"{source}-{ci_id[:12]}"
     with owner() as c:
-        c.execute("""INSERT INTO ingest.source_record (data_source, source_key, class_hint, content_hash, last_seen)
-                     VALUES (%s, %s, 'cmdb_ci_linux_server', 'x', now() - make_interval(secs => %s))
-                     ON CONFLICT (data_source, source_key) DO UPDATE SET last_seen = EXCLUDED.last_seen""",
-                  (source, key, days_ago * 86400))
+        c.execute("""INSERT INTO ingest.source_record (data_source, source_key, class_hint, content_hash, last_seen,
+                                                        last_run)
+                     VALUES (%s, %s, 'cmdb_ci_linux_server', 'x', now() - make_interval(secs => %s), %s)
+                     ON CONFLICT (data_source, source_key) DO UPDATE SET last_seen = EXCLUDED.last_seen,
+                                                                       last_run = EXCLUDED.last_run""",
+                  (source, key, days_ago * 86400, run))
         c.execute("""INSERT INTO ingest.identity_link (data_source, source_key, ci_sys_id, method, decided_by)
                      VALUES (%s, %s, %s, 'rule', 'test') ON CONFLICT DO NOTHING""", (source, key, ci_id))
 
@@ -313,6 +325,10 @@ def test_coverage_gap_collects_missing_roles_in_one_finding_and_closes_when_cove
     [f2] = findings(rid)
     assert f2["sys_id"] == f["sys_id"] and f2["state"] == "open" and f2["details"]["missing"] == ["EndpointSecurity"]
     assert tasks(f["sys_id"])[0]["state"] == "open" and len(tasks(f["sys_id"])) == 1
+    # P1.3: giderilen rol kanıtıyla kaydedilir (bulgu açıkken)
+    [rec] = f2["details"]["recovered"]
+    assert rec["role"] == "Monitoring" and rec["data_source"] == "Zabbix" and rec["at"]
+    assert "İzleme rolü giderildi (Zabbix gördü" in f2["details"]["text"]
     # Uç nokta güvenliği de gördü: bulgu kapanır, görev kendiliğinden kapanır
     seen(srv, "Defender", 0)
     healthy_runs("Monitoring", "EndpointSecurity", "Virtualization", "Discovery")
@@ -321,6 +337,8 @@ def test_coverage_gap_collects_missing_roles_in_one_finding_and_closes_when_cove
     [f3] = findings(rid)
     assert f3["state"] == "resolved"
     assert tasks(f["sys_id"])[0]["state"] != "open"
+    closure = f3["details"]["closure"]  # kapanış notu bulgu boyunca giderilen bütün rolleri sayar
+    assert closure["reason"] == "fixed" and [e["role"] for e in closure["seen"]] == ["Monitoring", "EndpointSecurity"]
 
 
 def test_coverage_gap_is_inconclusive_when_an_observer_role_is_unhealthy(worker):
@@ -410,3 +428,129 @@ def test_weak_queue_candidate_is_not_an_identity_hint(worker):
     [f] = findings(rid)
     assert f["details"]["identity"] == [] and f["details"]["identity_only"] is False
     assert len(tasks(f["sys_id"])) == 1
+
+
+# ------------------------------------------------------------------ olay tetikli doğrulama, kanıtlı kapanış (P1.3)
+def source_run(source: str, *, state: str = "ok", completed: bool = True) -> str:
+    """Kaynağın biten çalışması; döner: çalışma kimliği."""
+    with owner() as c:
+        return str(c.execute(
+            """INSERT INTO ingest.source_run (run_id, data_source, mode, started_at, finished_at, completed, breaker_state)
+               VALUES (gen_random_uuid(), %s, 'snapshot', clock_timestamp(), clock_timestamp(), %s, %s)
+               RETURNING run_id""", (source, completed, state)).fetchone()[0])
+
+
+def runs(rid: str) -> list[dict]:
+    with owner() as c:
+        cur = c.execute("SELECT * FROM insight.quality_rule_run WHERE rule = %s ORDER BY id", (rid,))
+        return [dict(zip([d.name for d in cur.description], r, strict=True)) for r in cur.fetchall()]
+
+
+def task_events(task_id: str) -> list[dict]:
+    with owner() as c:
+        cur = c.execute("SELECT action, actor, detail FROM gov.task_event WHERE task = %s ORDER BY id", (task_id,))
+        return [dict(zip([d.name for d in cur.description], r, strict=True)) for r in cur.fetchall()]
+
+
+MONITORED = {"roles": ["Monitoring"], "observed_by": ["Virtualization"], "observed_within_hours": 24}
+
+
+def test_healthy_source_run_re_evaluates_role_rules_and_closes_with_evidence(worker):
+    """Zabbix çalışması sağlıklı bitince izlemeye bağlı kural zamanlamayı beklemeden değerlendirilir; kapanış notu
+    Zabbix'in CI'ı hangi çalışmada, ne zaman gördüğünü yazar ve görev olayına (denetim izi) geçer."""
+    tag = f"ket{uuid.uuid4().hex[:6]}"
+    srv = ci(f"{tag}-srv", "cmdb_ci_linux_server", owned_by=person(), used_for="Production")
+    seen(srv, "vCenter", 0.05)
+    seen(srv, "Zabbix", 14)
+    healthy_runs("Monitoring", "Virtualization")
+    rid = rule(tag, "coverage_gap", MONITORED, scope_class="cmdb_ci_server", dimension="coverage")
+    totals = cycle(worker)
+    assert [r["trigger"] for r in runs(rid)] == ["schedule"] and totals["rules_triggered"] == 0
+    [f] = findings(rid)
+    [t] = tasks(f["sys_id"])
+    # Sağlıksız (devre kesici uyarı) veya tamamlanmamış çalışma ve başka rolün çalışması tetiklemez
+    source_run("Zabbix", state="warn")
+    source_run("Zabbix", state="ok", completed=False)
+    source_run("Defender")
+    cycle(worker)
+    assert len(runs(rid)) == 1
+    # İzleme sunucuyu yeniden gördü; Zabbix çalışması sağlıklı bitti → kural hemen değerlendirilir
+    zbx = source_run("Zabbix")
+    seen(srv, "Zabbix", 0, run=zbx)
+    totals = cycle(worker)
+    assert totals["rules_triggered"] >= 1
+    last = runs(rid)[-1]
+    assert (last["trigger"], last["data_source"], str(last["source_run"]), last["requested_by"]) == (
+        "source_run", "Zabbix", zbx, "evren:kural")
+    assert last["status"] == "done" and last["resolved"] == 1
+    [f2] = findings(rid)
+    closure = f2["details"]["closure"]
+    assert (closure["outcome"], closure["reason"]) == ("resolved", "fixed")
+    assert closure["seen"] == [{"role": "Monitoring", "data_source": "Zabbix", "seen_at": closure["seen"][0]["seen_at"],
+                                "run": zbx}]
+    assert closure["run"] == {"id": last["id"], "trigger": "source_run", "data_source": "Zabbix", "source_run": zbx}
+    [closed] = tasks(f["sys_id"])
+    assert closed["sys_id"] == t["sys_id"] and (closed["state"], closed["outcome"]) == ("done", "resolved")
+    assert closed["outcome_note"].startswith("Bulgu giderildi: İzleme rolünde Zabbix gördü (")
+    assert f"çalışma {zbx[:8]}" in closed["outcome_note"] and "sağlıklı bitince" in closed["outcome_note"]
+    ev = task_events(t["sys_id"])[-1]
+    assert ev["action"] == "completed" and ev["detail"]["evidence"]["seen"][0]["run"] == zbx
+    # Aynı çalışma yeniden tetiklemez
+    cycle(worker)
+    assert len(runs(rid)) == 2
+
+
+def test_closure_without_fix_evidence_cancels_the_task(worker):
+    """Kapsamdan çıkan CI (üretimden alındı) ve gözlemcinin artık görmediği CI (kapatıldı): bulgu kapanır ama düzeltme
+    kanıtı yoktur; görev "giderildi" değil "iptal" diye kapanır, nedeni notta ve görev olayındadır."""
+    tag = f"kei{uuid.uuid4().hex[:6]}"
+    moved = ci(f"{tag}-a-tasinan", "cmdb_ci_linux_server", owned_by=person(), used_for="Production")
+    off = ci(f"{tag}-b-kapanan", "cmdb_ci_linux_server", owned_by=person(), used_for="Production")
+    for x in (moved, off):
+        seen(x, "vCenter", 0.05)
+    healthy_runs("Monitoring", "Virtualization")
+    rid = rule(tag, "coverage_gap", MONITORED, scope_class="cmdb_ci_server",
+               query=f"nameSTARTSWITH{tag}^used_for=Production", dimension="coverage")
+    cycle(worker)
+    by_ci = {f["ci_sys_id"]: f for f in findings(rid)}
+    assert set(by_ci) == {moved, off}
+    with owner() as c:
+        c.execute("UPDATE cmdb.cmdb_ci SET used_for = 'Test' WHERE sys_id = %s", (moved,))
+    seen(off, "vCenter", 3)  # 3 gündür sanallaştırma görmüyor
+    request_run(rid)
+    cycle(worker)
+    after = {f["ci_sys_id"]: f for f in findings(rid)}
+    assert after[moved]["details"]["closure"]["reason"] == "out_of_scope"
+    assert after[off]["details"]["closure"]["reason"] == "not_running"
+    for x, needle in ((moved, "kapsamında değil"), (off, "son 24 saatte görmüyor")):
+        [t] = tasks(by_ci[x]["sys_id"])
+        assert (t["state"], t["outcome"]) == ("cancelled", "cancelled")
+        assert t["outcome_note"].startswith("Görev iptal:") and needle in t["outcome_note"]
+        ev = task_events(t["sys_id"])[-1]
+        assert ev["action"] == "cancelled" and ev["detail"]["evidence"]["outcome"] == "cancelled"
+
+
+def test_source_run_trigger_respects_pending_requests_and_shadow_sources(worker):
+    """Bekleyen elle istek varken tetik yeni istek açmaz; gölge kaynağın çalışması kapsam saymadığı için tetiklemez."""
+    tag = f"ket{uuid.uuid4().hex[:6]}"
+    srv = ci(f"{tag}-srv", "cmdb_ci_linux_server", used_for="Production")
+    seen(srv, "vCenter", 0.05)
+    healthy_runs("Monitoring", "Virtualization")
+    rid = rule(tag, "coverage_gap", MONITORED, scope_class="cmdb_ci_server", dimension="coverage")
+    cycle(worker)
+    request_run(rid)
+    source_run("Zabbix")
+    cycle(worker)
+    assert [r["trigger"] for r in runs(rid)] == ["schedule", "manual"]
+    shadow = f"Golge{tag}"
+    with owner() as c:  # ürün değişimi sınaması: aynı rolde gölge kaynak (ADR-0009)
+        c.execute("""INSERT INTO ingest.data_source (name, label_tr, kind, role, role_rank, lifecycle)
+                     VALUES (%s, 'Gölge izleme', 'monitoring', 'Monitoring', 9, 'shadow')""", (shadow,))
+    try:
+        source_run(shadow)
+        cycle(worker)
+        assert len(runs(rid)) == 2
+    finally:
+        with owner() as c:
+            c.execute("DELETE FROM ingest.source_run WHERE data_source = %s", (shadow,))
+            c.execute("DELETE FROM ingest.data_source WHERE name = %s", (shadow,))

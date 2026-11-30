@@ -1,6 +1,6 @@
 # ADR-0046: Kapalı döngü kapsam güvencesi
 
-- Durum: Kabul edildi (P1.1, P1.2); sonraki parçalar aşağıda, her parça bu kayda eklenir
+- Durum: Kabul edildi (P1.1, P1.2, P1.3); sonraki parçalar aşağıda, her parça bu kayda eklenir
 - Tarih: 28.11.2026
 - Karar verenler: Proje sahibi (öneri: "akıl katmanı ters yönlü de çalışabilir mi?", 28.11.2026), mimari
 
@@ -63,9 +63,32 @@ Bir rol sunucuyu "görmüyor" olabilir; ama o rolün kaynağı sunucuyu tanıyor
 - **En az yetki:** Görev çalışanı kuyruk kaydının yalnızca kimliğini, kaynağını, durumunu ve adaylarını okur. Karar ve gerekçe sütunlarını göremez, yazamaz (göç 0039).
 - **Sınır:** Ad eşleşmesi kısa ad (ilk noktaya kadar) ve büyük/küçük harf duyarsızdır; Türkçe harf katlaması SQL'de yapılmaz. Bu yalnızca bir ipucudur; görevi sahibinden alır, bağı ise kurmaz.
 
+### P1.3 — Olay tetikli doğrulama ve kanıtlı kapanış
+
+Sorumlu düzeltti; Evren bunu bir gün sonraki zamanlanmış değerlendirmede değil, kaynağın bir sonraki çalışmasında görmeli. Kapanış da "kural artık bulgu üretmiyor" demekle kalmamalı: kim, ne zaman, hangi çalışmada gördü?
+
+- **Tetik:** Görev çalışanı her turda, kuralın son değerlendirmesinden sonra bağlı olduğu rollerden birinin kaynak çalışması **sağlıklı bitti mi** diye bakar. Sağlıklı bitmiş çalışma şunları taşır:
+  - tamamlandı;
+  - devre kesici OK (kural 4);
+  - kaynak etkin veya devrediliyor (gölge ve emekli kaynak kapsam saymadığı için tetiklemez).
+
+  Çalışmayı uzlaştırıcı, kayıtları işledikten sonra kapatır; tetik bu yüzden işlenmiş veriyi görür. Sağlıklı çalışma varsa kural için tek bir değerlendirme isteği açılır (`trigger = 'source_run'`, tetikleyen çalışma ve kaynak isteğe yazılır). Bir kural için en çok bir bekleyen istek olur (benzersiz dizin); elle istek ile olay tetiği yarışmaz. Görev çalışanı elle istekleri önce işler. Zamanlama değişmez; olay tetiği onun yerine değil, yanında çalışır.
+- **Kapanış kanıtı (`details.closure`):** Bulgu kapanırken önceki eksik rollerin her biri için CI'ı o rolde en son gören kaynak, zaman ve çalışma kaydedilir (`ingest.source_record.last_seen`, `last_run`). Örnek not: "Bulgu giderildi: İzleme rolünde Zabbix gördü (30.11.2026 12:05, çalışma 9f8e7d6c). Değerlendirme #12: Zabbix çalışması (1a2b3c4d) sağlıklı bitince." Bulgu açıkken giderilen roller de giderildikleri anki kanıtıyla `details.recovered`'da birikir ve kapanış notuna girer.
+- **Kanıt yoksa iptal:** Kanıt yoksa görev "giderildi" diye değil, **iptal** diye kapanır ve nedeni nota yazılır. Bu durumlar:
+  - CI kapsamdan çıktı (emekliye ayrıldı, üretimden alındı);
+  - gözlemci roller CI'ı artık görmüyor (makine kapatılmış olabilir);
+  - kural eksik rolleri artık istemiyor.
+
+  "Giderildi" yalnızca kanıtla söylenir; panoda ve listede kapanma nedeni görünür.
+- **Taşınma:** Bulgu kapanınca açık görevi kapatan tetikleyici (göç 0045) kanıt metnini görevin kapanış notuna, kanıtın tamamını görev olayına (`gov.task_event.detail.evidence`) yazar. Görev olayı denetim izine girer (saatlik mühür, SIEM `evren.audit.v1`; ADR-0039). Görev ServiceNow kanalındaysa kapanış notu oraya da gider. GRC Platformu kanıtı bulgu ve görev API'lerinden okur; otomatik aktarım GRC entegrasyonuyla (F2-08) gelir.
+- **Arayüz:**
+  - Kural ayrıntısında değerlendirmeler "Kaynak çalışması · Zabbix" diye etiketlenir.
+  - Kapanan bulguda "Kapanış kanıtı" bölümü rol, kaynak, zaman ve çalışmayı listeler; eski metin "Kapanmadan önceki durum" olarak gösterilir.
+  - Açık bulguda "Giderilen roller" bölümü bulunur.
+- **En az yetki:** Görev çalışanına çalışma kimliği ve kaydı son gören çalışmanın kimliği okuma yetkisi eklendi (sütun yetkisi). API kaynak çalışması tetiği yazamaz (testli).
+
 ### Sonraki parçalar (planlandı)
 
-- **P1.3 Olay tetikli doğrulama ve kanıtlı kapanış.** Bir rolün kaynak çalışması sağlıklı bitince o role bağlı kurallar hemen yeniden değerlendirilir. Kapanış notu kanıtı taşır, örneğin "Zabbix çalışması 28.11 14:05'te gördü"; kanıt denetim izine ve GRC Platformu'na gider.
 - **P1.4 Öncelik:** Görev süresi ve sırası, CI'ın taşıdığı hizmetin kritikliğine göre belirlenir.
 - **P1.5 Kapsam dosyası ekranı:** Tek cümle özet; ardından istenince açılan rol × kaynak × son görülme tablosu, taşıdığı hizmet, sorumlu ve görev durumu.
 
@@ -80,7 +103,9 @@ Bir rol sunucuyu "görmüyor" olabilir; ama o rolün kaynağı sunucuyu tanıyor
 - **Sınırlar:**
   - Testler sentetik veriyle yapıldı.
   - Pilotun gerçek veriyle mi (üç kaynağın salt okuma hesabı erkene çekilir), sentetik gösterimle mi yapılacağı proje sahibinin kararına bağlıdır.
-  - Bir kuralın değerlendirme sıklığı hâlâ kendi zamanlamasıdır; olay tetiklemesi P1.3'tedir.
+  - Olay tetiği kural düzeyindedir: sağlıklı çalışma kuralı baştan değerlendirir, yalnızca o kaynağın gördüğü CI'ları değil. Çok sayıda kural aynı rolde ise bir çalışma hepsini tetikler; görev çalışanı turda en çok 10 istek işler, kalanlar sonraki turlara kalır.
+  - Kanıt metnindeki saat İstanbul saatidir. Makinenin okuyacağı zaman ISO biçiminde ayrıca saklanır.
+  - Kanıt, kaynak kaydının en son görülme bilgisidir. Kaynağın ham yükü arşivdedir (ADR-0024), kanıta eklenmez.
   - Görev açıklaması görev açıldığı andaki eksikleri yazar. Güncel durum bulgudadır.
 
 ## Değerlendirilen seçenekler

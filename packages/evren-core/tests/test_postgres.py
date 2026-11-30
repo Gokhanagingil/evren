@@ -487,6 +487,12 @@ def test_segregation_of_duties_enforced():
         ("evren_app_reconciler", "DELETE FROM meta.reconcile_fingerprint WHERE false"),
         ("evren_app_governance", "SELECT count(*) FROM meta.rule_rollout"),
         ("evren_app_connector", "SELECT count(*) FROM meta.applied_change_file"),
+        # 0045 (ADR-0046 P1.3): olay tetiği yalnız görev çalışanının; API kaynak çalışması tetiği yazamaz
+        ("evren_app_api", "INSERT INTO insight.quality_rule_run (rule, trigger, status, source_run, data_source) "
+                          "VALUES (repeat('a', 32), 'source_run', 'requested', gen_random_uuid(), 'Zabbix')"),
+        ("evren_app_api", "UPDATE insight.quality_rule_run SET source_run = NULL WHERE false"),
+        ("evren_app_governance", "SELECT attributes FROM ingest.source_record"),
+        ("evren_app_governance", "SELECT baseline FROM ingest.source_run"),
     ],
 )
 def test_least_privilege_boundaries(role, statement):
@@ -602,6 +608,11 @@ def test_least_privilege_boundaries(role, statement):
         ("evren_app_reconciler", "UPDATE meta.rule_rollout SET done = done, status = 'done', finished_at = now() WHERE false"),
         ("evren_app_api", "SELECT status, done, total, change_files FROM meta.rule_rollout"),
         ("evren_auditor_ro", "SELECT name, first_seen_at FROM meta.applied_change_file"),
+        # 0045 (ADR-0046 P1.3): görev çalışanı tetikleyen çalışmayı ve kaydı son gören çalışmayı okur
+        ("evren_app_governance", "SELECT run_id, data_source, finished_at, completed, breaker_state FROM ingest.source_run "
+                                 "LIMIT 1"),
+        ("evren_app_governance", "SELECT data_source, source_key, last_seen, last_run FROM ingest.source_record LIMIT 1"),
+        ("evren_app_api", "SELECT trigger, source_run, data_source FROM insight.quality_rule_run LIMIT 1"),
     ],
 )
 def test_allowed_paths_work(role, statement):
@@ -649,6 +660,28 @@ def test_rule_rollback_is_written_only_at_publish_and_links_are_immutable():
     psql("BEGIN; " + two + f"UPDATE meta.schema_change_set SET state = 'rejected', rejected_by = 'r', rejected_on = now() "
          f"WHERE sys_id = '{b}'; INSERT INTO meta.schema_change_set (sys_id, name, created_by, reverts) "
          f"VALUES ('{c}', 'Geri al A 2', 'h', '{a}'); ROLLBACK;")
+
+
+def test_source_run_trigger_needs_run_and_one_request_per_rule():
+    """P1.3 (göç 0045): kaynak çalışması tetiği çalışmayı ve kaynağı yazar; bir kural için tek bekleyen istek."""
+    rule = ("INSERT INTO insight.quality_rule (sys_id, name, check_kind, scope_class, dimension, task_title, created_by) "
+            "VALUES (repeat('e', 32), 'Tetik sınaması', 'missing_fields', 'cmdb_ci_server', 'completeness', "
+            "'Sınama görevi', 'x');")
+    ok = ("INSERT INTO insight.quality_rule_run (rule, trigger, status, source_run, data_source) "
+          "VALUES (repeat('e', 32), 'source_run', 'requested', gen_random_uuid(), 'Zabbix');")
+    psql("BEGIN; " + rule + ok + " ROLLBACK;")
+    with pytest.raises(SqlError, match="quality_rule_run_source_check"):
+        psql("BEGIN; " + rule + "INSERT INTO insight.quality_rule_run (rule, trigger, status) "
+             "VALUES (repeat('e', 32), 'source_run', 'requested'); ROLLBACK;")
+    with pytest.raises(SqlError, match="quality_rule_run_source_check"):
+        psql("BEGIN; " + rule + "INSERT INTO insight.quality_rule_run (rule, trigger, status, source_run, data_source) "
+             "VALUES (repeat('e', 32), 'manual', 'requested', gen_random_uuid(), 'Zabbix'); ROLLBACK;")
+    with pytest.raises(SqlError, match="quality_rule_run_one_request"):
+        psql("BEGIN; " + rule + ok + "INSERT INTO insight.quality_rule_run (rule, trigger, status) "
+             "VALUES (repeat('e', 32), 'manual', 'requested'); ROLLBACK;")
+    # Zamanlanmış çalışma (doğrudan 'running') bekleyen istekle çakışmaz
+    psql("BEGIN; " + rule + ok + "INSERT INTO insight.quality_rule_run (rule, trigger) VALUES (repeat('e', 32), "
+         "'schedule'); ROLLBACK;")
 
 
 def test_product_swap_lifecycle_constraints():

@@ -23,6 +23,7 @@ from evren_core.quality import (
     INTERVALS,
     SEVERITY_TR,
     TEMPLATES,
+    TRIGGER_TR,
     compile_rule,
     describe_details,
     finalize_coverage,
@@ -108,8 +109,15 @@ _RULE_COLS = """q.sys_id, q.name, q.description, q.check_kind, q.params, q.scope
                 (SELECT count(*) FROM insight.finding f WHERE f.rule = q.sys_id AND f.state = 'excepted'),
                 (SELECT count(*) FROM insight.finding f WHERE f.rule = q.sys_id AND f.state = 'open' AND f.triage),
                 (SELECT jsonb_build_object('status', r.status, 'at', r.started_at, 'in_scope', r.in_scope,
-                                           'matched', r.matched, 'note', r.note)
+                                           'matched', r.matched, 'note', r.note, 'trigger', r.trigger,
+                                           'data_source', r.data_source)
                    FROM insight.quality_rule_run r WHERE r.rule = q.sys_id ORDER BY r.id DESC LIMIT 1)"""
+
+
+def _trigger_tr(trigger: str | None, data_source: str | None) -> str:
+    """Değerlendirmeyi ne başlattı: "Zamanlama", "Elle", "Kaynak çalışması · Zabbix" (P1.3)."""
+    label = TRIGGER_TR.get(trigger or "", trigger or "")
+    return f"{label} · {data_source}" if trigger == "source_run" and data_source else label
 
 
 def _rule(r: tuple[Any, ...], md: Any) -> dict[str, Any]:
@@ -126,7 +134,8 @@ def _rule(r: tuple[Any, ...], md: Any) -> dict[str, Any]:
         "next_run_at": r[18].isoformat() if r[18] and r[17] == "active" else None,
         "last_run_at": r[19].isoformat() if r[19] else None, "created_by": r[20], "created_at": r[21].isoformat(),
         "updated_by": r[22], "updated_at": r[23].isoformat(), "open": r[24], "excepted": r[25], "triage": r[26],
-        "last_run": ({**last, "status_tr": RUN_STATUS_TR.get(last["status"], last["status"])} if last else None),
+        "last_run": ({**last, "status_tr": RUN_STATUS_TR.get(last["status"], last["status"]),
+                      "trigger_tr": _trigger_tr(last.get("trigger"), last.get("data_source"))} if last else None),
     }
 
 
@@ -175,13 +184,14 @@ def get_rule(sys_id: str, ctx: Ctx = Depends(context)) -> dict[str, Any]:
             raise ApiError(404, "bulunamadi", "Kural bulunamadı.")
         item = _rule(row, ctx.state.metadata)
         cur.execute("""SELECT id, trigger, requested_by, started_at, finished_at, status, in_scope, matched, opened,
-                              resolved, tasks_opened, note
+                              resolved, tasks_opened, note, data_source, source_run
                          FROM insight.quality_rule_run WHERE rule = %s ORDER BY id DESC LIMIT 20""", (sys_id,))
-        item["runs"] = [{"id": a, "trigger": b, "requested_by": c, "started_at": d.isoformat(),
-                         "finished_at": e.isoformat() if e else None, "status": f,
+        item["runs"] = [{"id": a, "trigger": b, "trigger_tr": _trigger_tr(b, ds), "requested_by": c,
+                         "started_at": d.isoformat(), "finished_at": e.isoformat() if e else None, "status": f,
                          "status_tr": RUN_STATUS_TR.get(f, f), "in_scope": g, "matched": h, "opened": i,
-                         "resolved": j, "tasks_opened": k, "note": n}
-                        for a, b, c, d, e, f, g, h, i, j, k, n in cur.fetchall()]
+                         "resolved": j, "tasks_opened": k, "note": n, "data_source": ds,
+                         "source_run": str(sr) if sr else None}
+                        for a, b, c, d, e, f, g, h, i, j, k, n, ds, sr in cur.fetchall()]
     item["transitions"] = sorted(TRANSITIONS[item["state"]])
     item["can_admin"] = _admin(ctx)
     return item
@@ -415,9 +425,14 @@ def run_rule(sys_id: str, body: ReasonIn, ctx: Ctx = Depends(context)) -> JSONRe
                     (sys_id,))
         if cur.fetchone():
             raise ApiError(409, "calisiyor", "Bu kural zaten çalışıyor veya çalışma isteği bekliyor.")
+        # Görev çalışanının kaynak çalışması tetiği aynı anda istek açmış olabilir: bir kural için tek bekleyen istek
         cur.execute("""INSERT INTO insight.quality_rule_run (rule, trigger, requested_by, status)
-                       VALUES (%s, 'manual', %s, 'requested') RETURNING id""", (sys_id, actor))
-        run = cur.fetchone()[0]  # type: ignore[index]
+                       VALUES (%s, 'manual', %s, 'requested')
+                       ON CONFLICT (rule) WHERE status = 'requested' DO NOTHING RETURNING id""", (sys_id, actor))
+        got = cur.fetchone()
+        if got is None:
+            raise ApiError(409, "calisiyor", "Bu kural zaten çalışıyor veya çalışma isteği bekliyor.")
+        run = got[0]
         cur.execute("INSERT INTO audit.security_event (principal, action, resource, decision, detail) "
                     "VALUES (%s, 'quality_rule_run', %s, 'allow', %s)",
                     (actor, f"quality_rule:{sys_id}", Jsonb({"run": run, "reason": body.reason.strip()})))
@@ -442,8 +457,10 @@ SELECT f.sys_id, f.state, f.triage, f.details, f.first_seen_at, f.last_seen_at, 
 
 def _finding(r: tuple[Any, ...], ctx: Ctx) -> dict[str, Any]:
     details = r[3] or {}
-    return {
-        "sys_id": r[0], "state": r[1], "state_tr": FINDING_STATE_TR[r[1]], "triage": r[2],
+    closure = details.get("closure") if r[1] == "resolved" and isinstance(details.get("closure"), dict) else None
+    return {  # kapanan bulgunun durumu kapanış nedenidir: "Giderildi" yalnız kanıtla (P1.3)
+        "sys_id": r[0], "state": r[1], "state_tr": (closure or {}).get("reason_tr") or FINDING_STATE_TR[r[1]],
+        "closure_outcome": (closure or {}).get("outcome"), "triage": r[2],
         "text": details.get("text") or details.get("summary") or "", "details": details,
         "first_seen_at": r[4].isoformat(), "last_seen_at": r[5].isoformat(),
         "resolved_at": r[6].isoformat() if r[6] else None,
@@ -497,6 +514,15 @@ def list_findings(ctx: Ctx = Depends(context), rule: str | None = Query(None, pa
             "can_admin": _admin(ctx)}
 
 
+def _label_evidence(details: dict[str, Any], md: Any) -> None:
+    """Kanıt satırlarına rolün Türkçe adı (kapanış kanıtı ve giderilen roller; P1.3)."""
+    roles = md.sources.roles
+    closure = details.get("closure") if isinstance(details.get("closure"), dict) else {}
+    for e in [*(closure.get("seen") or []), *(details.get("recovered") or [])]:
+        if isinstance(e, dict) and e.get("role") in roles:
+            e["role_tr"] = roles[e["role"]].label_tr
+
+
 @router.get("/findings/{sys_id}")
 def get_finding(sys_id: str, ctx: Ctx = Depends(context)) -> dict[str, Any]:
     ctx.require("cmdb_ci", "read")
@@ -510,6 +536,7 @@ def get_finding(sys_id: str, ctx: Ctx = Depends(context)) -> dict[str, Any]:
         item = _finding(row, ctx)
         if not ctx.grant(item["ci"]["class"], "read").allowed:
             raise ApiError(404, "bulunamadi", "Bulgu bulunamadı.")
+        _label_evidence(item["details"], ctx.state.metadata)
         cur.execute("""SELECT t.sys_id, t.number, t.state, t.outcome, t.outcome_note, t.created_at, t.closed_at,
                               coalesce(u.name, u.user_name, g.name), t.assignee_basis
                          FROM gov.task t LEFT JOIN ref.sys_user u ON u.sys_id = t.assignee_user

@@ -13,7 +13,7 @@
 
 Kural türleri: ilişkisi olmayan CI, boş alan, bir kaynak rolünce görülmeyen CI, kapsam boşluğu, koşula uyan CI, izinli olmayan ilişki. Kural ürüne değil role bağlıdır.
 
-**Kapsam boşluğu** kuralı "çalışan her üretim sunucusu izlenmeli ve korunmalı" gibi bir politikayı denetler. Eksik rollerin hepsi tek bulguda ve tek görevde toplanır; bulgu, her rolün sunucuyu en son ne zaman gördüğünü yazar. Kapatılmış makine için görev açılmaz. Eksik giderilince sonraki kaynak çalışması bunu görür, bulgu ve görev kendiliğinden kapanır. Kaynak sunucuyu tanıyor ama kaydı eşleştirme kuyruğunda bekliyorsa sahibine görev açılmaz; bulgu eşleştirme analistine düşer.
+**Kapsam boşluğu** kuralı "çalışan her üretim sunucusu izlenmeli ve korunmalı" gibi bir politikayı denetler. Eksik rollerin hepsi tek bulguda ve tek görevde toplanır; bulgu, her rolün sunucuyu en son ne zaman gördüğünü yazar. Kapatılmış makine için görev açılmaz. Eksik giderilince zamanlamayı beklemeye gerek yoktur: o rolün kaynak çalışması sağlıklı bitince kural hemen yeniden değerlendirilir; bulgu ve görev kendiliğinden kapanır. Kapanış notu kanıtı yazar: CI'ı hangi kaynak, ne zaman, hangi çalışmada gördü. CI kapsamdan çıktıysa veya kapatıldıysa görev "giderildi" değil "iptal" diye kapanır; çünkü düzeltme kanıtı yoktur. Kaynak sunucuyu tanıyor ama kaydı eşleştirme kuyruğunda bekliyorsa sahibine görev açılmaz; bulgu eşleştirme analistine düşer.
 
 ## Teknik ayrıntı
 

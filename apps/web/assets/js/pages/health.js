@@ -16,6 +16,8 @@ const STATE_TONE = { draft: 'neutral', active: 'good', paused: 'warn', retired: 
 const RUN_TONE = { requested: 'warn', running: 'warn', done: 'good', failed: 'bad', inconclusive: 'warn' };
 const SEV_TONE = { low: 'neutral', medium: 'warn', high: 'bad', critical: 'bad' };
 const FINDING_TONE = { open: 'warn', excepted: 'neutral', resolved: 'good' };
+// Kapanan bulgu: düzeltme kanıtı yoksa (kapsamdan çıktı, çalışıyor kanıtı yok) yeşil değil nötr (P1.3)
+const findingTone = (f) => (f.state === 'resolved' && f.closure_outcome === 'cancelled' ? 'neutral' : FINDING_TONE[f.state]);
 const BASIS_TR = { owned_by: 'Sahibi', managed_by: 'Yöneteni', support_group: 'Destek grubu', unassigned: 'Atanmamış' };
 const DIM_HELP = {
   completeness: 'Zorunlu ve önerilen alanlar dolu mu, beklenen ilişkiler var mı?',
@@ -213,6 +215,32 @@ function identitySection(d) {
       ? 'Sorumluya görev açılmadı: kaynak bu CI\'ı büyük olasılıkla tanıyor ama eşleşmemiş. Eşleştirme kararı verilince bulgu kendiliğinden kapanır.'
       : 'Eksik rollerin bir kısmı eşleştirme sorunu olabilir; sorumlunun görevi yalnızca gerçekten eksik olanlar için.'),
     h('ul', { class: 'mini' }, items));
+}
+
+const shortRun = (id) => (id ? String(id).slice(0, 8) : '');
+function seenItem(e) {
+  return h('li', {}, h('strong', {}, `${e.role_tr || e.role} · ${e.data_source}`),
+    h('div', { class: 'cell-sub' }, [formatDateTime(e.seen_at), e.run ? `çalışma ${shortRun(e.run)}` : null,
+      e.at ? `giderildiği an ${formatDateTime(e.at)}` : null].filter(Boolean).join(' · ')));
+}
+
+// Kanıtlı kapanış (P1.3): kapanan bulguda kim, ne zaman, hangi çalışmada gördü; açık bulguda giderilen roller
+function closureSection(f) {
+  const d = f.details || {};
+  const c = f.state === 'resolved' ? d.closure : null;
+  const rec = f.state !== 'resolved' ? (d.recovered || []) : [];
+  if (c) {
+    return h('div', { class: 'section', id: 'findingClosure', role: 'group', 'aria-labelledby': 'findingClosureTitle' },
+      h('h3', { id: 'findingClosureTitle' }, 'Kapanış kanıtı'),
+      h('p', { class: c.outcome === 'resolved' ? 'small' : 'notice warn' }, c.text || ''),
+      (c.seen || []).length ? h('ul', { class: 'mini', id: 'findingClosureSeen' }, c.seen.map(seenItem)) : null,
+      h('p', { class: 'muted small' }, `${c.at ? `${formatDateTime(c.at)} · ` : ''}Kanıt görevin kapanış notunda ve denetim izindedir.`));
+  }
+  if (!rec.length) return null;
+  return h('div', { class: 'section', id: 'findingRecovered', role: 'group', 'aria-labelledby': 'findingRecoveredTitle' },
+    h('h3', { id: 'findingRecoveredTitle' }, 'Giderilen roller'),
+    h('p', { class: 'muted small' }, 'Bu roller artık CI\'ı görüyor; bulgu kalan roller için açık. Kapanınca bu kanıtlar da kapanış notuna girer.'),
+    h('ul', { class: 'mini' }, rec.map(seenItem)));
 }
 
 function multiSelect(id, options, selected, label) {
@@ -521,7 +549,7 @@ async function rulesTab(body, { onRoute }) {
         section('Bulgular', kv([['Açık', formatNumber(x.open)], ['İstisna', formatNumber(x.excepted)], ['Sorumlusu reddetti', formatNumber(x.triage)]]),
           h('p', { class: 'small' }, h('a', { href: `#/saglik/bulgular/kural/${x.sys_id}`, id: 'ruleFindings' }, 'Bu kuralın bulguları'))),
         section('Değerlendirmeler', x.runs.length ? h('ul', { class: 'mini', id: 'ruleRuns' }, x.runs.map((rn) => h('li', {},
-          h('strong', {}, rn.trigger === 'manual' ? 'Elle · ' : 'Zamanlama · ', pill(rn.status_tr, RUN_TONE[rn.status])),
+          h('strong', {}, `${rn.trigger_tr || (rn.trigger === 'manual' ? 'Elle' : 'Zamanlama')} · `, pill(rn.status_tr, RUN_TONE[rn.status])),
           h('div', { class: 'cell-sub' }, [formatDateTime(rn.started_at), rn.requested_by,
             rn.status === 'done' ? `${formatNumber(rn.in_scope)} kapsamda, ${formatNumber(rn.matched)} bulgu (${formatNumber(rn.opened)} yeni, ${formatNumber(rn.resolved)} giderildi), ${formatNumber(rn.tasks_opened)} görev açıldı` : null,
             rn.note].filter(Boolean).join(' · ')))))
@@ -565,7 +593,7 @@ async function findingsTab(body, { onRoute, filter }) {
         { key: 'rule', label: 'Kural ve neden', sortable: false, render: (f) => h('div', {}, f.rule.name, h('div', { class: 'cell-sub' }, f.text)) },
         { key: 'severity', label: 'Önem', render: (f) => pill(f.rule.severity_tr, SEV_TONE[f.rule.severity]), sortValue: (f) => ['low', 'medium', 'high', 'critical'].indexOf(f.rule.severity) },
         { key: 'task', label: 'Görev', sortable: false, render: (f) => (f.task ? h('div', {}, f.task.number, h('div', { class: 'cell-sub' }, f.task.assignee || 'Atanmamış')) : '—') },
-        { key: 'state', label: 'Durum', render: (f) => h('div', { class: 'pills' }, pill(f.state_tr, FINDING_TONE[f.state]), f.triage ? pill('Sorumlusu reddetti', 'bad') : null) },
+        { key: 'state', label: 'Durum', render: (f) => h('div', { class: 'pills' }, pill(f.state_tr, findingTone(f)), f.triage ? pill('Sorumlusu reddetti', 'bad') : null) },
       ],
       rows: res.items, onOpen: (f, tr) => open(f.sys_id, tr),
     }));
@@ -601,18 +629,20 @@ async function findingsTab(body, { onRoute, filter }) {
       kicker: `Bulgu · ${f.rule.dimension_tr}`, title: f.ci.name, opener,
       onClose: () => { selected = null; onRoute(filter.rule ? `bulgular/kural/${filter.rule}` : filter.triage ? 'bulgular/ayiklama' : 'bulgular'); },
       body: [
-        h('div', { class: 'pills' }, pill(f.state_tr, FINDING_TONE[f.state]), pill(f.rule.severity_tr, SEV_TONE[f.rule.severity]),
+        h('div', { class: 'pills' }, pill(f.state_tr, findingTone(f)), pill(f.rule.severity_tr, SEV_TONE[f.rule.severity]),
           f.triage ? pill('Sorumlusu reddetti', 'bad') : null),
-        h('p', { class: 'notice', id: 'findingText' }, f.text),
+        f.state === 'resolved' ? h('p', { class: 'muted small', id: 'findingText' }, `Kapanmadan önceki durum: ${f.text}`)
+          : h('p', { class: 'notice', id: 'findingText' }, f.text),
         f.triage ? h('p', { class: 'notice warn' }, 'Sorumlu bu görevin kendisine ait olmadığını söyledi. CI\'ın sahibini düzeltince görev yeni sorumluya kendiliğinden açılır.') : null,
         identitySection(f.details || {}),
+        closureSection(f),
         f.exception ? h('p', { class: 'notice' }, `İstisna ${formatDateTime(f.exception.until)} tarihine kadar · ${f.exception.by}: ${f.exception.note || ''}`) : null,
         section('Bulgu', kv([['CI', h('a', { href: `#/ci/${f.ci.sys_id}` }, f.ci.name)], ['Sınıf', f.ci.class_label],
           ['Kural', h('a', { href: `#/saglik/kurallar/${f.rule.sys_id}` }, f.rule.name)], ['Neden önemli', f.rule.why || '—'],
           ['İlk görülme', formatDateTime(f.first_seen_at)], ['Son görülme', formatDateTime(f.last_seen_at)],
           f.resolved_at ? ['Giderildi', formatDateTime(f.resolved_at)] : null])),
         section('Görevler', f.tasks.length ? h('ul', { class: 'mini', id: 'findingTasks' }, f.tasks.map((t) => h('li', {},
-          h('a', { href: `#/gorevler/${t.sys_id}` }, t.number), ' ', pill(t.state === 'open' ? 'Açık' : (t.outcome === 'resolved' ? 'Bulgu giderildi' : 'Kapalı'), t.state === 'open' ? 'warn' : 'neutral'),
+          h('a', { href: `#/gorevler/${t.sys_id}` }, t.number), ' ', pill(t.state === 'open' ? 'Açık' : (t.outcome === 'resolved' ? 'Bulgu giderildi' : t.outcome === 'cancelled' ? 'İptal edildi' : 'Kapalı'), t.state === 'open' ? 'warn' : 'neutral'),
           h('div', { class: 'cell-sub' }, [t.assignee || 'Atanmamış', formatDateTime(t.created_at), t.note].filter(Boolean).join(' · ')))))
           : h('p', { class: 'muted small' }, 'Görev yok (kural görev açmıyor, bulgu istisnada veya sorumlu ayıklamada).')),
       ],

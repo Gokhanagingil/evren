@@ -156,3 +156,109 @@ def test_coverage_text_explains_identity_gap_and_duplicate():
     assert text == ("İzleme rolünde hiç görülmedi (olası kimlik boşluğu: Zabbix kaydı eşleştirme kuyruğunda); "
                     "Uç nokta güvenliği rolünde hiç görülmedi (olası mükerrer: Defender aynı ad veya IP'li başka bir "
                     "CI'a bağlı: ist-db-01.corp)")
+
+
+# ------------------------------------------------------------------ kanıtlı kapanış (P1.3, ADR-0046)
+_NOW = "2026-11-30T10:00:00+00:00"
+_LABELS = {"Monitoring": "İzleme", "EndpointSecurity": "Uç nokta güvenliği", "Virtualization": "Sanallaştırma"}
+_RUN = {"id": 12, "trigger": "source_run", "data_source": "Zabbix", "source_run": "1a2b3c4d-5e6f-0000-0000-000000000000"}
+
+
+def _seen(source: str, at: str, run: str | None = "9f8e7d6c-0000-0000-0000-000000000000") -> dict:
+    return {"data_source": source, "seen_at": at, "run": run}
+
+
+def _closure(details, params, **kw):
+    from datetime import datetime
+
+    from evren_core.quality import closure_evidence
+
+    return closure_evidence(kw.pop("kind", "coverage_gap"), details, params, role_labels=_LABELS,
+                            now=datetime.fromisoformat(_NOW), **kw)
+
+
+def test_closure_names_source_time_and_run_for_every_missing_role():
+    c = _closure({"missing": ["Monitoring", "EndpointSecurity"]}, {"roles": ["Monitoring", "EndpointSecurity"]},
+                 in_scope=True, run=_RUN,
+                 seen={"Monitoring": _seen("Zabbix", "2026-11-30T09:05:00+00:00"),
+                       "EndpointSecurity": _seen("Defender", "2026-11-29T21:40:00+00:00", None)})
+    assert c["outcome"] == "resolved" and c["reason"] == "fixed"
+    # Yerel saat (Europe/Istanbul); çalışma kimliğinin ilk 8 karakteri
+    assert c["text"] == ("Bulgu giderildi: İzleme rolünde Zabbix gördü (30.11.2026 12:05, çalışma 9f8e7d6c); "
+                         "Uç nokta güvenliği rolünde Defender gördü (30.11.2026 00:40). "
+                         "Değerlendirme #12: Zabbix çalışması (1a2b3c4d) sağlıklı bitince.")
+    assert [e["role"] for e in c["seen"]] == ["Monitoring", "EndpointSecurity"]
+    assert c["run"] == _RUN and "unverified" not in c
+
+
+def test_closure_without_fix_evidence_cancels_the_task():
+    params = {"roles": ["Monitoring"], "observed_by": ["Virtualization"], "observed_within_hours": 24}
+    fresh_obs = {"Virtualization": _seen("vCenter", "2026-11-30T08:00:00+00:00")}
+    out = _closure({"missing": ["Monitoring"]}, params, in_scope=False, seen=fresh_obs)
+    assert (out["outcome"], out["reason"]) == ("cancelled", "out_of_scope") and "kapsamında değil" in out["text"]
+    # Gözlemci rol CI'ı artık görmüyor (kapatılmış makine): düzeltme kanıtı yok
+    stale_obs = {"Virtualization": _seen("vCenter", "2026-11-28T08:00:00+00:00")}
+    out = _closure({"missing": ["Monitoring"]}, params, in_scope=True, seen=stale_obs)
+    assert (out["outcome"], out["reason"]) == ("cancelled", "not_running")
+    assert "Sanallaştırma" in out["text"] and "24 saatte" in out["text"]
+    # Kural değişti: eksik rol artık zorunlu değil
+    out = _closure({"missing": ["EndpointSecurity"]}, params, in_scope=True, seen=fresh_obs)
+    assert (out["outcome"], out["reason"]) == ("cancelled", "rule_changed")
+
+
+def test_closure_prefers_fix_evidence_and_ignores_stale_sightings():
+    params = {"roles": ["Monitoring"], "fresh_days": 7, "observed_by": ["Virtualization"]}
+    # Gözlemci görmese de eksik rolün taze kanıtı varsa giderilmiştir
+    out = _closure({"missing": ["Monitoring"]}, params, in_scope=True,
+                   seen={"Monitoring": _seen("Zabbix", "2026-11-29T10:00:00+00:00")})
+    assert out["reason"] == "fixed" and not out.get("unverified")
+    # Kanıt kaydı tazelik dışında: kuralın kararı geçerli ama rol "okunamadı" diye yazılır
+    out = _closure({"missing": ["Monitoring"]}, params, in_scope=True,
+                   seen={"Monitoring": _seen("Zabbix", "2026-11-01T10:00:00+00:00"),
+                         "Virtualization": _seen("vCenter", "2026-11-30T09:00:00+00:00")})
+    assert out["reason"] == "fixed" and out["unverified"] == ["Monitoring"] and out["seen"] == []
+    assert "kanıt kaydı okunamadı" in out["text"]
+
+
+def test_closure_for_other_rule_kinds():
+    out = _closure({"text": "Boş alan: Sahibi."}, {"fields": ["owned_by"]}, kind="missing_fields", in_scope=True,
+                   run={"id": 3, "trigger": "manual"})
+    assert out["outcome"] == "resolved"
+    assert out["text"] == ("Bulgu giderildi: kural artık bu CI için bulgu üretmiyor (önceki bulgu: Boş alan: Sahibi). "
+                           "Değerlendirme #3: elle istendi.")
+    out = _closure({}, {"role": "Monitoring"}, kind="not_seen_by_role", in_scope=True,
+                   seen={"Monitoring": _seen("Zabbix", "2026-10-01T10:00:00+00:00", None)})
+    assert out["text"].startswith("Bulgu giderildi: İzleme rolünde Zabbix gördü (01.10.2026 13:00)")
+
+
+def test_recovered_roles_are_recorded_while_finding_stays_open():
+    from datetime import datetime
+
+    from evren_core.quality import coverage_recovered
+
+    now = datetime.fromisoformat(_NOW)
+    params = {"roles": ["Monitoring", "EndpointSecurity"]}
+    seen = {"Monitoring": _seen("Zabbix", "2026-11-30T09:05:00+00:00")}
+    rec = coverage_recovered({"missing": ["Monitoring", "EndpointSecurity"]}, {"missing": ["EndpointSecurity"]},
+                             params, seen, now=now)
+    assert rec == [{"role": "Monitoring", "data_source": "Zabbix", "seen_at": "2026-11-30T09:05:00+00:00",
+                    "run": "9f8e7d6c-0000-0000-0000-000000000000", "at": _NOW}]
+    # Sonraki değerlendirmede korunur (an değişmez); rol yeniden eksilirse düşer
+    again = coverage_recovered({"missing": ["EndpointSecurity"], "recovered": rec}, {"missing": ["EndpointSecurity"]},
+                               params, {}, now=now.replace(hour=11))
+    assert again == rec
+    assert coverage_recovered({"missing": ["EndpointSecurity"], "recovered": rec},
+                              {"missing": ["Monitoring", "EndpointSecurity"]}, params, seen, now=now) == []
+    text = describe_details("coverage_gap", {"missing": ["EndpointSecurity"], "last_seen": {"EndpointSecurity": None},
+                                             "recovered": rec}, role_labels=_LABELS, now=now)
+    assert text == ("Uç nokta güvenliği rolünde hiç görülmedi; İzleme rolü giderildi (Zabbix gördü, 30.11.2026 12:05)")
+
+
+def test_closure_includes_roles_recovered_earlier_with_their_evidence():
+    rec = [{"role": "Monitoring", "data_source": "Zabbix", "seen_at": "2026-11-29T09:05:00+00:00", "run": None,
+            "at": "2026-11-29T09:10:00+00:00"}]
+    c = _closure({"missing": ["EndpointSecurity"], "recovered": rec}, {"roles": ["Monitoring", "EndpointSecurity"]},
+                 in_scope=True, seen={"EndpointSecurity": _seen("Defender", "2026-11-30T09:00:00+00:00", None)})
+    assert c["reason"] == "fixed" and [e["role"] for e in c["seen"]] == ["Monitoring", "EndpointSecurity"]
+    assert c["text"].startswith("Bulgu giderildi: İzleme rolünde Zabbix gördü (29.11.2026 12:05); Uç nokta güvenliği "
+                                "rolünde Defender gördü (30.11.2026 12:00)")

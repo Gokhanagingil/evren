@@ -152,7 +152,7 @@ class GovernanceWorker:
         self._last_cycle = time.monotonic()
         totals = {"delivered": 0, "kept": 0, "failed": 0, "synced": 0, "external_closed": 0, "closed": 0,
                   "campaign_tasks": 0, "reminded": 0, "overdue": 0, "exceptions_expired": 0, "rules_inconclusive": 0,
-                  "findings_opened": 0, "findings_resolved": 0, "rule_tasks": 0}
+                  "rules_triggered": 0, "findings_opened": 0, "findings_resolved": 0, "rule_tasks": 0}
         self.campaigns(conn, totals)
         evaluated = RuleEvaluator(self.metadata, self._event).cycle(conn, totals)
         self.due_events(conn, totals)

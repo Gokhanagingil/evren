@@ -225,3 +225,55 @@ def test_coverage_policy_rule_is_created_activated_and_listed_with_its_criteria(
                                                      "params": {"roles": ["Monitoring"], "observed_by": ["Monitoring"]}},
                      headers=CSRF)
     assert bad.status_code in (400, 422) and "hem zorunlu hem gözlemci" in bad.text
+
+
+def test_source_run_trigger_and_closure_evidence_are_shown(admin):
+    """P1.3: Zabbix çalışması sağlıklı bitince kural hemen değerlendirilir; değerlendirme "Kaynak çalışması · Zabbix",
+    kapanan bulgu kanıtı rol adıyla, görev notu kanıtla döner."""
+    tag = f"qe{uuid.uuid4().hex[:6]}"
+    with psycopg.connect(autocommit=True) as conn:  # önceki sınamaların kuralları bu tetiği paylaşmasın
+        conn.execute("UPDATE insight.quality_rule SET state = 'paused' WHERE state = 'active'")
+        srv = conn.execute("INSERT INTO cmdb.cmdb_ci (sys_class_name, name, used_for, owned_by) VALUES "
+                           "('cmdb_ci_linux_server', %s, 'Production', %s) RETURNING sys_id",
+                           (f"{tag}-srv", owner_user(f"q-sahip-{tag}"))).fetchone()[0]
+        conn.execute("""INSERT INTO ingest.source_record (data_source, source_key, class_hint, content_hash, last_seen)
+                        VALUES ('Zabbix', %s, 'cmdb_ci_linux_server', 'x', now() - interval '14 days')""", (tag,))
+        conn.execute("INSERT INTO ingest.identity_link (data_source, source_key, ci_sys_id, method, decided_by) "
+                     "VALUES ('Zabbix', %s, %s, 'rule', 'test')", (tag, srv))
+        run_sql = ("INSERT INTO ingest.source_run (run_id, data_source, mode, started_at, finished_at, completed, "
+                   "breaker_state) VALUES (gen_random_uuid(), 'Zabbix', 'snapshot', clock_timestamp(), clock_timestamp(), "
+                   "true, 'ok') RETURNING run_id")
+        conn.execute(run_sql)
+    r = admin.post("/api/v1/quality/rules", json=body(tag, name=f"İzlenmeyen sunucu {tag}", check_kind="coverage_gap",
+                                                      params={"roles": ["Monitoring"]}, scope_class="cmdb_ci_server",
+                                                      dimension="coverage"), headers=CSRF)
+    assert r.status_code == 201, r.text
+    rid = r.json()["sys_id"]
+    assert admin.patch(f"/api/v1/quality/rules/{rid}", json={"state": "active", "reason": "İzleme kapsamı başlıyor"},
+                       headers=CSRF).status_code == 200
+    worker_cycle()
+    [f] = admin.get("/api/v1/quality/findings", params={"rule": rid}).json()["items"]
+    assert f["task"]["state"] == "open"
+    with psycopg.connect(autocommit=True) as conn:  # Zabbix sunucuyu yeniden gördü; çalışma sağlıklı bitti
+        zbx = str(conn.execute(run_sql).fetchone()[0])
+        conn.execute("UPDATE ingest.source_record SET last_seen = now(), last_run = %s "
+                     "WHERE data_source = 'Zabbix' AND source_key = %s", (zbx, tag))
+    worker_cycle()
+    doc = admin.get(f"/api/v1/quality/rules/{rid}").json()
+    latest = doc["runs"][0]
+    assert (latest["trigger"], latest["trigger_tr"], latest["source_run"]) == (
+        "source_run", "Kaynak çalışması · Zabbix", zbx)
+    assert doc["last_run"]["trigger_tr"] == "Kaynak çalışması · Zabbix" and latest["resolved"] == 1
+    fd = admin.get(f"/api/v1/quality/findings/{f['sys_id']}").json()
+    closure = fd["details"]["closure"]
+    assert fd["state"] == "resolved" and closure["reason_tr"] == "Giderildi"
+    assert closure["seen"][0]["role_tr"] == "İzleme" and closure["seen"][0]["run"] == zbx
+    assert fd["tasks"][0]["outcome"] == "resolved"
+    assert fd["tasks"][0]["note"].startswith("Bulgu giderildi: İzleme rolünde Zabbix gördü (")
+    # Bekleyen istek varken elle istek reddedilir (tek bekleyen istek)
+    with psycopg.connect(autocommit=True) as conn:
+        conn.execute("INSERT INTO insight.quality_rule_run (rule, trigger, requested_by, status, source_run, data_source) "
+                     "VALUES (%s, 'source_run', 'evren:kural', 'requested', %s, 'Zabbix')", (rid, zbx))
+    busy = admin.post(f"/api/v1/quality/rules/{rid}/run", json={"reason": "Elle yeniden tarama"}, headers=CSRF)
+    assert busy.status_code == 409 and busy.json()["error"]["code"] == "calisiyor"
+    worker_cycle()

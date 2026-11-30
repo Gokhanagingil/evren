@@ -3,17 +3,22 @@
 Görev çalışanı her turda:
 
 1. Süresi dolan istisnaları yeniden açar.
-2. Zamanı gelen etkin kuralları ve "şimdi çalıştır" isteklerini değerlendirir: kapsamda kuralın koşuluna uyan her CI
+2. Bir kaynak rolünün çalışması sağlıklı bittiyse (tamamlandı, devre kesici OK) o role bağlı etkin kurallar için
+   zamanlamayı beklemeden tek bir değerlendirme isteği açar ve tetikleyen çalışmayı isteğe yazar (P1.3, ADR-0046).
+3. Zamanı gelen etkin kuralları ve "şimdi çalıştır" isteklerini değerlendirir: kapsamda kuralın koşuluna uyan her CI
    için bulgu açar (varsa günceller), artık uymayan bulguyu kapatır (açık görevi tetikleyiciyle kapanır), açık
    bulgunun sorumlusuna tek görev açar. Kural bir kaynak rolüne bağlıysa ve o rolün kaynağı son çalışmada sağlıklı
-   değilse sonuç verilmez, bulgular değişmez (devre kesici, kural 4).
-3. Saatte bir (veya bir kural çalıştıysa) CMDB sağlığını ölçer: tamlık, doğruluk, uyum ve kapsam puanları
+   değilse sonuç verilmez, bulgular değişmez (devre kesici, kural 4). Kapanan bulguya kanıt yazılır: eksik olan her
+   rol için CI'ı gören kaynak, zaman ve çalışma; düzeltme kanıtı yoksa (kapsamdan çıktı, gözlemci görmüyor) görev
+   iptal edilir. Açık kalan kapsam bulgusunda giderilen roller de kanıtıyla kaydedilir.
+4. Saatte bir (veya bir kural çalıştıysa) CMDB sağlığını ölçer: tamlık, doğruluk, uyum ve kapsam puanları
    (``evren_core.health``), ``insight.health_snapshot``'a yazar.
 
 CMDB'ye yazmaz, görev kararı veremez, istisna veremez (veritabanı yetkileriyle).
 """
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -25,7 +30,15 @@ from psycopg.types.json import Jsonb
 from evren_core.governance import NOT_RETIRED_SQL
 from evren_core.health import DIMENSIONS, Ratio, completeness_ratio, dimension_score, grade, overall_score
 from evren_core.metadata import Metadata, metadata_field_resolver
-from evren_core.quality import DIMENSION_TR, compile_rule, describe_details, finalize_coverage, relation_violations
+from evren_core.quality import (
+    DIMENSION_TR,
+    closure_evidence,
+    compile_rule,
+    coverage_recovered,
+    describe_details,
+    finalize_coverage,
+    relation_violations,
+)
 
 from .tasks import NoChannel, open_ci_tasks
 
@@ -42,6 +55,23 @@ COVERAGE_ROLES: dict[str, tuple[str, ...]] = {
 }
 COVERAGE_TR = {"discovery": "Keşifte görülen", "monitoring": "İzlenen", "security": "Uç nokta korumalı",
                "itsm": "Mevcut CMDB'de kayıtlı"}
+
+
+def _seen_by_role(conn: psycopg.Connection[Any], cis: list[str],
+                  roles: list[str]) -> dict[str, dict[str, dict[str, Any]]]:
+    """CI → rol → CI'ı o rolde en son gören kapsam sayan kaynak kaydı (kaynak, zaman, çalışma): kapanış kanıtı."""
+    out: dict[str, dict[str, dict[str, Any]]] = {}
+    if not cis or not roles:
+        return out
+    for ci, role, source, last_seen, last_run in conn.execute(
+            """SELECT DISTINCT ON (l.ci_sys_id, d.role) l.ci_sys_id, d.role, l.data_source, sr.last_seen, sr.last_run
+                 FROM ingest.identity_link l JOIN ingest.source_record sr USING (data_source, source_key)
+                 JOIN ingest.data_source d ON d.name = l.data_source
+                WHERE l.ci_sys_id = ANY(%s) AND l.active AND d.lifecycle IN ('active', 'retiring') AND d.role = ANY(%s)
+                ORDER BY l.ci_sys_id, d.role, sr.last_seen DESC NULLS LAST""", (cis, roles)).fetchall():
+        out.setdefault(ci, {})[role] = {"data_source": source, "seen_at": last_seen,
+                                        "run": str(last_run) if last_run else None}
+    return out
 
 
 def _role_health(conn: psycopg.Connection[Any], md: Metadata, roles: tuple[str, ...]) -> str | None:
@@ -87,8 +117,10 @@ class RuleEvaluator:
                                    "RETURNING id", (rid,)).fetchone()[0]
             self.evaluate(conn, rid, run, totals)
             evaluated += 1
+        totals["rules_triggered"] += self.trigger_on_source_runs(conn)
+        # Elle istek önce: kaynak çalışmaları çok kuralı birden tetiklese de insanın isteği beklemez
         requested = conn.execute("""SELECT id, rule FROM insight.quality_rule_run WHERE status = 'requested'
-                                     ORDER BY id LIMIT 10""").fetchall()
+                                     ORDER BY (trigger = 'manual') DESC, id LIMIT 10""").fetchall()
         for run, rid in requested:
             claimed = conn.execute("UPDATE insight.quality_rule_run SET status = 'running', started_at = now() "
                                    "WHERE id = %s AND status = 'requested' RETURNING id", (run,)).fetchone()
@@ -97,6 +129,48 @@ class RuleEvaluator:
                 self.evaluate(conn, rid, run, totals)
                 evaluated += 1
         return evaluated
+
+    def trigger_on_source_runs(self, conn: psycopg.Connection[Any]) -> int:
+        """Olay tetikli doğrulama (P1.3): kuralın son değerlendirmesinden sonra bağlı olduğu rollerden birinin kaynak
+        çalışması sağlıklı bittiyse (tamamlandı, devre kesici OK; gölge ve emekli kaynak sayılmaz) kural için tek bir
+        değerlendirme isteği açar. Bekleyen istek varsa yenisi açılmaz. Döner: açılan istek sayısı."""
+        rules = []
+        for rid, kind, params, scope_class, scope_query, since in conn.execute(
+                """SELECT sys_id, check_kind, params, scope_class, scope_query, coalesce(last_run_at, updated_at)
+                     FROM insight.quality_rule q WHERE state = 'active'
+                      AND NOT EXISTS (SELECT 1 FROM insight.quality_rule_run r WHERE r.rule = q.sys_id
+                                         AND r.status IN ('requested', 'running'))""").fetchall():
+            try:
+                roles = compile_rule(self.md, scope_class, scope_query, kind, params).depends_on_roles
+            except ValueError:
+                continue  # geçersiz kural zamanında "başarısız" diye kaydedilir
+            if roles:
+                rules.append((rid, set(roles), since))
+        if not rules:
+            return 0
+        latest: dict[str, tuple[Any, str, datetime]] = {}
+        for role, run_id, source, finished in conn.execute(
+                """SELECT DISTINCT ON (d.role) d.role, r.run_id, r.data_source, r.finished_at
+                     FROM ingest.source_run r JOIN ingest.data_source d ON d.name = r.data_source
+                    WHERE r.completed AND r.breaker_state = 'ok' AND r.finished_at > %s
+                      AND d.lifecycle IN ('active', 'retiring') AND d.role = ANY(%s)
+                    ORDER BY d.role, r.finished_at DESC""",
+                (min(r[2] for r in rules), sorted(set().union(*(r[1] for r in rules))))).fetchall():
+            latest[role] = (run_id, source, finished)
+        opened = 0
+        for rid, roles, since in rules:
+            runs = [latest[r] for r in roles if r in latest and latest[r][2] > since]
+            if not runs:
+                continue
+            run_id, source, _finished = max(runs, key=lambda x: x[2])
+            opened += conn.execute(
+                """INSERT INTO insight.quality_rule_run (rule, trigger, requested_by, status, source_run, data_source)
+                   VALUES (%s, 'source_run', %s, 'requested', %s, %s)
+                   ON CONFLICT (rule) WHERE status = 'requested' DO NOTHING""",
+                (rid, RULE_ACTOR, run_id, source)).rowcount
+        if opened:
+            log.info("kaynak çalışması %d kural değerlendirmesini tetikledi", opened)
+        return opened
 
     def evaluate(self, conn: psycopg.Connection[Any], rid: str, run: int, totals: dict[str, int]) -> None:
         r = conn.execute("""SELECT name, check_kind, params, scope_class, scope_query, open_task, task_title,
@@ -155,12 +229,13 @@ class RuleEvaluator:
                     matched[ci] = {**base, **({"empty": list(extra)} if extra is not None else {})}
         labels = {k: str(v.get("label_tr") or k) for k, v in self.md.fields_of(scope_class).items()}
         role_labels = {k: v.label_tr for k, v in self.md.sources.roles.items()}
+        current = {ci: (fid, state, prev or {}) for fid, ci, state, prev in conn.execute(
+            "SELECT sys_id, ci_sys_id, state, details FROM insight.finding WHERE rule = %s AND state <> 'resolved'",
+            (rid,)).fetchall()}
+        gone = [ci for ci in current if ci not in matched]
+        closures = self._closures(conn, plan, kind, params, run, gone, current, matched, role_labels)
         for d in matched.values():
             d["text"] = describe_details(kind, d, labels, role_labels=role_labels)
-
-        current = {ci: (fid, state, triage) for fid, ci, state, triage in conn.execute(
-            "SELECT sys_id, ci_sys_id, state, triage FROM insight.finding WHERE rule = %s AND state <> 'resolved'",
-            (rid,)).fetchall()}
         opened = resolved = 0
         with conn.transaction():
             for ci, d in matched.items():
@@ -171,11 +246,10 @@ class RuleEvaluator:
                     conn.execute("INSERT INTO insight.finding (rule, ci_sys_id, details) VALUES (%s, %s, %s)",
                                  (rid, ci, Jsonb(d)))
                     opened += 1
-            for ci, (fid, _state, _t) in current.items():
-                if ci not in matched:
-                    conn.execute("UPDATE insight.finding SET state = 'resolved', resolved_at = now() WHERE sys_id = %s",
-                                 (fid,))
-                    resolved += 1
+            for ci in gone:  # kanıt aynı güncellemede: görevi kapatan tetikleyici kanıtı nota ve görev olayına geçirir
+                conn.execute("UPDATE insight.finding SET state = 'resolved', resolved_at = now(), details = %s "
+                             "WHERE sys_id = %s", (Jsonb(closures[ci]), current[ci][0]))
+                resolved += 1
         tasks = self.open_tasks(conn, rid, name, title, instructions, due_days, channel) if open_task else 0
         finish("done", None, in_scope=in_scope, matched=len(matched), opened=opened, resolved=resolved, tasks=tasks)
         totals["findings_opened"] += opened
@@ -183,6 +257,39 @@ class RuleEvaluator:
         totals["rule_tasks"] += tasks
         log.info("kural %s: kapsam=%d bulgu=%d yeni=%d kapanan=%d görev=%d", name, in_scope, len(matched), opened,
                  resolved, tasks)
+
+    def _closures(self, conn: psycopg.Connection[Any], plan: Any, kind: str, params: dict[str, Any], run: int,
+                  gone: list[str], current: dict[str, tuple[str, str, dict[str, Any]]],
+                  matched: dict[str, dict[str, Any]], role_labels: dict[str, str]) -> dict[str, dict[str, Any]]:
+        """Kapanan bulguların kanıtlı ayrıntısı; açık kalan kapsam bulgularına giderilen roller (yerinde)."""
+        info = conn.execute("SELECT id, trigger, data_source, source_run FROM insight.quality_rule_run WHERE id = %s",
+                            (run,)).fetchone()
+        run_info = dict(zip(("id", "trigger", "data_source", "source_run"), info, strict=True)) if info else {"id": run}
+        roles = list(plan.depends_on_roles)
+        partial = [ci for ci, d in matched.items() if kind == "coverage_gap" and ci in current
+                   and set(current[ci][2].get("missing") or []) - set(d.get("missing") or [])]
+        keep = [ci for ci, d in matched.items() if kind == "coverage_gap" and ci in current
+                and current[ci][2].get("recovered")]
+        need = gone + partial
+        seen = _seen_by_role(conn, need, roles) if need else {}
+        for ci in {*partial, *keep}:
+            if rec := coverage_recovered(current[ci][2], matched[ci], params, seen.get(ci, {})):
+                matched[ci]["recovered"] = rec
+        if not gone:
+            return {}
+        in_scope = {r[0] for r in conn.execute(
+            f"SELECT c.sys_id FROM cmdb.cmdb_ci c WHERE c.sys_id = ANY(%s) AND ({plan.scope_sql})",  # noqa: S608 - sözlükten derlendi
+            [gone, *plan.scope_params]).fetchall()}
+        out = {}
+        for ci in gone:
+            prev = current[ci][2]
+            closure = closure_evidence(kind, prev, params, in_scope=ci in in_scope, seen=seen.get(ci, {}),
+                                       run=run_info, role_labels=role_labels)
+            details = {**prev, "closure": closure}
+            if len(json.dumps(details, ensure_ascii=False, default=str)) > 7000:  # sınır 8000: önce kimlik ipuçları düşer
+                details.pop("identity", None)
+            out[ci] = details
+        return out
 
     def open_tasks(self, conn: psycopg.Connection[Any], rid: str, name: str, title: str, instructions: str,
                    due_days: int, channel: str | None) -> int:

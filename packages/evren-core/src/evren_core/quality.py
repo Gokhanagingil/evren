@@ -11,19 +11,24 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from .change_control import fmt_local
 from .governance import campaign_scope
 
 __all__ = [
     "CHECK_KINDS",
+    "CLOSURE_TR",
     "DIMENSION_TR",
     "INTERVALS",
     "SEVERITY_TR",
     "TEMPLATES",
+    "TRIGGER_TR",
     "RulePlan",
+    "closure_evidence",
     "compile_rule",
+    "coverage_recovered",
     "describe_details",
     "finalize_coverage",
     "relation_violations",
@@ -382,6 +387,151 @@ def finalize_coverage(details: Mapping[str, Any]) -> dict[str, Any]:
     return out
 
 
+#: Değerlendirmeyi ne başlattı (P1.3, ADR-0046)
+TRIGGER_TR = {"schedule": "Zamanlama", "manual": "Elle", "source_run": "Kaynak çalışması"}
+#: Bulgunun kapanma nedeni (P1.3). Yalnız ``fixed`` düzeltme kanıtıdır; diğerlerinde görev "iptal" diye kapanır.
+CLOSURE_TR = {"fixed": "Giderildi", "out_of_scope": "Kapsamdan çıktı", "not_running": "Çalışıyor kanıtı yok",
+              "rule_changed": "Kural değişti"}
+_MAX_EVIDENCE = 10
+
+
+def _as_time(value: Any) -> datetime | None:
+    if isinstance(value, str) and value:
+        try:
+            value = datetime.fromisoformat(value)
+        except ValueError:
+            return None
+    if isinstance(value, datetime):
+        return value if value.tzinfo else value.replace(tzinfo=UTC)
+    return None
+
+
+def _fresh_evidence(roles: Iterable[str], seen: Mapping[str, Mapping[str, Any]], *, within: timedelta | None,
+                    now: datetime) -> list[dict[str, Any]]:
+    """Rol başına görülme kanıtı: CI'ı o rolde en son gören kaynak, ne zaman, hangi çalışmada. ``within`` verilirse
+    yalnız o süre içindeki görülme kanıttır."""
+    out = []
+    for role in roles:
+        ev = seen.get(role) or {}
+        at = _as_time(ev.get("seen_at"))
+        if at is None or (within is not None and at < now - within):
+            continue
+        out.append({"role": role, "data_source": str(ev.get("data_source") or ""), "seen_at": at.isoformat(),
+                    "run": str(ev["run"]) if ev.get("run") else None})
+    return out
+
+
+def _seen_text(e: Mapping[str, Any], role_labels: Mapping[str, str]) -> str:
+    at = _as_time(e.get("seen_at"))
+    when = fmt_local(at) if at else "zamanı bilinmiyor"
+    run = f", çalışma {str(e['run'])[:8]}" if e.get("run") else ""
+    return f"{role_labels.get(e['role'], e['role'])} rolünde {e['data_source']} gördü ({when}{run})"
+
+
+def _run_text(run: Mapping[str, Any] | None) -> str:
+    if not run:
+        return ""
+    head = f"Değerlendirme #{run['id']}" if run.get("id") else "Değerlendirme"
+    if run.get("trigger") == "source_run" and run.get("data_source"):
+        ref = f" ({str(run['source_run'])[:8]})" if run.get("source_run") else ""
+        return f"{head}: {run['data_source']} çalışması{ref} sağlıklı bitince."
+    return f"{head}: {'elle istendi' if run.get('trigger') == 'manual' else 'zamanlanmış'}."
+
+
+def _coverage_params(params: Mapping[str, Any]) -> tuple[list[str], list[str], int, int]:
+    def names(key: str) -> list[str]:
+        v = params.get(key)
+        return [r for r in v if isinstance(r, str)] if isinstance(v, list) else []
+
+    fresh, within = params.get("fresh_days", 7), params.get("observed_within_hours", 48)
+    return (names("roles"), names("observed_by"), fresh if isinstance(fresh, int) else 7,
+            within if isinstance(within, int) else 48)
+
+
+def closure_evidence(check_kind: str, details: Mapping[str, Any], params: Mapping[str, Any], *, in_scope: bool,
+                     seen: Mapping[str, Mapping[str, Any]] | None = None, run: Mapping[str, Any] | None = None,
+                     role_labels: Mapping[str, str] | None = None, now: datetime | None = None) -> dict[str, Any]:
+    """Kapanan bulgunun kanıtı (P1.3, ADR-0046): bulgunun ayrıntısına ``closure`` olarak yazılır, görevin kapanış notu
+    ve görev olayı (denetim izi) bunu taşır.
+
+    ``seen``: rol → ``{data_source, seen_at, run}``; CI'ı o rolde en son gören etkin kaynak kaydı. ``run``: bulguyu
+    kapatan değerlendirme (``id``, ``trigger``, tetikleyen ``data_source`` ve ``source_run``).
+
+    ``outcome`` yalnız düzeltme kanıtı varsa ``resolved``'dır: kapsam bulgusunda eksik olan her rol için CI'ı gören
+    kaynak ve zaman. CI kapsamdan çıktıysa (emekli, koşul değişti), gözlemci roller artık görmüyorsa (kapatılmış
+    makine) veya kural eksik rolleri artık istemiyorsa ``cancelled``: görev "giderildi" değil "iptal" diye kapanır."""
+    now = now or datetime.now(UTC)
+    seen = seen or {}
+    labels = dict(role_labels or {})
+    found: list[dict[str, Any]] = []
+    unverified: list[str] = []
+    body = ""
+    if not in_scope:
+        reason = "out_of_scope"
+        body = ("Görev iptal: CI artık kuralın kapsamında değil (emekliye ayrıldı veya kapsam koşulu değişti); "
+                "düzeltme kanıtı yok")
+    elif check_kind == "coverage_gap":
+        required, observers, fresh, within = _coverage_params(params)
+        prior = [r for r in details.get("missing") or [] if r in required]
+        fixed_now = _fresh_evidence(prior, seen, within=timedelta(days=fresh), now=now)
+        # Bulgu açıkken giderilen rollerin kanıtı (giderildiği andaki) da kapanış notuna girer
+        earlier = [{k: r.get(k) for k in ("role", "data_source", "seen_at", "run")}
+                   for r in details.get("recovered") or [] if isinstance(r, Mapping)
+                   and r.get("role") in required and r.get("role") not in prior]
+        found = sorted(earlier + fixed_now, key=lambda e: required.index(e["role"]))
+        running = not observers or bool(_fresh_evidence(observers, seen, within=timedelta(hours=within), now=now))
+        if prior and len(fixed_now) == len(prior):
+            reason = "fixed"
+        elif not running:
+            reason = "not_running"
+            body = (f"Görev iptal: gözlemci roller ({', '.join(labels.get(o, o) for o in observers)}) CI'ı son {within} "
+                    "saatte görmüyor (kapatılmış olabilir); eksik roller için düzeltme kanıtı yok")
+        elif not prior:
+            reason = "rule_changed"
+            body = "Görev iptal: kural değişti, eksik roller artık zorunlu değil; düzeltme kanıtı yok"
+        else:  # kural eşleşmedi ama kanıt kaydı okunamadı (aynı anda değişen veri): kuralın kararı geçerli
+            reason = "fixed"
+            unverified = [r for r in prior if r not in {e["role"] for e in found}]
+        if reason == "fixed":
+            parts = [_seen_text(e, labels) for e in found]
+            parts += [f"{labels.get(r, r)} rolünde görüldü (kanıt kaydı okunamadı)" for r in unverified]
+            body = "Bulgu giderildi: " + "; ".join(parts)
+    else:
+        reason = "fixed"
+        role = params.get("role") if check_kind == "not_seen_by_role" else None
+        found = _fresh_evidence([role], seen, within=None, now=now) if isinstance(role, str) else []
+        if found:
+            body = "Bulgu giderildi: " + _seen_text(found[0], labels)
+        else:
+            prev = str(details.get("text") or details.get("summary") or "").rstrip(".")
+            body = ("Bulgu giderildi: kural artık bu CI için bulgu üretmiyor"
+                    + (f" (önceki bulgu: {prev})" if prev else ""))
+    out: dict[str, Any] = {
+        "outcome": "resolved" if reason == "fixed" else "cancelled", "reason": reason, "reason_tr": CLOSURE_TR[reason],
+        "text": f"{body}. {_run_text(run)}".strip()[:1000], "at": now.isoformat(), "seen": found[:_MAX_EVIDENCE]}
+    if unverified:
+        out["unverified"] = unverified
+    if run:
+        out["run"] = {k: (str(v) if k == "source_run" else v) for k, v in run.items()
+                      if k in ("id", "trigger", "data_source", "source_run") and v is not None}
+    return out
+
+
+def coverage_recovered(previous: Mapping[str, Any], current: Mapping[str, Any], params: Mapping[str, Any],
+                       seen: Mapping[str, Mapping[str, Any]], *, now: datetime | None = None) -> list[dict[str, Any]]:
+    """Açık kalan kapsam bulgusunda giderilen roller (P1.3): önceki değerlendirmede eksik olup artık görülen her rol için
+    kanıt (kaynak, zaman, çalışma) ve giderildiği an. Yeniden eksilen rol listeden düşer; eski kanıtlar korunur."""
+    now = now or datetime.now(UTC)
+    required, _obs, fresh, _within = _coverage_params(params)
+    missing = set(current.get("missing") or [])
+    kept = [dict(r) for r in previous.get("recovered") or []
+            if isinstance(r, Mapping) and r.get("role") in required and r.get("role") not in missing]
+    have = {r["role"] for r in kept}
+    roles = [r for r in previous.get("missing") or [] if r in required and r not in missing and r not in have]
+    kept += [{**e, "at": now.isoformat()} for e in _fresh_evidence(roles, seen, within=timedelta(days=fresh), now=now)]
+    return kept[:_MAX_EVIDENCE]
+
+
 def describe_details(check_kind: str, details: Mapping[str, Any], field_labels: Mapping[str, str] | None = None, *,
                      role_labels: Mapping[str, str] | None = None, now: datetime | None = None) -> str:
     """Bulgu ayrıntısının tek cümlelik Türkçe açıklaması (görev açıklaması ve listeler için)."""
@@ -409,6 +559,11 @@ def describe_details(check_kind: str, details: Mapping[str, Any], field_labels: 
                 h = hints[0]
                 other = h.get("ci_name") or h.get("ci")
                 parts[i] += f" (olası mükerrer: {h['data_source']} aynı ad veya IP'li başka bir CI'a bağlı: {other})"
+        for r in details.get("recovered") or []:
+            at = _as_time(r.get("seen_at"))
+            label = (role_labels or {}).get(r.get("role", ""), r.get("role", ""))
+            parts.append(f"{label} rolü giderildi ({r.get('data_source')} gördü"
+                         + (f", {fmt_local(at)})" if at else ")"))
         return _tr_capital("; ".join(parts)) if parts else str(details.get("summary") or "")
     if check_kind == "missing_fields":
         names = [str((field_labels or {}).get(f, f)) for f in details.get("empty", [])]

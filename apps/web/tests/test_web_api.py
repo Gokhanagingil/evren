@@ -2040,6 +2040,64 @@ def test_coverage_finding_explains_identity_gap_and_links_to_the_queue(page, bas
     page.keyboard.press("Escape")
 
 
+def test_closed_coverage_finding_shows_closure_evidence_and_trigger(page, base_url):
+    """P1.3 (ADR-0046): Zabbix çalışması sağlıklı bitince kural hemen değerlendirilir; kapanan bulgu "Kapanış kanıtı"
+    bölümünde CI'ı hangi kaynağın, ne zaman, hangi çalışmada gördüğünü; kural ayrıntısı tetikleyen çalışmayı gösterir."""
+    import uuid
+
+    import psycopg
+    from psycopg.types.json import Jsonb
+
+    from evren_core.governance import ServiceNowTaskSimulator
+    from evren_governance.config import GovernanceConfig
+    from evren_governance.worker import GovernanceWorker
+
+    tag = f"kek{uuid.uuid4().hex[:5]}"
+    run_sql = ("INSERT INTO ingest.source_run (run_id, data_source, mode, started_at, finished_at, completed, breaker_state) "
+               "VALUES (gen_random_uuid(), 'Zabbix', 'snapshot', clock_timestamp(), clock_timestamp(), true, 'ok') "
+               "RETURNING run_id")
+    with psycopg.connect(autocommit=True) as conn:
+        conn.execute("UPDATE insight.quality_rule SET state = 'paused' WHERE state = 'active'")  # yalnız bu kural
+        (srv,) = conn.execute("INSERT INTO cmdb.cmdb_ci (sys_class_name, name, used_for) VALUES "
+                              "('cmdb_ci_linux_server', %s, 'Production') RETURNING sys_id", (f"{tag}-srv",)).fetchone()
+        conn.execute("""INSERT INTO ingest.source_record (data_source, source_key, class_hint, content_hash, last_seen)
+                        VALUES ('Zabbix', %s, 'cmdb_ci_linux_server', 'x', now() - interval '12 days')""", (tag,))
+        conn.execute("INSERT INTO ingest.identity_link (data_source, source_key, ci_sys_id, method, decided_by) "
+                     "VALUES ('Zabbix', %s, %s, 'rule', 'test')", (tag, srv))
+        conn.execute(run_sql)
+        (rid,) = conn.execute(
+            """INSERT INTO insight.quality_rule (name, check_kind, params, scope_class, scope_query, dimension, task_title,
+                                                 channel, state, next_run_at, created_by)
+               VALUES (%s, 'coverage_gap', %s, 'cmdb_ci_server', %s, 'coverage', 'İzlemeye alın', 'evren', 'active',
+                       now() - interval '1 minute', 'test') RETURNING sys_id""",
+            (f"İzleme kapsamı {tag}", Jsonb({"roles": ["Monitoring"]}), f"nameSTARTSWITH{tag}")).fetchone()
+    w = GovernanceWorker(GovernanceConfig(conninfo="", public_url="https://evren.ornek.test", worker_id=f"arayuz-{tag}",
+                                          sync_minutes=1), transport=ServiceNowTaskSimulator(), connect=lambda: psycopg.connect())
+    with w.open() as conn:
+        w.cycle(conn)
+    with psycopg.connect(autocommit=True) as conn:
+        (fid,) = conn.execute("SELECT sys_id FROM insight.finding WHERE rule = %s", (rid,)).fetchone()
+        zbx = str(conn.execute(run_sql).fetchone()[0])
+        conn.execute("UPDATE ingest.source_record SET last_seen = now(), last_run = %s "
+                     "WHERE data_source = 'Zabbix' AND source_key = %s", (zbx, tag))
+    with w.open() as conn:
+        w.cycle(conn)
+    page.goto(base_url + f"/#/saglik/bulgular/{fid}")
+    box = page.locator("#findingClosure")
+    expect(box).to_contain_text("Kapanış kanıtı")
+    expect(page.locator("#detailContent .pills").first).to_contain_text("Giderildi")
+    expect(page.locator("#findingText")).to_contain_text("Kapanmadan önceki durum: İzleme rolünde 12 gündür görülmüyor")
+    expect(page.locator("#findingClosureSeen")).to_contain_text("İzleme · Zabbix")
+    expect(page.locator("#findingClosureSeen")).to_contain_text(f"çalışma {zbx[:8]}")
+    expect(box).to_contain_text(f"Zabbix çalışması ({zbx[:8]}) sağlıklı bitince")
+    expect(box).to_contain_text("denetim izindedir")
+    expect(page.locator("#findingTasks")).to_contain_text("Bulgu giderildi: İzleme rolünde Zabbix gördü")
+    shot(page, "web_api_finding_closure")
+    page.keyboard.press("Escape")
+    page.goto(base_url + f"/#/saglik/kurallar/{rid}")
+    expect(page.locator("#ruleRuns li").first).to_contain_text("Kaynak çalışması · Zabbix")
+
+
 def test_rule_center_shows_live_impact_and_where_values_came_from(page, base_url):
     """K1.1 (ADR-0047): API modunda kartlar gerçek etki sayılarını gösterir; Uzlaştırma sekmesinde "bu değer nereden
     geldi?" tablosu kural başına değer sayısını ve kazanan rolleri, Tanımlama sekmesi girdi başına eşleşmeyi verir."""
