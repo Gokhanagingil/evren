@@ -63,7 +63,8 @@ def search(ctx: Ctx = Depends(context), q: str = Query(..., min_length=1, max_le
         if visible is not None:
             if h["sys_id"] not in visible:
                 continue
-            grant = root  # koşullu okuma: en dar hassasiyet
+            if not grant.allowed:
+                grant = root  # koşullu okuma: en dar hassasiyet
         if len(items) >= limit:
             break
         item = {"sys_id": h["sys_id"], "class": cls, "class_label": pres.class_label(cls),

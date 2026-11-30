@@ -1507,11 +1507,29 @@ def test_quality_rule_from_template_findings_task_exception_and_health(page, bas
         # CI sayfasında kalite bulgusu
         page.goto(base_url + f"/#/ci/{orphan}")
         expect(page.locator("#ciFindings")).to_contain_text(f"İlişkisiz veritabanı {tag}")
-        # Sağlık panosu
+        # Sağlık panosu (S1.7: mükerrer adayı, kopuk referans, sahiplik onayı ve onaysız değişiklik ölçümleri)
+        from evren_governance.quality import snapshot_health
+
+        cfg = GovernanceConfig(conninfo="", public_url="https://evren.ornek.test", worker_id=f"arayuz-saglik-{tag}",
+                               sync_minutes=1)
+        w = GovernanceWorker(cfg, transport=ServiceNowTaskSimulator(), connect=lambda: psycopg.connect())
+        with w.open() as conn:
+            snapshot_health(conn, w.metadata, force=True)
         page.goto(base_url + "/#/saglik")
         expect(page.locator("#healthOverall")).not_to_be_empty()
         expect(page.locator("#healthDims .metric")).to_have_count(4)
         expect(page.locator("#dimPanel-completeness")).to_contain_text(f"İlişkisiz veritabanı {tag}")
+        expect(page.locator("#dimPanel-correctness")).to_contain_text("Kopuk başvurusu olmayan CI")
+        expect(page.locator("#dimPanel-compliance")).to_contain_text("Sahiplik onayı geçerli CI")
+        expect(page.locator("#dimPanel-compliance")).to_contain_text("Onaysız yapılandırma değişikliği olmayan CI")
+        dup = page.locator("#dimPanel-correctness [data-metric=duplicates]")
+        expect(dup).to_contain_text("Eşleştirme kuyruğunda birden çok aday")
+        dup.locator("a", has_text="CI'ı göster").focus()
+        page.keyboard.press("Enter")
+        expect(page).to_have_url(re.compile(r"#/ci/kapsam=mukerrer-adayi$"))
+        expect(page.locator("#ciScope")).to_have_value("mukerrer-adayi")
+        expect(page.locator("#view table tbody tr").first).to_be_visible()
+        page.goto(base_url + "/#/saglik")
         page.locator("#trendChart").focus()
         page.keyboard.press("ArrowLeft")
         expect(page.locator("#trendReadout")).to_contain_text("genel puan")

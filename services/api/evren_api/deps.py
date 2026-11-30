@@ -134,17 +134,18 @@ class Ctx:
         return out
 
     def read_filter(self, resource: str, alias: str = "ci") -> tuple[str, list[Any]] | None:
-        """Liste ve sorgular için okuma süzgeci (sınıf ve koşul birlikte): kaynağın koşulsuz okuması varsa ``None``.
-        Yoksa: koşulsuz okunan alt sınıflar olduğu gibi, koşullu okunan sınıflar koşulların VEYA'sıyla, reddedilen
-        alt sınıflar hiç (parametreli SQL; alanlar sözlükten, ``metadata_field_resolver``). Hiç okuma yoksa 403."""
+        """Liste ve sorgular için okuma süzgeci (sınıf ve koşul birlikte): kaynak ve bütün alt sınıfları koşulsuz
+        okunuyorsa ``None``. Yoksa: koşulsuz okunan alt sınıflar olduğu gibi, koşullu okunan sınıflar koşulların
+        VEYA'sıyla, reddedilen alt sınıflar hiç (parametreli SQL; alanlar sözlükten, ``metadata_field_resolver``).
+        Hiç okuma yoksa 403. (S1.7'de bulundu: kök sınıf okunurken alt sınıfta ``deny`` listede uygulanmıyordu.)"""
         g = self.grant(resource, "read")
-        if g.allowed:
-            return None
-        if not g.conditional:
+        if not g.allowed and not g.conditional:
             self.require(resource, "read")
         md = self.state.metadata
-        user = self.user_attributes()
         classes = sorted(md.hierarchy.descendants(resource) | {resource}) if resource in md.hierarchy else [resource]
+        if g.allowed and all(self.grant(c, "read").allowed for c in classes):
+            return None  # bütün alt sınıflar koşulsuz okunur: süzgeç yok
+        user = self.user_attributes()
         plain: list[str] = []
         groups: dict[tuple[int, ...], list[str]] = {}
         conds: list[Conditional] = []
@@ -185,9 +186,9 @@ class Ctx:
         """Liste/sorgu için alan görünürlüğü ve satır süzgeci. Koşullu okumada görünür alanlar koşullu izinlerin en
         düşük hassasiyetiyle sınırlanır (her satır en dar izinle gösterilir)."""
         g = self.grant(resource, "read")
-        if g.allowed:
-            return g, None
         filt = self.read_filter(resource, alias)
+        if g.allowed:
+            return g, filt
         low = min((c.max_sensitivity for c in g.conditions), key=lambda s: SENSITIVITY_RANK[s])
         return Grant(True, low), filt
 

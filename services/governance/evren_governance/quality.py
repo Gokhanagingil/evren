@@ -28,7 +28,17 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from evren_core.governance import NOT_RETIRED_SQL
-from evren_core.health import DIMENSIONS, Ratio, completeness_ratio, dimension_score, grade, overall_score
+from evren_core.health import (
+    DIMENSIONS,
+    Ratio,
+    attestation_invalid_sql,
+    completeness_ratio,
+    dangling_sql,
+    dimension_score,
+    grade,
+    overall_score,
+    reference_checks,
+)
 from evren_core.metadata import Metadata, metadata_field_resolver
 from evren_core.priority import services_sql
 from evren_core.quality import (
@@ -371,6 +381,9 @@ class RuleEvaluator:
 
 
 # ---------------------------------------------------------------------------------------------- sağlık ölçümü
+DUPLICATE_REASONS = {"shared_key": "Güçlü kimlik anahtarı başka bir CI'da", "review_queue": "Eşleştirme kuyruğunda birden çok aday"}
+
+
 def _empty(expr: str) -> str:
     return f"({expr} IS NULL OR {expr}::text = '')"
 
@@ -406,6 +419,8 @@ def measure_health(conn: psycopg.Connection[Any], md: Metadata) -> dict[str, Any
     # Doğruluk: eskimiş / emekliye ayırma adayı CI (açık eskime önerisi)
     stale = conn.execute("SELECT count(DISTINCT ci_sys_id) FROM insight.staleness_case WHERE status = 'open'").fetchone()[0]
     add("correctness", "stale", "Eskimemiş CI (kaynakların görmeye devam ettiği)", Ratio.from_bad(stale, total))
+    _measure_duplicates(conn, total, add)
+    _measure_references(conn, md, total, add)
     # Uyum: üretimdeki sunucuda yönetişim alanları
     comp = rules.get("compliance") or {}
     if comp.get("governance_fields"):
@@ -417,6 +432,13 @@ def measure_health(conn: psycopg.Connection[Any], md: Metadata) -> dict[str, Any
             (sorted(md.hierarchy.descendants("cmdb_ci_server") | {"cmdb_ci_server"}),
              comp.get("production_value", "Production"))).fetchone()
         add("compliance", "governance_fields", "Üretim sunucusunda sahip ve destek grubu dolu", Ratio(good, n))
+    _measure_attestation(conn, md, add)
+    # Uyum: onaylı değişiklik kaydı olmadan yapılandırması değişen CI (GRC kontrolü CMDB-05; ADR-0025)
+    unauthorized = conn.execute(
+        """SELECT count(DISTINCT a.ci_sys_id) FROM insight.anomaly a
+            WHERE a.kind = 'unauthorized_change' AND a.status IN ('open', 'acknowledged')""").fetchone()[0]
+    add("compliance", "unauthorized_change", "Onaysız yapılandırma değişikliği olmayan CI",
+        Ratio.from_bad(unauthorized, total), scope="yetkisiz-degisiklik")
     # Kapsam: sunucuların rol bazında görülme oranı (rolünde etkin kaynak olmayan ölçülmez)
     cov_cls = (rules.get("coverage") or {}).get("applies_to", "cmdb_ci_server")
     servers = sorted(md.hierarchy.descendants(cov_cls) | {cov_cls})
@@ -452,6 +474,71 @@ def measure_health(conn: psycopg.Connection[Any], md: Metadata) -> dict[str, Any
             "dimensions": {d: {"label": DIMENSION_TR[d], "score": scores[d], "grade": grade(scores[d], thresholds),
                                "metrics": metrics[d]} for d in DIMENSIONS},
             "weights": weights or {}, "thresholds": thresholds or {}}
+
+
+def _measure_duplicates(conn: psycopg.Connection[Any], total: int, add: Callable[..., None]) -> None:
+    """Doğruluk: mükerrer şüphesi olmayan CI (S1.7). Görünüm emekliyi ve mükerrer işaretlileri dışarıda bırakır."""
+    rows = dict(conn.execute("SELECT reason, count(DISTINCT ci_sys_id) FROM ingest.duplicate_candidate GROUP BY reason")
+                .fetchall())
+    bad = conn.execute("SELECT count(DISTINCT ci_sys_id) FROM ingest.duplicate_candidate").fetchone()[0]
+    add("correctness", "duplicates", "Mükerrer şüphesi olmayan CI", Ratio.from_bad(bad, total), scope="mukerrer-adayi",
+        breakdown=[{"label": label, "count": rows.get(key, 0)} for key, label in DUPLICATE_REASONS.items()
+                   if rows.get(key)])
+
+
+def _reference_health(conn: psycopg.Connection[Any], md: Metadata) -> str | None:
+    """Referans verisini yazan kaynakların son çalışması sağlıklı mı; değilse Türkçe neden (ölçüm sonuçsuz)."""
+    names = [s.name for s in md.sources.sources.values() if md.sources.writes_references(s.name)]
+    if not names:
+        return None
+    rows = dict(conn.execute(
+        """SELECT DISTINCT ON (data_source) data_source, CASE WHEN completed THEN coalesce(breaker_state, 'warn')
+                                                          ELSE 'open' END
+             FROM ingest.source_run WHERE data_source = ANY(%s) ORDER BY data_source, started_at DESC""",
+        (names,)).fetchall())
+    bad = [n for n in names if n in rows and rows[n] != "ok"]
+    return (f"Referans verisi kaynağı ({', '.join(bad)}) son çalışmada sağlıklı değil; kopuk referans ölçülmedi."
+            if bad else None)
+
+
+def _measure_references(conn: psycopg.Connection[Any], md: Metadata, total: int, add: Callable[..., None]) -> None:
+    """Doğruluk: kopuk başvurusu olmayan CI (S1.7). Hedef tablosu boş alan ölçülmez (referans verisi gelmemiş);
+    referans kaynağı sağlıksızsa ölçüm sonuçsuzdur (yanlış alarm yerine ölçülmedi)."""
+    checks = reference_checks(md, "c")
+    present = {t for t in {c.table for c in checks}
+               if conn.execute(f"SELECT EXISTS (SELECT 1 FROM {t})").fetchone()[0]}  # noqa: S608 - sabit liste
+    usable = [c for c in checks if c.table in present]
+    skipped = sorted({c.label for c in checks if c.table not in present})
+    reason = _reference_health(conn, md)
+    if not usable:
+        add("correctness", "references", "Kopuk başvurusu olmayan CI", Ratio(0, 0), scope="kopuk-referans",
+            note="Referans tabloları boş; ölçülecek başvuru yok.", skipped=skipped)
+        return
+    any_sql, any_params = dangling_sql(usable)
+    parts = [c.bad_sql() for c in usable]
+    cols = ", ".join([f"count(*) FILTER (WHERE {any_sql})"] + [f"count(*) FILTER (WHERE {p[0]})" for p in parts])
+    row = conn.execute(f"SELECT {cols} FROM cmdb.cmdb_ci c WHERE {NOT_RETIRED_SQL}",  # noqa: S608 - sözlükten
+                       (*any_params, *(v for p in parts for v in p[1]))).fetchone()
+    bad, per_field = row[0], row[1:]
+    breakdown = sorted(({"label": c.label, "field": c.field, "count": n} for c, n in zip(usable, per_field, strict=True)
+                        if n), key=lambda x: -x["count"])
+    ratio = Ratio(0, 0) if reason else Ratio.from_bad(bad, total)
+    add("correctness", "references", "Kopuk başvurusu olmayan CI", ratio, scope="kopuk-referans", breakdown=breakdown,
+        note=reason, skipped=skipped, found=bad)
+
+
+def _measure_attestation(conn: psycopg.Connection[Any], md: Metadata, add: Callable[..., None]) -> None:
+    """Uyum: sahiplik onayı geçerli CI oranı (S1.7; GRC kontrolü CMDB-06). Politika kapsamındaki CI'lardan süresi
+    içinde, bugünkü sorumlusunca onaylanmış olanlar."""
+    pol = md.attestation_policy
+    if not pol.enabled:
+        return
+    period, pp = pol.period_sql(md.hierarchy, "c")
+    invalid, ip = attestation_invalid_sql(pol, md.hierarchy, "c")
+    n, bad = conn.execute(f"SELECT count(*) FILTER (WHERE {period} IS NOT NULL), count(*) FILTER (WHERE {invalid}) "  # noqa: S608
+                          "FROM cmdb.cmdb_ci c", (*pp, *ip)).fetchone()
+    add("compliance", "attestation", "Sahiplik onayı geçerli CI (kapsamdakiler)", Ratio.from_bad(bad, n),
+        scope="onay-gecersiz")
 
 
 def snapshot_health(conn: psycopg.Connection[Any], md: Metadata, *, force: bool = False) -> bool:

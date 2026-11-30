@@ -4,6 +4,11 @@
 
 **CMDB Sağlığı** sayfası CMDB'nin ne kadar eksiksiz, doğru, kurallara uygun ve kapsamlı olduğunu tek puanla ve dört boyutla gösterir: tamlık, doğruluk, uyum, kapsam.
 
+**Ölçümler:** Her boyutun altında neyin ölçüldüğü yazar. Doğrulukta eskimemiş CI, **mükerrer şüphesi olmayan CI** (aynı seri, UUID, FQDN veya MAC başka bir CI'da; ya da eşleştirme kuyruğunda birden çok aday) ve **kopuk başvurusu olmayan CI** (sahip, destek grubu, konum gibi alandaki değer referans verisinde yok) ölçülür. Uyumda üretim sunucusunda sahip ve destek grubu, **sahiplik onayı geçerli CI** ve **onaysız yapılandırma değişikliği olmayan CI** ölçülür.
+
+- Ölçümün altındaki **"… CI'ı göster"** bağlantısı o CI'ları listeler. Liste ile sayı aynı kuraldan gelir; liste yalnız görme yetkiniz olan CI'ları gösterir.
+- Referans verisini getiren kaynak son çalışmada sağlıklı değilse kopuk başvuru ölçülmez ve puana katılmaz; nedeni yazar. Referans tablosu henüz boşsa o alanlar "ölçülmeyen" diye listelenir.
+
 **Kurallar** sekmesinde Konfigürasyon yöneticisi kalite ve uyum kuralı tanımlar. Kural, kapsamdaki CI'lardan hangilerinin **bulgu** olduğunu söyler. Örnek: hiçbir uygulama veya sunucuyla ilişkisi olmayan veritabanı.
 
 - Bulgunun sorumlusuna (sahip → yöneten → destek grubu) tek görev açılır.

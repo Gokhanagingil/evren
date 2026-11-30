@@ -19,6 +19,7 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field
 
 from evren_core.change_control import APPROVAL_TR, STATE_TR, TYPE_TR, VERDICT_TR
+from evren_core.health import attestation_invalid_sql, dangling_sql, duplicate_sql, reference_checks
 from evren_core.metadata import CORE_COLUMNS
 
 from ..deps import Ctx, context, require_csrf
@@ -45,6 +46,23 @@ SCOPES: dict[str, sql.Composable] = {
     "yetkisiz-degisiklik": sql.SQL("EXISTS (SELECT 1 FROM insight.anomaly a WHERE a.ci_sys_id = ci.sys_id "
                                    "AND a.kind = 'unauthorized_change' AND a.status IN ('open', 'acknowledged'))"),
 }
+# CMDB sağlığının ölçümlerinden ayrıntıya iniş (S1.7, ADR-0055): pano ile liste aynı SQL üreteçlerini kullanır
+HEALTH_SCOPES = {"mukerrer-adayi": "Mükerrer adayı", "kopuk-referans": "Kopuk başvurusu olan",
+                 "onay-gecersiz": "Sahiplik onayı geçerli olmayan"}
+
+
+def _health_scope(ctx: Ctx, scope: str) -> tuple[str, list[Any]]:
+    md = ctx.state.metadata
+    if scope == "mukerrer-adayi":
+        return duplicate_sql("ci"), []
+    if scope == "kopuk-referans":
+        checks = reference_checks(md, "ci")
+        present = {t for t in {c.table for c in checks}
+                   if ctx.conn.execute(f"SELECT EXISTS (SELECT 1 FROM {t})").fetchone()[0]}  # noqa: S608 - sabit liste
+        return dangling_sql([c for c in checks if c.table in present])
+    return attestation_invalid_sql(md.attestation_policy, md.hierarchy, "ci")
+
+
 _COVERAGE_CASE = sql.SQL(" ").join(
     sql.SQL("WHEN d.role IN ({}) THEN {}").format(sql.SQL(", ").join(sql.Literal(r) for r in roles), sql.Literal(flag))
     for flag, roles in COVERAGE_ROLES.items())
@@ -134,9 +152,15 @@ def list_cis(ctx: Ctx = Depends(context), q: str | None = Query(None, max_length
                              "AND l.data_source = %s)"))
         params.append(source)
     if scope:
-        if scope not in SCOPES:
-            raise ApiError(400, "gecersiz_kapsam", "Kapsam filtresi tanımsız.", [{"izinli": sorted(SCOPES)}])
-        where.append(SCOPES[scope])
+        if scope in HEALTH_SCOPES:
+            scope_sql, scope_params = _health_scope(ctx, scope)
+            where.append(sql.SQL(scope_sql))
+            params += scope_params
+        elif scope not in SCOPES:
+            raise ApiError(400, "gecersiz_kapsam", "Kapsam filtresi tanımsız.",
+                           [{"izinli": sorted([*SCOPES, *HEALTH_SCOPES])}])
+        else:
+            where.append(SCOPES[scope])
     if q:
         where.append(sql.SQL("(lower(coalesce(ci.name, '')) LIKE %s OR lower(coalesce(ci.fqdn, '')) LIKE %s "
                              "OR coalesce(ci.ip_address, '') LIKE %s OR ci.sys_id = %s)"))

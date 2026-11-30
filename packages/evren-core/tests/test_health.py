@@ -41,3 +41,45 @@ def test_health_rules_are_valid_and_reference_dictionary_fields():
     assert validate(md).ok
     md.health = {**md.health, "completeness": [{"applies_to": "cmdb_ci_server", "required": ["uydurma"]}]}
     assert any("alan tanımsız: uydurma" in e for e in validate(md).errors)
+
+
+# ------------------------------------------------------------------ S1.7: ölçüm SQL'leri (pano ve ayrıntı ortak)
+def _md():
+    return load_metadata(Path(__file__).resolve().parents[3] / "metadata")
+
+
+def test_reference_checks_come_from_the_dictionary():
+    from evren_core.health import reference_checks
+
+    checks = {c.field: c for c in reference_checks(_md(), "ci")}
+    assert checks["support_group"].table == "ref.sys_user_group" and checks["support_group"].classes is None
+    assert checks["owned_by"].table == "ref.sys_user" and checks["manufacturer"].table == "ref.core_company"
+    assert checks["owned_by"].expr == 'ci."owned_by"'
+    nic = checks["cmdb_ci"]  # ağ bağdaştırıcısının bağlı olduğu CI: sınıfa özgü alan, CI tablosu
+    assert nic.table == "cmdb.cmdb_ci" and "cmdb_ci_network_adapter" in nic.classes and "class_attributes" in nic.expr
+    assert "duplicate_of" not in checks  # yabancı anahtarla korunur
+
+
+def test_dangling_sql_is_parametrised_and_safe_when_empty():
+    from evren_core.health import dangling_sql, reference_checks
+
+    checks = [c for c in reference_checks(_md(), "c") if c.field in ("owned_by", "cmdb_ci")]
+    sql, params = dangling_sql(checks)
+    assert " OR " in sql and "NOT EXISTS (SELECT 1 FROM ref.sys_user t" in sql and "cmdb.cmdb_ci t" in sql
+    assert params == [list(next(c for c in checks if c.field == "cmdb_ci").classes)]
+    assert dangling_sql([]) == ("false", [])
+
+
+def test_attestation_and_duplicate_sql():
+    import pytest
+
+    from evren_core.attestation import AttestationPolicy
+    from evren_core.health import attestation_invalid_sql, duplicate_sql
+
+    md = _md()
+    sql, params = attestation_invalid_sql(md.attestation_policy, md.hierarchy, "ci")
+    assert "IS NOT NULL AND NOT" in sql and "ci.attested_by::text = ANY" in sql and len(params) % 2 == 0
+    assert attestation_invalid_sql(AttestationPolicy.from_document(None), md.hierarchy) == ("false", [])
+    assert duplicate_sql("ci") == "EXISTS (SELECT 1 FROM ingest.duplicate_candidate d WHERE d.ci_sys_id = ci.sys_id)"
+    with pytest.raises(ValueError):
+        duplicate_sql("ci; DROP TABLE x")

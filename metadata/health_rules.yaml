@@ -1,9 +1,11 @@
 # CMDB sağlık kuralları (F1-09). Pano dört boyutu 0–100 puanla ölçer; genel puan ağırlıklı ortalamadır.
 #
 #   Tamlık   : sınıf başına zorunlu ve önerilen alanların dolu olma oranı (önerilen alan yarım ağırlık)
-#   Doğruluk : mükerrer adayı, eskimiş (yetkili kaynakların görmediği) CI, kopuk referans
-#              — eskime eşikleri reconciliation_rules.yaml → staleness'tan gelir
-#   Uyum     : üretimdeki sunucuda yönetişim alanları, yetkisiz kaynak denemesi, GRC kontrol sonuçları
+#   Doğruluk : eskimiş (yetkili kaynakların görmediği) CI, mükerrer adayı (güçlü kimlik anahtarı paylaşımı veya
+#              kuyrukta çoklu aday), kopuk referans (başvuru alanındaki değer hedef tabloda yok)
+#              — eskime eşikleri reconciliation_rules.yaml → staleness'tan gelir; ölçüm SQL'leri evren_core.health
+#   Uyum     : üretimdeki sunucuda yönetişim alanları, sahiplik onayı geçerliliği (attestation.yaml), onaysız
+#              yapılandırma değişikliği (GRC kontrolleri CMDB-05/06 ile aynı)
 #   Kapsam   : sunucuların keşif, izleme, uç nokta güvenliği ve mevcut CMDB (ITSM) rolleriyle görülme oranı
 #
 # Alan adları sınıf sözlüğünden doğrulanır (tools/load_metadata.py --check). Kurallar ürün adı içermez.

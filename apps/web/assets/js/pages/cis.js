@@ -37,6 +37,10 @@ const SCOPES = {
   'itsm-yok': 'Mevcut CMDB\'de olmayan',
   yetkisiz: 'Yetkisiz kaynak denemesi olan',
   'yetkisiz-degisiklik': 'Onaysız yapılandırma değişikliği olan',
+  // CMDB sağlığından ayrıntıya iniş (S1.7)
+  'mukerrer-adayi': 'Mükerrer adayı',
+  'kopuk-referans': 'Kopuk başvurusu olan',
+  'onay-gecersiz': 'Sahiplik onayı geçerli olmayan',
 };
 
 // Değişiklik denetimi (ADR-0025): gözlenen değişiklikler onaylı değişiklik penceresine göre değerlendirilir.

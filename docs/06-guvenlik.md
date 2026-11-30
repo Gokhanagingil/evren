@@ -292,6 +292,15 @@ Yeni iç arayüz, dış değil: `GET /api/v1/rules/impact` (yalnızca sayı) ve 
 | E | Yetki yöneticisinin kendi rolünün koşulunu genişletmesi, koşulu kaldırarak izni koşulsuz yapması veya makine hesabına koşul yazarak yetki açması | Kendi rolünün (kalıtılan dahil) koşulu değişmez (403, ret olayı); koşul kaldırılamaz, koşulsuz izne eklenemez; makine rolünün izni değişmez (API ve veritabanı tetikleyicisi, göç 0054); API yalnız `condition` sütununu güncelleyebilir; değişiklik eski/yeni koşul ve gerekçeyle denetim izinde (testli) | göç 0053, `routers/iam.py`, `test_postgres.py` |
 | S | Kişi kaydı olmayan oturumun koşullu izni geçmesi (bilinmeyen nitelik) | Kişinin Evren'de kaydı yoksa veya nitelik boşsa karşılaştırma sağlanmaz; Entra'da kişi yalnız değişmez nesne kimliğiyle eşlenir (testli) | `evren_core.abac`, `deps.user_attributes_for` |
 
+**Sağlık ölçümleri ve ayrıntıya iniş (S1.7, ADR-0055).** Yeni iç arayüz yok; `GET /api/v1/ci?scope=` üç yeni kapsam alır (`mukerrer-adayi`, `kopuk-referans`, `onay-gecersiz`). Yeni görünüm: `ingest.duplicate_candidate`.
+
+| Tehdit | Senaryo | Denetim | Nerede |
+| --- | --- | --- | --- |
+| I | Ayrıntı listesinden okuma yetkisi olmayan sınıfın CI'ının görülmesi | Liste aynı yetki süzgecinden geçer (sınıf izni, alt sınıf reddi, ABAC koşulu); anlık görüntüde CI adı yok, yalnız sayı. Testte bulunan açık düzeltildi: kök sınıf okunurken alt sınıfta reddedilen CI listede görünüyordu (testli) | `deps.read_filter`, test_api_health_scopes |
+| I | Görev çalışanının kimlik anahtarlarını (seri, MAC…) okuması | Görev çalışanı yalnız dar görünümü okur (CI, neden, anahtar türü; değer yok); salt okur rol, bağlayıcı ve alım geçidi görünümü okuyamaz (testli) | göç 0055, `test_postgres.py` |
+| T | Referans kaynağı arızasında binlerce sahte "kopuk başvuru" | Referans kaynağının son çalışması sağlıklı değilse ölçüm sonuçsuz, puana katılmaz; boş referans tablosu ölçülmez (testli) | `evren_governance.quality._measure_references` |
+| T | Ölçüm SQL'inden enjeksiyon | Alanlar sözlükten, tablo adları sabit listeden, değerler parametre; takma ad doğrulanır | `evren_core.health` |
+
 ## Uygulanan denetimler (bu depoda, testli)
 
 - `0003_security.sql`: 7 grup rolü, şema ve tablo düzeyinde yetkiler, salt ekleme denetim izi, rol atama denetimi, kısıtlı güvenlik tablosu.

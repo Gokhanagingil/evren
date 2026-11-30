@@ -22,8 +22,8 @@ const findingTone = (f) => (f.state === 'resolved' && f.closure_outcome === 'can
 const BASIS_TR = { owned_by: 'Sahibi', managed_by: 'Yöneteni', support_group: 'Destek grubu', unassigned: 'Atanmamış' };
 const DIM_HELP = {
   completeness: 'Zorunlu ve önerilen alanlar dolu mu, beklenen ilişkiler var mı?',
-  correctness: 'Kayıtlar gerçeği yansıtıyor mu: eskimemiş, ilişkileri izinli kurallara uygun mu?',
-  compliance: 'Yönetişim beklentileri karşılanıyor mu: sahip, destek grubu, kurum kuralları?',
+  correctness: 'Kayıtlar gerçeği yansıtıyor mu: eskimemiş, mükerrer değil, başvuruları kopuk değil?',
+  compliance: 'Yönetişim beklentileri karşılanıyor mu: sahip, destek grubu, sahiplik onayı, onaylı değişiklik?',
   coverage: 'Sunucular keşif, izleme, uç nokta koruması ve mevcut CMDB tarafından görülüyor mu?',
 };
 const TRANSITION = {
@@ -157,10 +157,16 @@ function meterList(metrics, dim) {
     const fill = h('span', { class: `meter-fill ${tone}` });
     fill.style.width = `${m.pct ?? 0}%`; // CSSOM: CSP ile uyumlu
     const name = m.rule ? h('a', { href: `#/saglik/kurallar/${m.rule}` }, m.label) : m.label;
+    const bad = m.total - m.good;
     const foot = m.rule ? `${formatNumber(m.open)} açık bulgu${m.excepted ? `, ${formatNumber(m.excepted)} istisna` : ''} · ${formatNumber(m.total)} CI kapsamda`
-      : `${formatNumber(m.good)} / ${formatNumber(m.total)}`;
+      : m.note ? m.note : `${formatNumber(m.good)} / ${formatNumber(m.total)}`;
+    // Ayrıntıya iniş (S1.7): ölçümün CI'ları, pano ile aynı SQL'den (CI listesi, okuma yetkisine göre)
+    const drill = m.scope && bad > 0 ? h('a', { class: 'small', href: `#/ci/kapsam=${m.scope}` }, `${formatNumber(bad)} CI'ı göster`) : null;
+    const why = (m.breakdown || []).length ? h('div', { class: 'cell-sub' }, m.breakdown.slice(0, 4)
+      .map((x) => `${x.label}: ${formatNumber(x.count)}`).join(' · ')) : null;
+    const skipped = (m.skipped || []).length ? h('div', { class: 'cell-sub' }, `Referans verisi gelmediği için ölçülmeyen: ${m.skipped.join(', ')}`) : null;
     return h('li', { class: 'meter-row', dataset: { metric: m.id, dim } },
-      h('div', { class: 'meter-name' }, name, h('div', { class: 'cell-sub' }, foot)),
+      h('div', { class: 'meter-name' }, name, h('div', { class: 'cell-sub' }, foot), why, skipped, drill),
       h('span', { class: `meter-track ${tone}`, role: 'meter', 'aria-valuemin': '0', 'aria-valuemax': '100',
         'aria-valuenow': String(m.pct ?? 0), 'aria-label': m.label }, fill),
       h('span', { class: 'meter-value' }, m.pct === null ? '—' : `%${fmt(m.pct)}`));

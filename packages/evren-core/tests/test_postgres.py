@@ -417,6 +417,12 @@ def test_segregation_of_duties_enforced():
         ("evren_app_api", "INSERT INTO iam.permission (role, resource, operation) SELECT role, resource, operation "
                           "FROM iam.permission WHERE false"),
         ("evren_app_mcp", "UPDATE iam.permission SET condition = condition WHERE false"),
+        # 0055 (ADR-0055): mükerrer adayı görünümünü yalnızca görev çalışanı, API ve denetçi okur; görev çalışanı kimlik
+        # anahtarlarının kendisini okuyamaz
+        ("evren_readonly", "SELECT count(*) FROM ingest.duplicate_candidate"),
+        ("evren_app_connector", "SELECT count(*) FROM ingest.duplicate_candidate"),
+        ("evren_app_ingest", "SELECT count(*) FROM ingest.duplicate_candidate"),
+        ("evren_app_governance", "SELECT count(*) FROM ingest.identity_key"),
         # 0034 (ADR-0039): mühürleri yalnızca görev çalışanı ekler; kimse mühür, doğrulama veya inceleme
         # değiştiremez/silemez; API mühür yazamaz; çalışan inceleme göremez; salt okur (kendi rolü) denetim izini göremez
         ("evren_app_api", "INSERT INTO audit.seal (stream, period_start, period_end, row_count, digest, prev_chain, "

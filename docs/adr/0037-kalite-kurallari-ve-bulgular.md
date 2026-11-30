@@ -139,7 +139,7 @@ Salt okur rol bulguları görmez. Bunların hepsi veritabanı sütun yetkileriyl
 
 ## Bilinen sınırlar
 
-- Doğruluk boyutu yalnızca eskime ve kurallarla ölçülüyor. Mükerrer adayı ve kopuk referans ölçümleri sonra eklenecek.
+- ~~Doğruluk boyutu yalnızca eskime ve kurallarla ölçülüyor.~~ S1.7'de mükerrer adayı ve kopuk referans, uyumda sahiplik onayı ve onaysız değişiklik eklendi (ADR-0055).
 - Uyum boyutunda sahiplik onayı oranı ve GRC kontrol sonuçları henüz puana girmiyor.
 - Görsel koşul oluşturucu yok; koşullar ServiceNow sözdizimiyle yazılıyor, önizleme ve hata mesajı yol gösteriyor.
 - Eğilim günde tek noktadır; trend anomalisi (F3-04) yok.

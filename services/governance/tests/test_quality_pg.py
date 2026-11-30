@@ -715,3 +715,130 @@ def test_pending_install_whose_request_disappeared(worker):
     [f] = findings(rid)
     assert f["ci_name"] == f"{tag}-sahipsiz" and "kaynakta artık görünmüyor" in f["details"]["text"]
     assert f["details"]["reported"] is False
+
+
+# ---------------------------------------------------------------------- S1.7 (F1-09): kalan sağlık ölçümleri
+def _metric(h: dict, dim: str, mid: str) -> dict:
+    return next(m for m in h["dimensions"][dim]["metrics"] if m["id"] == mid)
+
+
+def _health(worker: GovernanceWorker) -> dict:
+    with worker.open() as conn:
+        return measure_health(conn, worker.metadata)
+
+
+def _key(ci_id: str, key_type: str, value: str, family: str = "cmdb_ci_hardware") -> None:
+    with owner() as c:
+        c.execute("INSERT INTO ingest.identity_profile (ci_sys_id, class_name, family) VALUES (%s, 'cmdb_ci_linux_server', %s) "
+                  "ON CONFLICT DO NOTHING", (ci_id, family))
+        c.execute("INSERT INTO ingest.identity_key (key_type, family, value, ci_sys_id) VALUES (%s, %s, %s, %s)",
+                  (key_type, family, value, ci_id))
+
+
+def test_duplicate_candidates_use_strong_keys_in_one_family_and_the_review_queue(worker):
+    tag = f"kmk{uuid.uuid4().hex[:6]}"
+    before = _metric(_health(worker), "correctness", "duplicates")
+    a, b = ci(f"{tag}-a", "cmdb_ci_linux_server"), ci(f"{tag}-b", "cmdb_ci_linux_server")
+    _key(a, "serial", f"SER{tag}")
+    _key(b, "serial", f"SER{tag}")  # aynı seri, aynı aile: mükerrer adayı
+    n1, n2 = ci(f"{tag}-n1", "cmdb_ci_linux_server"), ci(f"{tag}-n2", "cmdb_ci_linux_server")
+    _key(n1, "name", f"{tag}-ortak")
+    _key(n2, "name", f"{tag}-ortak")  # ad tek başına kimlik değildir (kural 7)
+    v1, v2 = ci(f"{tag}-v1", "cmdb_ci_linux_server"), ci(f"{tag}-v2", "cmdb_ci_vm_instance")
+    _key(v1, "uuid", f"UUID{tag}")
+    _key(v2, "uuid", f"UUID{tag}", family="cmdb_ci_vm_object")  # VM nesnesi ile misafir sunucu: farklı aile
+    r1, r2 = ci(f"{tag}-r1", "cmdb_ci_linux_server"), ci(f"{tag}-r2", "cmdb_ci_linux_server")
+    _key(r1, "mac", f"00:11:{tag}")
+    _key(r2, "mac", f"00:11:{tag}")
+    with owner() as c:  # biri emekli: aday sayılmaz
+        c.execute("UPDATE cmdb.cmdb_ci SET install_status = 7 WHERE sys_id = %s", (r2,))
+    q1, q2 = ci(f"{tag}-q1", "cmdb_ci_linux_server"), ci(f"{tag}-q2", "cmdb_ci_linux_server")
+    with owner() as c:
+        c.execute("""INSERT INTO ingest.source_record (data_source, source_key, class_hint, content_hash, last_seen)
+                     VALUES ('Zabbix', %s, 'cmdb_ci_linux_server', 'x', now())""", (f"{tag}-z",))
+        c.execute("""INSERT INTO ingest.match_candidate (data_source, source_key, reason, candidates)
+                     VALUES ('Zabbix', %s, 'Kural 2 CI ile eşleşti', %s)""",
+                  (f"{tag}-z", Jsonb([{"sys_id": q1, "probability": 0.9}, {"sys_id": q2, "probability": 0.9}])))
+        flagged = {r[0] for r in c.execute("SELECT ci_sys_id FROM ingest.duplicate_candidate").fetchall()}
+    assert {a, b, q1, q2} <= flagged and not {n1, n2, v1, v2, r1, r2} & flagged
+    after = _metric(_health(worker), "correctness", "duplicates")
+    assert after["total"] - after["good"] == before["total"] - before["good"] + 4
+    assert after["scope"] == "mukerrer-adayi" and {x["label"] for x in after["breakdown"]} >= {
+        "Güçlü kimlik anahtarı başka bir CI'da", "Eşleştirme kuyruğunda birden çok aday"}
+
+
+def test_dangling_references_count_per_field_and_skip_empty_reference_tables(worker):
+    tag = f"kkr{uuid.uuid4().hex[:6]}"
+    reg = worker.metadata.sources
+    healthy_runs(*{s.role for s in reg.sources.values() if reg.writes_references(s.name)})
+    before = _metric(_health(worker), "correctness", "references")
+    ghost = uuid.uuid4().hex
+    with owner() as c:
+        empty_dept = c.execute("SELECT NOT EXISTS (SELECT 1 FROM ref.cmn_department)").fetchone()[0]
+        bad = c.execute("""INSERT INTO cmdb.cmdb_ci (sys_class_name, name, owned_by, support_group)
+                           VALUES ('cmdb_ci_linux_server', %s, %s, %s) RETURNING sys_id""",
+                        (f"{tag}-kopuk", ghost, ghost)).fetchone()[0]
+        good_user = c.execute("SELECT sys_id FROM ref.sys_user LIMIT 1").fetchone()[0]
+        c.execute("INSERT INTO cmdb.cmdb_ci (sys_class_name, name, owned_by) VALUES ('cmdb_ci_linux_server', %s, %s)",
+                  (f"{tag}-tamam", good_user))
+        # CI başvurusu (sınıfa özgü alan): ağ bağdaştırıcısının bağlı olduğu CI artık yok
+        c.execute("""INSERT INTO cmdb.cmdb_ci (sys_class_name, name, class_attributes)
+                     VALUES ('cmdb_ci_network_adapter', %s, %s)""", (f"{tag}-nic", Jsonb({"cmdb_ci": uuid.uuid4().hex})))
+        if empty_dept:  # hedef tablosu boş alan ölçülmez (referans verisi gelmemiş)
+            c.execute("INSERT INTO cmdb.cmdb_ci (sys_class_name, name, department) VALUES ('cmdb_ci_linux_server', %s, %s)",
+                      (f"{tag}-dept", uuid.uuid4().hex))
+    m = _metric(_health(worker), "correctness", "references")
+    assert m["found"] == before["found"] + 2 and m["pct"] is not None and m["scope"] == "kopuk-referans"
+    labels = {x["label"]: x["count"] for x in m["breakdown"]}
+    assert labels["Sahibi"] >= 1 and labels["Destek grubu"] >= 1 and labels["Bağlı olduğu CI"] >= 1
+    if empty_dept:
+        assert "Departman" in m["skipped"] and "Departman" not in labels
+    assert bad
+
+
+def test_dangling_references_are_not_scored_when_the_reference_source_is_unhealthy(worker):
+    reg = worker.metadata.sources
+    names = [s.name for s in reg.sources.values() if reg.writes_references(s.name)]
+    with owner() as c:  # referans verisini yazan kaynağın son çalışması devre kesicide kaldı
+        for n in names:
+            c.execute("""INSERT INTO ingest.source_run (run_id, data_source, mode, started_at, finished_at, completed,
+                                                         breaker_state)
+                         VALUES (gen_random_uuid(), %s, 'snapshot', clock_timestamp(), clock_timestamp(), true, 'open')""",
+                      (n,))
+    try:
+        m = _metric(_health(worker), "correctness", "references")
+        assert names and m["pct"] is None and "sağlıklı değil" in m["note"] and m["total"] == 0
+    finally:
+        healthy_runs(*{reg.role_of(n) for n in names})
+
+
+def test_attestation_rate_counts_valid_attestations_of_current_owners_only(worker):
+    tag = f"kso{uuid.uuid4().hex[:6]}"
+    owner_id, other = person(), person()
+    before = _metric(_health(worker), "compliance", "attestation")
+    with owner() as c:
+        def make(name, status, days_ago, by, **extra):
+            return c.execute(
+                """INSERT INTO cmdb.cmdb_ci (sys_class_name, name, used_for, owned_by, attestation_status, attested_date,
+                                             attested_by, install_status)
+                   VALUES ('cmdb_ci_linux_server', %s, 'Production', %s, %s, now() - make_interval(days => %s), %s, %s)
+                   RETURNING sys_id""",
+                (f"{tag}-{name}", owner_id, status, days_ago, by, extra.get("install_status", 1))).fetchone()[0]
+        make("gecerli", "Attested", 10, owner_id)
+        make("suresi-dolmus", "Attested", 400, owner_id)            # üretim politikası 180 gün
+        make("baskasi-onaylamis", "Attested", 10, other)            # onaylayan bugün sorumlu değil
+        make("reddedilmis", "Rejected", 10, owner_id)
+        make("emekli", "Attested", 400, owner_id, install_status=7)  # kapsam dışı
+    m = _metric(_health(worker), "compliance", "attestation")
+    assert m["total"] == before["total"] + 4 and m["good"] == before["good"] + 1 and m["scope"] == "onay-gecersiz"
+
+
+def test_health_ignores_empty_inputs_without_failing(worker):
+    """Boş veri: ölçülemeyen ölçüm puana katılmaz (paydası 0 → yok), boyut puanı yine hesaplanır."""
+    from evren_core.health import Ratio, dimension_score
+
+    assert dimension_score([Ratio(0, 0), Ratio(3, 4)]) == 75.0 and dimension_score([Ratio(0, 0)]) is None
+    h = _health(worker)
+    for dim in h["dimensions"].values():
+        for m in dim["metrics"]:
+            assert (m["pct"] is None) == (m["total"] == 0)
