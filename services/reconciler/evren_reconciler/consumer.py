@@ -2,12 +2,21 @@
 
 Teslim garantisi: **en az bir kez** okunur, etkisi **bir kez** olur.
 
-* Ofset yalnızca kaydın veritabanı işlemi tamamlanınca (veya kayıt DLQ'ya yazılınca) saklanır. Çökme veya yeniden
-  dengeleme sonrası aynı kayıt yeniden gelebilir; içerik özeti aynı olduğundan "değişmedi" yolundan geçer ve çalışma
-  sayaçları kaynak kayıtlarından hesaplandığı için iki kez sayılmaz.
+* Toplu okuma ``tx_batch`` kayıtlık (varsayılan 20) veritabanı işlemleriyle uygulanır; her kayıt kendi kayıt
+  noktasındadır (SAVEPOINT), hatalı kayıt yalnız kendini geri alır ve DLQ'ya gider. Kayıt başına işlem onayı (fsync)
+  yerine 20 kayıtta bir onay: günlük tekrarlarda yaklaşık iki kat hız. İşlem kısa tutulur, çünkü kayıtların CI satırı ve
+  kimlik kilitleri işlem sonuna kadar tutulur; paralel tüketicilerde 200 kayıtlık işlem birinci gün yüklemesini
+  sıraya sokar (yük testi: 4 çalışanla 105 → 420 kayıt/sn; docs/12).
+* Ofsetler yalnızca kaydın işlemi tamamlanınca saklanır. Çökme veya yeniden dengeleme sonrası aynı kayıtlar
+  yeniden gelebilir; içerik özeti aynı olduğundan "değişmedi" yolundan geçer ve çalışma sayaçları kaynak kayıtlarından
+  hesaplandığı için iki kez sayılmaz. Geri alınan toplu okumadaki zehirli mesaj DLQ'da ikinci kez görülebilir
+  (başlıktaki bölüm/ofset aynıdır).
+* Geçici hatada (kilitlenme, bağlantı) o işlem geri alınır ve her bölüm işlenmemiş ilk mesajına geri sarılır. Sonraki
+  okuma kayıt başına işlemle yapılır (ilerleme güvencesi: başka bir tüketiciyle kilitlenen toplu işlem
+  aynı toplulukta yeniden kilitlenmez); başarılı okumadan sonra toplu işleme dönülür.
 * Sözleşmeye uymayan (zehirli) mesaj kuyruğu kilitlemez: değiştirilmeden ``evren.dlq.v1``'e, nedeni başlıkta
   yazılır ve geçilir. Beklenmeyen hata da hata kimliğiyle DLQ'ya gider (ayrıntı günlükte).
-* Geçici veritabanı veya DLQ hatası: mesaja geri sarılır, üstel beklemeyle yeniden denenir (kayıp yok).
+* Geçici DLQ hatası da aynı yoldan yeniden denenir (üstel bekleme; kayıp yok).
 * Tüketici kaydın çalışmasını doğrular: çalışma yoksa veya başka kaynağa aitse DLQ (geçidi atlatma girişimi).
 """
 from __future__ import annotations
@@ -46,14 +55,16 @@ class Counters:
 class IngestConsumer:
     """Kafka tüketicisi + DLQ üreticisi + uzlaştırıcı deposu. Kafka nesneleri dışarıdan verilir (testte taklit)."""
 
-    def __init__(self, store: ReconcilerStore, consumer: Any, dlq: Publisher, *, batch: int = 200,
+    def __init__(self, store: ReconcilerStore, consumer: Any, dlq: Publisher, *, batch: int = 200, tx_batch: int = 20,
                  poll_timeout: float = 1.0, topic_partition: Callable[[str, int, int], Any] | None = None) -> None:
         self.store = store
         self.consumer = consumer
         self.dlq = dlq
         self.batch = batch
+        self.tx_batch = max(tx_batch, 1)
         self.poll_timeout = poll_timeout
         self.counters = Counters()
+        self.single = False  # geçici hatadan sonraki okuma kayıt başına işlemle (ilerleme güvencesi)
         self._run_sources: dict[uuid.UUID, str] = {}
         self._tp = topic_partition or _confluent_tp
 
@@ -77,7 +88,8 @@ class IngestConsumer:
         if owner != rec.data_source:
             return self._dead_letter(msg, "Çalışma başka veri kaynağına ait")
         try:
-            self.store.apply(rec)
+            with self.store.conn.transaction():  # kayıt noktası: hatalı kayıt yalnız kendini geri alır
+                self.store.apply(rec)
         except psycopg.OperationalError as exc:
             raise TransientError(type(exc).__name__) from None
         except (psycopg.Error, SourceRegistryError, ValueError, KeyError, TypeError) as exc:
@@ -85,7 +97,6 @@ class IngestConsumer:
             log.error("Kayıt uygulanamadı (hata kimliği %s): %s %s:%s", error_id, type(exc).__name__,
                       rec.data_source, rec.source_key, exc_info=exc)
             return self._dead_letter(msg, f"Uygulanamadı: {type(exc).__name__}", error_id=error_id)
-        self.counters.processed += 1
         return "processed"
 
     def _run_source(self, run_id: uuid.UUID) -> str | None:
@@ -108,28 +119,65 @@ class IngestConsumer:
         except PublishError:
             raise TransientError("DLQ yazılamadı") from None
         log.warning("DLQ: %s (bölüm %s ofset %s)", reason, msg.partition(), msg.offset())
-        self.counters.dead_lettered += 1
         return "dlq"
 
     # ------------------------------------------------------------------ döngü
     def poll_once(self) -> int:
-        """Bir toplu okuma: her mesaj işlenince ofseti saklanır. Geçici hatada mesaja geri sarılır."""
-        msgs = self.consumer.consume(num_messages=self.batch, timeout=self.poll_timeout)
-        handled = 0
-        for msg in msgs:
+        """Bir toplu okuma: ``tx_batch`` kayıtlık işlemlerle uygulanır, ofsetler işlem tamamlanınca saklanır
+        (``single``: kayıt başına işlem). Geçici hatada o işlem geri alınır ve geri sarılır."""
+        msgs = []
+        for msg in self.consumer.consume(num_messages=self.batch, timeout=self.poll_timeout):
             err = msg.error()
             if err is not None:
                 log.warning("Kafka mesaj hatası: %s", err)
                 continue
+            msgs.append(msg)
+        if not msgs:
+            return 0
+        if self.single:
+            return self._one_by_one(msgs)
+        for start in range(0, len(msgs), self.tx_batch):
+            group = msgs[start:start + self.tx_batch]
+            results: list[str] = []
             try:
-                self.handle(msg)
-            except TransientError:
-                self.counters.retried += 1
-                self.consumer.seek(self._tp(msg.topic(), msg.partition(), msg.offset()))
-                raise
+                with self.store.conn.transaction():
+                    for msg in group:
+                        results.append(self.handle(msg))
+            except (TransientError, psycopg.OperationalError) as exc:
+                self._rewind(msgs[start:])
+                self.single = True
+                raise TransientError(str(exc) or type(exc).__name__) from None
+            for msg in group:
+                self.consumer.store_offsets(message=msg)
+            self._count(results)
+        return len(msgs)
+
+    def _one_by_one(self, msgs: list[Any]) -> int:
+        for i, msg in enumerate(msgs):
+            try:
+                with self.store.conn.transaction():
+                    result = self.handle(msg)
+            except (TransientError, psycopg.OperationalError) as exc:
+                self._rewind(msgs[i:])
+                raise TransientError(str(exc) or type(exc).__name__) from None
             self.consumer.store_offsets(message=msg)
-            handled += 1
-        return handled
+            self._count([result])
+        self.single = False
+        return len(msgs)
+
+    def _rewind(self, msgs: list[Any]) -> None:
+        """Her bölümü, işlenmemiş ilk mesajına geri sarar."""
+        self.counters.retried += 1
+        first: dict[tuple[str, int], int] = {}
+        for m in msgs:
+            key = (m.topic(), m.partition())
+            first[key] = min(first.get(key, m.offset()), m.offset())
+        for (topic, partition), offset in first.items():
+            self.consumer.seek(self._tp(topic, partition, offset))
+
+    def _count(self, results: list[str]) -> None:
+        self.counters.processed += results.count("processed")
+        self.counters.dead_lettered += results.count("dlq")
 
     def serve(self, stop: threading.Event, *, on_cycle: Callable[[int], None] | None = None) -> None:
         backoff = 1.0

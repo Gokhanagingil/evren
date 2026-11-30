@@ -77,6 +77,9 @@ class _ReadOnlyIndex:
     def profile(self, ci_sys_id: str) -> CandidateProfile:
         return self._inner.profile(ci_sys_id)
 
+    def profiles(self, ci_sys_ids: Any) -> dict[str, CandidateProfile]:
+        return self._inner.profiles(ci_sys_ids)
+
     def blocking_candidates(self, keys: IdentityKeys, family: str | None, limit: int = 50) -> set[str]:
         return self._inner.blocking_candidates(keys, family, limit)
 

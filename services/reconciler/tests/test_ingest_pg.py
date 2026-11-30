@@ -124,6 +124,32 @@ def test_redelivery_has_no_second_effect_and_is_counted_once(as_reconciler, meta
     assert rows == 1
 
 
+def test_unlinked_record_holds_identity_locks_until_commit(as_reconciler, metadata):
+    """Paralel tüketiciler (bölüm başına bir örnek): aynı sunucuyu anlatan iki kaynak kaydı aynı anda "yeni" kararı
+    verip mükerrer CI açmasın. Bağı olmayan kaydın işlemi sürerken kimlik anahtarlarının kilidi başka bağlantıya
+    verilmez (ikinci kayıt bekler, ilkinin anahtarlarını görür); bağlı kayıt (günlük tekrar) kilit almaz. IP kilitlenmez."""
+    from evren_core.identity import extract_keys
+    from evren_core.identity.adapters import source_record_from_ingest
+    from evren_reconciler.store import identity_lock_names
+
+    store = ReconcilerStore(as_reconciler, metadata, clock=lambda: NOW)
+    rid = open_run(as_reconciler, "BMC")
+    rec = IngestRecord(data_source="BMC", run_id=rid, source_key="lock-1", class_hint="cmdb_ci_linux_server",
+                       observed_at=NOW, attributes={"name": "kilit-01", "serial_number": "CZLOCK001",
+                                                    "ip_address": "10.250.0.1"})
+    assert store.apply(rec).outcome == "new"
+    names = identity_lock_names(extract_keys(source_record_from_ingest(rec)), store.hierarchy.family(rec.class_hint))
+    assert any(":serial:" in n for n in names) and not any(":ip:" in n for n in names)
+
+    def try_lock(name: str) -> bool:
+        with psycopg.connect(autocommit=True) as other, other.transaction():
+            return other.execute("SELECT pg_try_advisory_xact_lock(hashtextextended(%s, 0))", (name,)).fetchone()[0]
+
+    serial = next(n for n in names if ":serial:" in n)
+    assert not try_lock(serial)                          # işlem açık: aynı seri numarası bekler
+    assert try_lock(serial.replace("CZLOCK001", "CZLOCK999"))  # başka sunucu beklemez
+
+
 def test_poison_messages_go_to_dlq_without_blocking(as_reconciler, metadata):
     store = ReconcilerStore(as_reconciler, metadata, clock=lambda: NOW)
     zbx = open_run(as_reconciler, "Zabbix")
@@ -153,6 +179,81 @@ def test_transient_database_error_rewinds_and_stores_nothing(as_reconciler, meta
     with pytest.raises(TransientError):
         ic.poll_once()
     assert fc.stored == [] and fc.seeks == [(TOPIC_RECORD, 0, 7)] and not dlq.sent
+
+
+def test_batch_failing_record_rolls_back_alone_and_others_commit(as_reconciler, metadata, monkeypatch):
+    """Toplu okuma tek işlemde: veritabanı hatası veren kayıt yalnız kendi kayıt noktasını geri alır (DLQ), diğerleri
+    aynı işlemde kalır; ofsetlerin hepsi işlemden sonra saklanır."""
+    store = ReconcilerStore(as_reconciler, metadata, clock=lambda: NOW)
+    rid = open_run(as_reconciler, "BMC")
+    msgs = [message("BMC", rid, "bt-1", 0, name="bt-1", serial_number="CZBT0001"),
+            message("BMC", rid, "bt-bad", 1, name="bt-bad", serial_number="CZBT0002"),
+            message("BMC", rid, "bt-3", 2, name="bt-3", serial_number="CZBT0003")]
+    real = store.apply
+
+    def apply(rec: IngestRecord) -> Any:
+        if rec.source_key == "bt-bad":
+            real(rec)
+            as_reconciler.execute("SELECT 1 / 0")  # işlemi bozan gerçek hata (DataError)
+        return real(rec)
+
+    monkeypatch.setattr(store, "apply", apply)
+    ic, fc, dlq = consumer_for(store, msgs)
+    assert ic.poll_once() == 3 and fc.stored == [0, 1, 2]
+    assert len(dlq.sent) == 1 and dict(dlq.sent[0][3])["evren-dlq-reason"].decode().startswith("Uygulanamadı")
+    linked = fetch(as_reconciler, "SELECT source_key FROM ingest.identity_link WHERE source_key LIKE 'bt-%%' AND active "
+                                  "ORDER BY 1")
+    assert [r[0] for r in linked] == ["bt-1", "bt-3"]  # hatalı kaydın yarım yazımı da geri alındı
+    assert ic.counters.processed == 2 and ic.counters.dead_lettered == 1
+
+
+def test_transient_error_mid_batch_rolls_back_batch_then_retries_one_by_one(as_reconciler, metadata, monkeypatch):
+    store = ReconcilerStore(as_reconciler, metadata, clock=lambda: NOW)
+    rid = open_run(as_reconciler, "BMC")
+    msgs = [message("BMC", rid, "tb-1", 5, name="tb-1", serial_number="CZTB0001"),
+            message("BMC", rid, "tb-2", 6, name="tb-2", serial_number="CZTB0002")]
+    real, calls = store.apply, []
+
+    def flaky(rec: IngestRecord) -> Any:
+        calls.append(rec.source_key)
+        if rec.source_key == "tb-2" and calls.count("tb-2") == 1:
+            raise psycopg.errors.DeadlockDetected("geçici (test)")
+        return real(rec)
+
+    monkeypatch.setattr(store, "apply", flaky)
+    ic, fc, dlq = consumer_for(store, msgs)
+    with pytest.raises(TransientError):
+        ic.poll_once()
+    # bütün toplu okuma geri alındı: ilk kayıt da yazılmadı, bölüm ilk mesaja sarıldı
+    assert fc.stored == [] and fc.seeks == [(TOPIC_RECORD, 0, 5)] and ic.single
+    assert fetch(as_reconciler, "SELECT count(*) FROM ingest.identity_link WHERE source_key LIKE 'tb-%%'")[0][0] == 0
+    fc.queue = list(msgs)  # Kafka geri sarmayı taklit
+    assert ic.poll_once() == 2 and fc.stored == [5, 6] and not ic.single and not dlq.sent
+    assert fetch(as_reconciler, "SELECT count(*) FROM ingest.identity_link WHERE source_key LIKE 'tb-%%' "
+                                "AND active")[0][0] == 2
+    assert ic.counters.processed == 2 and ic.counters.retried == 1
+
+
+def test_committed_transactions_keep_offsets_when_a_later_one_fails(as_reconciler, metadata, monkeypatch):
+    """İşlem kısa (``tx_batch``): önceki işlemin kayıtları ve ofsetleri kalır, geri sarma işlenmemiş ilk mesajdan."""
+    store = ReconcilerStore(as_reconciler, metadata, clock=lambda: NOW)
+    rid = open_run(as_reconciler, "BMC")
+    msgs = [message("BMC", rid, f"tx-{k}", 10 + k, name=f"tx-{k}", serial_number=f"CZTX000{k}") for k in range(3)]
+    real = store.apply
+
+    def flaky(rec: IngestRecord) -> Any:
+        if rec.source_key == "tx-2":
+            raise psycopg.errors.DeadlockDetected("geçici (test)")
+        return real(rec)
+
+    monkeypatch.setattr(store, "apply", flaky)
+    fc, dlq = FakeConsumer(msgs), FakePublisher()
+    ic = IngestConsumer(store, fc, dlq, tx_batch=2, topic_partition=lambda t, p, o: (t, p, o))
+    with pytest.raises(TransientError):
+        ic.poll_once()
+    assert fc.stored == [10, 11] and fc.seeks == [(TOPIC_RECORD, 0, 12)] and ic.counters.processed == 2
+    assert fetch(as_reconciler, "SELECT count(*) FROM ingest.identity_link WHERE source_key LIKE 'tx-%%' "
+                                "AND active")[0][0] == 2
 
 
 def test_unexpected_error_dead_letters_with_error_id(as_reconciler, metadata, monkeypatch):

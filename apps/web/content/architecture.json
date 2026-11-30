@@ -392,7 +392,7 @@
       "kind_label": "Evren bileşeni",
       "chapter": "sense",
       "phase": "F1",
-      "text": "Her özniteliğin hangi kaynaktan geleceğini öncelik kuralları belirler. Keşif araçları yönetişim alanlarını ezemez. Yüksek öncelikli kaynak eskidiyse tazeleme kuralı devreye girer. İnsan istekleri (karar, ayırma, elle düzenleme) sürekli çalışan uzlaştırıcıyla PostgreSQL bildirimiyle uygulanır (ADR-0013). Kaynak kayıtları Kafka'dan alım tüketicisiyle gelir; en az bir kez okunur, etkisi bir kezdir, zehirli mesaj DLQ'ya gider (ADR-0017).",
+      "text": "Her özniteliğin hangi kaynaktan geleceğini öncelik kuralları belirler. Keşif araçları yönetişim alanlarını ezemez. Yüksek öncelikli kaynak eskidiyse tazeleme kuralı devreye girer. İnsan istekleri (karar, ayırma, elle düzenleme) sürekli çalışan uzlaştırıcıyla PostgreSQL bildirimiyle uygulanır (ADR-0013). Kaynak kayıtları Kafka'dan alım tüketicisiyle gelir; en az bir kez okunur, etkisi bir kezdir, zehirli mesaj DLQ'ya gider (ADR-0017). Tüketici bölüm sayısı kadar paralel çalışır; aynı nesneyi anlatan farklı kaynak kayıtları kimlik kilidiyle sıraya girer, mükerrer CI açılmaz; kayıtlar 20'lik işlemlerle uygulanır (ADR-0048).",
       "tech": [
         "evren_core.reconcile",
         "metadata/reconciliation_rules.yaml",

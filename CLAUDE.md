@@ -81,6 +81,7 @@ EVREN_TEST_PG=1 python -m pytest services/ingest-gateway/tests services/indexer/
 EVREN_TEST_PG=1 python -m pytest services/governance/tests   # görev çalışanı: ServiceNow simülatörüyle (ADR-0035)
 EVREN_TEST_PG=1 python -m pytest services/sn-sync/tests      # ServiceNow replikası: IRE simülatörüyle (ADR-0042)
 EVREN_TEST_OPENSEARCH_URL=http://127.0.0.1:59200 python -m pytest packages/evren-core/tests/test_search_os.py   # arama alakası
+python tools/load_test.py --servers 40000 --network 100000 --workers 4 --report build/load-test.json   # ölçek ve yük testi (boş veritabanı; docs/12, ADR-0048)
 
 # Metadata doğrula / tohum SQL üret
 python tools/load_metadata.py --check

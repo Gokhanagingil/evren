@@ -1,6 +1,6 @@
 # ADR-0017: Olay omurgası — alım geçidi, Kafka, uzlaştırıcı tüketicisi, outbox yayını
 
-- Durum: Kabul edildi
+- Durum: Kabul edildi; tüketicinin işlem boyutu ve paralel tüketicide kimlik kilidi ADR-0048 ile genişletildi (30.11.2026)
 - Tarih: 25.11.2026
 
 ## Bağlam
@@ -62,7 +62,7 @@ Anahtar, aynı nesnenin kayıtlarını aynı bölüme düşürür; böylece sır
 ### 5. Alım tüketicisi (`evren_reconciler/consumer.py`, `evren ingest`)
 
 - En az bir kez okunur, etkisi bir kezdir:
-  - Ofset yalnızca kaydın veritabanı işlemi tamamlanınca saklanır (`enable.auto.offset.store=false`).
+  - Ofset yalnızca kaydın veritabanı işlemi tamamlanınca saklanır (`enable.auto.offset.store=false`). İşlem 20 kayıtlıktır, her kayıt kendi kayıt noktasında (ADR-0048).
   - Yeniden gelen kayıt içerik özeti aynı olduğu için "değişmedi" yolundan geçer.
 - **Zehirli mesaj kuyruğu kilitlemez:** Şemaya uymayan, çalışması olmayan (geçidi atlatma girişimi) veya başka kaynağın çalışmasına yazan kayıt değiştirilmeden `evren.dlq.v1`'e gider; nedeni ve kaynak bölüm/ofset başlıklara yazılır. Beklenmeyen uygulama hatası da hata kimliğiyle DLQ'ya gider; ayrıntı günlüktedir.
 - **Geçici hata kayıp yaratmaz:** Veritabanı kopması, kilitlenme veya DLQ'ya yazılamaması durumunda mesaja geri sarılır ve üstel beklemeyle yeniden denenir.

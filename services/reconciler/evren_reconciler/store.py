@@ -40,6 +40,7 @@ from evren_core.envelope import IngestRecord, RelationRef
 from evren_core.identity import IdentityResolver, Outcome, Resolution, RuleSet, dependent_keys, extract_keys
 from evren_core.identity.adapters import source_record_from_ingest
 from evren_core.identity.index import CandidateProfile
+from evren_core.identity.model import IdentityKeys
 from evren_core.identity.rules import IdentificationRule
 from evren_core.metadata import CORE_COLUMNS, Metadata
 from evren_core.reconcile import Reconciler, SourceValues
@@ -140,6 +141,22 @@ def _manual_note(outcome: dict[str, dict[str, Any]]) -> str:
         ("overridden", "daha öncelikli kaynakta; elle değer yedek olarak saklandı"),
         ("unauthorized", "elle yazılamaz"), ("invalid", "geçersiz")) if (n := counts.get(key))]
     return "; ".join(parts) or "Değişiklik yok"
+
+
+def identity_lock_names(keys: IdentityKeys, family: str | None) -> list[str]:
+    """Kimlik çözümleme kilitlerinin adları (``ReconcilerStore._lock_identity``). IP hariç: paylaşılır ve yeniden
+    kullanılır, tek başına kimlik değildir; kilitlemek yalnız gereksiz bekleme yaratır."""
+    return sorted({f"evren:kimlik:{family or ''}:{t}:{v}" for t, values in keys.by_type().items() if t != "ip"
+                   for v in values if v})
+
+
+def _advisory_locks(cur: psycopg.Cursor[Any], names: list[str]) -> None:
+    """Adlardan işlem kilitleri, tek sorguda ve sıralı (PostgreSQL seçim listesindeki işlevi ORDER BY'dan sonra
+    değerlendirir; iki işlem aynı kilitleri hep aynı sırayla ister)."""
+    if names:
+        cur.execute("""SELECT pg_advisory_xact_lock(h)
+                         FROM (SELECT DISTINCT hashtextextended(x, 0) AS h FROM unnest(%s::text[]) AS x) q
+                        ORDER BY h""", (names,))
 
 
 def content_hash(record: IngestRecord) -> str:
@@ -382,6 +399,16 @@ class ReconcilerStore:
                 return ApplyResult("reference_conflict", summary="Aynı kullanıcı adıyla başka bir satır var")
             return ApplyResult("reference" if cur.rowcount else "reference_protected")
 
+    @staticmethod
+    def _lock_identity(cur: psycopg.Cursor[Any], keys: IdentityKeys, family: str | None) -> None:
+        """Paralel tüketiciler (ADR-0017: bölüm başına bir örnek) aynı nesneyi anlatan iki farklı kaynak kaydını aynı
+        anda çözerse ikisi de "yeni" kararı verip mükerrer CI açabilir; kaynak anahtarı kilidi bunu önlemez. Bağı olmayan
+        kaydın kimlik anahtarları üzerinde işlem kilidi alınır: anahtarları kesişen ikinci kayıt, ilkinin işlemi bitince
+        çözülür ve onun anahtarlarını görür (READ COMMITTED: her sorgu yeni anlık görüntü). Kilitler tek sorguda, sıralı
+        alınır; iki toplu işlem arasında kilitlenme olursa tüketici geçici hata olarak geri alır ve kayıt başına yeniden
+        dener. Bağlı kayıtta (günlük tekrarların çoğu) kilit alınmaz."""
+        _advisory_locks(cur, identity_lock_names(keys, family))
+
     def import_record(self, record: IngestRecord, ci_sys_id: str) -> ApplyResult:
         """İlk yükleme: CI verilen sys_id ile açılır (ServiceNow sys_id'si korunur), kimlik çözümlemesi yapılmaz."""
         return self._process(record, attach_to=ci_sys_id, method="import")
@@ -427,6 +454,9 @@ class ReconcilerStore:
             sr = source_record_from_ingest(record)
             # Elle giriş sabit bir CI'a bağlıdır; yazım hatası kimlik dizinini kirletmesin diye anahtar eklemez.
             keys = keys_from_json({}) if method == "manual" else extract_keys(sr)
+
+            if not linked and method != "manual":
+                self._lock_identity(cur, keys, resolver.family(record.class_hint))
 
             if attach_to is not None:
                 created = self._ensure_ci(cur, attach_to, record) if method == "import" else False
@@ -528,6 +558,8 @@ class ReconcilerStore:
         ci = linked
         how = "bağlı kayıt"
         if ci is None:
+            # Paralel tüketicide aynı bağımlı CI'ı iki kaynak aynı anda açmasın (_lock_identity ile aynı gerekçe)
+            _advisory_locks(cur, sorted({f"evren:bagimli:{parent_ci}:{family}:{sig}:{val}" for sig, val in keys}))
             for signature, value in keys:
                 cur.execute("""SELECT ci_sys_id FROM ingest.dependent_key WHERE parent_ci_sys_id = %s AND family = %s
                                   AND signature = %s AND value = %s""", (parent_ci, family, signature, value))

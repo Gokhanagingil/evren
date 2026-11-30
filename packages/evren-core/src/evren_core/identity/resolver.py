@@ -113,6 +113,14 @@ class IdentityResolver:
             result = found if result is None else result & found
         return result
 
+    def _profiles(self, ci_sys_ids: set[str]) -> dict[str, CandidateProfile]:
+        """Adayların profilleri tek seferde. Profili olmayan aday atlanır (bellek içi dizinle aynı: dizinde yoksa aday
+        değildir); kesin kural eşleşmesindeki aday için ``profile`` gibi hata verilir."""
+        batch = getattr(self.index, "profiles", None)
+        if batch is None:  # eski dizin uygulamaları: tek tek
+            return {c: self.index.profile(c) for c in ci_sys_ids}
+        return batch(ci_sys_ids)
+
     # -- karar ----------------------------------------------------------------
 
     def resolve(self, record: SourceRecord, keys: IdentityKeys | None = None) -> Resolution:
@@ -154,8 +162,9 @@ class IdentityResolver:
                             reasons=("Kural eşleşti ancak güçlü çelişki var; otomatik birleştirilmedi",),
                         )
                     return Resolution(Outcome.RULE_MATCH, ci, rule=entry.label)
+                profiles = self._profiles(found)
                 ranked = sorted(
-                    ((c, self._score(record, keys, self.index.profile(c)).probability) for c in found),
+                    ((c, self._score(record, keys, profiles[c]).probability) for c in found),
                     key=lambda item: (-item[1], item[0]),
                 )
                 return Resolution(
@@ -163,8 +172,9 @@ class IdentityResolver:
                     reasons=(f"Kural {len(found)} CI ile eşleşti: CMDB'de olası mükerrer kayıt",),
                 )
 
+        profiles = self._profiles(self.index.blocking_candidates(keys, family))
         scored = sorted(
-            ((c, self._score(record, keys, self.index.profile(c))) for c in self.index.blocking_candidates(keys, family)),
+            ((c, self._score(record, keys, p)) for c, p in profiles.items()),
             key=lambda item: (-item[1].probability, item[0]),
         )
         no_identity = ("Yalnızca kaynak içi kimlik ve/veya IP var; yeni CI için ad, FQDN, seri, UUID veya MAC gerekir",)

@@ -92,7 +92,7 @@
 | --- | --- | --- |
 | İmaj | Tek Evren imajı; komut servisi seçer: `api`, `gateway`, `worker`, `ingest`, `migrate`, `connector`, `demo`, `healthcheck api\|gateway\|worker\|ingest`. uid 10001, hash'li bağımlılıklar, temel görüntü özetle sabit | `deploy/Dockerfile`, `deploy/evren.py` |
 | Alım geçidi | Bağlayıcıların tek giriş noktası (`/ingest/v1`). TLS (`EVREN_GATEWAY_TLS_CERT_FILE`/`_KEY_FILE`), mTLS için `EVREN_GATEWAY_TLS_CLIENT_CA_FILE`. Ağa TLS'siz açılmaz. Yatay ölçeklenir (hız sınırı örnek başına) | ADR-0017 |
-| Alım tüketicisi | `evren ingest`: `evren.ingest.record.v1` tüketici grubu (`evren-reconciler`). En fazla bölüm sayısı (6) kadar örnek paralel çalışır | ADR-0017 |
+| Alım tüketicisi | `evren ingest`: `evren.ingest.record.v1` tüketici grubu (`evren-reconciler`). En fazla bölüm sayısı (6) kadar örnek paralel çalışır; aynı nesneyi anlatan farklı kaynak kayıtları kimlik kilidiyle sıraya girer, mükerrer CI açılmaz. Kayıtlar 20'lik işlemlerle uygulanır (kayıt başına kayıt noktası) | ADR-0017, ADR-0048 |
 | Arama dizinleyicisi | `evren indexer`: `evren.cmdb.ci.changed.v1` (grup `evren-indexer`) → güncel CI → OpenSearch `evren-cmdb-ci` takma adı. Açılışta dizini doğrular/kurar; `evren indexer --reindex` tam yeniden dizinleme (kesintisiz). Giriş rolü `evren_indexer_svc` → `evren_app_indexer` | ADR-0018 |
 | Çalışan | `evren worker`: insan istekleri, çalışma kapanışı, outbox → Kafka. Birden çok örnek güvenli (`SKIP LOCKED`) | ADR-0013, ADR-0017 |
 | Göç | Bir kez çalışan iş. Göçler `meta.schema_migration` defterine (sürüm + SHA-256) yazılır; içeriği değişmiş göçte durur. Metadata tohumu ve servis giriş rolleri de bu işte | `tools/migrate.py` |

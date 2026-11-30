@@ -6,6 +6,7 @@ Tüm sorgular verilen imleçle, çağıranın işlemi içinde çalışır.
 """
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Any
 
 import psycopg
@@ -52,6 +53,14 @@ class PostgresCandidateIndex:
         if row is None:
             raise KeyError(ci_sys_id)
         return CandidateProfile(ci_sys_id, row[0], row[1], keys_from_json(row[2]))
+
+    def profiles(self, ci_sys_ids: Iterable[str]) -> dict[str, CandidateProfile]:
+        ids = sorted(set(ci_sys_ids))
+        if not ids:
+            return {}
+        self.cur.execute("SELECT ci_sys_id, class_name, family, keys FROM ingest.identity_profile "
+                         "WHERE ci_sys_id = ANY(%s::bpchar[])", (ids,))
+        return {row[0]: CandidateProfile(row[0], row[1], row[2], keys_from_json(row[3])) for row in self.cur.fetchall()}
 
     def blocking_candidates(self, keys: IdentityKeys, family: str | None, limit: int = 50) -> set[str]:
         postings = _postings(keys)

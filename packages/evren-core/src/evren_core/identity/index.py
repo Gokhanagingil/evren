@@ -7,6 +7,7 @@ ve OpenSearch (bulanık ad araması) üzerinde gerçekleştirir.
 from __future__ import annotations
 
 from collections import Counter, defaultdict
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -27,6 +28,10 @@ class CandidateIndex(Protocol):
     def lookup(self, key_type: str, value: str, family: str | None) -> set[str]: ...
 
     def profile(self, ci_sys_id: str) -> CandidateProfile: ...
+
+    def profiles(self, ci_sys_ids: Iterable[str]) -> dict[str, CandidateProfile]:
+        """Birden çok adayın profili tek seferde (bulanık eşleştirmede ~50 aday; kayıt başına tek sorgu)."""
+        ...
 
     def blocking_candidates(self, keys: IdentityKeys, family: str | None, limit: int = 50) -> set[str]: ...
 
@@ -58,6 +63,9 @@ class InMemoryCandidateIndex:
 
     def profile(self, ci_sys_id: str) -> CandidateProfile:
         return self._profiles[ci_sys_id]
+
+    def profiles(self, ci_sys_ids: Iterable[str]) -> dict[str, CandidateProfile]:
+        return {c: self._profiles[c] for c in ci_sys_ids if c in self._profiles}
 
     def blocking_candidates(self, keys: IdentityKeys, family: str | None, limit: int = 50) -> set[str]:
         """Ortak anahtar sayısına göre en olası ``limit`` adayı döndürür.
