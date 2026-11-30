@@ -11,6 +11,10 @@ bağlı). Koşul ``{from: yol, matches: düzenli ifade}``; mantıksal değer ``t
 
 ``prefix``: aynı kaynak nesnesinden birden fazla kayıt üretildiğinde (ör. vCenter VM örneği ve
 misafir sunucu) kaynak anahtarlarını ayırmak için kullanılır; ``(data_source, source_key)`` benzersizdir.
+
+``external_ids`` yalnızca nesnenin kimlikleridir (ör. ``zabbix_hostid``) ve kimlik çözümlemesine girer: iki kayıtta
+aynı değer "aynı nesne" demektir. Kimlik olmayan bağlam (son güncelleyen, güncellenme zamanı, talep numarası ve
+durumu) ``context``'e yazılır; kimlik çözümlemesine ve uzlaştırmaya girmez (ADR-0052).
 """
 from __future__ import annotations
 
@@ -178,6 +182,7 @@ class FieldMapping:
     attributes: dict[str, FieldSpec] = field(default_factory=dict)
     lookup: dict[str, FieldSpec] = field(default_factory=dict)
     external_ids: dict[str, FieldSpec] = field(default_factory=dict)
+    context: dict[str, FieldSpec] = field(default_factory=dict)  # kimlik olmayan bağlam (ADR-0052)
     class_rules: list[ClassRule] = field(default_factory=list)
     relations: list[dict[str, Any]] = field(default_factory=list)
     include_when: list[tuple[str, re.Pattern[str]]] = field(default_factory=list)
@@ -193,8 +198,8 @@ class FieldMapping:
             if required not in doc:
                 raise MappingError(f"Eşleme dosyasında '{required}' zorunlu")
         unknown = set(doc) - {"data_source", "source_key", "class", "class_rules", "include_when", "require",
-                              "attributes", "lookup", "external_ids", "relations", "description", "verify", "posture",
-                              "parent", "relations_from"}
+                              "attributes", "lookup", "external_ids", "context", "relations", "description", "verify",
+                              "posture", "parent", "relations_from"}
         if unknown:
             raise MappingError(f"Eşleme dosyasında bilinmeyen anahtarlar: {sorted(unknown)}")
         lookup_keys = set((doc.get("lookup") or {}).keys())
@@ -214,6 +219,7 @@ class FieldMapping:
             attributes={k: FieldSpec.parse(v) for k, v in (doc.get("attributes") or {}).items()},
             lookup={k: FieldSpec.parse(v) for k, v in (doc.get("lookup") or {}).items()},
             external_ids={k: FieldSpec.parse(v) for k, v in (doc.get("external_ids") or {}).items()},
+            context={k: FieldSpec.parse(v) for k, v in (doc.get("context") or {}).items()},
             class_rules=rules,
             relations=list(doc.get("relations", [])),
             include_when=[(w["from"], re.compile(w["matches"])) for w in doc.get("include_when", [])],
@@ -262,6 +268,7 @@ class FieldMapping:
                 continue
             lookup[k] = [str(x) for x in (v if isinstance(v, list) else [v])]
         external = {k: str(v) for k, spec in self.external_ids.items() if (v := spec.extract(raw)) not in (None, "")}
+        context = {k: str(v) for k, spec in self.context.items() if (v := spec.extract(raw)) not in (None, "")}
         relations = []
         for rel in self.relations:
             target = FieldSpec.parse(rel["target"]).extract(raw)
@@ -303,6 +310,7 @@ class FieldMapping:
             attributes=attributes,
             lookup=LookupData(**lookup),
             external_ids=external,
+            context=context,
             relations=relations,
             parent=parent,
             observed_at=observed_at,

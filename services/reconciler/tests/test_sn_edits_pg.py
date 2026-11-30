@@ -25,11 +25,11 @@ CLS = "cmdb_ci_linux_server"
 
 def sn_rec(run, sn_id, by, *, on="2026-11-26 09:30:00", **attrs) -> IngestRecord:
     """Replikadan çekilen ServiceNow kaydı: kaynak anahtarı ServiceNow sys_id'si, son güncelleyen ``by``."""
-    ext = {"sn_sys_id": sn_id, "sn_updated_on": on}
+    ctx = {"sn_updated_on": on}
     if by:
-        ext["sn_updated_by"] = by
+        ctx["sn_updated_by"] = by
     return IngestRecord(data_source="ServiceNow", run_id=run, source_key=sn_id, class_hint=CLS, attributes=attrs,
-                        external_ids=ext, observed_at=NOW)
+                        external_ids={"sn_sys_id": sn_id}, context=ctx, observed_at=NOW)
 
 
 def world(store: ReconcilerStore, conn, *, pushed: bool = True) -> tuple[str, str, str]:
@@ -149,3 +149,22 @@ def test_edit_records_are_append_only(as_reconciler, metadata):
         as_reconciler.execute("UPDATE sync.sn_edit SET repushed_at = now() + interval '1 hour' WHERE ci_sys_id = %s",
                               (ci,))
     as_reconciler.execute("SET ROLE evren_app_reconciler")
+
+
+def test_last_updater_is_context_not_identity(as_reconciler, metadata):
+    """ADR-0052: son güncelleyen ve güncellenme zamanı bağlamdır. S1.4'te harici kimlik olarak yazılıyordu; aynı kişinin
+    güncellediği iki CI kimlik dizininde ortak anahtar taşıyor ve her yeni çekme dizine yeni bir zaman ekliyordu."""
+    store = ReconcilerStore(as_reconciler, metadata, clock=lambda: NOW)
+    run = store.start_run(uuid.uuid4(), "ServiceNow", started_at=NOW)
+    ids = [uuid.uuid4().hex for _ in range(2)]
+    for i, sn_id in enumerate(ids):
+        store.apply(sn_rec(run, sn_id, "ayse.demir", name=f"ctx-{sn_id[:6]}", serial_number=f"CTX{i}{sn_id[:6]}"))
+    store.finish_run(run)
+    rows = fetch(as_reconciler, "SELECT context, external_ids FROM ingest.source_record WHERE data_source = "
+                                "'ServiceNow' AND source_key = ANY(%s) ORDER BY source_key", sorted(ids))
+    assert [r[0]["sn_updated_by"] for r in rows] == ["ayse.demir", "ayse.demir"]
+    assert all(set(r[1]) == {"sn_sys_id"} for r in rows)
+    assert fetch(as_reconciler, "SELECT count(*) FROM ingest.identity_key WHERE key_type = 'ext' "
+                                "AND value = ANY(%s)", [f"sn_sys_id:{i}" for i in ids]) == [(2,)]  # dizine giriyor
+    assert fetch(as_reconciler, "SELECT count(*) FROM ingest.identity_key WHERE key_type = 'ext' "
+                                "AND value LIKE 'sn\\_updated%%'") == [(0,)]

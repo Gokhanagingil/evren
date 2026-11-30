@@ -1,0 +1,381 @@
+{
+  "_aciklama": "SENTETİK örnek veri — Evren'in önerdiği self-service okuma sözleşmesi biçiminde (GET /api/v1/requests; docs/04). Gerçek kurum verisi değildir. Kurum ortamında arayüz doğrulanınca tools/connector_run.py --record ile gerçek yanıtlar kaydedilir (U10).",
+  "requests": [
+    {
+      "number": "SS-2026-000412",
+      "category": "server",
+      "type": "new_server",
+      "state": "completed",
+      "requested_by": "ayse.demir",
+      "requested_on": "2026-10-02T08:30:00Z",
+      "updated_on": "2026-10-03T11:05:00Z",
+      "completed_on": "2026-10-03T11:05:00Z",
+      "owner": {
+        "sys_id": "b2c3d4e5f60718293a4b5c6d7e8f90a1",
+        "name": "Örnek Sahip (SENTETİK)"
+      },
+      "cost_center": {
+        "sys_id": "d4e5f60718293a4b5c6d7e8f90a1b2c3",
+        "name": "BT Altyapı Masraf Merkezi (SENTETİK)"
+      },
+      "application_service": {
+        "sys_id": "5a01c2d3e4f5061728394a5b6c7d8e01",
+        "name": "Müşteri Portalı - Üretim (SENTETİK)"
+      },
+      "support_group": {
+        "sys_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "name": "Sistem Ekibi (SENTETİK)"
+      },
+      "location": {
+        "sys_id": "c3d4e5f60718293a4b5c6d7e8f90a1b2",
+        "name": "İstanbul Veri Merkezi 2 (SENTETİK)"
+      },
+      "environment": "prod",
+      "hostname": "ist-app-02",
+      "domain": "corp.ornek.local",
+      "ip_address": "10.20.30.52",
+      "os": "Red Hat Enterprise Linux 9",
+      "size": {
+        "cpu": 4,
+        "memory_mb": 16384,
+        "disk_gb": 200
+      },
+      "automation": {
+        "system": "atomic",
+        "workflow": "VM_CREATE_LINUX",
+        "run_id": "1004211"
+      }
+    },
+    {
+      "number": "SS-2026-000587",
+      "category": "server",
+      "type": "new_server",
+      "state": "in_progress",
+      "requested_by": "ayse.demir",
+      "requested_on": "2026-11-18T09:12:00Z",
+      "updated_on": "2026-11-24T15:40:00Z",
+      "completed_on": null,
+      "owner": {
+        "sys_id": "b2c3d4e5f60718293a4b5c6d7e8f90a1",
+        "name": "Örnek Sahip (SENTETİK)"
+      },
+      "cost_center": {
+        "sys_id": "d4e5f60718293a4b5c6d7e8f90a1b2c3",
+        "name": "BT Altyapı Masraf Merkezi (SENTETİK)"
+      },
+      "application_service": {
+        "sys_id": "5a01c2d3e4f5061728394a5b6c7d8e01",
+        "name": "Müşteri Portalı - Üretim (SENTETİK)"
+      },
+      "support_group": {
+        "sys_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "name": "Sistem Ekibi (SENTETİK)"
+      },
+      "location": {
+        "sys_id": "c3d4e5f60718293a4b5c6d7e8f90a1b2",
+        "name": "İstanbul Veri Merkezi 2 (SENTETİK)"
+      },
+      "environment": "prod",
+      "hostname": "ist-app-07",
+      "domain": "corp.ornek.local",
+      "ip_address": "10.20.30.57",
+      "os": "Red Hat Enterprise Linux 9",
+      "size": {
+        "cpu": 8,
+        "memory_mb": 32768,
+        "disk_gb": 300
+      },
+      "automation": {
+        "system": "atomic",
+        "workflow": "VM_CREATE_LINUX",
+        "run_id": "1004862"
+      }
+    },
+    {
+      "number": "SS-2026-000601",
+      "category": "server",
+      "type": "new_server",
+      "state": "approved",
+      "requested_by": "mehmet.kaya",
+      "requested_on": "2026-11-18T09:12:00Z",
+      "updated_on": "2026-11-24T15:40:00Z",
+      "completed_on": null,
+      "owner": {
+        "sys_id": "b2c3d4e5f60718293a4b5c6d7e8f90a1",
+        "name": "Örnek Sahip (SENTETİK)"
+      },
+      "cost_center": {
+        "sys_id": "d4e5f60718293a4b5c6d7e8f90a1b2c3",
+        "name": "BT Altyapı Masraf Merkezi (SENTETİK)"
+      },
+      "application_service": null,
+      "support_group": {
+        "sys_id": "0718293a4b5c6d7e8f90a1b2c3d4e5f6",
+        "name": "Sistem Ekibi (SENTETİK)"
+      },
+      "location": {
+        "sys_id": "c3d4e5f60718293a4b5c6d7e8f90a1b2",
+        "name": "İstanbul Veri Merkezi 2 (SENTETİK)"
+      },
+      "environment": "test",
+      "hostname": "ist-rapor-03",
+      "domain": "corp.ornek.local",
+      "ip_address": null,
+      "os": "Windows Server 2022",
+      "size": {
+        "cpu": 4,
+        "memory_mb": 16384,
+        "disk_gb": 150
+      },
+      "automation": null
+    },
+    {
+      "number": "SS-2026-000377",
+      "category": "server",
+      "type": "new_server",
+      "state": "completed",
+      "requested_by": "ayse.demir",
+      "requested_on": "2026-09-12T10:00:00Z",
+      "updated_on": "2026-09-15T16:20:00Z",
+      "completed_on": "2026-09-15T16:20:00Z",
+      "owner": {
+        "sys_id": "b2c3d4e5f60718293a4b5c6d7e8f90a1",
+        "name": "Örnek Sahip (SENTETİK)"
+      },
+      "cost_center": {
+        "sys_id": "d4e5f60718293a4b5c6d7e8f90a1b2c3",
+        "name": "BT Altyapı Masraf Merkezi (SENTETİK)"
+      },
+      "application_service": null,
+      "support_group": {
+        "sys_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "name": "Sistem Ekibi (SENTETİK)"
+      },
+      "location": {
+        "sys_id": "c3d4e5f60718293a4b5c6d7e8f90a1b2",
+        "name": "İstanbul Veri Merkezi 2 (SENTETİK)"
+      },
+      "environment": "dev",
+      "hostname": "ist-test-09",
+      "domain": "corp.ornek.local",
+      "ip_address": null,
+      "os": "Red Hat Enterprise Linux 9",
+      "size": {
+        "cpu": 2,
+        "memory_mb": 8192,
+        "disk_gb": 80
+      },
+      "automation": {
+        "system": "atomic",
+        "workflow": "VM_CREATE_LINUX",
+        "run_id": "1003377"
+      }
+    },
+    {
+      "number": "SS-2026-000615",
+      "category": "server",
+      "type": "new_server",
+      "state": "submitted",
+      "requested_by": "ayse.demir",
+      "requested_on": "2026-11-18T09:12:00Z",
+      "updated_on": "2026-11-25T08:00:00Z",
+      "completed_on": null,
+      "owner": {
+        "sys_id": "b2c3d4e5f60718293a4b5c6d7e8f90a1",
+        "name": "Örnek Sahip (SENTETİK)"
+      },
+      "cost_center": {
+        "sys_id": "d4e5f60718293a4b5c6d7e8f90a1b2c3",
+        "name": "BT Altyapı Masraf Merkezi (SENTETİK)"
+      },
+      "application_service": {
+        "sys_id": "5a01c2d3e4f5061728394a5b6c7d8e01",
+        "name": "Müşteri Portalı - Üretim (SENTETİK)"
+      },
+      "support_group": {
+        "sys_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "name": "Sistem Ekibi (SENTETİK)"
+      },
+      "location": {
+        "sys_id": "c3d4e5f60718293a4b5c6d7e8f90a1b2",
+        "name": "İstanbul Veri Merkezi 2 (SENTETİK)"
+      },
+      "environment": "prod",
+      "hostname": "ist-app-08",
+      "domain": "corp.ornek.local",
+      "ip_address": null,
+      "os": "Red Hat Enterprise Linux 9",
+      "size": {
+        "cpu": 4,
+        "memory_mb": 16384,
+        "disk_gb": 200
+      },
+      "automation": null
+    },
+    {
+      "number": "SS-2026-000590",
+      "category": "server",
+      "type": "new_server",
+      "state": "rejected",
+      "requested_by": "ayse.demir",
+      "requested_on": "2026-11-18T09:12:00Z",
+      "updated_on": "2026-11-20T10:00:00Z",
+      "completed_on": null,
+      "owner": {
+        "sys_id": "b2c3d4e5f60718293a4b5c6d7e8f90a1",
+        "name": "Örnek Sahip (SENTETİK)"
+      },
+      "cost_center": {
+        "sys_id": "d4e5f60718293a4b5c6d7e8f90a1b2c3",
+        "name": "BT Altyapı Masraf Merkezi (SENTETİK)"
+      },
+      "application_service": {
+        "sys_id": "5a01c2d3e4f5061728394a5b6c7d8e01",
+        "name": "Müşteri Portalı - Üretim (SENTETİK)"
+      },
+      "support_group": {
+        "sys_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "name": "Sistem Ekibi (SENTETİK)"
+      },
+      "location": {
+        "sys_id": "c3d4e5f60718293a4b5c6d7e8f90a1b2",
+        "name": "İstanbul Veri Merkezi 2 (SENTETİK)"
+      },
+      "environment": "prod",
+      "hostname": "ist-app-06",
+      "domain": "corp.ornek.local",
+      "ip_address": null,
+      "os": "Red Hat Enterprise Linux 9",
+      "size": {
+        "cpu": 4,
+        "memory_mb": 16384,
+        "disk_gb": 200
+      },
+      "automation": null
+    },
+    {
+      "number": "SS-2026-000598",
+      "category": "server",
+      "type": "new_server",
+      "state": "approved",
+      "requested_by": "ayse.demir",
+      "requested_on": "2026-11-18T09:12:00Z",
+      "updated_on": "2026-11-22T10:00:00Z",
+      "completed_on": null,
+      "owner": {
+        "sys_id": "b2c3d4e5f60718293a4b5c6d7e8f90a1",
+        "name": "Örnek Sahip (SENTETİK)"
+      },
+      "cost_center": {
+        "sys_id": "d4e5f60718293a4b5c6d7e8f90a1b2c3",
+        "name": "BT Altyapı Masraf Merkezi (SENTETİK)"
+      },
+      "application_service": {
+        "sys_id": "5a01c2d3e4f5061728394a5b6c7d8e01",
+        "name": "Müşteri Portalı - Üretim (SENTETİK)"
+      },
+      "support_group": {
+        "sys_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "name": "Sistem Ekibi (SENTETİK)"
+      },
+      "location": {
+        "sys_id": "c3d4e5f60718293a4b5c6d7e8f90a1b2",
+        "name": "İstanbul Veri Merkezi 2 (SENTETİK)"
+      },
+      "environment": "prod",
+      "hostname": null,
+      "domain": null,
+      "ip_address": null,
+      "os": "Red Hat Enterprise Linux 9",
+      "size": {
+        "cpu": 4,
+        "memory_mb": 16384,
+        "disk_gb": 200
+      },
+      "automation": null
+    },
+    {
+      "number": "SS-2026-000603",
+      "category": "server",
+      "type": "resize",
+      "state": "completed",
+      "requested_by": "ayse.demir",
+      "requested_on": "2026-11-18T09:12:00Z",
+      "updated_on": "2026-11-21T22:15:00Z",
+      "completed_on": "2026-11-21T22:15:00Z",
+      "owner": {
+        "sys_id": "b2c3d4e5f60718293a4b5c6d7e8f90a1",
+        "name": "Örnek Sahip (SENTETİK)"
+      },
+      "cost_center": {
+        "sys_id": "d4e5f60718293a4b5c6d7e8f90a1b2c3",
+        "name": "BT Altyapı Masraf Merkezi (SENTETİK)"
+      },
+      "application_service": {
+        "sys_id": "5a01c2d3e4f5061728394a5b6c7d8e01",
+        "name": "Müşteri Portalı - Üretim (SENTETİK)"
+      },
+      "support_group": {
+        "sys_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "name": "Sistem Ekibi (SENTETİK)"
+      },
+      "location": {
+        "sys_id": "c3d4e5f60718293a4b5c6d7e8f90a1b2",
+        "name": "İstanbul Veri Merkezi 2 (SENTETİK)"
+      },
+      "environment": "prod",
+      "hostname": "ist-app-02",
+      "domain": "corp.ornek.local",
+      "ip_address": null,
+      "os": "Red Hat Enterprise Linux 9",
+      "size": {
+        "cpu": 8,
+        "memory_mb": 32768,
+        "disk_gb": 200
+      },
+      "automation": {
+        "system": "atomic",
+        "workflow": "VM_RESIZE",
+        "run_id": "1004790"
+      }
+    },
+    {
+      "number": "SS-2026-000620",
+      "category": "access",
+      "type": "new_server",
+      "state": "completed",
+      "requested_by": "ayse.demir",
+      "requested_on": "2026-11-18T09:12:00Z",
+      "updated_on": "2026-11-23T10:00:00Z",
+      "completed_on": null,
+      "owner": {
+        "sys_id": "b2c3d4e5f60718293a4b5c6d7e8f90a1",
+        "name": "Örnek Sahip (SENTETİK)"
+      },
+      "cost_center": {
+        "sys_id": "d4e5f60718293a4b5c6d7e8f90a1b2c3",
+        "name": "BT Altyapı Masraf Merkezi (SENTETİK)"
+      },
+      "application_service": null,
+      "support_group": {
+        "sys_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "name": "Sistem Ekibi (SENTETİK)"
+      },
+      "location": {
+        "sys_id": "c3d4e5f60718293a4b5c6d7e8f90a1b2",
+        "name": "İstanbul Veri Merkezi 2 (SENTETİK)"
+      },
+      "environment": "prod",
+      "hostname": null,
+      "domain": null,
+      "ip_address": null,
+      "os": "Red Hat Enterprise Linux 9",
+      "size": {
+        "cpu": 4,
+        "memory_mb": 16384,
+        "disk_gb": 200
+      },
+      "automation": null
+    }
+  ]
+}

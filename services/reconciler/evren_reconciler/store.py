@@ -135,8 +135,8 @@ def _record_from_row(row: dict[str, Any]) -> IngestRecord:
     return IngestRecord(
         data_source=row["data_source"], run_id=row["last_run"] or UUID(int=0), source_key=row["source_key"],
         class_hint=row["class_hint"], attributes=row["attributes"], lookup=row["lookup"],
-        external_ids=row["external_ids"], relations=row["relations"], observed_at=row["last_seen"],
-        parent=row.get("parent"))
+        external_ids=row["external_ids"], context=row.get("context") or {}, relations=row["relations"],
+        observed_at=row["last_seen"], parent=row.get("parent"))
 
 
 def _manual_outcome(name: str, value: Any, winners: dict[str, Any], conflicts: dict[str, Any]) -> dict[str, Any]:
@@ -188,6 +188,8 @@ def content_hash(record: IngestRecord) -> str:
         doc["parent"] = record.parent.model_dump(mode="json")
     if record.posture is not None:  # duruşu olmayan kayıtların özeti değişmez (ADR-0023)
         doc["posture"] = record.posture.model_dump(mode="json")
+    if record.context:  # bağlamı olmayan kayıtların özeti değişmez (ADR-0052)
+        doc["context"] = dict(record.context)
     return hashlib.sha256(json.dumps(doc, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
@@ -388,7 +390,7 @@ class ReconcilerStore:
           replikaya yeniden yazılacak; sn-sync içerik özeti aynı olsa da iter).
 
         Replikaya hiç itilmemiş CI'da (ilk yükleme, gölge) ServiceNow sıradan ITSM kaynağıdır."""
-        who = record.external_ids.get("sn_updated_by")
+        who = record.context.get("sn_updated_by")
         with self.conn.cursor() as cur:
             linked = PostgresLinkStore(cur).get(record.data_source, record.source_key)
             pushed = None
@@ -424,7 +426,7 @@ class ReconcilerStore:
                 wrow = cur.fetchone()
                 winners = (wrow[0] if wrow else None) or {}
                 new_values = record.model_dump(mode="json")["attributes"]
-                edited_on = _parse_sn_time(record.external_ids.get("sn_updated_on"))
+                edited_on = _parse_sn_time(record.context.get("sn_updated_on"))
                 for f in edited:
                     accepted = same_value(after.get(f), new_values.get(f))
                     win = (winners.get(f) or {}).get("source") if isinstance(winners.get(f), dict) else None
@@ -728,7 +730,7 @@ class ReconcilerStore:
         with self.conn.cursor(row_factory=dict_row) as dcur:
             dcur.execute(
                 """SELECT sr.data_source, sr.source_key, sr.class_hint, sr.attributes, sr.lookup, sr.external_ids,
-                          sr.relations, sr.last_seen, sr.last_run, sr.parent, sr.content_hash, l.ci_sys_id
+                          sr.context, sr.relations, sr.last_seen, sr.last_run, sr.parent, sr.content_hash, l.ci_sys_id
                      FROM ingest.source_record sr
                      JOIN ingest.identity_link l ON l.active AND l.data_source = sr.data_source
                                                 AND l.source_key = sr.source_key
@@ -1019,17 +1021,19 @@ class ReconcilerStore:
         dumped = record.model_dump(mode="json")
         cur.execute(
             """INSERT INTO ingest.source_record (data_source, source_key, class_hint, attributes, lookup, external_ids,
-                                                 relations, content_hash, raw_ref, status, first_seen, last_seen,
-                                                 last_changed, last_run, first_run, changed_run, parent)
-               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, now(), %s, %s, %s, %s)
+                                                 context, relations, content_hash, raw_ref, status, first_seen,
+                                                 last_seen, last_changed, last_run, first_run, changed_run, parent)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, now(), %s, %s, %s, %s)
                ON CONFLICT (data_source, source_key) DO UPDATE SET class_hint = EXCLUDED.class_hint,
                  attributes = EXCLUDED.attributes, lookup = EXCLUDED.lookup, external_ids = EXCLUDED.external_ids,
-                 relations = EXCLUDED.relations, content_hash = EXCLUDED.content_hash, raw_ref = EXCLUDED.raw_ref,
+                 context = EXCLUDED.context, relations = EXCLUDED.relations, content_hash = EXCLUDED.content_hash,
+                 raw_ref = EXCLUDED.raw_ref,
                  parent = EXCLUDED.parent,
                  status = EXCLUDED.status, last_seen = EXCLUDED.last_seen, last_changed = now(),
                  last_run = EXCLUDED.last_run, changed_run = EXCLUDED.changed_run""",
             (record.data_source, record.source_key, record.class_hint, Jsonb(dumped["attributes"]),
-             Jsonb(dumped["lookup"]), Jsonb(dumped["external_ids"]), Jsonb(dumped["relations"]), digest,
+             Jsonb(dumped["lookup"]), Jsonb(dumped["external_ids"]), Jsonb(dumped["context"]),
+             Jsonb(dumped["relations"]), digest,
              record.raw_ref, "deleted" if record.deleted else "active", record.observed_at, record.observed_at,
              record.run_id, record.run_id, record.run_id, Jsonb(dumped["parent"]) if dumped.get("parent") else None))
 
@@ -1441,7 +1445,7 @@ class ReconcilerStore:
 
         return self._drain("decision", """
             SELECT mc.sys_id, mc.data_source, mc.source_key, mc.status, mc.decision, mc.decision_ci,
-                   mc.decided_by, sr.class_hint, sr.attributes, sr.lookup, sr.external_ids, sr.relations,
+                   mc.decided_by, sr.class_hint, sr.attributes, sr.lookup, sr.external_ids, sr.context, sr.relations,
                    sr.last_seen, sr.last_run
               FROM ingest.match_candidate mc
               JOIN ingest.source_record sr USING (data_source, source_key)
@@ -1768,7 +1772,7 @@ class ReconcilerStore:
                             WHERE sys_id = %s""", (reason, req["sys_id"]))
                     return ApplyResult("split_rejected", ci, [], reason)
                 dcur.execute(
-                    """SELECT data_source, source_key, class_hint, attributes, lookup, external_ids, relations,
+                    """SELECT data_source, source_key, class_hint, attributes, lookup, external_ids, context, relations,
                               last_seen, last_run
                          FROM ingest.source_record WHERE data_source = %s AND source_key = %s""", (ds, key))
                 record = _record_from_row(dcur.fetchone())
@@ -2312,7 +2316,7 @@ class ReconcilerStore:
         with self.conn.cursor(row_factory=dict_row) as dcur:
             dcur.execute(
                 """SELECT sr.data_source, sr.source_key, sr.class_hint, sr.attributes, sr.lookup, sr.external_ids,
-                          sr.relations, sr.last_seen, sr.last_run
+                          sr.context, sr.relations, sr.last_seen, sr.last_run
                      FROM ingest.identity_link l JOIN ingest.source_record sr USING (data_source, source_key)
                     WHERE l.ci_sys_id = %s AND l.active ORDER BY sr.data_source, sr.source_key""", (ci,))
             rows = dcur.fetchall()

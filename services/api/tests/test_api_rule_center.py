@@ -55,14 +55,15 @@ def test_impact_window_is_bounded_and_needs_ci_read(client):
 HW = ["cpu_count", "cpu_core_count", "cpu_speed", "cpu_type", "ram", "disk_space", "virtual"]
 SWAP = {"op": "set_reconciliation_rule", "table": "cmdb_ci_computer",
         "payload": {"attributes": HW, "priorities": {"Discovery": 100, "Virtualization": 200, "EndpointSecurity": 400,
-                                                     "Monitoring": 500, "ITSM": 600, "Manual": 900}}}
+                                                     "Monitoring": 500, "ITSM": 600, "Manual": 900,
+                                                     "Provisioning": 950}}}
 
 
 # Ad ve ağ kimliğinde ITSM'yi öne almak: demo verisinde onlarca CI'da kaynak değişir (yüksek etki)
 NAMES_ITSM = {"op": "set_reconciliation_rule", "table": "cmdb_ci_computer",
               "payload": {"attributes": ["name", "fqdn", "dns_domain", "ip_address", "mac_address", "host_name"],
                           "priorities": {"ITSM": 50, "Discovery": 100, "Virtualization": 150, "EndpointSecurity": 200,
-                                         "Monitoring": 300, "Manual": 900}}}
+                                         "Monitoring": 300, "Manual": 900, "Provisioning": 950}}}
 
 
 def _client(roles, user):

@@ -35,7 +35,7 @@ def test_view_lists_every_family_with_a_sentence_and_where_it_is_managed(md):
     assert len(view["reconciliation"]) == len(md.reconciliation["rules"])
     assert all(g["sentence"].startswith(("Önce ", "Yalnızca ")) for g in view["reconciliation"])
     gov = view["reconciliation"][_group(md, "Yönetişim")]
-    assert gov["sentence"] == "Önce Elle giriş, sonra ITSM / mevcut CMDB."
+    assert gov["sentence"] == "Önce Elle giriş, sonra ITSM / mevcut CMDB, Hazırlama (talep ve otomasyon)."
     assert view["relations"]["rules"] == len(md.relationship_rules["rules"])
     assert view["change_control"]["watched_attributes"] > 0
 

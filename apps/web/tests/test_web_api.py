@@ -2606,3 +2606,25 @@ def test_servicenow_manual_edits_on_ci_and_replica_page_with_keyboard(page, base
             conn.execute("ALTER TABLE sync.sn_edit DISABLE TRIGGER sn_edit_guard")
             conn.execute("DELETE FROM sync.sn_edit WHERE ci_sys_id = %s", (ci,))
             conn.execute("ALTER TABLE sync.sn_edit ENABLE TRIGGER sn_edit_guard")
+
+
+def test_pending_install_ci_shows_the_request_intent(page, base_url):
+    """F1-31 (ADR-0052): self-service talebinden doğan "kurulum bekliyor" CI'ı ayrıntıda talebi gösterir: durum, talep
+    numarası, talep eden, istenen boyut ve otomasyon işi. Demo verisi sentetiktir."""
+    import psycopg
+
+    with psycopg.connect(autocommit=True) as conn:
+        ci = conn.execute("""SELECT l.ci_sys_id FROM ingest.identity_link l
+                              WHERE l.data_source = 'SelfService' AND l.source_key = 'SS-2026-000587' AND l.active
+                           """).fetchone()[0]
+    page.goto(base_url + f"/#/ci/{ci}")
+    intent = page.locator("#ciIntent")
+    expect(intent).to_contain_text("Kurulum bekliyor")
+    expect(intent).to_contain_text("SS-2026-000587 · Yeni sunucu · Self-service talepleri")
+    expect(intent).to_contain_text("Hazırlanıyor")
+    expect(intent).to_contain_text("Talep eden demo.talep")
+    expect(intent).to_contain_text("İstenen boyut: 8 CPU · 32 GB bellek · 300 GB disk")
+    expect(intent).to_contain_text("otomasyon işi 1004587")
+    intent.focus()
+    expect(intent).to_be_focused()
+    shot(page, "web_api_provisioning_intent")

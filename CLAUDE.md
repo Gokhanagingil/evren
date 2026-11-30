@@ -128,7 +128,7 @@ packages/evren-core/      Saf alan mantığı + testler
   reconcile.py            öznitelik uzlaştırma (öncelik, veri tazeleme)
   circuit_breaker.py      kaynak sağlığı ve karantina
   encoded_query.py        ServiceNow sysparm_query → güvenli SQL
-  envelope.py             alım zarfı (CloudEvents) → schemas/
+  envelope.py             alım zarfı (CloudEvents) → schemas/; kimlik olmayan bağlam ayrı alanda (context, ADR-0052)
   messaging.py            olay omurgası sözleşmesi: konular, anahtarlar, olay biçimi, Kafka ayarları (ADR-0017)
   kafka_client.py         Kafka G/Ç adaptörü (çekirdekte Kafka'ya dokunan tek modül)
   credentials.py          bağlayıcı belirteçleri (yalnızca SHA-256 özeti saklanır)
@@ -173,13 +173,14 @@ packages/evren-core/      Saf alan mantığı + testler
   timeline.py             zaman içinde sorgu: geçmiş bir andaki öznitelik ve ilişkiler, zaman çizelgesi anları (ADR-0031)
   model_view.py           Veri Modeli sayfasının görünümü (API ve model.json aynı kaynaktan)
   schedule.py             5 alanlı cron zamanlaması (çalıştırıcı servisi, metadata doğrulaması; ADR-0021)
-  sources.py              kaynak rolleri, veri kaynağı yaşam döngüsü (ADR-0009)
+  sources.py              kaynak rolleri, veri kaynağı yaşam döngüsü (ADR-0009); hazırlama rolü türü (provisioning:
+                          self-service talebi, gözlemci değil; ADR-0052)
   web.py                  güvenlik başlıkları (tek kaynak)
 connectors/<kaynak>/      kaynak başına eşleme dosyaları; samples/ sentetik örnek veri (simülatör)
 metadata/                 ServiceNow uyumlu sözlük tohumları (doğruluk kaynağı)
   changes/                yayınlanmış değişiklik setleri (şema ve kural işlemleri); yükleyici ad sırasıyla uygular
                           (ADR-0015, ADR-0047); kural setinin tersi yayında saklanır, panelden geri alma taslağı (K1.4)
-db/migrations/            0001 çekirdek · 0002 rol/izin tohumu · 0003 güvenlik · 0004 kaynak rolleri … 0019 çalıştırma istekleri · 0020 referans alımı · 0021 değişiklik denetimi · 0022 elle oluşturma · 0023 elle ilişki · 0024 toplu içe aktarma · 0025 sahiplik onayı · 0026 eskime · 0027 bağımlı kimlik · 0028 ilişki bildirenleri · 0029 sistem durumu · 0030 kullanıcı ve rol yönetimi · 0031 yönetişim görevleri · 0032 kampanyalar · 0033 kalite kuralları · 0034 denetim izi ve mühürler · 0035 uyarılar ve bildirimler · 0036 ServiceNow replikası · 0037 yapay zekâ önerileri · 0038 kapsam boşluğu kuralı · 0039 kapsam/kimlik ayrımı · 0040 kural değişikliği işlemleri · 0041 tanımlama kuralı işlemi · 0042 kural istisnaları · 0043 kural geri alma · 0044 dağıtım sonrası yeniden uzlaştırma · 0045 olay tetikli kural değerlendirme ve kanıtlı kapanış · 0046 görev önceliği · 0047 ölçek dizinleri · 0048 toplu kuyruk kararı, atama ve ilişki işlemleri · 0049 bağımlı kaydın ana kayda göre dizini · 0050 ServiceNow'da elle değişiklikler (tools/migrate.py uygular)
+db/migrations/            0001 çekirdek · 0002 rol/izin tohumu · 0003 güvenlik · 0004 kaynak rolleri … 0019 çalıştırma istekleri · 0020 referans alımı · 0021 değişiklik denetimi · 0022 elle oluşturma · 0023 elle ilişki · 0024 toplu içe aktarma · 0025 sahiplik onayı · 0026 eskime · 0027 bağımlı kimlik · 0028 ilişki bildirenleri · 0029 sistem durumu · 0030 kullanıcı ve rol yönetimi · 0031 yönetişim görevleri · 0032 kampanyalar · 0033 kalite kuralları · 0034 denetim izi ve mühürler · 0035 uyarılar ve bildirimler · 0036 ServiceNow replikası · 0037 yapay zekâ önerileri · 0038 kapsam boşluğu kuralı · 0039 kapsam/kimlik ayrımı · 0040 kural değişikliği işlemleri · 0041 tanımlama kuralı işlemi · 0042 kural istisnaları · 0043 kural geri alma · 0044 dağıtım sonrası yeniden uzlaştırma · 0045 olay tetikli kural değerlendirme ve kanıtlı kapanış · 0046 görev önceliği · 0047 ölçek dizinleri · 0048 toplu kuyruk kararı, atama ve ilişki işlemleri · 0049 bağımlı kaydın ana kayda göre dizini · 0050 ServiceNow'da elle değişiklikler · 0051 kaynak kaydının bağlamı ve hazırlama rolü (tools/migrate.py uygular)
 services/                 api, reconciler (çalışan + alım tüketicisi + outbox; dağıtım sonrası yeniden uzlaştırma, ADR-0047;
                           ayırmada bağımlıların taşınması, ADR-0050), ingest-gateway (alım geçidi), indexer (arama),
                           connector-runner (şimdi çalıştır + zamanlama; kaynak sırları yalnızca burada, ADR-0021),

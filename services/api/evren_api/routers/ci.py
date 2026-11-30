@@ -193,6 +193,41 @@ def _sn_edits(ctx: Ctx, sys_id: str) -> list[dict[str, Any]]:
     return sn_edit_rows(ctx, rows)
 
 
+#: Hazırlama rolündeki talebin türü ve durumu (F1-31, ADR-0052); sözleşme değerleri kurum ortamında doğrulanır (U10)
+REQUEST_TYPE_TR = {"new_server": "Yeni sunucu", "resize": "Kaynak artırma", "decommission": "Emekliye ayırma"}
+REQUEST_STATE_TR = {"approved": "Onaylandı", "in_progress": "Hazırlanıyor", "completed": "Tamamlandı",
+                    "cancelled": "İptal edildi", "rejected": "Reddedildi", "submitted": "Onay bekliyor"}
+
+
+def _intent(ctx: Ctx, sys_id: str, install_status: Any) -> dict[str, Any] | None:
+    """Bu CI'ın niyetini taşıyan talepler (Hazırlama rolü; F1-31, ADR-0052): talep bağlamı ve istenen boyut. Talep
+    numarası, durumu ve talep eden kaynak kaydının bağlamındadır (kimlik değildir); boyut kaynak kaydının değerleridir
+    (golden record'da keşfin gördüğü değer önce gelir)."""
+    rows = ctx.conn.execute(
+        """SELECT sr.data_source, d.label_tr, sr.source_key, sr.context, sr.attributes, sr.last_seen, sr.status
+             FROM ingest.identity_link l
+             JOIN ingest.source_record sr ON sr.data_source = l.data_source AND sr.source_key = l.source_key
+             JOIN ingest.data_source d ON d.name = sr.data_source
+             JOIN meta.source_role r ON r.name = d.role
+            WHERE l.ci_sys_id = %s AND l.active AND r.kind = 'provisioning'
+            ORDER BY sr.context->>'requested_on' DESC NULLS LAST, sr.source_key LIMIT 10""", (sys_id,)).fetchall()
+    if not rows:
+        return None
+    requests = []
+    for ds, label, key, cx, attrs, seen, status in rows:
+        cx, attrs = cx or {}, attrs or {}
+        rtype, state = cx.get("request_type"), cx.get("request_state")
+        requests.append({
+            "data_source": ds, "data_source_label": label, "number": cx.get("request_number") or key,
+            "type": rtype, "type_label": REQUEST_TYPE_TR.get(rtype or "", rtype),
+            "state": state, "state_label": REQUEST_STATE_TR.get(state or "", state),
+            "requested_by": cx.get("requested_by"), "requested_on": cx.get("requested_on"),
+            "completed_on": cx.get("completed_on"), "automation_run": cx.get("automation_run"),
+            "size": {k: attrs.get(k) for k in ("cpu_count", "ram", "disk_space") if attrs.get(k) is not None},
+            "last_seen": _iso(seen), "reported": status == "active"})
+    return {"requests": requests, "pending_install": str(install_status) == "4"}
+
+
 @router.get("/ci/{sys_id}")
 def get_ci(sys_id: str, ctx: Ctx = Depends(context)) -> dict[str, Any]:
     _valid_sysid(sys_id)
@@ -372,6 +407,7 @@ def get_ci(sys_id: str, ctx: Ctx = Depends(context)) -> dict[str, Any]:
         "staleness": ci_staleness(ctx, sys_id, cls),
         "findings": ci_findings(ctx, sys_id),
         "sn_edits": _sn_edits(ctx, sys_id),
+        "intent": _intent(ctx, sys_id, doc.get("install_status")),
         "golden_version": doc.get("golden_version"), "sys_updated_on": doc.get("sys_updated_on"),
         **({"security_posture": posture} if posture is not None else {}),
     }

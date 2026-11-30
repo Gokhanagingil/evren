@@ -15,6 +15,7 @@ from ..http import HttpClient, Transport
 from .bmc_discovery import BMCDiscoveryClient, BMCDiscoverySimulator
 from .defender import DEFAULT_SCOPE, DefenderClient, DefenderSimulator
 from .nnmi import NNMiClient, NNMiSimulator
+from .self_service import SelfServiceClient, SelfServiceSimulator
 from .servicenow import CHANGE_QUERIES, ServiceNowClient, ServiceNowSimulator
 from .vcenter import VCenterClient, VCenterSimulator
 from .zabbix import ZabbixClient, ZabbixSimulator
@@ -73,4 +74,9 @@ SOURCES: dict[str, SourceSpec] = {
         key="nnmi", data_source="NNMi", auth="basic", mapping_dir="nnmi",
         build=lambda http, opts: NNMiClient(http, page_size=int(opts.get("page_size", 500))),
         simulator=NNMiSimulator.from_dir, options=("page_size",)),
+    # Hazırlama rolü (F1-31, ADR-0052): kurum içi self-service uygulamasının salt okunur talep listesi
+    "self_service": SourceSpec(
+        key="self_service", data_source="SelfService", auth="bearer", mapping_dir="self_service",
+        build=lambda http, opts: SelfServiceClient(http, page_size=int(opts.get("page_size", 500))),
+        simulator=SelfServiceSimulator.from_dir, options=("page_size",)),
 }

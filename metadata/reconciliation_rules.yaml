@@ -9,8 +9,10 @@
 # Aynı rolde birden fazla yazan kaynak varsa sıra role_rank ile belirlenir.
 #
 # İLKE 1: Keşif/izleme araçları yönetişim özniteliklerini (sahiplik, destek grubu,
-# yaşam döngüsü) ASLA ezemez. Bu alanlar yalnızca Manual (Evren arayüzü) ve
-# geçiş döneminde ITSM (ServiceNow) tarafından yazılır.
+# yaşam döngüsü) ASLA ezemez. Bu alanlar yalnızca Manual (Evren arayüzü), geçiş
+# döneminde ITSM (ServiceNow) ve talepteki niyetle Provisioning tarafından yazılır.
+# İLKE 4: Talepteki niyet (Provisioning) gözlemin ve elle düzeltmenin gerisindedir:
+# yönetişimde ITSM'den sonra, keşfin yönettiği alanlarda en sonda (ADR-0052).
 # İLKE 2: Keşif sahipli özniteliklerde Manual en düşük önceliktedir (900): elle
 # girilen değer yalnızca hiçbir keşif kaynağı değer vermiyorsa geçerli olur.
 # İLKE 3: "*" (tüm öznitelikler) kök dışındaki sınıflarda kullanılmaz; yönetişim
@@ -31,7 +33,7 @@ rules:
     attributes: [support_group, assignment_group, change_control, owned_by, managed_by, assigned_to,
                  used_for, location, company, department, short_description, comments,
                  life_cycle_stage, life_cycle_stage_status, category, subcategory, asset_tag, cost_center]
-    priorities: {Manual: 10, ITSM: 50}
+    priorities: {Manual: 10, ITSM: 50, Provisioning: 60}
 
   - applies_to: cmdb_ci
     description: Sahiplik onayı — yalnızca Evren'deki onay akışı yazar (U6, F1-17); ServiceNow'dan gelmez
@@ -39,24 +41,27 @@ rules:
     priorities: {Manual: 10}
 
   - applies_to: cmdb_ci
-    description: Durum alanları — kaynaklar doğrudan yazamaz; Evren eskime kuralı öneri üretir
+    description: Durum alanları — keşif doğrudan yazamaz; talep kurulum durumunu verir (ADR-0052), eskime öneri üretir
     attributes: [operational_status, install_status]
-    priorities: {Manual: 10, ITSM: 50, Platform: 90}
+    priorities: {Manual: 10, ITSM: 50, Provisioning: 70, Platform: 90}
 
   - applies_to: cmdb_ci_computer
     description: Ad ve ağ kimliği (sunucular)
     attributes: [name, fqdn, dns_domain, ip_address, mac_address, host_name]
-    priorities: {Discovery: 100, Virtualization: 150, EndpointSecurity: 200, Monitoring: 300, ITSM: 400, Manual: 900}
+    priorities: {Discovery: 100, Virtualization: 150, EndpointSecurity: 200, Monitoring: 300, ITSM: 400, Manual: 900,
+                 Provisioning: 950}
 
   - applies_to: cmdb_ci_computer
     description: Donanım kaynakları — sanal sunucularda sanallaştırma platformu en doğru kaynaktır
     attributes: [cpu_count, cpu_core_count, cpu_speed, cpu_type, ram, disk_space, virtual]
-    priorities: {Virtualization: 100, Discovery: 200, EndpointSecurity: 400, Monitoring: 500, ITSM: 600, Manual: 900}
+    priorities: {Virtualization: 100, Discovery: 200, EndpointSecurity: 400, Monitoring: 500, ITSM: 600, Manual: 900,
+                 Provisioning: 950}
 
   - applies_to: cmdb_ci_computer
     description: İşletim sistemi — ajan tabanlı kaynaklar önce
     attributes: [os, os_version, os_service_pack, os_domain]
-    priorities: {Discovery: 100, EndpointSecurity: 150, Virtualization: 200, Monitoring: 400, ITSM: 500, Manual: 900}
+    priorities: {Discovery: 100, EndpointSecurity: 150, Virtualization: 200, Monitoring: 400, ITSM: 500, Manual: 900,
+                 Provisioning: 950}
 
   - applies_to: cmdb_ci_hardware
     description: Donanım kimliği

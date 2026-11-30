@@ -112,7 +112,7 @@ def test_sources_and_controls(client):
     assert all(c["status"] in ("pass", "fail", "inconclusive") for c in controls.values())
     rules = client.get("/api/v1/rules").json()
     assert all(set(g["priorities"]) <= {"Discovery", "Virtualization", "Network", "Monitoring", "EndpointSecurity",
-                                        "ITSM", "Manual", "Platform"} for g in rules["reconciliation"])
+                                        "ITSM", "Provisioning", "Manual", "Platform"} for g in rules["reconciliation"])
 
 
 def test_connector_credentials_are_visible_only_with_connector_read_and_never_secret(client):

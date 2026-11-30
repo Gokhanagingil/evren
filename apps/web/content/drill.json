@@ -15,7 +15,7 @@
  },
  "note": "Sentetik tatbikat: Keşif-B gerçek bir ürün değildir. Aynı adımlar gerçek bir ürün değişiminde data_sources.yaml'daki yaşam döngüsü değişiklikleriyle (taslak → onay → yayın) uygulanır.",
  "rules_sha256": {
-  "metadata/reconciliation_rules.yaml": "082405e9bcd40d2f091fb897b3841b8b85c1cc2394d7045cf6883d0259c2823b",
+  "metadata/reconciliation_rules.yaml": "2a2e5980efcda92ce8ce7c18a0288ee1c1d90c04b9a3a520aa2fb747e8978826",
   "metadata/identification_rules.yaml": "0d0fc092a22b451e27a8da1714e43f88ea05dc56cc566f450ca0b49ab1270fe4"
  },
  "phases": [
@@ -31,7 +31,7 @@
      "role_rank": 1
     }
    ],
-   "ci_count": 75,
+   "ci_count": 77,
    "discovery_coverage": 74,
    "golden_changes": 0,
    "provenance_changes": 0,
@@ -47,7 +47,7 @@
    "retire_preview": [],
    "orphaned_by_attribute": [],
    "rules_sha256": {
-    "metadata/reconciliation_rules.yaml": "082405e9bcd40d2f091fb897b3841b8b85c1cc2394d7045cf6883d0259c2823b",
+    "metadata/reconciliation_rules.yaml": "2a2e5980efcda92ce8ce7c18a0288ee1c1d90c04b9a3a520aa2fb747e8978826",
     "metadata/identification_rules.yaml": "0d0fc092a22b451e27a8da1714e43f88ea05dc56cc566f450ca0b49ab1270fe4"
    },
    "may_create_ci": {
@@ -76,7 +76,7 @@
      "role_rank": 2
     }
    ],
-   "ci_count": 75,
+   "ci_count": 77,
    "discovery_coverage": 74,
    "golden_changes": 0,
    "provenance_changes": 0,
@@ -150,7 +150,7 @@
    "retire_preview": [],
    "orphaned_by_attribute": [],
    "rules_sha256": {
-    "metadata/reconciliation_rules.yaml": "082405e9bcd40d2f091fb897b3841b8b85c1cc2394d7045cf6883d0259c2823b",
+    "metadata/reconciliation_rules.yaml": "2a2e5980efcda92ce8ce7c18a0288ee1c1d90c04b9a3a520aa2fb747e8978826",
     "metadata/identification_rules.yaml": "0d0fc092a22b451e27a8da1714e43f88ea05dc56cc566f450ca0b49ab1270fe4"
    },
    "may_create_ci": {
@@ -181,7 +181,7 @@
      "role_rank": 1
     }
    ],
-   "ci_count": 77,
+   "ci_count": 79,
    "discovery_coverage": 76,
    "golden_changes": 32,
    "provenance_changes": 178,
@@ -321,11 +321,11 @@
    ],
    "new_cis": [
     {
-     "ci": "e7e00000000000000000000000000022",
+     "ci": "e7e00000000000000000000000000024",
      "name": "ist-yeni-01"
     },
     {
-     "ci": "e7e00000000000000000000000000023",
+     "ci": "e7e00000000000000000000000000025",
      "name": "ist-yeni-02"
     }
    ],
@@ -351,12 +351,12 @@
      "count": 35
     },
     {
-     "attribute": "dns_domain",
+     "attribute": "manufacturer",
      "count": 35
     },
     {
-     "attribute": "manufacturer",
-     "count": 35
+     "attribute": "dns_domain",
+     "count": 32
     },
     {
      "attribute": "bios_uuid",
@@ -381,7 +381,7 @@
    ],
    "orphaned_by_attribute": [],
    "rules_sha256": {
-    "metadata/reconciliation_rules.yaml": "082405e9bcd40d2f091fb897b3841b8b85c1cc2394d7045cf6883d0259c2823b",
+    "metadata/reconciliation_rules.yaml": "2a2e5980efcda92ce8ce7c18a0288ee1c1d90c04b9a3a520aa2fb747e8978826",
     "metadata/identification_rules.yaml": "0d0fc092a22b451e27a8da1714e43f88ea05dc56cc566f450ca0b49ab1270fe4"
    },
    "may_create_ci": {
@@ -412,12 +412,13 @@
      "role_rank": 1
     }
    ],
-   "ci_count": 77,
+   "ci_count": 79,
    "discovery_coverage": 75,
    "golden_changes": 5,
-   "provenance_changes": 18,
+   "provenance_changes": 21,
    "provenance_by_source": [
     "BMC → Defender",
+    "BMC → SelfService",
     "BMC → ServiceNow",
     "BMC → vCenter"
    ],
@@ -441,13 +442,6 @@
      "name": "ank-erp-01",
      "attribute": "cpu_type",
      "before": "Intel(R) Xeon(R) Gold 6248 CPU @ 2.50GHz",
-     "before_source": "BMC"
-    },
-    {
-     "ci": "3093cecaf82b51da5ed79369457afab3",
-     "name": "ank-erp-01",
-     "attribute": "dns_domain",
-     "before": "corp.ornek.local",
      "before_source": "BMC"
     },
     {
@@ -481,13 +475,6 @@
     {
      "ci": "2186feea402bab89007662533423a4b8",
      "name": "ist-db-01",
-     "attribute": "dns_domain",
-     "before": "corp.ornek.local",
-     "before_source": "BMC"
-    },
-    {
-     "ci": "2186feea402bab89007662533423a4b8",
-     "name": "ist-db-01",
      "attribute": "manufacturer",
      "before": "VMware, Inc.",
      "before_source": "BMC"
@@ -511,13 +498,6 @@
      "name": "ist-web-01",
      "attribute": "cpu_type",
      "before": "Intel(R) Xeon(R) Gold 6248 CPU @ 2.50GHz",
-     "before_source": "BMC"
-    },
-    {
-     "ci": "5b8999b496b6614c4f10dfa35717b5d9",
-     "name": "ist-web-01",
-     "attribute": "dns_domain",
-     "before": "corp.ornek.local",
      "before_source": "BMC"
     },
     {
@@ -560,10 +540,31 @@
      "name": "ist-dc-01",
      "attribute": "manufacturer",
      "before": "VMware, Inc.",
+     "before_source": "BMC"
+    },
+    {
+     "ci": "4eb7baea205049270530f6897e1da053",
+     "name": "ank-muh-01",
+     "attribute": "cpu_core_count",
+     "before": 1,
+     "before_source": "BMC"
+    },
+    {
+     "ci": "4eb7baea205049270530f6897e1da053",
+     "name": "ank-muh-01",
+     "attribute": "cpu_speed",
+     "before": 2500,
+     "before_source": "BMC"
+    },
+    {
+     "ci": "4eb7baea205049270530f6897e1da053",
+     "name": "ank-muh-01",
+     "attribute": "cpu_type",
+     "before": "Intel(R) Xeon(R) Gold 6248 CPU @ 2.50GHz",
      "before_source": "BMC"
     }
    ],
-   "orphaned_count": 180,
+   "orphaned_count": 177,
    "changes_by_attribute": [
     {
      "attribute": "os",
@@ -647,12 +648,12 @@
      "count": 35
     },
     {
-     "attribute": "dns_domain",
+     "attribute": "manufacturer",
      "count": 35
     },
     {
-     "attribute": "manufacturer",
-     "count": 35
+     "attribute": "dns_domain",
+     "count": 32
     },
     {
      "attribute": "bios_uuid",
@@ -676,7 +677,7 @@
     }
    ],
    "rules_sha256": {
-    "metadata/reconciliation_rules.yaml": "082405e9bcd40d2f091fb897b3841b8b85c1cc2394d7045cf6883d0259c2823b",
+    "metadata/reconciliation_rules.yaml": "2a2e5980efcda92ce8ce7c18a0288ee1c1d90c04b9a3a520aa2fb747e8978826",
     "metadata/identification_rules.yaml": "0d0fc092a22b451e27a8da1714e43f88ea05dc56cc566f450ca0b49ab1270fe4"
    },
    "may_create_ci": {

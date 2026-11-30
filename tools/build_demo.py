@@ -211,6 +211,33 @@ def sn_server(g: Gen, h: Host, refs: dict[str, str], sys_id: str | None = None, 
     }
 
 
+#: Açık self-service talepleri: onaylandı veya hazırlanıyor, makine henüz yok (kurulum bekliyor; F1-31)
+PENDING_REQUESTS = [
+    ("SS-2026-000587", "in_progress", "ist-crm-05", "linux", "Uygulama Destek", USERS[0], "Production", (8, 32768, 300)),
+    ("SS-2026-000601", "approved", "ist-rapor-03", "win", "Sunucu Operasyon", USERS[3], "Test", (4, 16384, 150)),
+]
+_ENV_CODE = {"Production": "prod", "Test": "test", "Development": "dev", "Disaster recovery": "dr"}
+
+
+def self_service_request(number: str, state: str, name: str, family: str, group: str, owner: str, used_for: str,
+                         refs: dict[str, str], *, size: tuple[int, int, int], requested_on: datetime,
+                         ip: str | None = None) -> dict:
+    """Self-service talebi, Evren'in önerdiği okuma sözleşmesi biçiminde (docs/04; sentetik)."""
+    return {
+        "number": number, "category": "server", "type": "new_server", "state": state,
+        "requested_by": "demo.talep", "requested_on": fmt(requested_on), "updated_on": fmt(NOW - timedelta(hours=2)),
+        "completed_on": fmt(requested_on + timedelta(days=1)) if state == "completed" else None,
+        "owner": {"sys_id": ref_id(refs, "user", owner), "name": owner},
+        "cost_center": {"sys_id": ref_id(refs, "cost_center", COST_CENTERS[group]), "name": COST_CENTERS[group]},
+        "support_group": {"sys_id": ref_id(refs, "group", group), "name": group},
+        "application_service": None, "location": None,
+        "environment": _ENV_CODE.get(used_for, used_for), "hostname": name, "domain": DOMAIN, "ip_address": ip,
+        "os": OS[family][1], "size": {"cpu": size[0], "memory_mb": size[1], "disk_gb": size[2]},
+        "automation": {"system": "atomic", "workflow": f"VM_CREATE_{family.upper()}",
+                       "run_id": str(1004000 + int(number[-3:]))},
+    }
+
+
 def vcenter_vm(h: Host, instance_uuid: str, bios: str) -> dict:
     os_full = OS[h.family][0]
     return {
@@ -445,7 +472,20 @@ def feed(sink: Sink) -> tuple[dict[str, str], list[Host]]:
                 "interfaces": [{"interfaceid": str(hostid), "type": "2", "ip": f"10.0.0.{i + 1}", "main": "1"}],
                 "inventory": {}, "hostgroups": [{"groupid": "9", "name": "Ağ cihazları"}]}, zb_seen)
 
-    # 7) Elle düzeltme (Manual kaynak kaydı uzlaştırmadan geçer)
+    # 7) Self-service talepleri (Hazırlama rolü, F1-31, ADR-0052): bitmiş taleplerin niyeti var olan sunuculara bağlanır,
+    #    açık talepler "kurulum bekliyor" CI'ı olarak doğar. Rastgele sayı üretmez; önceki demo kimlikleri değişmez.
+    ss_seen = NOW - timedelta(minutes=35)
+    done = [h for h in hosts if h.in_bmc and h.in_sn and h.owner and h.family == "linux"][:3]
+    for i, h in enumerate(done):
+        sink.ingest("self_service/server_request.mapping.yaml", self_service_request(
+            f"SS-2026-{400 + i:06d}", "completed", h.name, h.family, h.group, h.owner, h.used_for, refs,
+            ip=h.ip, size=(h.cpu, h.ram, 200), requested_on=NOW - timedelta(days=60 + 7 * i)), ss_seen)
+    for number, state, name, family, group, owner, used_for, size in PENDING_REQUESTS:
+        sink.ingest("self_service/server_request.mapping.yaml", self_service_request(
+            number, state, name, family, group, owner, used_for, refs, size=size,
+            requested_on=NOW - timedelta(days=4)), ss_seen)
+
+    # 8) Elle düzeltme (Manual kaynak kaydı uzlaştırmadan geçer)
     for h in hosts:
         if h.quirks.get("manual_owner") and h.name in sn_by_name:
             sink.manual(sn_by_name[h.name], {"owned_by": refs[f"user:{h.quirks['manual_owner']}"]},

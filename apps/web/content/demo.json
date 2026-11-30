@@ -3,18 +3,18 @@
  "synthetic": true,
  "note": "Sentetik demo verisi: CI'lar, kişiler, adresler ve çalışma geçmişi uydurmadır. Kurallar, roller, sınıflar ve eşleme dosyaları gerçek metadata'dır; sonuçlar evren-core hattından geçirilerek üretildi.",
  "summary": {
-  "ci_count": 75,
-  "server_count": 37,
+  "ci_count": 77,
+  "server_count": 39,
   "network_count": 8,
   "vm_count": 30,
   "queue_review": 2,
   "queue_insufficient": 1,
-  "unmonitored": 6,
-  "unprotected": 8,
-  "not_in_itsm": 2,
+  "unmonitored": 8,
+  "unprotected": 10,
+  "not_in_itsm": 4,
   "unauthorized_attempts": 1,
   "unauthorized_changes": 1,
-  "records": 213
+  "records": 218
  },
  "roles": [
   {
@@ -65,6 +65,13 @@
    "kind": "itsm",
    "description_tr": "Onaylı değişiklik pencereleri. CI özniteliği yazmaz; yetkisiz değişiklik tespitine girdi verir.",
    "ci_attribute_source": false
+  },
+  {
+   "name": "Provisioning",
+   "label_tr": "Hazırlama (talep ve otomasyon)",
+   "kind": "provisioning",
+   "description_tr": "Self-service talepleri ve otomasyon. CI'ın niyetini verir (sahip, maliyet merkezi, ortam, uygulama hizmeti, istenen boyut); onaylı ama henüz kurulmamış makine \"Kurulum bekliyor\" CI'ı olarak doğar ve keşif makineyi görünce kimlikle birleşir. Gözlemci değildir: CI'ı canlı tutmaz, keşif ve izleme değerlerini ezemez.",
+   "ci_attribute_source": true
   },
   {
    "name": "Manual",
@@ -1212,6 +1219,38 @@
    "breaker": "ok"
   },
   {
+   "name": "SelfService",
+   "label_tr": "Self-service talepleri",
+   "role": "Provisioning",
+   "role_label": "Hazırlama (talep ve otomasyon)",
+   "kind": "provisioning",
+   "lifecycle": "active",
+   "role_rank": 1,
+   "writes_attributes": true,
+   "may_create_ci": true,
+   "product": {
+    "vendor": "Kurum içi",
+    "name": "Self-service uygulaması",
+    "interface": "REST (salt okunur talep listesi; sözleşme Evren önerisi, docs/04)"
+   },
+   "connector": "self_service",
+   "mappings": [
+    "connectors/self_service/server_request.mapping.yaml"
+   ],
+   "schedule": "*/30 * * * *",
+   "authoritative_for_tr": "Talepteki niyet (sahip, maliyet merkezi, ortam, uygulama hizmeti, istenen boyut); onaylı ama kurulmamış sunucu",
+   "open_question": "Talepler nerede tutuluyor ve okunabilir bir API var mı? Talep türleri ve form alanlarının listesi (F1-31, U10).",
+   "stats": {
+    "records": 5,
+    "linked": 3,
+    "review": 0,
+    "insufficient": 0,
+    "new": 2
+   },
+   "runs": [],
+   "breaker": null
+  },
+  {
    "name": "Manual",
    "label_tr": "Evren arayüzünde elle giriş",
    "role": "Manual",
@@ -1412,7 +1451,8 @@
     ],
     "priorities": {
      "Manual": 10,
-     "ITSM": 50
+     "ITSM": 50,
+     "Provisioning": 60
     },
     "sources": {
      "Manual": [
@@ -1420,9 +1460,12 @@
      ],
      "ITSM": [
       "ServiceNow"
+     ],
+     "Provisioning": [
+      "SelfService"
      ]
     },
-    "sentence": "Önce Elle giriş, sonra ITSM / mevcut CMDB."
+    "sentence": "Önce Elle giriş, sonra ITSM / mevcut CMDB, Hazırlama (talep ve otomasyon)."
    },
    {
     "applies_to": "cmdb_ci",
@@ -1459,7 +1502,7 @@
    {
     "applies_to": "cmdb_ci",
     "class_label": "Konfigürasyon Öğesi",
-    "description": "Durum alanları — kaynaklar doğrudan yazamaz; Evren eskime kuralı öneri üretir",
+    "description": "Durum alanları — keşif doğrudan yazamaz; talep kurulum durumunu verir (ADR-0052), eskime öneri üretir",
     "attributes": [
      {
       "name": "operational_status",
@@ -1473,6 +1516,7 @@
     "priorities": {
      "Manual": 10,
      "ITSM": 50,
+     "Provisioning": 70,
      "Platform": 90
     },
     "sources": {
@@ -1482,11 +1526,14 @@
      "ITSM": [
       "ServiceNow"
      ],
+     "Provisioning": [
+      "SelfService"
+     ],
      "Platform": [
       "Evren"
      ]
     },
-    "sentence": "Önce Elle giriş, sonra ITSM / mevcut CMDB, Evren platform kuralları."
+    "sentence": "Önce Elle giriş, sonra ITSM / mevcut CMDB, Hazırlama (talep ve otomasyon), Evren platform kuralları."
    },
    {
     "applies_to": "cmdb_ci_computer",
@@ -1524,7 +1571,8 @@
      "EndpointSecurity": 200,
      "Monitoring": 300,
      "ITSM": 400,
-     "Manual": 900
+     "Manual": 900,
+     "Provisioning": 950
     },
     "sources": {
      "Discovery": [
@@ -1544,9 +1592,12 @@
      ],
      "Manual": [
       "Manual"
+     ],
+     "Provisioning": [
+      "SelfService"
      ]
     },
-    "sentence": "Önce Keşif (sunucu envanteri), sonra Sanallaştırma platformu, Uç nokta güvenliği, İzleme, ITSM / mevcut CMDB, Elle giriş."
+    "sentence": "Önce Keşif (sunucu envanteri), sonra Sanallaştırma platformu, Uç nokta güvenliği, İzleme, ITSM / mevcut CMDB, Elle giriş, Hazırlama (talep ve otomasyon)."
    },
    {
     "applies_to": "cmdb_ci_computer",
@@ -1588,7 +1639,8 @@
      "EndpointSecurity": 400,
      "Monitoring": 500,
      "ITSM": 600,
-     "Manual": 900
+     "Manual": 900,
+     "Provisioning": 950
     },
     "sources": {
      "Virtualization": [
@@ -1608,9 +1660,12 @@
      ],
      "Manual": [
       "Manual"
+     ],
+     "Provisioning": [
+      "SelfService"
      ]
     },
-    "sentence": "Önce Sanallaştırma platformu, sonra Keşif (sunucu envanteri), Uç nokta güvenliği, İzleme, ITSM / mevcut CMDB, Elle giriş."
+    "sentence": "Önce Sanallaştırma platformu, sonra Keşif (sunucu envanteri), Uç nokta güvenliği, İzleme, ITSM / mevcut CMDB, Elle giriş, Hazırlama (talep ve otomasyon)."
    },
    {
     "applies_to": "cmdb_ci_computer",
@@ -1640,7 +1695,8 @@
      "Virtualization": 200,
      "Monitoring": 400,
      "ITSM": 500,
-     "Manual": 900
+     "Manual": 900,
+     "Provisioning": 950
     },
     "sources": {
      "Discovery": [
@@ -1660,9 +1716,12 @@
      ],
      "Manual": [
       "Manual"
+     ],
+     "Provisioning": [
+      "SelfService"
      ]
     },
-    "sentence": "Önce Keşif (sunucu envanteri), sonra Uç nokta güvenliği, Sanallaştırma platformu, İzleme, ITSM / mevcut CMDB, Elle giriş."
+    "sentence": "Önce Keşif (sunucu envanteri), sonra Uç nokta güvenliği, Sanallaştırma platformu, İzleme, ITSM / mevcut CMDB, Elle giriş, Hazırlama (talep ve otomasyon)."
    },
    {
     "applies_to": "cmdb_ci_hardware",
@@ -4370,6 +4429,7 @@
    "operational_status": "Çalışıyor",
    "sources": [
     "BMC",
+    "SelfService",
     "ServiceNow",
     "Zabbix"
    ],
@@ -4455,6 +4515,18 @@
      "role": "Discovery",
      "reason": "Uzlaştırma kuralı: BMC (Discovery) önceliği 200",
      "observed_at": "2026-11-24T20:24:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "disk_space",
+     "label": "Disk alanı (GB)",
+     "value": 200.0,
+     "display": "200.0",
+     "source": "SelfService",
+     "role": "Provisioning",
+     "reason": "Uzlaştırma kuralı: SelfService (Provisioning) önceliği 950",
+     "observed_at": "2026-11-25T05:25:00Z",
      "overridden": [],
      "unauthorized": []
     },
@@ -4689,6 +4761,14 @@
      "outcome": "rule_match",
      "summary": "Tanımlama kuralıyla eşleşti (öncelik 300: name)",
      "observed_at": "2026-11-25T04:15:00Z"
+    },
+    {
+     "data_source": "SelfService",
+     "role": "Provisioning",
+     "source_key": "SS-2026-000400",
+     "outcome": "rule_match",
+     "summary": "Tanımlama kuralıyla eşleşti (öncelik 280: fqdn)",
+     "observed_at": "2026-11-25T05:25:00Z"
     }
    ],
    "server": true,
@@ -6645,6 +6725,197 @@
    "unauthorized_changes": 0
   },
   {
+   "sys_id": "e7e00000000000000000000000000022",
+   "class": "cmdb_ci_linux_server",
+   "class_label": "Linux sunucu",
+   "name": "ist-crm-05",
+   "fqdn": "ist-crm-05.corp.ornek.local",
+   "ip_address": null,
+   "os": "Red Hat Enterprise Linux 9.4",
+   "used_for": "Production",
+   "used_for_label": "Üretim",
+   "support_group": "Uygulama Destek",
+   "owned_by": "Ayşe Demir (demo)",
+   "operational_status": null,
+   "sources": [
+    "SelfService"
+   ],
+   "attributes": [
+    {
+     "attribute": "name",
+     "label": "Ad",
+     "value": "ist-crm-05",
+     "display": "ist-crm-05",
+     "source": "SelfService",
+     "role": "Provisioning",
+     "reason": "Uzlaştırma kuralı: SelfService (Provisioning) önceliği 950",
+     "observed_at": "2026-11-25T05:25:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "cost_center",
+     "label": "Maliyet merkezi",
+     "value": "029a151ee2d58e507e26a1732f381f2a",
+     "display": "MM-210 Uygulama hizmetleri (demo)",
+     "source": "SelfService",
+     "role": "Provisioning",
+     "reason": "Uzlaştırma kuralı: SelfService (Provisioning) önceliği 60",
+     "observed_at": "2026-11-25T05:25:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "cpu_count",
+     "label": "CPU sayısı",
+     "value": 8,
+     "display": "8",
+     "source": "SelfService",
+     "role": "Provisioning",
+     "reason": "Uzlaştırma kuralı: SelfService (Provisioning) önceliği 950",
+     "observed_at": "2026-11-25T05:25:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "disk_space",
+     "label": "Disk alanı (GB)",
+     "value": 300.0,
+     "display": "300.0",
+     "source": "SelfService",
+     "role": "Provisioning",
+     "reason": "Uzlaştırma kuralı: SelfService (Provisioning) önceliği 950",
+     "observed_at": "2026-11-25T05:25:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "dns_domain",
+     "label": "DNS alanı",
+     "value": "corp.ornek.local",
+     "display": "corp.ornek.local",
+     "source": "SelfService",
+     "role": "Provisioning",
+     "reason": "Uzlaştırma kuralı: SelfService (Provisioning) önceliği 950",
+     "observed_at": "2026-11-25T05:25:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "fqdn",
+     "label": "FQDN",
+     "value": "ist-crm-05.corp.ornek.local",
+     "display": "ist-crm-05.corp.ornek.local",
+     "source": "SelfService",
+     "role": "Provisioning",
+     "reason": "Uzlaştırma kuralı: SelfService (Provisioning) önceliği 950",
+     "observed_at": "2026-11-25T05:25:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "install_status",
+     "label": "Kurulum durumu",
+     "value": 4,
+     "display": "Kurulum bekliyor",
+     "source": "SelfService",
+     "role": "Provisioning",
+     "reason": "Uzlaştırma kuralı: SelfService (Provisioning) önceliği 70",
+     "observed_at": "2026-11-25T05:25:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "os",
+     "label": "İşletim sistemi",
+     "value": "Red Hat Enterprise Linux 9.4",
+     "display": "Red Hat Enterprise Linux 9.4",
+     "source": "SelfService",
+     "role": "Provisioning",
+     "reason": "Uzlaştırma kuralı: SelfService (Provisioning) önceliği 950",
+     "observed_at": "2026-11-25T05:25:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "owned_by",
+     "label": "Sahibi",
+     "value": "10a0eb3e6a3f0c21076e73c42e705061",
+     "display": "Ayşe Demir (demo)",
+     "source": "SelfService",
+     "role": "Provisioning",
+     "reason": "Uzlaştırma kuralı: SelfService (Provisioning) önceliği 60",
+     "observed_at": "2026-11-25T05:25:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "ram",
+     "label": "RAM (MB)",
+     "value": 32768,
+     "display": "32 GB",
+     "source": "SelfService",
+     "role": "Provisioning",
+     "reason": "Uzlaştırma kuralı: SelfService (Provisioning) önceliği 950",
+     "observed_at": "2026-11-25T05:25:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "support_group",
+     "label": "Destek grubu",
+     "value": "bb60154f5c81e491a8fb315d6b1bfc94",
+     "display": "Uygulama Destek",
+     "source": "SelfService",
+     "role": "Provisioning",
+     "reason": "Uzlaştırma kuralı: SelfService (Provisioning) önceliği 60",
+     "observed_at": "2026-11-25T05:25:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "used_for",
+     "label": "Kullanım amacı",
+     "value": "Production",
+     "display": "Üretim",
+     "source": "SelfService",
+     "role": "Provisioning",
+     "reason": "Uzlaştırma kuralı: SelfService (Provisioning) önceliği 60",
+     "observed_at": "2026-11-25T05:25:00Z",
+     "overridden": [],
+     "unauthorized": []
+    }
+   ],
+   "rejected": [],
+   "relations": [],
+   "links": [
+    {
+     "data_source": "SelfService",
+     "role": "Provisioning",
+     "source_key": "SS-2026-000587",
+     "outcome": "new",
+     "summary": "Yeni CI — olasılık %0.0",
+     "observed_at": "2026-11-25T05:25:00Z"
+    }
+   ],
+   "server": true,
+   "coverage": {
+    "discovery": false,
+    "monitoring": false,
+    "security": false,
+    "itsm": false
+   },
+   "unauthorized_count": 0,
+   "change_control": {
+    "observations": [],
+    "changes": [],
+    "anomalies": [],
+    "open_unauthorized": 0,
+    "can_review": false
+   },
+   "unauthorized_changes": 0
+  },
+  {
    "sys_id": "2186feea402bab89007662533423a4b8",
    "class": "cmdb_ci_linux_server",
    "class_label": "Linux sunucu",
@@ -6660,6 +6931,7 @@
    "sources": [
     "BMC",
     "Defender",
+    "SelfService",
     "ServiceNow",
     "vCenter"
    ],
@@ -6745,6 +7017,18 @@
      "role": "Discovery",
      "reason": "Uzlaştırma kuralı: BMC (Discovery) önceliği 200",
      "observed_at": "2026-11-24T20:24:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "disk_space",
+     "label": "Disk alanı (GB)",
+     "value": 200.0,
+     "display": "200.0",
+     "source": "SelfService",
+     "role": "Provisioning",
+     "reason": "Uzlaştırma kuralı: SelfService (Provisioning) önceliği 950",
+     "observed_at": "2026-11-25T05:25:00Z",
      "overridden": [],
      "unauthorized": []
     },
@@ -6999,6 +7283,14 @@
      "outcome": "rule_match",
      "summary": "Tanımlama kuralıyla eşleşti (öncelik 280: fqdn)",
      "observed_at": "2026-11-25T02:45:00Z"
+    },
+    {
+     "data_source": "SelfService",
+     "role": "Provisioning",
+     "source_key": "SS-2026-000401",
+     "outcome": "rule_match",
+     "summary": "Tanımlama kuralıyla eşleşti (öncelik 280: fqdn)",
+     "observed_at": "2026-11-25T05:25:00Z"
     }
    ],
    "server": true,
@@ -10154,6 +10446,7 @@
    "sources": [
     "BMC",
     "Defender",
+    "SelfService",
     "ServiceNow",
     "vCenter"
    ],
@@ -10239,6 +10532,18 @@
      "role": "Discovery",
      "reason": "Uzlaştırma kuralı: BMC (Discovery) önceliği 200",
      "observed_at": "2026-11-24T20:24:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "disk_space",
+     "label": "Disk alanı (GB)",
+     "value": 200.0,
+     "display": "200.0",
+     "source": "SelfService",
+     "role": "Provisioning",
+     "reason": "Uzlaştırma kuralı: SelfService (Provisioning) önceliği 950",
+     "observed_at": "2026-11-25T05:25:00Z",
      "overridden": [],
      "unauthorized": []
     },
@@ -10493,6 +10798,14 @@
      "outcome": "rule_match",
      "summary": "Tanımlama kuralıyla eşleşti (öncelik 280: fqdn)",
      "observed_at": "2026-11-25T02:45:00Z"
+    },
+    {
+     "data_source": "SelfService",
+     "role": "Provisioning",
+     "source_key": "SS-2026-000402",
+     "outcome": "rule_match",
+     "summary": "Tanımlama kuralıyla eşleşti (öncelik 280: fqdn)",
+     "observed_at": "2026-11-25T05:25:00Z"
     }
    ],
    "server": true,
@@ -24932,6 +25245,197 @@
     "can_review": false
    },
    "unauthorized_changes": 0
+  },
+  {
+   "sys_id": "e7e00000000000000000000000000023",
+   "class": "cmdb_ci_win_server",
+   "class_label": "Windows sunucu",
+   "name": "ist-rapor-03",
+   "fqdn": "ist-rapor-03.corp.ornek.local",
+   "ip_address": null,
+   "os": "Microsoft Windows Server 2022 Standard",
+   "used_for": "Test",
+   "used_for_label": "Test",
+   "support_group": "Sunucu Operasyon",
+   "owned_by": "Burak Çelik (demo)",
+   "operational_status": null,
+   "sources": [
+    "SelfService"
+   ],
+   "attributes": [
+    {
+     "attribute": "name",
+     "label": "Ad",
+     "value": "ist-rapor-03",
+     "display": "ist-rapor-03",
+     "source": "SelfService",
+     "role": "Provisioning",
+     "reason": "Uzlaştırma kuralı: SelfService (Provisioning) önceliği 950",
+     "observed_at": "2026-11-25T05:25:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "cost_center",
+     "label": "Maliyet merkezi",
+     "value": "2e369b6ba102cf9cf75030499f543dc2",
+     "display": "MM-110 Sunucu altyapısı (demo)",
+     "source": "SelfService",
+     "role": "Provisioning",
+     "reason": "Uzlaştırma kuralı: SelfService (Provisioning) önceliği 60",
+     "observed_at": "2026-11-25T05:25:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "cpu_count",
+     "label": "CPU sayısı",
+     "value": 4,
+     "display": "4",
+     "source": "SelfService",
+     "role": "Provisioning",
+     "reason": "Uzlaştırma kuralı: SelfService (Provisioning) önceliği 950",
+     "observed_at": "2026-11-25T05:25:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "disk_space",
+     "label": "Disk alanı (GB)",
+     "value": 150.0,
+     "display": "150.0",
+     "source": "SelfService",
+     "role": "Provisioning",
+     "reason": "Uzlaştırma kuralı: SelfService (Provisioning) önceliği 950",
+     "observed_at": "2026-11-25T05:25:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "dns_domain",
+     "label": "DNS alanı",
+     "value": "corp.ornek.local",
+     "display": "corp.ornek.local",
+     "source": "SelfService",
+     "role": "Provisioning",
+     "reason": "Uzlaştırma kuralı: SelfService (Provisioning) önceliği 950",
+     "observed_at": "2026-11-25T05:25:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "fqdn",
+     "label": "FQDN",
+     "value": "ist-rapor-03.corp.ornek.local",
+     "display": "ist-rapor-03.corp.ornek.local",
+     "source": "SelfService",
+     "role": "Provisioning",
+     "reason": "Uzlaştırma kuralı: SelfService (Provisioning) önceliği 950",
+     "observed_at": "2026-11-25T05:25:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "install_status",
+     "label": "Kurulum durumu",
+     "value": 4,
+     "display": "Kurulum bekliyor",
+     "source": "SelfService",
+     "role": "Provisioning",
+     "reason": "Uzlaştırma kuralı: SelfService (Provisioning) önceliği 70",
+     "observed_at": "2026-11-25T05:25:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "os",
+     "label": "İşletim sistemi",
+     "value": "Microsoft Windows Server 2022 Standard",
+     "display": "Microsoft Windows Server 2022 Standard",
+     "source": "SelfService",
+     "role": "Provisioning",
+     "reason": "Uzlaştırma kuralı: SelfService (Provisioning) önceliği 950",
+     "observed_at": "2026-11-25T05:25:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "owned_by",
+     "label": "Sahibi",
+     "value": "4768b66585f73b5c937d203e1f693692",
+     "display": "Burak Çelik (demo)",
+     "source": "SelfService",
+     "role": "Provisioning",
+     "reason": "Uzlaştırma kuralı: SelfService (Provisioning) önceliği 60",
+     "observed_at": "2026-11-25T05:25:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "ram",
+     "label": "RAM (MB)",
+     "value": 16384,
+     "display": "16 GB",
+     "source": "SelfService",
+     "role": "Provisioning",
+     "reason": "Uzlaştırma kuralı: SelfService (Provisioning) önceliği 950",
+     "observed_at": "2026-11-25T05:25:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "support_group",
+     "label": "Destek grubu",
+     "value": "95aef5417b8d30cf7796182f4d71befa",
+     "display": "Sunucu Operasyon",
+     "source": "SelfService",
+     "role": "Provisioning",
+     "reason": "Uzlaştırma kuralı: SelfService (Provisioning) önceliği 60",
+     "observed_at": "2026-11-25T05:25:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "used_for",
+     "label": "Kullanım amacı",
+     "value": "Test",
+     "display": "Test",
+     "source": "SelfService",
+     "role": "Provisioning",
+     "reason": "Uzlaştırma kuralı: SelfService (Provisioning) önceliği 60",
+     "observed_at": "2026-11-25T05:25:00Z",
+     "overridden": [],
+     "unauthorized": []
+    }
+   ],
+   "rejected": [],
+   "relations": [],
+   "links": [
+    {
+     "data_source": "SelfService",
+     "role": "Provisioning",
+     "source_key": "SS-2026-000601",
+     "outcome": "new",
+     "summary": "Yeni CI",
+     "observed_at": "2026-11-25T05:25:00Z"
+    }
+   ],
+   "server": true,
+   "coverage": {
+    "discovery": false,
+    "monitoring": false,
+    "security": false,
+    "itsm": false
+   },
+   "unauthorized_count": 0,
+   "change_control": {
+    "observations": [],
+    "changes": [],
+    "anomalies": [],
+    "open_unauthorized": 0,
+    "can_review": false
+   },
+   "unauthorized_changes": 0
   }
  ],
  "queue": [
@@ -25035,6 +25539,7 @@
      "sources": [
       "BMC",
       "Defender",
+      "SelfService",
       "ServiceNow",
       "vCenter"
      ],
@@ -25130,6 +25635,10 @@
    "why": "Zabbix'in son çalışması devre kesicide uyarıda; kapsam verisi eksik olabilir, sonuç kesin değil.",
    "evidence": [
     {
+     "sys_id": "e7e00000000000000000000000000022",
+     "name": "ist-crm-05"
+    },
+    {
      "sys_id": "2186feea402bab89007662533423a4b8",
      "name": "ist-db-01"
     },
@@ -25176,6 +25685,10 @@
      "name": "ank-web-03"
     },
     {
+     "sys_id": "e7e00000000000000000000000000022",
+     "name": "ist-crm-05"
+    },
+    {
      "sys_id": "7b6e964fb3f620d67d94be76fd84523a",
      "name": "ist-db-01"
     },
@@ -25186,6 +25699,10 @@
     {
      "sys_id": "15de32c2a95a4826be374c1b0cfd5e53",
      "name": "IST-FILE-01"
+    },
+    {
+     "sys_id": "e7e00000000000000000000000000023",
+     "name": "ist-rapor-03"
     }
    ],
    "provenance": {
@@ -25220,12 +25737,20 @@
    "why": "Keşifte bulunan ama mevcut CMDB'de olmayan sunucular; gölge mod raporu.",
    "evidence": [
     {
+     "sys_id": "e7e00000000000000000000000000022",
+     "name": "ist-crm-05"
+    },
+    {
      "sys_id": "e7e00000000000000000000000000018",
      "name": "ist-log-03"
     },
     {
      "sys_id": "e7e0000000000000000000000000000c",
      "name": "IST-MUH-02"
+    },
+    {
+     "sys_id": "e7e00000000000000000000000000023",
+     "name": "ist-rapor-03"
     }
    ],
    "provenance": {
@@ -25298,6 +25823,10 @@
     {
      "sys_id": "4cf28de3bd6938c379f7638412d32f1a",
      "name": "ist-bi-04"
+    },
+    {
+     "sys_id": "e7e00000000000000000000000000022",
+     "name": "ist-crm-05"
     },
     {
      "sys_id": "2186feea402bab89007662533423a4b8",
@@ -25438,6 +25967,10 @@
     {
      "sys_id": "f91d9301f6638186e695f4c8a703a216",
      "name": "ist-dc-03"
+    },
+    {
+     "sys_id": "e7e00000000000000000000000000023",
+     "name": "ist-rapor-03"
     }
    ],
    "provenance": {

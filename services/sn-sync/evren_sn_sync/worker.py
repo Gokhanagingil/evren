@@ -504,7 +504,7 @@ class ReplicaWorker:
             return items
         pulled: dict[str, str] = {}
         if self.replica_source:
-            rows = conn.execute("""SELECT source_key, external_ids->>'sn_updated_on' FROM ingest.source_record
+            rows = conn.execute("""SELECT source_key, context->>'sn_updated_on' FROM ingest.source_record
                                     WHERE data_source = %s AND source_key = ANY(%s)""",
                                 (self.replica_source, list(others))).fetchall()
             pulled = {k: v for k, v in rows if v}

@@ -15,6 +15,7 @@ Kaynak sistemler değişebilir ve bu listeyle sınırlı değildir. Bu yüzden u
 | `EndpointSecurity` | Koruma durumu, cihaz kimliği, kısıtlı güvenlik duruşu | Microsoft Defender for Endpoint |
 | `ITSM` | Geçiş dönemindeki eski CMDB; yönetişim alanları | ServiceNow CMDB |
 | `ChangeManagement` | Onaylı değişiklik pencereleri (CI özniteliği yazmaz) | ServiceNow Change |
+| `Provisioning` | Talepteki niyet: sahip, maliyet merkezi, ortam, uygulama hizmeti, istenen boyut; "kurulum bekliyor" CI'ı (gözlemci değil) | Kurum içi self-service uygulaması |
 | `Manual`, `Platform` | Elle giriş; eskime önerileri | Evren |
 
 **Yaşam döngüsü:** `active` (yazar, CI açar) · `shadow` (yalnızca karşılaştırır) · `retiring` (yazar, CI açmaz) · `retired` (yok sayılır). Aynı rolde yazan iki kaynağın sırası `role_rank` ile belirlenir.
@@ -181,6 +182,32 @@ Gözlemci rolündeki kaynak (Keşif, Sanallaştırma, Ağ keşfi, Uç nokta güv
 - Açık anomali 7 gün boyunca yeniden denenir: sonradan kaydedilen onaylı değişiklik kapsarsa kapanır, kanıt ve "kayıt sonradan açıldı" işareti kalır.
 - Devre kesici çalışmayı açtıysa gözlem `suppressed` olur, anomali açılmaz.
 - CI ayrıntısında "Değişiklik denetimi" bölümü; Veri sorumlusu (`anomaly_review`) "İncelendi", gerekçeli "Yanlış alarm" ve "Yeniden aç" kararı verir; karar denetim izinde. GRC kontrolü **CMDB-05**.
+
+## Self-service (F1-31) — Hazırlama rolü
+
+- **Ürün:** kurumun kendi self-service uygulaması; arkasında Atomic (UC4) iş akışları. Talepler nerede tutuluyor, okunabilir arayüzü var mı ve form alanları neler, kurum ortamında doğrulanacak (U10). Bugünkü bağlayıcı **Evren'in önerdiği salt okunur sözleşmeyi** uygular. Uygulama bunun yerine bir veritabanı görünümü sunarsa yalnızca istemcinin taşıma katmanı değişir; eşleme ve kurallar aynı kalır.
+- **Sözleşme (öneri):**
+  - İstek: `GET /api/v1/requests?category=server&limit=N[&updated_since=<ISO 8601 UTC>][&cursor=<imleç>]`, `Authorization: Bearer` (salt okuma kapsamlı hizmet hesabı; belirteç dosyadan).
+  - Yanıt: `{"items": [...], "next_cursor": "…" | null, "total": n}`. İmleç saydamdır, istemci yalnızca geri verir. İlk sayfanın `total`'ından az kayıt gelirse çekme yarıda kalmış sayılır.
+  - Talep alanları: `number`, `category`, `type` (`new_server`, `resize`, `decommission`), `state` (`submitted`, `approved`, `in_progress`, `completed`, `rejected`, `cancelled`), `requested_by` (kullanıcı adı), `requested_on`, `updated_on`, `completed_on`, `owner`, `cost_center`, `support_group`, `location`, `application_service` (her biri `{sys_id, name}`), `environment` (`prod`, `staging`, `test`, `dev`, `dr`), `hostname`, `domain`, `ip_address`, `os`, `size` (`cpu`, `memory_mb`, `disk_gb`), `automation` (`system`, `workflow`, `run_id`).
+  - Başvurular ServiceNow/Evren sys_id'sidir: self-service formlarının listeleri bu kayıtlardan gelir (bugün ServiceNow, F2-14 ile Evren).
+- **Kapsam (eşleme `connectors/self_service/server_request.mapping.yaml`):** yalnızca **onaylanmış yeni sunucu talebi** CI'a dönüşür.
+  - Onaylandı veya hazırlanıyor → `install_status` 4 "Kurulum bekliyor"; tamamlandı → 1 "Kurulu".
+  - Taslak, reddedilen ve iptal edilen talep CI açmaz.
+  - Ad veya DNS alanı atanmamış talep kimliksizdir (kural 7); atanınca bir sonraki çalışmada gelir.
+  - Kaynak artırma ve emekliye ayırma talepleri CI özniteliği değildir; onaylı değişiklik kanıtıdır (S1.5b).
+- **Niyet ve öncelik (ADR-0052):**
+  - Sahip, maliyet merkezi, destek grubu, konum ve ortam yönetişim alanlarına yazılır (Manual 10 → ITSM 50 → Provisioning 60).
+  - Kurulum durumu talepten gelir (Manual → ITSM → Provisioning 70 → Platform).
+  - Ad, FQDN, IP, işletim sistemi ve istenen boyut keşfin yönettiği alanlarda **en sondadır** (950). Makine görülünce keşfin ve sanallaştırmanın gördüğü değer kazanır; istenen boyut kaynak kaydında kalır ve CI ayrıntısının "Talep" bölümünde görünür.
+  - Uygulama hizmeti "Depends on::Used by" ile sunucuya bağlanır (CSDM).
+- **Tanımlayıcılar:** talep numarası kaynak anahtarıdır ama CI kimliği değildir. Talep numarası, durumu, talep eden ve otomasyon işi kaynak kaydının **bağlamına** (`context`) gider; kimlik çözümlemesine ve uzlaştırmaya girmez. CI, keşifle FQDN kuralıyla (öncelik 280) birleşir. Seri, UUID, işletim sistemi ailesi veya sınıf çelişkisi varsa kayıt kuyruğa gider (kural 7).
+- **Gözlemci değildir:** talep CI'ı "canlı" tutmaz ve eskime kararına katılmaz (ADR-0028). Kurulum bekliyor CI'ı eskime kapsamına girmez; hiçbir gözlemci görmediği için eskime önerisi de oluşmaz. Talep ile keşif arasındaki boşluklar S1.5b'de kural olarak gelir: hazırlandı ama görülmüyor, görülüyor ama talebi yok, boyut sapması.
+- **Tuzaklar:**
+  - Self-service'teki ortam adları kuruma özgü olabilir; eşlemedeki ortam haritasında olmayan değer yazılmaz.
+  - Onaydan sonra iptal edilen talep artık gönderilmez. "Kurulum bekliyor" CI'ı kendiliğinden emekliye ayrılmaz; insan karar verir (S1.5b kuralı bunu görev olarak açacak).
+  - Kişiler (sahip) sys_id olarak beklenir. Self-service yalnızca kullanıcı adı tutuyorsa ad → sys_id çözümü canlı kabulde eklenir (U10).
+- **İstemci:** `evren_core/connectors/sources/self_service.py`; simülatör ve sentetik örnek `connectors/self_service/samples/requests.json`. Kurumdaki ilk çalışma gölge modda yapılır (talep–keşif kapsamı ölçülür, sonra etkin).
 
 ## Gelecekte eklenebilecek kaynaklar
 

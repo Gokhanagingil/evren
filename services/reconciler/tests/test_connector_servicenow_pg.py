@@ -19,6 +19,7 @@ from evren_core.connectors.runtime import ConnectorRunner, load_mappings
 from evren_core.connectors.sources.bmc_discovery import BMCDiscoveryClient, BMCDiscoverySimulator
 from evren_core.connectors.sources.defender import DefenderClient, DefenderSimulator
 from evren_core.connectors.sources.nnmi import NNMiClient, NNMiSimulator
+from evren_core.connectors.sources.self_service import SelfServiceClient, SelfServiceSimulator
 from evren_core.connectors.sources.servicenow import ServiceNowClient, ServiceNowSimulator
 from evren_core.connectors.sources.vcenter import VCenterClient, VCenterSimulator
 from evren_core.connectors.sources.zabbix import ZabbixClient, ZabbixSimulator
@@ -65,6 +66,10 @@ def records(name: str):
         src = NNMiClient(HttpClient("https://nnmi.test", transport=NNMiSimulator.from_dir(
             REPO / "connectors/nnmi/samples"), auth_header=HttpClient.basic("u", PW), retries=0))
         ds, folder = "NNMi", "nnmi"
+    elif name == "self_service":
+        src = SelfServiceClient(HttpClient("https://self.test", transport=SelfServiceSimulator.from_dir(
+            REPO / "connectors/self_service/samples"), auth_header="Bearer s", retries=0))
+        ds, folder = "SelfService", "self_service"
     elif name == "zabbix":
         src = ZabbixClient(HttpClient("https://z.test", transport=ZabbixSimulator.from_dir(
             REPO / "connectors/zabbix/samples"), auth_header="Bearer z", retries=0))

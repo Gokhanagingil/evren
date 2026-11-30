@@ -525,7 +525,8 @@ def _product_words(md: Metadata) -> set[str]:
 
 
 #: Kural 5: yönetişim alanlarını (``governance_attributes``) yazabilen rol türleri. Keşif, izleme ve güvenlik yazamaz.
-GOVERNANCE_WRITER_KINDS = frozenset({"manual", "itsm", "platform"})
+#: Hazırlama (talep ve otomasyon) yazar: sahip, maliyet merkezi, ortam ve kurulum durumu talepte doğar (ADR-0052).
+GOVERNANCE_WRITER_KINDS = frozenset({"manual", "itsm", "provisioning", "platform"})
 
 #: Etki yönleri (ADR-0030): ilişkide hangi uç diğerine bağımlıdır
 IMPACT_DIRECTIONS = ("parent", "child", "none")

@@ -15,6 +15,14 @@
           "title": "Class Hint",
           "type": "string"
         },
+        "context": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Kaynak nesnesinin bağlamı: son güncelleyen, talep numarası ve durumu. Kimlik değildir; kimlik çözümlemesine ve uzlaştırmaya girmez (ADR-0052)",
+          "title": "Context",
+          "type": "object"
+        },
         "data_source": {
           "pattern": "^[A-Za-z][A-Za-z0-9_.-]{1,63}$",
           "title": "Data Source",
@@ -30,6 +38,7 @@
           "additionalProperties": {
             "type": "string"
           },
+          "description": "Nesnenin kaynaklardaki kimlikleri (ör. zabbix_hostid). Kimlik çözümlemesine girer.",
           "title": "External Ids",
           "type": "object"
         },

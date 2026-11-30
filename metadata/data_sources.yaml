@@ -50,6 +50,13 @@ source_roles:
     ci_attribute_source: false
     change_source: true   # change_request + task_ci yalnızca ref.sn_change_request/ref.sn_task_ci'ya (ADR-0025)
     description_tr: Onaylı değişiklik pencereleri. CI özniteliği yazmaz; yetkisiz değişiklik tespitine girdi verir.
+  - name: Provisioning
+    label_tr: Hazırlama (talep ve otomasyon)
+    kind: provisioning
+    description_tr: >-
+      Self-service talepleri ve otomasyon. CI'ın niyetini verir (sahip, maliyet merkezi, ortam, uygulama hizmeti,
+      istenen boyut); onaylı ama henüz kurulmamış makine "Kurulum bekliyor" CI'ı olarak doğar ve keşif makineyi
+      görünce kimlikle birleşir. Gözlemci değildir: CI'ı canlı tutmaz, keşif ve izleme değerlerini ezemez.
   - name: Manual
     label_tr: Elle giriş
     kind: manual
@@ -134,6 +141,18 @@ data_sources:
     mappings: [connectors/servicenow_change/change.mapping.yaml]
     schedule: "*/10 * * * *"
     authoritative_for_tr: Yetkili değişiklik penceresi (yetkisiz değişiklik tespiti için)
+  - name: SelfService
+    label_tr: Self-service talepleri
+    role: Provisioning
+    role_rank: 1
+    # Sentetik pilotta etkin; kurum ortamındaki ilk çalışma gölge modda yapılır (talep–keşif kapsamı ölçülür, U10)
+    lifecycle: active
+    product: {vendor: Kurum içi, name: Self-service uygulaması, interface: "REST (salt okunur talep listesi; sözleşme Evren önerisi, docs/04)"}
+    connector: self_service
+    mappings: [connectors/self_service/server_request.mapping.yaml]
+    schedule: "*/30 * * * *"
+    authoritative_for_tr: Talepteki niyet (sahip, maliyet merkezi, ortam, uygulama hizmeti, istenen boyut); onaylı ama kurulmamış sunucu
+    open_question: Talepler nerede tutuluyor ve okunabilir bir API var mı? Talep türleri ve form alanlarının listesi (F1-31, U10).
   - name: Manual
     label_tr: Evren arayüzünde elle giriş
     role: Manual

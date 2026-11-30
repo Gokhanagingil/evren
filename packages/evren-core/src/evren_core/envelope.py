@@ -75,7 +75,11 @@ class IngestRecord(_Strict):
     class_hint: str = Field(pattern=CLASS_PATTERN, description="Önerilen ServiceNow sınıfı (ör. cmdb_ci_linux_server)")
     attributes: dict[str, Any] = Field(default_factory=dict, description="ServiceNow alan adlarıyla öznitelikler")
     lookup: LookupData = Field(default_factory=LookupData)
-    external_ids: dict[str, str] = Field(default_factory=dict)
+    external_ids: dict[str, str] = Field(default_factory=dict, description="Nesnenin kaynaklardaki kimlikleri (ör. "
+                                                                         "zabbix_hostid). Kimlik çözümlemesine girer.")
+    context: dict[str, str] = Field(default_factory=dict, description="Kaynak nesnesinin bağlamı: son güncelleyen, "
+                                    "talep numarası ve durumu. Kimlik değildir; kimlik çözümlemesine ve uzlaştırmaya "
+                                    "girmez (ADR-0052)")
     relations: list[RelationRef] = Field(default_factory=list, max_length=512)
     parent: ParentRef | None = Field(default=None, description="Bağımlı CI'ın ana kaydı (yalnızca bağımlı sınıflarda; "
                                                                "ADR-0029)")

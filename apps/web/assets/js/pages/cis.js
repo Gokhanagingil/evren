@@ -441,6 +441,32 @@ export async function renderCis(view, param) {
     h('p', { class: 'muted small' }, 'Alanı hangi tarafın yönettiğini uzlaştırma kuralları belirler. Evren\'in yönettiği alanda ServiceNow\'daki değişiklik Evren değeriyle düzeltilir.'));
   }
 
+  // Talep (Hazırlama rolü, F1-31, ADR-0052): CI'ın niyetini taşıyan self-service talepleri
+  function sizeText(z) {
+    const parts = [z.cpu_count != null ? `${z.cpu_count} CPU` : null,
+      z.ram != null ? `${Math.round(z.ram / 1024)} GB bellek` : null,
+      z.disk_space != null ? `${z.disk_space} GB disk` : null].filter(Boolean);
+    return parts.length ? `İstenen boyut: ${parts.join(' · ')}` : null;
+  }
+
+  function intentSection(intent) {
+    if (!intent?.requests?.length) return null;
+    const STATE_TONE = { completed: 'good', approved: 'warn', in_progress: 'warn' };
+    return section('Talep', h('div', { id: 'ciIntent', tabindex: '-1' },
+      intent.pending_install ? h('div', { class: 'notice' }, h('strong', {}, 'Kurulum bekliyor. '),
+        'Talep onaylandı, makine henüz keşifte görülmedi. Keşif makineyi görünce bu CI\'a bağlanır; gördüğü değerler istenenin önüne geçer.') : null,
+      h('ul', { class: 'mini' }, intent.requests.map((r) => h('li', {},
+        h('div', { class: 'pills' }, pill(r.state_label || 'Durum bilinmiyor', STATE_TONE[r.state] || 'neutral'),
+          r.reported ? null : pill('Kaynak artık bildirmiyor', 'neutral')),
+        h('span', {}, `${r.number} · ${r.type_label || 'Talep'} · ${r.data_source_label}`),
+        h('div', { class: 'cell-sub' }, [r.requested_by ? `Talep eden ${r.requested_by}` : null,
+          r.requested_on ? formatDateTime(r.requested_on) : null,
+          r.completed_on ? `tamamlandı ${formatDateTime(r.completed_on)}` : null,
+          r.automation_run ? `otomasyon işi ${r.automation_run}` : null].filter(Boolean).join(' · ')),
+        sizeText(r.size || {}) ? h('div', { class: 'cell-sub' }, sizeText(r.size)) : null))),
+      h('p', { class: 'muted small' }, 'Talepteki niyet (sahip, maliyet merkezi, ortam, istenen boyut) uzlaştırmadan geçer: elle giriş ve ServiceNow önce gelir, keşfin gördüğü değer istenen boyutun önündedir.')));
+  }
+
   // Eskime (U7.1, ADR-0028): açık öneri veya son karar; Veri sorumlusuna Emekliye ayır / Koru
   function stalenessSection(c, opener) {
     const s = c.staleness;
@@ -594,6 +620,7 @@ export async function renderCis(view, param) {
         changeSection(c.change_control, reviewFor(c, opener)),
         findingSection(c.findings),
         snEditSection(c.sn_edits),
+        intentSection(c.intent),
         mode === 'api' ? section('Etki', impactBox) : null,
         stalenessSection(c, opener),
         attestationSection(c, opener),

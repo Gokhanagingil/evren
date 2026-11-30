@@ -191,10 +191,23 @@ Yeni dış arayüz: Evren → ServiceNow, giden HTTPS ve IRE API. ServiceNow'dan
 | E | sn-sync'in CMDB'ye yazması veya kendi itmesini onaylaması | `evren_app_sync` CMDB'ye, ayara ve onay sütunlarına yazamaz; eski kaynak kaydı yazma yetkisi geri alındı (testli) | göç 0036, test_postgres |
 | T | ServiceNow'da kişinin yaptığı ve Evren'in henüz çekmediği değişikliğin replikaya itmeyle sessizce ezilmesi (veri kaybı) | Önce çek, sonra yaz: güncellemeden önce son güncelleyen ve zaman okunur; Evren'in son çektiğinden yeni elle değişiklik varsa itme ertelenir (testli). Evren'in yönettiği alandaki elle değişiklik görünür kaydedilir ve düzeltilir; kayıt silinemez, değişmez (tetikleyici) (ADR-0051) | göç 0050, `evren_sn_sync.worker.hold_unpulled_edits`, test_sn_sync_pg, test_sn_edits_pg |
 | S/T | Replikanın Evren'i beslemesi: Evren'in yazdığı değerin ServiceNow kaynağı gibi geri gelip kaynak önceliğini ve tazeliği bozması; entegrasyon kullanıcısı adının taklidi | Son güncelleyeni entegrasyon kullanıcısı olan kayıt yankıdır, değerleri alınmaz. Kullanıcı adını yalnızca ServiceNow yazar (`sys_updated_by` sistem alanı); Table API sorgusuna giren ad ve sys_id'ler doğrulanır (sorgu eklemesi yok) | `ReconcilerStore._apply_replica_pull`, `IreClient.updated_by_others` |
-| I | ServiceNow kullanıcı adının (kişisel veri) gereksiz saklanması | Yalnızca değişikliği kimin yaptığını göstermek için `sn_updated_by` (kaynak kaydı) ve `sync.sn_edit.edited_by`; başka kişisel veri alınmaz; API okur, yazamaz (testli) | göç 0050, test_postgres |
+| I | ServiceNow kullanıcı adının (kişisel veri) gereksiz saklanması | Yalnızca değişikliği kimin yaptığını göstermek için `sn_updated_by` (kaynak kaydının bağlamı, kimlik değil; ADR-0052) ve `sync.sn_edit.edited_by`; başka kişisel veri alınmaz; API okur, yazamaz (testli) | göç 0050, göç 0051, test_postgres |
 | R | Mod, kapsam, onay veya çelişki kararının inkârı | Hepsi `platform/replica_admin` ister, gerekçeli ve `audit.security_event`'e yazılır (`replica_setting`, `replica_scope`, `replica_approve`, `replica_resolve`) | `routers/replica.py`, test_api_replica |
 | I | ServiceNow yazma kimliğinin sızması | Sır yalnızca sn-sync'te, dosyadan (`EVREN_SN_REPLICA_*_FILE`); görev kanalının kimliğinden ayrı; hata iletisi sır ve sunucu gövdesi içermez; bilinen IRE hata kodları Türkçe açıklanır | `evren_sn_sync/config.py`, `connectors/http.py` |
 | I | Kısıtlı veya Evren'e özgü verinin ServiceNow'a gitmesi | Yalnızca sözlükte `sn_sync`, ServiceNow'da da var olan ve kısıtlı olmayan alanlar; kişi/grup referansı yalnızca ServiceNow kaynaklıysa; Defender duruşu `cmdb_ci`'da değildir | `metadata/sn_sync.yaml`, `ReplicaWorker.fields_for`, test_replica |
+
+### Self-service talepleri — hazırlama kaynağı (ADR-0052)
+
+Yeni dış arayüz: Evren (bağlayıcı çalıştırıcı) → kurum içi self-service uygulaması, giden HTTPS, `GET /api/v1/requests` (salt okuma, Bearer belirteç dosyadan). Self-service'ten Evren'e geri çağrı yoktur; talep verisi her kaynak gibi alım geçidinden ve uzlaştırmadan geçer.
+
+| Tehdit | Senaryo | Denetim | Nerede |
+| --- | --- | --- | --- |
+| T | Taslak, reddedilmiş veya sahte talep yoluyla CMDB'ye hayalet sunucu yazılması; talebin keşif değerlerini (ad, IP, işletim sistemi, boyut) ezmesi | Yalnız onaylı yeni sunucu talebi kayıt olur (eşleme `require`); hazırlama keşfin yönettiği alanlarda en sondadır (950) ve gözlemci değildir; kurulum durumu yalnız Manual ve ITSM'in gerisinde (testli) | `connectors/self_service/server_request.mapping.yaml`, `metadata/reconciliation_rules.yaml`, test_provisioning_pg |
+| S/T | Talepteki ad ile başka bir makinenin aynı CI'a bağlanması | Ad tek başına kimlik değildir: FQDN kuralı ve çelişki denetimi; işletim sistemi ailesi, seri veya sınıf çelişkisinde kayıt kuyruğa (kural 7, testli) | `evren_core.identity`, test_provisioning_pg |
+| T | Kimlik olmayan bağlamın (talep durumu, talep eden, son güncelleyen) harici kimlik sayılıp farklı CI'ları birleştirmesi | Bağlam ayrı alandadır (`context`); kimlik anahtarı üretmez, uzlaştırmaya girmez; S1.4'te yanlışlıkla kimliğe giden ServiceNow bağlamı göç 0051 ile taşındı ve kimlik dizininden silindi (testli) | göç 0051, `envelope.IngestRecord.context`, test_connector_self_service, test_sn_edits_pg |
+| I | Self-service belirtecinin veya kurum verisinin sızması | Belirteç yalnızca çalıştırıcıda, dosyadan; hata iletisi sunucu gövdesi ve belirteç içermez; kayıt/oynatma dosyalarında belirteç yok (testli) | `connectors/sources/self_service.py`, test_connector_self_service |
+| I | Talep eden kullanıcı adının (kişisel veri) gereksiz yayılması | Talepten kişisel veri olarak yalnız talep edenin kullanıcı adı alınır, kaynak kaydının bağlamında durur; CI ayrıntısında yalnız CI'ı okuma yetkisi olana gösterilir; kimlik dizinine ve replikaya gitmez | `routers/ci.py`, `metadata/sn_sync.yaml` |
+| D | Yarıda kalan veya bozuk sayfalı çekmenin talepleri "artık yok" göstermesi | İlk sayfanın toplamından az kayıt, geçersiz imleç veya numarasız kayıt hata verir; çalışma tamamlanmadı kapanır, devre kesici yıkıcı işlemi durdurur (testli) | `SelfServiceClient.fetch`, test_connector_self_service |
 
 ### ServiceNow uyumlu Table API (ADR-0044)
 
@@ -289,6 +302,7 @@ Yeni iç arayüz, dış değil: `GET /api/v1/rules/impact` (yalnızca sayı) ve 
 
 - CMDB'deki kişisel veri iş gereğiyle sınırlıdır: CI sahibi ve destek grubu üyeleri.
 - `ref.sys_user` yalnızca gereken alanları tutar.
+- Kaynak kaydının bağlamında (`context`) yalnızca işin gerektirdiği kullanıcı adları durur: ServiceNow'da son güncelleyen (ADR-0051) ve self-service'te talep eden (ADR-0052).
 - Loglarda kişisel veri tutulmaz.
 - Saklama süreleri veri sınıfına göre belirlenir.
 

@@ -7,8 +7,9 @@
   export" belgesindeki desen budur; offset her sayfada önceki satırları yeniden okur ve değişen tabloda kayıt
   atlatabilir. Erişim kuralları (ACL) bazı satırları gizlerse sayfa istenenden kısa gelebilir; bu yüzden istemci kısa
   sayfada durmaz, **boş sayfa** gelene kadar devam eder.
-* **Son güncelleyen** (``sys_updated_by``, F1-12): kaynak kaydına ``sn_updated_by`` olarak taşınır; Evren'in
-  entegrasyon kullanıcısının yazdığı kayıt replikanın yankısıdır, insanın yaptığı elle değişikliktir (ADR-0051).
+* **Son güncelleyen** (``sys_updated_by``, F1-12): kaynak kaydının bağlamına (``context``, kimlik değil; ADR-0052)
+  ``sn_updated_by`` olarak taşınır. Evren'in entegrasyon kullanıcısının yazdığı kayıt replikanın yankısıdır, insanın
+  yaptığı elle değişikliktir (ADR-0051).
 * **Delta:** ``sys_updated_on>=<since>`` (UTC). ServiceNow sorgudaki tarihi entegrasyon kullanıcısının saat dilimine
   göre yorumlar; entegrasyon kullanıcısının saat dilimi **UTC** olmalıdır (docs/04). Delta silinen kaydı göstermez;
   delta çalışması "görülmeyeni eksik say" işlemine girmez (ADR-0017).

@@ -36,7 +36,7 @@ __all__ = [
     "SourceRole",
 ]
 
-ROLE_KINDS = frozenset({"discovery", "monitoring", "security", "itsm", "manual", "platform"})
+ROLE_KINDS = frozenset({"discovery", "monitoring", "security", "itsm", "provisioning", "manual", "platform"})
 #: CI'ı gerçekten gözleyen rol türleri: eskimede "görüyor mu" sorusuna yalnızca bunlar katılır (ADR-0028)
 OBSERVER_KINDS = frozenset({"discovery", "monitoring", "security"})
 LIFECYCLES = ("active", "shadow", "retiring", "retired")

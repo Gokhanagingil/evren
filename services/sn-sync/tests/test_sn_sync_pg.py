@@ -299,9 +299,9 @@ def test_accepted_conflict_is_verified_then_written(tx):
 # --- F1-12 (ADR-0051): ServiceNow'da elle yapılan değişiklikler -------------------------------------------------------
 def pulled(conn, sn_id, sim):
     """ServiceNow CMDB kaynağı kaydı çekti: son çekilen ServiceNow zamanı kaynak kaydında."""
-    conn.execute("""INSERT INTO ingest.source_record (data_source, source_key, class_hint, content_hash, external_ids)
+    conn.execute("""INSERT INTO ingest.source_record (data_source, source_key, class_hint, content_hash, context)
                     VALUES ('ServiceNow', %s, %s, 'x', jsonb_build_object('sn_updated_on', %s::text))
-                    ON CONFLICT (data_source, source_key) DO UPDATE SET external_ids = EXCLUDED.external_ids""",
+                    ON CONFLICT (data_source, source_key) DO UPDATE SET context = EXCLUDED.context""",
                  (sn_id, CLS, sim.cis[sn_id].updated_on))
 
 

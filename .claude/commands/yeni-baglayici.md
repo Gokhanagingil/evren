@@ -8,7 +8,8 @@ argument-hint: <kaynak-adı>
 2. **Eşleme dosyası.** `connectors/<bağlayıcı>/<nesne>.mapping.yaml` (klasör adı ürünü adlandırır, ör. `bmc_discovery`):
    - Alanlar ServiceNow adlarıyla.
    - Sınıf kuralları (`class_rules`) ve kapsam: `require` (hepsi sağlanmalı; ör. nesne türü) ve `include_when` (en az biri).
-   - `lookup` ve `external_ids`; ilişkiler.
+   - `lookup` ve `external_ids` (yalnızca nesnenin kimlikleri; kimlik çözümlemesine girer); ilişkiler.
+   - Kimlik olmayan bağlam (son güncelleyen, güncellenme zamanı, talep numarası ve durumu) `context`'e yazılır, `external_ids`'e değil (ADR-0052).
 3. **Örnek veri.** Gerçek API çıktısı biçiminde, **sentetik** bir örnek: `packages/evren-core/tests/fixtures/<kaynak>_*.json`. Gerçek hostname, IP veya kişi verisi kullanma.
 4. **Testler.** `tests/test_mapping.py`'a ekle:
    - Eşleme sonucu doğru mu?

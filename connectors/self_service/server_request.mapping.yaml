@@ -1,0 +1,58 @@
+# Self-service sunucu talebi → Evren alım kaydı (Hazırlama rolü; F1-31, S1.5, ADR-0052)
+# Sözleşme: GET /api/v1/requests?category=server (Evren önerisi; alanlar kurum ortamında doğrulanacak, U10).
+#
+# Yalnızca onaylanmış YENİ SUNUCU talebi CI'a dönüşür: onaylı veya hazırlanıyor → "Kurulum bekliyor" (4),
+# tamamlandı → "Kurulu" (1). Taslak, reddedilen ve iptal edilen talep CI açmaz; onaydan sonra iptal edilen talep
+# artık gönderilmez ve "kurulum bekliyor" CI'ı insan kararını bekler (talep–keşif karşılaştırması, S1.5b).
+# Ad ve DNS alanı atanmamış talep kimliksizdir (kural 7): atanınca bir sonraki çalışmada gelir.
+# Kaynak artırma ve emekliye ayırma talepleri CI özniteliği değildir; onaylı değişiklik kanıtıdır (S1.5b).
+#
+# Başvuru alanları (sahip, maliyet merkezi, destek grubu, konum, uygulama hizmeti) ServiceNow/Evren sys_id'sidir:
+# self-service formlarının listeleri bu kayıtlardan gelir (F2-14).
+description: Self-service sunucu talepleri — talepteki niyet (sahip, maliyet merkezi, ortam, uygulama hizmeti, istenen boyut)
+verify: true
+data_source: SelfService
+source_key: number
+class: cmdb_ci_server
+require:
+  - {from: category, matches: "^server$"}
+  - {from: type, matches: "^new_server$"}
+  - {from: state, matches: "^(approved|in_progress|completed)$"}
+  - {from: hostname, matches: "^[A-Za-z0-9][A-Za-z0-9-]{0,62}$"}
+  - {from: domain, matches: "^[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+$"}
+class_rules:
+  - when: {from: os, matches: "(?i)windows"}
+    class: cmdb_ci_win_server
+  - when: {from: os, matches: "(?i)linux|red ?hat|ubuntu|suse|oracle linux"}
+    class: cmdb_ci_linux_server
+attributes:
+  name: {from: hostname, transform: lower}
+  fqdn: {join: [hostname, domain], sep: ".", transform: lower}
+  dns_domain: {from: domain, transform: lower}
+  ip_address: {from: ip_address}
+  os: {from: os}
+  cpu_count: {from: size.cpu, transform: int}
+  ram: {from: size.memory_mb, transform: int}
+  disk_space: {from: size.disk_gb, transform: float}
+  owned_by: {from: owner.sys_id}
+  cost_center: {from: cost_center.sys_id}
+  support_group: {from: support_group.sys_id}
+  location: {from: location.sys_id}
+  used_for: {from: environment, map: {prod: Production, staging: Staging, test: Test, dev: Development,
+                                      dr: Disaster recovery, "*": null}}   # bilinmeyen ortam yazılmaz
+  install_status: {from: state, map: {approved: 4, in_progress: 4, completed: 1}}
+lookup:
+  ip_addresses: {from: ip_address}
+# Uygulama hizmeti bu sunucuya bağımlıdır (CSDM: uygulama hizmeti —Depends on→ sunucu)
+relations:
+  - {type: "Depends on::Used by", direction: child, target: application_service.sys_id, target_data_source: ServiceNow,
+     target_class: cmdb_ci_service_auto}
+# Kimlik değil, bağlam (ADR-0052): CI ayrıntısında "Talep" bölümü; talep–keşif karşılaştırması (S1.5b)
+context:
+  request_number: {from: number}
+  request_type: {from: type}
+  request_state: {from: state}
+  requested_by: {from: requested_by}
+  requested_on: {from: requested_on}
+  completed_on: {from: completed_on}
+  automation_run: {from: automation.run_id}

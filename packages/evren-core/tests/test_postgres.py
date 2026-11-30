@@ -202,6 +202,7 @@ def test_segregation_of_duties_enforced():
                           "VALUES ('eeee0000000000000000000000000004', 'eeee0000000000000000000000000004', 'name', 'accepted')"),
         ("evren_app_sync", "UPDATE sync.sn_edit SET outcome = 'accepted' WHERE false"),
         ("evren_app_sync", "SELECT attributes FROM ingest.source_record LIMIT 1"),
+        ("evren_app_sync", "UPDATE ingest.source_record SET context = '{}'::jsonb WHERE false"),  # 0051: yalnız okur
         ("evren_app_sync", "SELECT count(*) FROM ingest.source_run"),
         ("evren_app_api", "UPDATE ingest.split_request SET status = 'applied'"),
         ("evren_app_api", "INSERT INTO ingest.identity_link (data_source, source_key, ci_sys_id, method, decided_by) "
@@ -641,6 +642,9 @@ def test_least_privilege_boundaries(role, statement):
         ("evren_app_reconciler", "SELECT count(*) FROM sync.sn_edit"),
         ("evren_app_sync", "UPDATE sync.sn_edit SET repushed_at = now() WHERE false"),
         ("evren_app_sync", "SELECT data_source, source_key, external_ids FROM ingest.source_record LIMIT 1"),
+        # 0051 (ADR-0052): son çekilen ServiceNow zamanı artık kaynak kaydının bağlamında
+        ("evren_app_sync", "SELECT source_key, context->>'sn_updated_on' FROM ingest.source_record LIMIT 1"),
+        ("evren_app_reconciler", "SELECT context FROM ingest.source_record LIMIT 1"),
         ("evren_app_api", "SELECT attribute, outcome, edited_by FROM sync.sn_edit LIMIT 1"),
         ("evren_auditor_ro", "SELECT attribute, outcome, repushed_at FROM sync.sn_edit LIMIT 1"),
     ],

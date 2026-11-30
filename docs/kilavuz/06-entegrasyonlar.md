@@ -58,6 +58,12 @@ Evren ana kaynaktır; ServiceNow CMDB'si Evren'in kopyasıdır. [ServiceNow Repl
 
 Geçiş döneminde ServiceNow'da CI'ları elle düzenlemeye devam edebilirsiniz. Evren bu değişiklikleri çeker. Alanı ServiceNow yönetiyorsa (ör. destek grubu) değer Evren'e alınır. Alanı başka bir kaynak yönetiyorsa (ör. keşfin bildirdiği işletim sistemi) Evren'in değeri ServiceNow'a yeniden yazılır. İkisi de CI ayrıntısında **ServiceNow'da elle değişiklikler** bölümünde ve replika sayfasında görünür. Evren, henüz çekmediği bir değişikliğin üzerine yazmaz.
 
+## Self-service talepleri
+
+Self-service'ten onaylanan yeni sunucu talebi, makine kurulmadan önce Evren'e gelir. CI **Kurulum bekliyor** durumunda doğar. Talepteki sahip, maliyet merkezi, ortam ve uygulama hizmeti CI'a yazılır. Keşif makineyi görünce aynı CI'a bağlanır; adı, işletim sistemini ve boyutu keşfin gördüğü değerle günceller. Talep tamamlanınca durum **Kurulu** olur.
+
+Talep numarasını, talep edeni ve istenen boyutu CI ayrıntısının **Talep** bölümünde görürsünüz. Talepteki sahip yanlışsa CI'ı düzenleyin; elle girdiğiniz değer talebin önüne geçer. Taslak, reddedilen ve iptal edilen talepler CI açmaz.
+
 ## Yapay zekâ ajanları (MCP)
 
 Kurumun yapay zekâ ajanları Evren'i yalnızca sizin yetkinizle sorgular; Evren'e yazamaz. Bir düzeltme önerirse öneri [Öneriler](#/oneriler) sayfasına düşer. Gerekçesini okuyun, kabul edin veya reddedin. Kendi önerinize karar veremezsiniz.

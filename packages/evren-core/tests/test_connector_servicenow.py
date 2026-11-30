@@ -125,8 +125,8 @@ def test_mapping_keeps_sys_id_and_reference_ids(tmp_path):
                                "cmn_department": 1, "cmn_cost_center": 1, "cmdb_model": 1}
     recs = {r["source_key"]: r for r in (json.loads(x) for x in out.read_text(encoding="utf-8").splitlines())}
     app = recs["5b1c2d3e4f5061728394a5b6c7d8e9f0"]
-    assert app["external_ids"] == {"sn_sys_id": "5b1c2d3e4f5061728394a5b6c7d8e9f0",
-                                   "sn_updated_on": "2026-11-20 08:15:00"}  # yankı ayrımı için (F1-12)
+    assert app["external_ids"] == {"sn_sys_id": "5b1c2d3e4f5061728394a5b6c7d8e9f0"}  # yalnızca kimlik (ADR-0052)
+    assert app["context"] == {"sn_updated_on": "2026-11-20 08:15:00"}  # yankı ayrımı için bağlam (F1-12)
     assert app["attributes"]["support_group"] == "a1b2c3d4e5f60718293a4b5c6d7e8f90"
     assert app["attributes"]["operational_status"] == 1 and "managed_by" not in app["attributes"]  # boş alan yazılmaz
     assert app["lookup"]["mac_addresses"] == ["00:50:56:9a:01:02"]
