@@ -61,6 +61,7 @@ Bu sayede elle girilen her değer de kaynak bilgisi, kural ve denetim izinden ge
 - `GET /api/v1/ci?q=&class=&sysparm_query=` — arama ve listeleme.
 - `GET /api/v1/ci/{sys_id}` — öznitelikler, kaynak bilgisi, kaynak kapsamı, ilişkiler.
 - `GET /api/v1/ci/{sys_id}/history` — `audit.ci_change`.
+- `GET /api/v1/ci/{sys_id}/coverage` — kapsam dosyası (P1.5, ADR-0046): tek cümle özet, rol × kaynak × son görülme, kapsam politikası, taşıdığı hizmetler ve öncelik, sorumlu, açık kapsam bulgusu ve görevi.
 - `PATCH /api/v1/ci/{sys_id}` — Manual kaynak kaydı (202).
 - `GET /api/v1/match-queue`, `POST /api/v1/match-queue/{id}/decision` — kabul / ret / yeni CI.
 - `POST /api/v1/ci/{sys_id}/split` — birleştirmeyi geri al.

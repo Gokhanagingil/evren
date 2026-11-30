@@ -1,6 +1,6 @@
 # ADR-0046: Kapalı döngü kapsam güvencesi
 
-- Durum: Kabul edildi (P1.1, P1.2, P1.3, P1.4); sonraki parçalar aşağıda, her parça bu kayda eklenir
+- Durum: Kabul edildi (P1.1–P1.5); pilot senaryosu tamamlandı (30.11.2026)
 - Tarih: 28.11.2026
 - Karar verenler: Proje sahibi (öneri: "akıl katmanı ters yönlü de çalışabilir mi?", 28.11.2026), mimari
 
@@ -114,9 +114,35 @@ Bütün kapsam boşlukları eşit değildir: izlenmeyen bir test sunucusu ile en
   - Önceliği yalnızca görev çalışanı yazar. API ve sorumlu yazamaz; elle yükseltme ayrı bir karar olur.
   - Kapanan görevin önceliği ve süresi değişmez (tetikleyici).
 
-### Sonraki parçalar (planlandı)
+### P1.5 — Kapsam dosyası
 
-- **P1.5 Kapsam dosyası ekranı:** Tek cümle özet; ardından istenince açılan rol × kaynak × son görülme tablosu, taşıdığı hizmet, sorumlu ve görev durumu.
+Bir sorumlu, konfigürasyon yöneticisi veya denetçi aynı soruların yanıtını tek yerde görmelidir: bu CI'ı hangi rol görmeli, kim görüyor ve en son ne zaman, ne eksik, hangi hizmeti taşıyor, öncelik ne, görev kimde?
+
+- **Tek cümle:** Örnek: "IST-CRM-03: Uç nokta güvenliği rolü 10 gündür görmüyor; Online Satış hizmetini taşıyor, öncelik 1 - Kritik; görev EGT0001003 · Ayşe Demir · son tarih 03.12.2026."
+  - Cümlenin sırası: ne eksik (veya kapsamda olduğu), taşıdığı hizmet ve öncelik, görev kimde.
+  - Kimlik boşluğunda "kaynak kaydı eşleştirme kuyruğunda" der.
+  - Çalıştığına dair kanıt yoksa kapsam değerlendirilmez ve bu söylenir.
+  - Politikanın kapsamadığı CI için "hiçbir kapsam politikasının kapsamında değil" der ve görenleri sayar.
+  - Ton: kanıtlı kapsam yeşil; eksik turuncu; eksik ve öncelik 1–2 kırmızı; değerlendirme yoksa nötr.
+- **Ayrıntı (istenince açılır):**
+  - Rol × kaynak × son görülme. Zorunlu roller ve gözlemci roller, CI'ı kapsayan etkin kapsam kurallarının birleşimidir; en sıkı tazelik geçerlidir. Gölge ve emekli kaynak satırda görünür ama kapsam saymaz.
+  - Politika adı.
+  - Taşıdığı hizmetler ve iş kritiklikleri (P1.4 zinciri).
+  - Öncelik.
+  - Sorumlu (sahip, yöneten, destek grubu).
+  - Açık kapsam bulgusu ve görevi.
+- **Nerede:**
+  - CI ayrıntısında: API modunda, eski "kaynak kapsamı" şeridinin yerinde. Şerit bağın olup olmadığına bakıyordu, tazeliğe değil; "Var" deyip 10 gündür görülmeyen CI'ı saklıyordu.
+  - Kapsam bulgusunun ayrıntısında.
+- **API:** `GET /api/v1/ci/{sys_id}/coverage`. Salt okumadır, CI sınıfında okuma izni ister. Mantık `evren_core.coverage_file`'dadır (saf ve testli). Kapsam koşulu sözlükten derlenir; değerler parametredir.
+
+Pilot senaryosu böylece uçtan uca çalışır:
+1. Kapsam politikası boşluğu bulur.
+2. Kimlik sorunu ayrılır.
+3. Sorumluya, taşıdığı hizmetin kritikliğine göre öncelikli görev açılır.
+4. Kaynak çalışması sağlıklı bitince doğrulanır.
+5. Kanıtla kapanır.
+6. Hepsi tek ekranda görünür.
 
 ### Değişmeyenler
 
@@ -125,7 +151,7 @@ Bütün kapsam boşlukları eşit değildir: izlenmeyen bir test sunucusu ile en
 
 ## Sonuçlar
 
-- Aynı motor yedekleme, zafiyet tarama, yama ve log gönderimi kapsamı için de çalışır: yeni bir rol, politikada yeni bir satırdır. Maruziyet yönetimi (F2-12) bunun üzerine kurulur.
+- Aynı motor yedekleme, zafiyet tarama, yama ve log gönderimi kapsamı için de çalışır: o kaynak geldiğinde metadata'ya yeni bir rol eklenir ve politikada yeni bir satır olur. Kod değişmez. Maruziyet yönetimi (F2-12) bunun üzerine kurulur.
 - **Sınırlar:**
   - Testler sentetik veriyle yapıldı.
   - Pilotun gerçek veriyle mi (üç kaynağın salt okuma hesabı erkene çekilir), sentetik gösterimle mi yapılacağı proje sahibinin kararına bağlıdır.

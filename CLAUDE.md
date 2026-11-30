@@ -146,6 +146,7 @@ packages/evren-core/      Saf alan mantığı + testler
                           alanlar) ve simülatörü (ADR-0035); kampanya kapsamı ve sonraki çalışma (ADR-0036)
   quality.py              kalite ve uyum kuralları: tür kataloğu, şablonlar, kural → güvenli SQL planı, ilişki denetimi (ADR-0037);
                           kapsam politikası (coverage_gap: zorunlu roller, tazelik, çalışıyor kanıtı); kanıtlı kapanış (closure_evidence, coverage_recovered; ADR-0046)
+  coverage_file.py        kapsam dosyası: rol × kaynak × son görülme, tek cümle özet (P1.5, ADR-0046)
   priority.py             görev önceliği: taşıdığı hizmetin kritikliği × kural önemi (metadata/priority.yaml), hizmet zinciri
                           SQL'i (P1.4, ADR-0046)
   health.py               CMDB sağlık puanlaması (boyut ve genel puan; ölçümü görev çalışanı yapar)

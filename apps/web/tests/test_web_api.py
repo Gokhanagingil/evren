@@ -2158,6 +2158,78 @@ def test_finding_and_task_show_priority_from_the_carried_service(page, base_url)
     page.keyboard.press("Escape")
 
 
+def test_coverage_file_in_ci_detail_and_finding(page, base_url):
+    """P1.5 (ADR-0046): CI ayrıntısında ve kapsam bulgusunda kapsam dosyası — tek cümle özet; klavyeyle açılan ayrıntıda
+    rol × kaynak × son görülme, taşıdığı hizmet, sorumlu ve görev."""
+    import uuid
+
+    import psycopg
+    from psycopg.types.json import Jsonb
+
+    from evren_core.governance import ServiceNowTaskSimulator
+    from evren_governance.config import GovernanceConfig
+    from evren_governance.worker import GovernanceWorker
+
+    tag = f"kkd{uuid.uuid4().hex[:5]}"
+    with psycopg.connect(autocommit=True) as conn:
+        conn.execute("UPDATE insight.quality_rule SET state = 'paused' WHERE state = 'active'")  # yalnız bu kural
+
+        def new_ci(cls: str, name: str, attrs: dict | None = None, used_for: str | None = None) -> str:
+            return conn.execute("INSERT INTO cmdb.cmdb_ci (sys_class_name, name, used_for, class_attributes) "
+                                "VALUES (%s, %s, %s, %s) RETURNING sys_id", (cls, name, used_for, Jsonb(attrs or {}))).fetchone()[0]
+
+        srv = new_ci("cmdb_ci_linux_server", f"{tag}-srv", used_for="Production")
+        app = new_ci("cmdb_ci_appl", f"{tag}-uyg")
+        svc = new_ci("cmdb_ci_service_business", f"{tag} Online Satış", {"busines_criticality": "1 - most critical"})
+        for parent, child, rtype in ((app, srv, "Runs on::Runs"), (svc, app, "Depends on::Used by")):
+            conn.execute("INSERT INTO cmdb.cmdb_rel_ci (parent, child, type) SELECT %s, %s, sys_id "
+                         "FROM cmdb.cmdb_rel_type WHERE name = %s", (parent, child, rtype))
+        for src, age in (("vCenter", "2 hours"), ("Zabbix", "1 day"), ("Defender", "10 days")):
+            key = f"{tag}-{src}"
+            conn.execute("INSERT INTO ingest.source_record (data_source, source_key, class_hint, content_hash, last_seen) "
+                         "VALUES (%s, %s, 'cmdb_ci_linux_server', 'x', now() - %s::interval)", (src, key, age))
+            conn.execute("INSERT INTO ingest.identity_link (data_source, source_key, ci_sys_id, method, decided_by) "
+                         "VALUES (%s, %s, %s, 'rule', 'test')", (src, key, srv))
+        for (src,) in conn.execute("SELECT name FROM ingest.data_source WHERE role = ANY(%s)",
+                                   (["Monitoring", "EndpointSecurity", "Virtualization"],)).fetchall():
+            conn.execute("INSERT INTO ingest.source_run (run_id, data_source, mode, started_at, finished_at, completed, "
+                         "breaker_state) VALUES (gen_random_uuid(), %s, 'snapshot', clock_timestamp(), clock_timestamp(), "
+                         "true, 'ok')", (src,))
+        (rid,) = conn.execute(
+            """INSERT INTO insight.quality_rule (name, check_kind, params, scope_class, scope_query, dimension, severity,
+                                                 task_title, channel, state, next_run_at, created_by)
+               VALUES (%s, 'coverage_gap', %s, 'cmdb_ci_server', %s, 'coverage', 'high', 'Kapsamı tamamlayın', 'evren',
+                       'active', now() - interval '1 minute', 'test') RETURNING sys_id""",
+            (f"Üretim kapsamı {tag}", Jsonb({"roles": ["Monitoring", "EndpointSecurity"], "observed_by": ["Virtualization"]}),
+             f"nameSTARTSWITH{tag}-")).fetchone()
+    w = GovernanceWorker(GovernanceConfig(conninfo="", public_url="https://evren.ornek.test", worker_id=f"arayuz-{tag}",
+                                          sync_minutes=1), transport=ServiceNowTaskSimulator(), connect=lambda: psycopg.connect())
+    with w.open() as conn:
+        w.cycle(conn)
+    page.goto(base_url + f"/#/ci/{srv}")
+    summary = page.locator("#coverageSummary")
+    expect(summary).to_contain_text(f"{tag}-srv: Uç nokta güvenliği rolü 10 gündür görmüyor")
+    expect(summary).to_contain_text("Online Satış hizmetini taşıyor, öncelik 1 - Kritik")
+    expect(summary).to_have_class("notice bad")
+    details = page.locator("#coverageDetails")
+    expect(page.locator("#coverageRoles")).to_be_hidden()  # ayrıntı istenince açılır
+    details.locator("summary").focus()
+    page.keyboard.press("Enter")
+    roles = page.locator("#coverageRoles")
+    expect(roles.locator("tr", has_text="Uç nokta güvenliği")).to_contain_text("Görmüyor (eski)")
+    expect(roles.locator("tr", has_text="Uç nokta güvenliği")).to_contain_text("Defender")
+    expect(roles.locator("tr", has_text="İzleme")).to_contain_text("Görüyor")
+    expect(roles.locator("tr", has_text="Sanallaştırma")).to_contain_text("çalıştığını gösterir")
+    expect(page.locator("#coverageServices a")).to_have_attribute("href", f"#/ci/{svc}")
+    expect(details).to_contain_text(f"Politika: Üretim kapsamı {tag}")
+    shot(page, "web_api_coverage_file")
+    page.keyboard.press("Escape")
+    page.goto(base_url + f"/#/saglik/bulgular/kural/{rid}")
+    page.locator("#findingList tbody tr", has_text=f"{tag}-srv").click()
+    expect(page.locator("#detailContent #coverageSummary")).to_contain_text("görev EGT")
+    page.keyboard.press("Escape")
+
+
 def test_rule_center_shows_live_impact_and_where_values_came_from(page, base_url):
     """K1.1 (ADR-0047): API modunda kartlar gerçek etki sayılarını gösterir; Uzlaştırma sekmesinde "bu değer nereden
     geldi?" tablosu kural başına değer sayısını ve kazanan rolleri, Tanımlama sekmesi girdi başına eşleşmeyi verir."""

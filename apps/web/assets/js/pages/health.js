@@ -4,6 +4,7 @@
 // çalışanı değerlendirir, bulgu açar ve sorumluya görev verir. Bulgular: neden, sorumlu ve görev; istisna.
 import { h, s, append, clear, dataTable, formatDateTime, formatNumber, kv, metric, pill, priorityPill, section, tabs } from '../lib/dom.js';
 import { closeDetail, closeOverlay, dialog, openDetail, setHeader, toast } from '../lib/shell.js';
+import { coverageFileSection } from './coverage-file.js';
 import {
   backend, findingDetail, findingException, findingReopen, findingsList, healthView, qualityFields, qualityRule,
   qualityRules, ruleCreate, rulePreview, ruleRun, ruleUpdate, taskChannels,
@@ -655,6 +656,7 @@ async function findingsTab(body, { onRoute, filter }) {
         identitySection(f.details || {}),
         closureSection(f),
         prioritySection(f),
+        f.rule.check_kind === 'coverage_gap' && f.state !== 'resolved' ? coverageFileSection(f.ci.sys_id) : null,
         f.exception ? h('p', { class: 'notice' }, `İstisna ${formatDateTime(f.exception.until)} tarihine kadar · ${f.exception.by}: ${f.exception.note || ''}`) : null,
         section('Bulgu', kv([['CI', h('a', { href: `#/ci/${f.ci.sys_id}` }, f.ci.name)], ['Sınıf', f.ci.class_label],
           ['Kural', h('a', { href: `#/saglik/kurallar/${f.rule.sys_id}` }, f.rule.name)], ['Neden önemli', f.rule.why || '—'],

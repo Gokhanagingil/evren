@@ -384,6 +384,11 @@ export async function globalSearch(q, limit = 20) {
   return api(`/api/v1/search?${new URLSearchParams({ q, limit: String(limit) })}`);
 }
 
+/** Kapsam dosyası (P1.5): tek cümle özet, rol × kaynak × son görülme, hizmet, öncelik, sorumlu, bulgu ve görev. */
+export async function ciCoverage(id) {
+  return api(`/api/v1/ci/${encodeURIComponent(id)}/coverage`);
+}
+
 export async function ciDetail(id) {
   if (!(await isApi())) return (await demo()).cis.find((c) => c.sys_id === id) || null;
   try { return await api(`/api/v1/ci/${encodeURIComponent(id)}`); } catch (e) { if (e.status === 404) return null; throw e; }

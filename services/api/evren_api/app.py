@@ -36,6 +36,7 @@ from .routers import (
     campaigns,
     ci,
     connectors,
+    coverage,
     graph,
     iam,
     impact,
@@ -212,7 +213,7 @@ def create_app(settings: Settings, *, pool: Any | None = None, entra: Entra | No
             return JSONResponse({"status": "unavailable"}, status_code=503)
         return JSONResponse({"status": "ok"})
 
-    for r in (platform.router, ci.router, queue.router, refs.router, reports.router, schema.router, search.router,
+    for r in (platform.router, ci.router, coverage.router, queue.router, refs.router, reports.router, schema.router, search.router,
               connectors.router, insight.router, manual.router, attestation.router, staleness.router, impact.router,
               timeline.router, graph.router, system.router, admin.router, iam.router, tasks.router, campaigns.router,
               quality.router, integrations.router, audit.router, notifications.router, replica.router, proposals.router, mcp.router,

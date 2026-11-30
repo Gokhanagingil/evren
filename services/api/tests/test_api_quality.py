@@ -327,3 +327,66 @@ def test_priority_from_carried_service_is_shown_on_finding_task_and_attention(ad
         work = me.get("/api/v1/admin/attention").json()
         task_item = next(i for i in work["items"] if i["id"] == "tasks")
         assert "kritik veya yüksek öncelikli" in task_item["hint"] and task_item["tone"] == "bad"
+
+
+def test_coverage_file_summarises_gap_service_priority_and_task(admin):
+    """P1.5: kapsam dosyası — tek cümle (eksik rol, taşıdığı hizmet ve öncelik, görev), rol × kaynak × son görülme
+    (gölge kaynak sayılmaz), sorumlu; politikanın kapsamadığı CI için "kapsamında değil"."""
+    tag = f"qc{uuid.uuid4().hex[:6]}"
+    sahip = owner_user(f"q-kapsam-{tag}")
+    with psycopg.connect(autocommit=True) as conn:
+        conn.execute("UPDATE insight.quality_rule SET state = 'paused' WHERE state = 'active'")
+
+        def new_ci(cls: str, name: str, attrs: dict | None = None, owner: str | None = None,
+                   used_for: str | None = None) -> str:
+            return conn.execute("INSERT INTO cmdb.cmdb_ci (sys_class_name, name, owned_by, used_for, class_attributes) "
+                                "VALUES (%s, %s, %s, %s, %s) RETURNING sys_id",
+                                (cls, name, owner, used_for, Jsonb(attrs or {}))).fetchone()[0]
+
+        def seen(ci_id: str, source: str, interval: str) -> None:
+            key = f"{tag}-{source}-{ci_id[:6]}"
+            conn.execute("INSERT INTO ingest.source_record (data_source, source_key, class_hint, content_hash, last_seen) "
+                         "VALUES (%s, %s, 'cmdb_ci_linux_server', 'x', now() - %s::interval)", (source, key, interval))
+            conn.execute("INSERT INTO ingest.identity_link (data_source, source_key, ci_sys_id, method, decided_by) "
+                         "VALUES (%s, %s, %s, 'rule', 'test')", (source, key, ci_id))
+
+        srv = new_ci("cmdb_ci_linux_server", f"{tag}-srv", owner=sahip, used_for="Production")
+        disarida = new_ci("cmdb_ci_linux_server", f"{tag}-test", used_for="Test")
+        app = new_ci("cmdb_ci_appl", f"{tag}-uyg")
+        svc = new_ci("cmdb_ci_service_business", f"{tag} Online Satış", {"busines_criticality": "1 - most critical"})
+        for parent, child, rtype in ((app, srv, "Runs on::Runs"), (svc, app, "Depends on::Used by")):
+            conn.execute("INSERT INTO cmdb.cmdb_rel_ci (parent, child, type) SELECT %s, %s, sys_id "
+                         "FROM cmdb.cmdb_rel_type WHERE name = %s", (parent, child, rtype))
+        seen(srv, "vCenter", "2 hours")
+        seen(srv, "Zabbix", "1 day")
+        seen(srv, "Defender", "10 days")
+        seen(disarida, "Zabbix", "1 day")
+        for (src,) in conn.execute("SELECT name FROM ingest.data_source WHERE role = ANY(%s)",
+                                   (["Monitoring", "EndpointSecurity", "Virtualization"],)).fetchall():
+            conn.execute("INSERT INTO ingest.source_run (run_id, data_source, mode, started_at, finished_at, completed, "
+                         "breaker_state) VALUES (gen_random_uuid(), %s, 'snapshot', clock_timestamp(), clock_timestamp(), "
+                         "true, 'ok')", (src,))
+    r = admin.post("/api/v1/quality/rules", json=body(
+        tag, name=f"Üretim kapsamı {tag}", check_kind="coverage_gap", scope_class="cmdb_ci_server", severity="high",
+        dimension="coverage", scope_query=f"nameSTARTSWITH{tag}-^used_for=Production",
+        params={"roles": ["Monitoring", "EndpointSecurity"], "observed_by": ["Virtualization"]}), headers=CSRF)
+    assert r.status_code == 201, r.text
+    rid = r.json()["sys_id"]
+    assert admin.patch(f"/api/v1/quality/rules/{rid}", json={"state": "active", "reason": "Kapsam dosyası sınaması"},
+                       headers=CSRF).status_code == 200
+    worker_cycle()
+    doc = admin.get(f"/api/v1/ci/{srv}/coverage").json()
+    assert doc["tone"] == "bad" and doc["summary"].startswith(f"{tag}-srv: Uç nokta güvenliği rolü 10 gündür görmüyor; ")
+    assert f"{tag} Online Satış hizmetini taşıyor, öncelik 1 - Kritik" in doc["summary"]
+    assert "görev EGT" in doc["summary"] and doc["task"]["state"] == "open" and doc["task"]["priority"] == 1
+    roles = {x["role"]: x for x in doc["roles"]}
+    assert roles["Monitoring"]["state"] == "ok" and roles["Monitoring"]["data_source"] == "Zabbix"
+    assert roles["EndpointSecurity"]["state"] == "stale" and roles["EndpointSecurity"]["required"]
+    assert roles["Virtualization"]["observer"] and roles["Virtualization"]["state"] == "ok"
+    assert doc["policy"]["required"] == ["İzleme", "Uç nokta güvenliği"] and doc["policy"]["rules"][0]["sys_id"] == rid
+    assert doc["services"][0]["sys_id"] == svc and doc["responsible"]["owned_by"]["sys_id"] == sahip
+    assert doc["finding"]["rule"]["sys_id"] == rid
+    out = admin.get(f"/api/v1/ci/{disarida}/coverage").json()
+    assert out["tone"] == "neutral" and "hiçbir kapsam politikasının kapsamında değil; görenler: İzleme" in out["summary"]
+    assert out["policy"]["required"] == [] and out["finding"] is None and out["priority"] is None
+    assert admin.get(f"/api/v1/ci/{'0' * 32}/coverage").status_code == 404
