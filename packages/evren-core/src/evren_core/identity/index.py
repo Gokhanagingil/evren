@@ -78,7 +78,8 @@ class InMemoryCandidateIndex:
             for value in values:
                 for ci in self.lookup(key_type, value, family):
                     hits[ci] += 10
-        for compact in keys.compacts:
-            for ci in self._prefix.get((family, compact[:4]), ()):
+        for prefix in {c[:4] for c in keys.compacts if len(c) >= 4}:
+            # Önek başına en çok ``limit`` aday (PostgreSQL dizini gibi; ortak önek ölçekte binlerce CI taşır)
+            for ci in sorted(self._prefix.get((family, prefix), ()))[:limit]:
                 hits[ci] += 1
         return {ci for ci, _ in hits.most_common(limit)}

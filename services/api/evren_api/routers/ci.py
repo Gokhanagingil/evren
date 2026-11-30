@@ -145,6 +145,12 @@ def list_cis(ctx: Ctx = Depends(context), q: str | None = Query(None, max_length
         name, sys_id = _cursor_decode(cursor)
         page_where = _and(filters, sql.SQL("(lower(coalesce(ci.name, '')), ci.sys_id) > (%s, %s)"))
         page_params += [name, sys_id]
+    # Süzgeçsiz liste ad sırası dizininden yürür (göç 0047). Süzgeç varken önce süzülür, sonra yalnız sonuç sıralanır
+    # (OFFSET 0 çiti): planlayıcı eşleşmelerin ad sırasına eşit dağıldığını varsayar; sınıf veya kaynak adla kümelenince
+    # (bütün ağ cihazları sunuculardan önce gibi) dizinden yürüyüş 100.000 satır gezer (yük testi, docs/12).
+    source_sql = (sql.SQL("cmdb.cmdb_ci ci WHERE {}").format(page_where) if len(where) == 1 else sql.SQL(
+        "(SELECT ci.sys_id, ci.name, ci.sys_class_name, ci.ip_address, ci.fqdn, ci.class_attributes, ci.used_for "
+        "FROM cmdb.cmdb_ci ci WHERE {} OFFSET 0) ci").format(page_where))
     with ctx.conn.cursor() as cur:
         cur.execute(sql.SQL(
             """SELECT ci.sys_id, ci.name, ci.sys_class_name, ci.ip_address, ci.fqdn, ci.class_attributes->>'os',
@@ -154,8 +160,8 @@ def list_cis(ctx: Ctx = Depends(context), q: str | None = Query(None, max_length
                       ARRAY(SELECT DISTINCT CASE {cov} END FROM ingest.identity_link l
                              JOIN ingest.data_source d ON d.name = l.data_source
                             WHERE l.ci_sys_id = ci.sys_id AND l.active)
-                 FROM cmdb.cmdb_ci ci WHERE {where}
-                ORDER BY lower(coalesce(ci.name, '')), ci.sys_id LIMIT %s""").format(cov=_COVERAGE_CASE, where=page_where),
+                 FROM {source}
+                ORDER BY lower(coalesce(ci.name, '')), ci.sys_id LIMIT %s""").format(cov=_COVERAGE_CASE, source=source_sql),
             (*page_params, limit + 1))
         rows = cur.fetchall()
         cur.execute(sql.SQL("SELECT count(*) FROM (SELECT 1 FROM cmdb.cmdb_ci ci WHERE {} LIMIT 10001) t").format(filters),

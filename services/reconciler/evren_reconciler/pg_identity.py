@@ -1,7 +1,8 @@
 """PostgreSQL üzerinde kimlik aday dizini ve kimlik bağı okuyucusu.
 
 ``evren_core.identity.CandidateIndex`` sözleşmesinin üretim uygulaması (kesin anahtarlar). Bellek içi
-dizinle aynı davranır: kesin anahtar eşleşmesi 10, ad öneki 1 puan; en yüksek ``limit`` aday döner.
+dizinle aynı davranır: kesin anahtar eşleşmesi 10, ad öneki 1 puan (önek başına en çok ``limit`` aday); en yüksek
+``limit`` aday döner.
 Tüm sorgular verilen imleçle, çağıranın işlemi içinde çalışır.
 """
 from __future__ import annotations
@@ -63,20 +64,31 @@ class PostgresCandidateIndex:
         return {row[0]: CandidateProfile(row[0], row[1], row[2], keys_from_json(row[3])) for row in self.cur.fetchall()}
 
     def blocking_candidates(self, keys: IdentityKeys, family: str | None, limit: int = 50) -> set[str]:
+        """Kesin anahtar eşleşmesi 10, ad öneki 1 puan; en yüksek ``limit`` aday.
+
+        Önek zayıf bir ipucudur ve ortak olabilir ("srv-", "ist-"): 40.000 sunucuda tek önek on binlerce satır taşır,
+        hepsini toplamak kayıt başına ~90 ms ve diske taşan sıralama demektir (yük testi, ADR-0048). Bu yüzden önek
+        başına en çok ``limit`` aday alınır (dizin sırasıyla; ortak önekte hangi adayın alındığı zaten anlamsızdır —
+        önceki sorgu da eşit puanlıları sys_id sırasıyla kesiyordu). Kesin anahtarlar sınırsızdır."""
         postings = _postings(keys)
         if not postings:
             return set()
         types, values = zip(*postings, strict=True)
         self.cur.execute(
-            """SELECT k.ci_sys_id, sum(CASE WHEN k.key_type = 'prefix' THEN 1 ELSE 10 END) AS score
-                 FROM ingest.identity_key k
-                 JOIN unnest(%s::text[], %s::text[]) AS q(key_type, value)
-                   ON q.key_type = k.key_type AND q.value = k.value
-                WHERE k.family = %s
-                GROUP BY k.ci_sys_id
-                ORDER BY score DESC, k.ci_sys_id
-                LIMIT %s""",
-            (list(types), list(values), family or "", limit),
+            """WITH q AS (SELECT * FROM unnest(%(types)s::text[], %(values)s::text[]) AS q(key_type, value)),
+                    hits AS (
+                      SELECT k.ci_sys_id, 10 AS w FROM ingest.identity_key k
+                        JOIN q ON q.key_type = k.key_type AND q.value = k.value
+                       WHERE k.family = %(family)s AND q.key_type <> 'prefix'
+                      UNION ALL
+                      SELECT p.ci_sys_id, 1 FROM q CROSS JOIN LATERAL (
+                        SELECT k.ci_sys_id FROM ingest.identity_key k
+                         WHERE k.key_type = 'prefix' AND k.family = %(family)s AND k.value = q.value
+                         ORDER BY k.ci_sys_id LIMIT %(limit)s) p
+                       WHERE q.key_type = 'prefix')
+               SELECT ci_sys_id, sum(w) AS score FROM hits
+                GROUP BY ci_sys_id ORDER BY score DESC, ci_sys_id LIMIT %(limit)s""",
+            {"types": list(types), "values": list(values), "family": family or "", "limit": limit},
         )
         return {row[0] for row in self.cur.fetchall()}
 

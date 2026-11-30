@@ -370,6 +370,18 @@ def environment(conn: psycopg.Connection[Any]) -> dict[str, Any]:
             "counts": counts, "database_size": size}
 
 
+def _ingest_main(conn: psycopg.Connection[Any], md: Any, args: argparse.Namespace, report: dict[str, Any],
+                 progress: Callable[[str], None]) -> None:
+    conn.execute("SET ROLE evren_app_reconciler")
+    t0 = time.perf_counter()
+    report["ingest"] = phase_ingest(conn, md, args.servers, args.network, progress, batch=args.batch,
+                                    workers=args.workers)
+    report["ingest_total_s"] = round(time.perf_counter() - t0, 1)
+    conn.execute("RESET ROLE")
+    conn.execute("ANALYZE")
+    report["environment"] = environment(conn)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--servers", type=int, default=40000)
@@ -378,6 +390,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--batch", type=int, default=20,
                     help="tek işlemde uygulanan kayıt sayısı (tüketicinin tx_batch'i; 1: kayıt başına işlem)")
     ap.add_argument("--workers", type=int, default=1, help="paralel alım çalışanı (bölüm başına bir tüketici gibi)")
+    ap.add_argument("--reuse", action="store_true",
+                    help="alım yapılmaz: önceki yük testinin verisinde yalnız görev çalışanı ve API yeniden ölçülür "
+                         "(ör. dizin değişikliğinden sonra)")
     ap.add_argument("--skip-api", action="store_true")
     ap.add_argument("--skip-governance", action="store_true")
     ap.add_argument("--report", help="JSON raporu yazılacak dosya")
@@ -388,18 +403,22 @@ def main(argv: list[str] | None = None) -> int:
     report: dict[str, Any] = {"started_at": datetime.now(UTC).isoformat(), "servers": args.servers,
                               "network": args.network, "batch": args.batch, "workers": args.workers}
     with psycopg.connect(database_url(), autocommit=True) as conn:
-        if conn.execute(f"SELECT count(*) FROM cmdb.cmdb_ci WHERE name LIKE '{MARK}-%'").fetchone()[0]:  # noqa: S608 - sabit
-            print("Veritabanında önceki yük testinin CI'ları var; boş bir veritabanı kullanın.", file=sys.stderr)
+        existing = conn.execute(f"SELECT count(*) FROM cmdb.cmdb_ci WHERE name LIKE '{MARK}-%'").fetchone()[0]  # noqa: S608 - sabit
+        if args.reuse:
+            if not existing:
+                print("--reuse: veritabanında yük testi verisi yok.", file=sys.stderr)
+                return 2
+            report["reuse"] = True
+            conn.execute("ANALYZE")
+            report["environment"] = environment(conn)
+        elif existing:
+            print("Veritabanında önceki yük testinin CI'ları var; boş bir veritabanı kullanın (veya --reuse).",
+                  file=sys.stderr)
             return 2
-        seed_history(conn, args.servers, args.network)
-        conn.execute("SET ROLE evren_app_reconciler")
-        t0 = time.perf_counter()
-        report["ingest"] = phase_ingest(conn, md, args.servers, args.network, progress, batch=args.batch,
-                                        workers=args.workers)
-        report["ingest_total_s"] = round(time.perf_counter() - t0, 1)
-        conn.execute("RESET ROLE")
-        conn.execute("ANALYZE")
-        report["environment"] = environment(conn)
+    with psycopg.connect(database_url(), autocommit=True) as conn:
+        if not args.reuse:
+            seed_history(conn, args.servers, args.network)
+            _ingest_main(conn, md, args, report, progress)
     if not args.skip_governance:
         report["governance"] = phase_governance(md, progress)
     if not args.skip_api:
