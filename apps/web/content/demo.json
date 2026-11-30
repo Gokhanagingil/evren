@@ -3,18 +3,18 @@
  "synthetic": true,
  "note": "Sentetik demo verisi: CI'lar, kişiler, adresler ve çalışma geçmişi uydurmadır. Kurallar, roller, sınıflar ve eşleme dosyaları gerçek metadata'dır; sonuçlar evren-core hattından geçirilerek üretildi.",
  "summary": {
-  "ci_count": 77,
-  "server_count": 39,
+  "ci_count": 78,
+  "server_count": 40,
   "network_count": 8,
   "vm_count": 30,
   "queue_review": 2,
   "queue_insufficient": 1,
-  "unmonitored": 8,
-  "unprotected": 10,
-  "not_in_itsm": 4,
+  "unmonitored": 9,
+  "unprotected": 11,
+  "not_in_itsm": 5,
   "unauthorized_attempts": 1,
   "unauthorized_changes": 1,
-  "records": 218
+  "records": 219
  },
  "roles": [
   {
@@ -70,7 +70,7 @@
    "name": "Provisioning",
    "label_tr": "Hazırlama (talep ve otomasyon)",
    "kind": "provisioning",
-   "description_tr": "Self-service talepleri ve otomasyon. CI'ın niyetini verir (sahip, maliyet merkezi, ortam, uygulama hizmeti, istenen boyut); onaylı ama henüz kurulmamış makine \"Kurulum bekliyor\" CI'ı olarak doğar ve keşif makineyi görünce kimlikle birleşir. Gözlemci değildir: CI'ı canlı tutmaz, keşif ve izleme değerlerini ezemez.",
+   "description_tr": "Self-service talepleri ve otomasyon. CI'ın niyetini verir (sahip, maliyet merkezi, ortam, uygulama hizmeti, istenen boyut); onaylı ama henüz kurulmamış makine \"Kurulum bekliyor\" CI'ı olarak doğar ve keşif makineyi görünce kimlikle birleşir. Onaylı talep ve otomasyon işi, yetkisiz değişiklik tespitinde onaylı değişiklik kanıtıdır. Gözlemci değildir: CI'ı canlı tutmaz, keşif ve izleme değerlerini ezemez.",
    "ci_attribute_source": true
   },
   {
@@ -1235,17 +1235,50 @@
    },
    "connector": "self_service",
    "mappings": [
-    "connectors/self_service/server_request.mapping.yaml"
+    "connectors/self_service/server_request.mapping.yaml",
+    "connectors/self_service/change_request.mapping.yaml"
    ],
    "schedule": "*/30 * * * *",
-   "authoritative_for_tr": "Talepteki niyet (sahip, maliyet merkezi, ortam, uygulama hizmeti, istenen boyut); onaylı ama kurulmamış sunucu",
+   "authoritative_for_tr": "Talepteki niyet (sahip, maliyet merkezi, ortam, uygulama hizmeti, istenen boyut); onaylı ama kurulmamış sunucu; kaynak artırma ve emekliye ayırma talebinin onayı",
    "open_question": "Talepler nerede tutuluyor ve okunabilir bir API var mı? Talep türleri ve form alanlarının listesi (F1-31, U10).",
    "stats": {
-    "records": 5,
+    "records": 6,
     "linked": 3,
     "review": 0,
     "insufficient": 0,
-    "new": 2
+    "new": 3
+   },
+   "runs": [],
+   "breaker": null
+  },
+  {
+   "name": "Automic",
+   "label_tr": "Automic (UC4) otomasyon işleri",
+   "role": "Provisioning",
+   "role_label": "Hazırlama (talep ve otomasyon)",
+   "kind": "provisioning",
+   "lifecycle": "active",
+   "role_rank": 2,
+   "writes_attributes": true,
+   "may_create_ci": true,
+   "product": {
+    "vendor": "Broadcom",
+    "name": "Automic Automation (eski adıyla UC4; kurumda \"Atomic\")",
+    "interface": "AE REST API: GET /ae/api/v1/{client}/executions (salt okuma)"
+   },
+   "connector": "automic",
+   "mappings": [
+    "connectors/automic/execution.mapping.yaml"
+   ],
+   "schedule": "*/15 * * * *",
+   "authoritative_for_tr": "Otomasyon işinin gerçekleşen penceresi (onaylı değişiklik kanıtı; onay bağlı olduğu talepten)",
+   "open_question": "AE sürümü, istemci (client) numarası, iş akışı adları ve değişken adları (hedef makine, talep numarası) kurumda doğrulanacak (U10).",
+   "stats": {
+    "records": 0,
+    "linked": 0,
+    "review": 0,
+    "insufficient": 0,
+    "new": 0
    },
    "runs": [],
    "breaker": null
@@ -1462,7 +1495,8 @@
       "ServiceNow"
      ],
      "Provisioning": [
-      "SelfService"
+      "SelfService",
+      "Automic"
      ]
     },
     "sentence": "Önce Elle giriş, sonra ITSM / mevcut CMDB, Hazırlama (talep ve otomasyon)."
@@ -1527,7 +1561,8 @@
       "ServiceNow"
      ],
      "Provisioning": [
-      "SelfService"
+      "SelfService",
+      "Automic"
      ],
      "Platform": [
       "Evren"
@@ -1594,7 +1629,8 @@
       "Manual"
      ],
      "Provisioning": [
-      "SelfService"
+      "SelfService",
+      "Automic"
      ]
     },
     "sentence": "Önce Keşif (sunucu envanteri), sonra Sanallaştırma platformu, Uç nokta güvenliği, İzleme, ITSM / mevcut CMDB, Elle giriş, Hazırlama (talep ve otomasyon)."
@@ -1662,7 +1698,8 @@
       "Manual"
      ],
      "Provisioning": [
-      "SelfService"
+      "SelfService",
+      "Automic"
      ]
     },
     "sentence": "Önce Sanallaştırma platformu, sonra Keşif (sunucu envanteri), Uç nokta güvenliği, İzleme, ITSM / mevcut CMDB, Elle giriş, Hazırlama (talep ve otomasyon)."
@@ -1718,7 +1755,8 @@
       "Manual"
      ],
      "Provisioning": [
-      "SelfService"
+      "SelfService",
+      "Automic"
      ]
     },
     "sentence": "Önce Keşif (sunucu envanteri), sonra Uç nokta güvenliği, Sanallaştırma platformu, İzleme, ITSM / mevcut CMDB, Elle giriş, Hazırlama (talep ve otomasyon)."
@@ -4765,7 +4803,7 @@
     {
      "data_source": "SelfService",
      "role": "Provisioning",
-     "source_key": "SS-2026-000400",
+     "source_key": "SS-2026-001100",
      "outcome": "rule_match",
      "summary": "Tanımlama kuralıyla eşleşti (öncelik 280: fqdn)",
      "observed_at": "2026-11-25T05:25:00Z"
@@ -6892,7 +6930,7 @@
     {
      "data_source": "SelfService",
      "role": "Provisioning",
-     "source_key": "SS-2026-000587",
+     "source_key": "SS-2026-001231",
      "outcome": "new",
      "summary": "Yeni CI — olasılık %0.0",
      "observed_at": "2026-11-25T05:25:00Z"
@@ -7287,7 +7325,7 @@
     {
      "data_source": "SelfService",
      "role": "Provisioning",
-     "source_key": "SS-2026-000401",
+     "source_key": "SS-2026-001101",
      "outcome": "rule_match",
      "summary": "Tanımlama kuralıyla eşleşti (öncelik 280: fqdn)",
      "observed_at": "2026-11-25T05:25:00Z"
@@ -10431,6 +10469,197 @@
    "unauthorized_changes": 0
   },
   {
+   "sys_id": "e7e00000000000000000000000000024",
+   "class": "cmdb_ci_linux_server",
+   "class_label": "Linux sunucu",
+   "name": "ist-test-09",
+   "fqdn": "ist-test-09.corp.ornek.local",
+   "ip_address": null,
+   "os": "Red Hat Enterprise Linux 9.4",
+   "used_for": "Test",
+   "used_for_label": "Test",
+   "support_group": "Uygulama Destek",
+   "owned_by": "Zeynep Arslan (demo)",
+   "operational_status": null,
+   "sources": [
+    "SelfService"
+   ],
+   "attributes": [
+    {
+     "attribute": "name",
+     "label": "Ad",
+     "value": "ist-test-09",
+     "display": "ist-test-09",
+     "source": "SelfService",
+     "role": "Provisioning",
+     "reason": "Uzlaştırma kuralı: SelfService (Provisioning) önceliği 950",
+     "observed_at": "2026-11-25T05:25:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "cost_center",
+     "label": "Maliyet merkezi",
+     "value": "029a151ee2d58e507e26a1732f381f2a",
+     "display": "MM-210 Uygulama hizmetleri (demo)",
+     "source": "SelfService",
+     "role": "Provisioning",
+     "reason": "Uzlaştırma kuralı: SelfService (Provisioning) önceliği 60",
+     "observed_at": "2026-11-25T05:25:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "cpu_count",
+     "label": "CPU sayısı",
+     "value": 2,
+     "display": "2",
+     "source": "SelfService",
+     "role": "Provisioning",
+     "reason": "Uzlaştırma kuralı: SelfService (Provisioning) önceliği 950",
+     "observed_at": "2026-11-25T05:25:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "disk_space",
+     "label": "Disk alanı (GB)",
+     "value": 80.0,
+     "display": "80.0",
+     "source": "SelfService",
+     "role": "Provisioning",
+     "reason": "Uzlaştırma kuralı: SelfService (Provisioning) önceliği 950",
+     "observed_at": "2026-11-25T05:25:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "dns_domain",
+     "label": "DNS alanı",
+     "value": "corp.ornek.local",
+     "display": "corp.ornek.local",
+     "source": "SelfService",
+     "role": "Provisioning",
+     "reason": "Uzlaştırma kuralı: SelfService (Provisioning) önceliği 950",
+     "observed_at": "2026-11-25T05:25:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "fqdn",
+     "label": "FQDN",
+     "value": "ist-test-09.corp.ornek.local",
+     "display": "ist-test-09.corp.ornek.local",
+     "source": "SelfService",
+     "role": "Provisioning",
+     "reason": "Uzlaştırma kuralı: SelfService (Provisioning) önceliği 950",
+     "observed_at": "2026-11-25T05:25:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "install_status",
+     "label": "Kurulum durumu",
+     "value": 1,
+     "display": "Kurulu",
+     "source": "SelfService",
+     "role": "Provisioning",
+     "reason": "Uzlaştırma kuralı: SelfService (Provisioning) önceliği 70",
+     "observed_at": "2026-11-25T05:25:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "os",
+     "label": "İşletim sistemi",
+     "value": "Red Hat Enterprise Linux 9.4",
+     "display": "Red Hat Enterprise Linux 9.4",
+     "source": "SelfService",
+     "role": "Provisioning",
+     "reason": "Uzlaştırma kuralı: SelfService (Provisioning) önceliği 950",
+     "observed_at": "2026-11-25T05:25:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "owned_by",
+     "label": "Sahibi",
+     "value": "c310b06cbf0e265469daf215f4898393",
+     "display": "Zeynep Arslan (demo)",
+     "source": "SelfService",
+     "role": "Provisioning",
+     "reason": "Uzlaştırma kuralı: SelfService (Provisioning) önceliği 60",
+     "observed_at": "2026-11-25T05:25:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "ram",
+     "label": "RAM (MB)",
+     "value": 8192,
+     "display": "8 GB",
+     "source": "SelfService",
+     "role": "Provisioning",
+     "reason": "Uzlaştırma kuralı: SelfService (Provisioning) önceliği 950",
+     "observed_at": "2026-11-25T05:25:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "support_group",
+     "label": "Destek grubu",
+     "value": "bb60154f5c81e491a8fb315d6b1bfc94",
+     "display": "Uygulama Destek",
+     "source": "SelfService",
+     "role": "Provisioning",
+     "reason": "Uzlaştırma kuralı: SelfService (Provisioning) önceliği 60",
+     "observed_at": "2026-11-25T05:25:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "used_for",
+     "label": "Kullanım amacı",
+     "value": "Test",
+     "display": "Test",
+     "source": "SelfService",
+     "role": "Provisioning",
+     "reason": "Uzlaştırma kuralı: SelfService (Provisioning) önceliği 60",
+     "observed_at": "2026-11-25T05:25:00Z",
+     "overridden": [],
+     "unauthorized": []
+    }
+   ],
+   "rejected": [],
+   "relations": [],
+   "links": [
+    {
+     "data_source": "SelfService",
+     "role": "Provisioning",
+     "source_key": "SS-2026-001260",
+     "outcome": "new",
+     "summary": "Yeni CI",
+     "observed_at": "2026-11-25T05:25:00Z"
+    }
+   ],
+   "server": true,
+   "coverage": {
+    "discovery": false,
+    "monitoring": false,
+    "security": false,
+    "itsm": false
+   },
+   "unauthorized_count": 0,
+   "change_control": {
+    "observations": [],
+    "changes": [],
+    "anomalies": [],
+    "open_unauthorized": 0,
+    "can_review": false
+   },
+   "unauthorized_changes": 0
+  },
+  {
    "sys_id": "5b8999b496b6614c4f10dfa35717b5d9",
    "class": "cmdb_ci_linux_server",
    "class_label": "Linux sunucu",
@@ -10508,7 +10737,13 @@
      "role": "Virtualization",
      "reason": "Uzlaştırma kuralı: vCenter (Virtualization) önceliği 100",
      "observed_at": "2026-11-25T04:50:00Z",
-     "overridden": [],
+     "overridden": [
+      {
+       "source": "SelfService",
+       "value": 16,
+       "display": "16"
+      }
+     ],
      "unauthorized": []
     },
     {
@@ -10802,7 +11037,7 @@
     {
      "data_source": "SelfService",
      "role": "Provisioning",
-     "source_key": "SS-2026-000402",
+     "source_key": "SS-2026-001102",
      "outcome": "rule_match",
      "summary": "Tanımlama kuralıyla eşleşti (öncelik 280: fqdn)",
      "observed_at": "2026-11-25T05:25:00Z"
@@ -25414,7 +25649,7 @@
     {
      "data_source": "SelfService",
      "role": "Provisioning",
-     "source_key": "SS-2026-000601",
+     "source_key": "SS-2026-001245",
      "outcome": "new",
      "summary": "Yeni CI",
      "observed_at": "2026-11-25T05:25:00Z"
@@ -25693,6 +25928,10 @@
      "name": "ist-db-01"
     },
     {
+     "sys_id": "e7e00000000000000000000000000024",
+     "name": "ist-test-09"
+    },
+    {
      "sys_id": "0c7a38326f372c4e7594c6ae0e3f1779",
      "name": "IST-CRM-02"
     },
@@ -25743,6 +25982,10 @@
     {
      "sys_id": "e7e00000000000000000000000000018",
      "name": "ist-log-03"
+    },
+    {
+     "sys_id": "e7e00000000000000000000000000024",
+     "name": "ist-test-09"
     },
     {
      "sys_id": "e7e0000000000000000000000000000c",
@@ -25867,6 +26110,10 @@
     {
      "sys_id": "82cd67ad51e1f91c6b3568b2319dc830",
      "name": "ist-log-04"
+    },
+    {
+     "sys_id": "e7e00000000000000000000000000024",
+     "name": "ist-test-09"
     },
     {
      "sys_id": "5b8999b496b6614c4f10dfa35717b5d9",

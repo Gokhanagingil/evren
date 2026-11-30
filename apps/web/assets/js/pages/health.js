@@ -260,6 +260,15 @@ function prioritySection(f) {
     !p.service ? h('p', { class: 'muted small' }, 'Hizmet bağı olmadığı için öncelik kuralın önemine göre tahmin edildi. CI\'ı taşıdığı uygulama ve hizmete bağlayın; öncelik sonraki değerlendirmede güncellenir.') : null);
 }
 
+// Talep ile keşif karşılaştırması kuralının tek satırlık özeti (S1.5b)
+function provisioningText(p, roleLabel) {
+  const seen = p.observed_by?.length ? ` · görmesi gereken: ${p.observed_by.map(roleLabel).join(', ')} (son ${p.fresh_days ?? 7} gün)` : '';
+  if (p.check === 'not_seen') return `Hazırlandı ama görülmüyor: talep tamamlanalı ${p.after_days ?? 3} gün${seen}`;
+  if (p.check === 'no_request') return `Görülüyor ama talebi yok: ${p.since} sonrasında keşfedilen${seen}`;
+  if (p.check === 'size_drift') return `İstenen boyuttan sapma: yüzde ${p.tolerance_pct ?? 10}'dan fazla${seen}`;
+  return `Talebi kalmayan kurulum bekliyor CI'ı: ${p.after_days ?? 1} gündür bildirilmiyor`;
+}
+
 function multiSelect(id, options, selected, label) {
   return h('select', { id, multiple: true, size: '7', 'aria-label': label },
     options.map((o) => h('option', { value: o.name, selected: selected.includes(o.name) }, `${'  '.repeat(o.depth || 0)}${o.label}`)));
@@ -348,6 +357,37 @@ export async function openRuleDialog(meta, onDone, existing = null) {
       for (const el of [fresh, within]) el.addEventListener('input', reset);
       readParams = () => ({ roles: picked(req), fresh_days: Number(fresh.value), observed_by: picked(obs),
         observed_within_hours: Number(within.value) });
+    } else if (k === 'provisioning_gap') {
+      // Talep ile keşif karşılaştırması (S1.5b, ADR-0053): denetime göre yalnızca gereken alanlar görünür
+      const CHECKS = [['not_seen', 'Hazırlandı ama görülmüyor'], ['no_request', 'Görülüyor ama talebi yok'],
+        ['size_drift', 'İstenen boyuttan sapma'], ['orphan_pending', 'Talebi kalmayan kurulum bekliyor CI\'ı']];
+      const check = h('select', { id: 'ruleProvCheck' }, CHECKS.map(([v, l]) => h('option', { value: v, selected: v === (params.check || 'not_seen') }, l)));
+      const observerRoles = meta.roles.filter((x) => ['discovery', 'monitoring', 'security'].includes(x.kind)).map((x) => ({ name: x.id, label: x.label }));
+      const obs = multiSelect('ruleProvObservers', observerRoles, params.observed_by || ['Virtualization', 'Discovery'], 'Gözlemci roller');
+      const fresh = h('input', { type: 'number', id: 'ruleProvFresh', min: '1', max: '90', value: String(params.fresh_days ?? 7) });
+      const after = h('input', { type: 'number', id: 'ruleProvAfter', min: '0', max: '90', value: String(params.after_days ?? 3) });
+      const since = h('input', { type: 'date', id: 'ruleProvSince', value: params.since || '' });
+      const tol = h('input', { type: 'number', id: 'ruleProvTol', min: '0', max: '100', value: String(params.tolerance_pct ?? 10) });
+      const row = (id, label, el) => h('div', { 'data-prov': id }, h('label', { class: 'field', for: el.id }, label), el);
+      const rows = [row('after', 'Kaç gün sonra bulgu olsun?', after), row('since', 'Self-service hangi gün devreye alındı?', since),
+        row('tol', 'Sapma payı (yüzde)', tol), row('obs', 'Hangi roller görmeli?', obs), row('fresh', 'En geç kaç gün önce görülmüş olmalı?', fresh)];
+      const NEED = { not_seen: ['after', 'obs', 'fresh'], no_request: ['since', 'obs', 'fresh'], size_drift: ['tol', 'obs', 'fresh'], orphan_pending: ['after'] };
+      const show = () => { for (const r of rows) r.hidden = !NEED[check.value].includes(r.dataset.prov); };
+      check.addEventListener('change', () => { reset(); show(); });
+      paramBox.append(h('label', { class: 'field', for: 'ruleProvCheck' }, 'Ne karşılaştırılsın?'), check, ...rows,
+        h('p', { class: 'muted small' }, 'Talepler hazırlama rolündeki kaynaklardan gelir. Kaynaklardan biri sağlıklı değilse kural sonuç vermez.'));
+      show();
+      obs.addEventListener('change', reset);
+      for (const el of [fresh, after, since, tol]) el.addEventListener('input', reset);
+      readParams = () => {
+        const c = check.value;
+        const out = { check: c };
+        if (NEED[c].includes('after')) out.after_days = Number(after.value);
+        if (NEED[c].includes('since')) out.since = since.value;
+        if (NEED[c].includes('tol')) out.tolerance_pct = Number(tol.value);
+        if (NEED[c].includes('obs')) { out.observed_by = picked(obs); out.fresh_days = Number(fresh.value); }
+        return out;
+      };
     } else if (k === 'matches_condition') {
       const cond = h('input', { type: 'text', id: 'ruleCondition', class: 'mono', maxlength: '2000', value: params.condition || '',
         placeholder: 'Ör. install_status=7^operational_status=1' });
@@ -548,6 +588,7 @@ async function rulesTab(body, { onRoute }) {
       : x.check_kind === 'missing_fields' ? `Boş olmamalı: ${(p.fields || []).join(', ')}`
         : x.check_kind === 'not_seen_by_role' ? `Görmesi gereken rol: ${meta.roles.find((r2) => r2.id === p.role)?.label || p.role}`
           : x.check_kind === 'coverage_gap' ? `Görmesi gereken roller: ${(p.roles || []).map(roleLabel).join(', ')} (son ${p.fresh_days ?? 7} gün)${p.observed_by?.length ? ` · çalıştığını gösteren: ${p.observed_by.map(roleLabel).join(', ')} (son ${p.observed_within_hours ?? 48} saat)` : ''}`
+          : x.check_kind === 'provisioning_gap' ? provisioningText(p, roleLabel)
           : x.check_kind === 'matches_condition' ? `Koşul: ${p.condition}` : 'İzinli ilişki kuralları';
     const lastBad = x.runs[0] && ['failed', 'inconclusive'].includes(x.runs[0].status) ? x.runs[0] : null;
     openDetail({

@@ -84,11 +84,14 @@ function changeSection(cc, review = null) {
       : h('p', { class: 'muted small' }, 'İzlenen özniteliklerde gözlenen değişiklik yok.'),
     cc.changes.length ? h('div', { id: 'ciChanges' }, h('p', { class: 'small' }, h('strong', {}, 'Bağlı değişiklik kayıtları')),
       h('ul', { class: 'mini' }, cc.changes.map((c) => h('li', {},
-        h('div', { class: 'pills' }, pill(c.number, 'neutral'), pill(c.state_label, c.state === 'canceled' ? 'bad' : 'info'),
+        h('div', { class: 'pills' }, pill(c.number, 'neutral'), c.kind && c.kind !== 'servicenow' ? pill(c.kind_label, 'neutral') : null,
+          pill(c.state_label, c.state === 'canceled' ? 'bad' : 'info'),
           c.type === 'standard' ? pill('önceden onaylı (standart)', 'good')
             : pill(`onay: ${c.approval_label}`, c.approval === 'approved' ? 'good' : 'warn'),
           c.type === 'standard' ? null : pill(c.type_label, c.type === 'emergency' ? 'warn' : 'neutral')),
         c.short_description ? h('div', {}, c.short_description) : null,
+        c.kind === 'automation' ? h('div', { class: 'cell-sub' }, c.request_number ? `Bağlı talep ${c.request_number}; onay talepten`
+          : 'Bağlı talep yok: iş tek başına onay sayılmaz') : null,
         h('div', { class: 'cell-sub' }, changeWindow(c)))))) : null);
 }
 const PAGE = 100;

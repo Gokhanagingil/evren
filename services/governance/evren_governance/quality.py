@@ -224,8 +224,11 @@ class RuleEvaluator:
                 return
         else:
             for ci, extra in rows:
-                if isinstance(extra, dict):  # kapsam boşluğu: eksik roller, son görülme, kimlik ipuçları (ADR-0046)
+                if isinstance(extra, dict) and kind == "coverage_gap":  # eksik roller, son görülme, kimlik (ADR-0046)
                     matched[ci] = finalize_coverage({**base, **extra})
+                elif isinstance(extra, dict):  # talep–keşif: talep numarası, istenen ve gözlenen boyut (ADR-0053)
+                    matched[ci] = {**base, **{k: v.isoformat() if hasattr(v, "isoformat") else v
+                                              for k, v in extra.items()}}
                 else:
                     matched[ci] = {**base, **({"empty": list(extra)} if extra is not None else {})}
         labels = {k: str(v.get("label_tr") or k) for k, v in self.md.fields_of(scope_class).items()}

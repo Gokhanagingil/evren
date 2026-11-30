@@ -318,12 +318,12 @@
       "kind_label": "Kaynak sistem",
       "chapter": "sources",
       "phase": "F1",
-      "text": "Kurumun self-service uygulaması ve arkasındaki Atomic (UC4) iş akışları (plan F1-31, F2-14, F4-11). Kaynak olarak Hazırlama rolündedir: talepten niyet verisi (talep eden, sahip, uygulama/hizmet, ortam, maliyet merkezi, istenen boyut, talep numarası) ve Atomic iş geçmişinden yapılan işlem (kaynak artırma vb.) onaylı değişiklik kanıtı olarak gelir; talep ile keşif karşılaştırılır (hazırlandı ama görülmüyor, görülüyor ama talebi yok). Tüketici olarak formlarındaki seçim listelerini, sahipliği ve etkiyi Evren'den okur. Atomic iş akışları ileride ESM hizmet kataloğunun yürütme motorudur; Evren'den tetikleme ayrı karar ve insan onayı gerektirir. S1.5 (ADR-0052): self-service bağlayıcısı ve Hazırlama rolü hazır; onaylı yeni sunucu talebi \"kurulum bekliyor\" CI'ı olarak sahip, maliyet merkezi, ortam ve uygulama hizmeti bağıyla doğar, keşif makineyi görünce FQDN kuralıyla aynı CI'a bağlanır. Talep numarası, durumu ve talep eden kaynak kaydının bağlamındadır (kimlik değil). Atomic iş geçmişi ve talep–keşif karşılaştırması S1.5b.",
+      "text": "Kurumun self-service uygulaması ve arkasındaki Atomic (UC4) iş akışları (plan F1-31, F2-14, F4-11). Kaynak olarak Hazırlama rolündedir: talepten niyet verisi (talep eden, sahip, uygulama/hizmet, ortam, maliyet merkezi, istenen boyut, talep numarası) ve Atomic iş geçmişinden yapılan işlem (kaynak artırma vb.) onaylı değişiklik kanıtı olarak gelir; talep ile keşif karşılaştırılır (hazırlandı ama görülmüyor, görülüyor ama talebi yok). Tüketici olarak formlarındaki seçim listelerini, sahipliği ve etkiyi Evren'den okur. Atomic iş akışları ileride ESM hizmet kataloğunun yürütme motorudur; Evren'den tetikleme ayrı karar ve insan onayı gerektirir. S1.5 (ADR-0052): self-service bağlayıcısı ve Hazırlama rolü hazır; onaylı yeni sunucu talebi \"kurulum bekliyor\" CI'ı olarak sahip, maliyet merkezi, ortam ve uygulama hizmeti bağıyla doğar, keşif makineyi görünce FQDN kuralıyla aynı CI'a bağlanır. Talep numarası, durumu ve talep eden kaynak kaydının bağlamındadır (kimlik değil). S1.5b (ADR-0053): Automic (UC4) iş geçmişi ve self-service kaynak artırma talebi onaylı değişiklik kanıtıdır (ref.change_evidence; işin onayı bağlı talepten); talep ile keşif dört kural denetimiyle karşılaştırılır.",
       "tech": [
         "Self-service REST (Evren önerisi: GET /api/v1/requests, imleç, updated_since)",
         "connectors/self_service/server_request.mapping.yaml",
         "connectors/sources/self_service.py (simülatörlü)",
-        "Atomic (UC4) REST API (salt okuma, S1.5b)",
+        "Automic AE REST /executions (salt okuma, connectors/sources/automic.py)",
         "Evren REST / ServiceNow uyumlu Table API (okuma, F2-14)"
       ],
       "security": [
@@ -458,12 +458,13 @@
       "kind_label": "Evren bileşeni",
       "chapter": "sense",
       "phase": "F1",
-      "text": "Keşfin kendi kaydında gördüğü izlenen öznitelik değişikliği (RAM, CPU, işletim sistemi, seri, firmware) değişiklik aralığına değen yetkili ve onaylı bir değişiklik kaydı yoksa yetkisiz değişiklik anomalisi açılır (ADR-0025). Karar gecikmelidir (geç kaydedilen acil değişiklik); sonradan gelen onaylı kayıt anomaliyi kanıtıyla kapatır. Devre kesici çalışmayı açtıysa karar verilmez. Veri sorumlusu \"incelendi\" veya gerekçeli \"yanlış alarm\" der; GRC kontrolü CMDB-05'e kanıt gider.",
+      "text": "Keşfin kendi kaydında gördüğü izlenen öznitelik değişikliği (RAM, CPU, işletim sistemi, seri, firmware) değişiklik aralığına değen yetkili ve onaylı bir değişiklik kaydı yoksa yetkisiz değişiklik anomalisi açılır (ADR-0025). Karar gecikmelidir (geç kaydedilen acil değişiklik); sonradan gelen onaylı kayıt anomaliyi kanıtıyla kapatır. Devre kesici çalışmayı açtıysa karar verilmez. Veri sorumlusu \"incelendi\" veya gerekçeli \"yanlış alarm\" der; GRC kontrolü CMDB-05'e kanıt gider. S1.5b (ADR-0053) ile ServiceNow kaydının yanında hazırlama kanıtı da sayılır — self-service kaynak artırma talebi (onaydan tamamlanmaya) ve otomasyon işi (Automic; kesin pencere, onay bağlı talepten). Talebi olmayan veya başka makinenin talebine bağlanan iş tek başına yetki vermez.",
       "tech": [
         "metadata/change_control.yaml",
         "insight.config_change",
         "ref.sn_change_request",
         "ref.sn_task_ci",
+        "ref.change_evidence",
         "insight.anomaly"
       ],
       "security": [
@@ -482,7 +483,7 @@
       "kind_label": "Veri deposu",
       "chapter": "sense",
       "phase": "F1",
-      "text": "CMDB sağlığı dört boyutta ölçülür (tamlık, doğruluk, uyum, kapsam); görev çalışanı saatte bir ölçer, pano eğilimi gösterir. Kalite ve uyum kuralları panelden tanımlanır, bulgu üretir; bulgunun sorumlusuna görev gider (ADR-0037). Kaynak hacmi, mükerrer oranı, eskime ve kapsam boşlukları zaman serisi olarak izlenir. Anomali tespitinde OpenSearch Random Cut Forest kullanılır (Apache 2.0). F0'da gölge mod raporu mevcut CMDB'yi rol tabanlı karşılaştırır (kapsam, mükerrer, değer farkı) ve GRC için değiştirilemez kanıt üretir (ADR-0014).",
+      "text": "CMDB sağlığı dört boyutta ölçülür (tamlık, doğruluk, uyum, kapsam); görev çalışanı saatte bir ölçer, pano eğilimi gösterir. Kalite ve uyum kuralları panelden tanımlanır, bulgu üretir; bulgunun sorumlusuna görev gider (ADR-0037). Kaynak hacmi, mükerrer oranı, eskime ve kapsam boşlukları zaman serisi olarak izlenir. Anomali tespitinde OpenSearch Random Cut Forest kullanılır (Apache 2.0). F0'da gölge mod raporu mevcut CMDB'yi rol tabanlı karşılaştırır (kapsam, mükerrer, değer farkı) ve GRC için değiştirilemez kanıt üretir (ADR-0014). Talep ile keşif karşılaştırması kural türüdür (ADR-0053) — hazırlandı ama görülmüyor, görülüyor ama talebi yok, istenen boyuttan sapma, talebi kalmayan kurulum bekliyor CI'ı.",
       "tech": [
         "insight.quality_rule / insight.finding",
         "insight.health_snapshot",

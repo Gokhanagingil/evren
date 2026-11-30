@@ -508,6 +508,13 @@ def test_segregation_of_duties_enforced():
         ("evren_app_api", "UPDATE gov.task SET priority_sent = 1 WHERE false"),
         ("evren_app_api", "UPDATE gov.task SET due_at = now() WHERE false"),
         ("evren_app_governance", "UPDATE gov.task SET outcome = 'confirmed' WHERE false"),
+        # 0052 (ADR-0053): değişiklik kanıtını yalnız uzlaştırıcı yazar; görev çalışanı talep kaydının ham bağlamını
+        # ve değerlerini değil, dar görünümü okur
+        ("evren_app_api", "INSERT INTO ref.change_evidence (sys_id, data_source, source_key, kind, number) "
+                          "VALUES ('eeee0000000000000000000000000052', 'SelfService', 'x', 'request', 'SAHTE')"),
+        ("evren_app_sync", "UPDATE ref.change_evidence SET approval = 'approved' WHERE false"),
+        ("evren_app_governance", "SELECT context FROM ingest.source_record LIMIT 1"),
+        ("evren_app_connector", "SELECT count(*) FROM ingest.provisioning_record"),
     ],
 )
 def test_least_privilege_boundaries(role, statement):
@@ -644,6 +651,11 @@ def test_least_privilege_boundaries(role, statement):
         ("evren_app_sync", "SELECT data_source, source_key, external_ids FROM ingest.source_record LIMIT 1"),
         # 0051 (ADR-0052): son çekilen ServiceNow zamanı artık kaynak kaydının bağlamında
         ("evren_app_sync", "SELECT source_key, context->>'sn_updated_on' FROM ingest.source_record LIMIT 1"),
+        # 0052 (ADR-0053): kanıtı uzlaştırıcı yazar, API ve denetçi okur; görev çalışanı talep izdüşümünü okur
+        ("evren_app_reconciler", "SELECT count(*) FROM ref.change_evidence"),
+        ("evren_app_api", "SELECT number, kind, approval FROM ref.change_evidence LIMIT 1"),
+        ("evren_auditor_ro", "SELECT count(*) FROM ref.change_evidence"),
+        ("evren_app_governance", "SELECT request_number, requested_cpu, status FROM ingest.provisioning_record LIMIT 1"),
         ("evren_app_reconciler", "SELECT context FROM ingest.source_record LIMIT 1"),
         ("evren_app_api", "SELECT attribute, outcome, edited_by FROM sync.sn_edit LIMIT 1"),
         ("evren_auditor_ro", "SELECT attribute, outcome, repushed_at FROM sync.sn_edit LIMIT 1"),
@@ -885,6 +897,11 @@ def test_reconciler_reference_grants_match_reference_tables():
     expected = []
     for t in ROLE_TABLES.values():
         cols = set(t.columns) | {"sys_updated_on"}
+        if not t.keyed:  # 0052 (ADR-0053): kanıt satırı kaynağını ve çözülen CI'ı da taşır; kaynak değişmez
+            cols |= {"ci_sys_id"}
+            expected += [f"{t.db_table}:INSERT:{','.join(sorted(cols | {'sys_id', 'data_source', 'source_key'}))}",
+                         f"{t.db_table}:UPDATE:{','.join(sorted(cols))}"]
+            continue
         expected += [f"{t.db_table}:INSERT:{','.join(sorted(cols | {'sys_id'}))}",
                      f"{t.db_table}:UPDATE:{','.join(sorted(cols))}"]
     assert rows == sorted(expected)

@@ -64,6 +64,15 @@ Self-service'ten onaylanan yeni sunucu talebi, makine kurulmadan önce Evren'e g
 
 Talep numarasını, talep edeni ve istenen boyutu CI ayrıntısının **Talep** bölümünde görürsünüz. Talepteki sahip yanlışsa CI'ı düzenleyin; elle girdiğiniz değer talebin önüne geçer. Taslak, reddedilen ve iptal edilen talepler CI açmaz.
 
+Self-service'ten onaylanan kaynak artırma talebi ve onu yapan otomasyon işi onaylı değişiklik sayılır. Bu yüzden yetkisiz değişiklik alarmı üretmez. Talebi olmayan otomasyon işi tek başına onay değildir. CI ayrıntısının **Değişiklik denetimi** bölümünde hangi işin, hangi talebe bağlı olduğu görünür.
+
+Talep ile keşif arasındaki boşlukları [CMDB Sağlığı](#/saglik/kurallar) → **Kurallar** sekmesinde şablonla izleyin. Dört şablon vardır:
+
+- hazırlandı ama keşifte görülmüyor;
+- görülüyor ama talebi yok;
+- istenen boyuttan sapma;
+- talebi kalmayan kurulum bekliyor CI'ı.
+
 ## Yapay zekâ ajanları (MCP)
 
 Kurumun yapay zekâ ajanları Evren'i yalnızca sizin yetkinizle sorgular; Evren'e yazamaz. Bir düzeltme önerirse öneri [Öneriler](#/oneriler) sayfasına düşer. Gerekçesini okuyun, kabul edin veya reddedin. Kendi önerinize karar veremezsiniz.

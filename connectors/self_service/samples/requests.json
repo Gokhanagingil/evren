@@ -44,7 +44,8 @@
         "system": "atomic",
         "workflow": "VM_CREATE_LINUX",
         "run_id": "1004211"
-      }
+      },
+      "approved_on": "2026-10-02T14:00:00Z"
     },
     {
       "number": "SS-2026-000587",
@@ -89,7 +90,8 @@
         "system": "atomic",
         "workflow": "VM_CREATE_LINUX",
         "run_id": "1004862"
-      }
+      },
+      "approved_on": "2026-11-20T10:30:00Z"
     },
     {
       "number": "SS-2026-000601",
@@ -127,7 +129,8 @@
         "memory_mb": 16384,
         "disk_gb": 150
       },
-      "automation": null
+      "automation": null,
+      "approved_on": "2026-11-24T15:40:00Z"
     },
     {
       "number": "SS-2026-000377",
@@ -169,7 +172,8 @@
         "system": "atomic",
         "workflow": "VM_CREATE_LINUX",
         "run_id": "1003377"
-      }
+      },
+      "approved_on": "2026-09-13T09:00:00Z"
     },
     {
       "number": "SS-2026-000615",
@@ -292,7 +296,8 @@
         "memory_mb": 16384,
         "disk_gb": 200
       },
-      "automation": null
+      "automation": null,
+      "approved_on": "2026-11-22T10:00:00Z"
     },
     {
       "number": "SS-2026-000603",
@@ -337,7 +342,8 @@
         "system": "atomic",
         "workflow": "VM_RESIZE",
         "run_id": "1004790"
-      }
+      },
+      "approved_on": "2026-11-21T16:00:00Z"
     },
     {
       "number": "SS-2026-000620",
@@ -375,7 +381,54 @@
         "memory_mb": 16384,
         "disk_gb": 200
       },
-      "automation": null
+      "automation": null,
+      "approved_on": null
+    },
+    {
+      "number": "SS-2026-000611",
+      "category": "server",
+      "type": "resize",
+      "state": "approved",
+      "requested_by": "ayse.demir",
+      "requested_on": "2026-11-26T09:00:00Z",
+      "updated_on": "2026-11-27T11:03:00Z",
+      "completed_on": null,
+      "owner": {
+        "sys_id": "b2c3d4e5f60718293a4b5c6d7e8f90a1",
+        "name": "Örnek Sahip (SENTETİK)"
+      },
+      "cost_center": {
+        "sys_id": "d4e5f60718293a4b5c6d7e8f90a1b2c3",
+        "name": "BT Altyapı Masraf Merkezi (SENTETİK)"
+      },
+      "application_service": {
+        "sys_id": "5a01c2d3e4f5061728394a5b6c7d8e01",
+        "name": "Müşteri Portalı - Üretim (SENTETİK)"
+      },
+      "support_group": {
+        "sys_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        "name": "Sistem Ekibi (SENTETİK)"
+      },
+      "location": {
+        "sys_id": "c3d4e5f60718293a4b5c6d7e8f90a1b2",
+        "name": "İstanbul Veri Merkezi 2 (SENTETİK)"
+      },
+      "environment": "prod",
+      "hostname": "ist-muh-11",
+      "domain": "corp.ornek.local",
+      "ip_address": null,
+      "os": "Windows Server 2022",
+      "size": {
+        "cpu": 8,
+        "memory_mb": 32768,
+        "disk_gb": 200
+      },
+      "automation": {
+        "system": "atomic",
+        "workflow": "VM_RESIZE_WINDOWS",
+        "run_id": "1004880"
+      },
+      "approved_on": "2026-11-27T10:30:00Z"
     }
   ]
 }

@@ -12,6 +12,7 @@ from typing import Any, Literal
 
 from ...reference import CHANGE_TABLES
 from ..http import HttpClient, Transport
+from .automic import AutomicClient, AutomicSimulator
 from .bmc_discovery import BMCDiscoveryClient, BMCDiscoverySimulator
 from .defender import DEFAULT_SCOPE, DefenderClient, DefenderSimulator
 from .nnmi import NNMiClient, NNMiSimulator
@@ -74,6 +75,13 @@ SOURCES: dict[str, SourceSpec] = {
         key="nnmi", data_source="NNMi", auth="basic", mapping_dir="nnmi",
         build=lambda http, opts: NNMiClient(http, page_size=int(opts.get("page_size", 500))),
         simulator=NNMiSimulator.from_dir, options=("page_size",)),
+    # Hazırlama rolü: otomasyon işlerinin geçmişi, onaylı değişiklik kanıtı (F1-31, ADR-0053). Adres istemci
+    # numarasını içerir: https://awi.kurum.local:8088/ae/api/v1/100
+    "automic": SourceSpec(
+        key="automic", data_source="Automic", auth="basic", mapping_dir="automic",
+        build=lambda http, opts: AutomicClient(http, page_size=int(opts.get("page_size", 200)),
+                                               lookback_days=int(opts.get("lookback_days", 30))),
+        simulator=AutomicSimulator.from_dir, options=("page_size", "lookback_days")),
     # Hazırlama rolü (F1-31, ADR-0052): kurum içi self-service uygulamasının salt okunur talep listesi
     "self_service": SourceSpec(
         key="self_service", data_source="SelfService", auth="bearer", mapping_dir="self_service",

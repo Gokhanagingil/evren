@@ -15,7 +15,7 @@ Kaynak sistemler değişebilir ve bu listeyle sınırlı değildir. Bu yüzden u
 | `EndpointSecurity` | Koruma durumu, cihaz kimliği, kısıtlı güvenlik duruşu | Microsoft Defender for Endpoint |
 | `ITSM` | Geçiş dönemindeki eski CMDB; yönetişim alanları | ServiceNow CMDB |
 | `ChangeManagement` | Onaylı değişiklik pencereleri (CI özniteliği yazmaz) | ServiceNow Change |
-| `Provisioning` | Talepteki niyet: sahip, maliyet merkezi, ortam, uygulama hizmeti, istenen boyut; "kurulum bekliyor" CI'ı (gözlemci değil) | Kurum içi self-service uygulaması |
+| `Provisioning` | Talepteki niyet: sahip, maliyet merkezi, ortam, uygulama hizmeti, istenen boyut; "kurulum bekliyor" CI'ı (gözlemci değil); onaylı talep ve otomasyon işi değişiklik kanıtı | Kurum içi self-service uygulaması; Automic (UC4) |
 | `Manual`, `Platform` | Elle giriş; eskime önerileri | Evren |
 
 **Yaşam döngüsü:** `active` (yazar, CI açar) · `shadow` (yalnızca karşılaştırır) · `retiring` (yazar, CI açmaz) · `retired` (yok sayılır). Aynı rolde yazan iki kaynağın sırası `role_rank` ile belirlenir.
@@ -189,25 +189,43 @@ Gözlemci rolündeki kaynak (Keşif, Sanallaştırma, Ağ keşfi, Uç nokta güv
 - **Sözleşme (öneri):**
   - İstek: `GET /api/v1/requests?category=server&limit=N[&updated_since=<ISO 8601 UTC>][&cursor=<imleç>]`, `Authorization: Bearer` (salt okuma kapsamlı hizmet hesabı; belirteç dosyadan).
   - Yanıt: `{"items": [...], "next_cursor": "…" | null, "total": n}`. İmleç saydamdır, istemci yalnızca geri verir. İlk sayfanın `total`'ından az kayıt gelirse çekme yarıda kalmış sayılır.
-  - Talep alanları: `number`, `category`, `type` (`new_server`, `resize`, `decommission`), `state` (`submitted`, `approved`, `in_progress`, `completed`, `rejected`, `cancelled`), `requested_by` (kullanıcı adı), `requested_on`, `updated_on`, `completed_on`, `owner`, `cost_center`, `support_group`, `location`, `application_service` (her biri `{sys_id, name}`), `environment` (`prod`, `staging`, `test`, `dev`, `dr`), `hostname`, `domain`, `ip_address`, `os`, `size` (`cpu`, `memory_mb`, `disk_gb`), `automation` (`system`, `workflow`, `run_id`).
+  - Talep alanları: `number`, `category`, `type` (`new_server`, `resize`, `decommission`), `state` (`submitted`, `approved`, `in_progress`, `completed`, `rejected`, `cancelled`), `requested_by` (kullanıcı adı), `requested_on`, `approved_on`, `updated_on`, `completed_on`, `owner`, `cost_center`, `support_group`, `location`, `application_service` (her biri `{sys_id, name}`), `environment` (`prod`, `staging`, `test`, `dev`, `dr`), `hostname`, `domain`, `ip_address`, `os`, `size` (`cpu`, `memory_mb`, `disk_gb`), `automation` (`system`, `workflow`, `run_id`).
   - Başvurular ServiceNow/Evren sys_id'sidir: self-service formlarının listeleri bu kayıtlardan gelir (bugün ServiceNow, F2-14 ile Evren).
 - **Kapsam (eşleme `connectors/self_service/server_request.mapping.yaml`):** yalnızca **onaylanmış yeni sunucu talebi** CI'a dönüşür.
   - Onaylandı veya hazırlanıyor → `install_status` 4 "Kurulum bekliyor"; tamamlandı → 1 "Kurulu".
   - Taslak, reddedilen ve iptal edilen talep CI açmaz.
   - Ad veya DNS alanı atanmamış talep kimliksizdir (kural 7); atanınca bir sonraki çalışmada gelir.
-  - Kaynak artırma ve emekliye ayırma talepleri CI özniteliği değildir; onaylı değişiklik kanıtıdır (S1.5b).
+  - Kaynak artırma ve emekliye ayırma talepleri CI özniteliği değildir; onaylı değişiklik kanıtıdır (aşağıda, ADR-0053).
 - **Niyet ve öncelik (ADR-0052):**
   - Sahip, maliyet merkezi, destek grubu, konum ve ortam yönetişim alanlarına yazılır (Manual 10 → ITSM 50 → Provisioning 60).
   - Kurulum durumu talepten gelir (Manual → ITSM → Provisioning 70 → Platform).
   - Ad, FQDN, IP, işletim sistemi ve istenen boyut keşfin yönettiği alanlarda **en sondadır** (950). Makine görülünce keşfin ve sanallaştırmanın gördüğü değer kazanır; istenen boyut kaynak kaydında kalır ve CI ayrıntısının "Talep" bölümünde görünür.
   - Uygulama hizmeti "Depends on::Used by" ile sunucuya bağlanır (CSDM).
 - **Tanımlayıcılar:** talep numarası kaynak anahtarıdır ama CI kimliği değildir. Talep numarası, durumu, talep eden ve otomasyon işi kaynak kaydının **bağlamına** (`context`) gider; kimlik çözümlemesine ve uzlaştırmaya girmez. CI, keşifle FQDN kuralıyla (öncelik 280) birleşir. Seri, UUID, işletim sistemi ailesi veya sınıf çelişkisi varsa kayıt kuyruğa gider (kural 7).
-- **Gözlemci değildir:** talep CI'ı "canlı" tutmaz ve eskime kararına katılmaz (ADR-0028). Kurulum bekliyor CI'ı eskime kapsamına girmez; hiçbir gözlemci görmediği için eskime önerisi de oluşmaz. Talep ile keşif arasındaki boşluklar S1.5b'de kural olarak gelir: hazırlandı ama görülmüyor, görülüyor ama talebi yok, boyut sapması.
+- **Gözlemci değildir:** talep CI'ı "canlı" tutmaz ve eskime kararına katılmaz (ADR-0028). Kurulum bekliyor CI'ı eskime kapsamına girmez; hiçbir gözlemci görmediği için eskime önerisi de oluşmaz. Talep ile keşif arasındaki boşluklar kural türüdür (ADR-0053; aşağıda).
 - **Tuzaklar:**
   - Self-service'teki ortam adları kuruma özgü olabilir; eşlemedeki ortam haritasında olmayan değer yazılmaz.
-  - Onaydan sonra iptal edilen talep artık gönderilmez. "Kurulum bekliyor" CI'ı kendiliğinden emekliye ayrılmaz; insan karar verir (S1.5b kuralı bunu görev olarak açacak).
+  - Onaydan sonra iptal edilen talep artık gönderilmez. "Kurulum bekliyor" CI'ı kendiliğinden emekliye ayrılmaz; "Talebi kalmayan kurulum bekliyor CI'ı" kuralı görev açar, insan karar verir.
   - Kişiler (sahip) sys_id olarak beklenir. Self-service yalnızca kullanıcı adı tutuyorsa ad → sys_id çözümü canlı kabulde eklenir (U10).
 - **İstemci:** `evren_core/connectors/sources/self_service.py`; simülatör ve sentetik örnek `connectors/self_service/samples/requests.json`. Kurumdaki ilk çalışma gölge modda yapılır (talep–keşif kapsamı ölçülür, sonra etkin).
+- **Kaynak artırma ve emekliye ayırma talebi (ADR-0053):** `change_request.mapping.yaml` bunları CI kaydı değil, onaylı değişiklik kanıtı yapar (`ref.change_evidence`, tür `request`). Onay talepte; gerçekleşen pencere onaylandığı andan (`approved_on`) tamamlandığı ana, hazırlanıyorsa bugüne. Sözleşmeye `approved_on` alanı eklendi.
+- **Talep ile keşif karşılaştırması:** kalite kural türü `provisioning_gap` (CMDB Sağlığı → Kurallar; şablonlar "Hazırlandı ama keşifte görülmüyor", "Görülüyor ama talebi yok", "İstenen boyuttan sapma", "Talebi kalmayan kurulum bekliyor CI'ı").
+
+## Automic (UC4) — Hazırlama rolü, onaylı değişiklik kanıtı (S1.5b, ADR-0053)
+
+- **Ürün:** Broadcom Automic Automation (eski adıyla UC4; kurumda "Atomic" diye anılıyor). Self-service taleplerini karşılayan iş akışları burada çalışır. Evren iş geçmişini okur; iş tetiklemez (F4-11 ayrı karar ister).
+- **Çekme:** AE REST API, `GET {temel}/executions` (temel adres istemci numarasını içerir: `https://awi.kurum.local:8088/ae/api/v1/100`).
+  - Süzgeçler: `name` (iş akışı adı kalıbı, varsayılan `VM_*`), `time_frame_from` (tam listede son `lookback_days` gün, değişenlerde `since`), `include_deactivated=true`, `max_results`.
+  - Sonuçlar etkinleştirme zamanı ve çalışma numarasına göre azalan sırada gelir; sonraki sayfa `start_at_run_id` ile istenir. Tekrar gelen numara atlanır, ilerlemeyen sayfa hata verir.
+  - Değişkenler `GET {temel}/executions/{run_id}/variables` ile okunur; ad biçimi sadeleştirilir (`&HOSTNAME#` → `HOSTNAME`).
+- **Kimlik doğrulama:** Basic (Automic kullanıcısı `KULLANICI/BÖLÜM`; parola dosyadan). Yalnızca okuma hakkı olan bir hesap.
+- **Eşleme (`connectors/automic/execution.mapping.yaml`):** iş, `ref.change_evidence`'a `automation` kanıtı olur. Durum: biten → kapandı, süren → uygulamada, yarıda kalan → iptal. Pencere işin başlangıcı ve bitişidir. Hedef makine `HOSTNAME` + `DOMAIN` (FQDN), bağlı talep `REQUEST_NO`.
+- **Onay:** işin onayı aynı makine için açılmış bağlı talepten gelir. Talebi olmayan veya başka makinenin talebine bağlanan iş "onay istenmedi" sayılır ve yetkisiz değişiklik kararında gerekçesiyle listelenir.
+- **Tuzaklar:**
+  - Değişken adları iş akışına göre değişir; eşleme dosyasında düzeltilir.
+  - Durum kodları sürüme göre değişebilir; istemcideki kaba sınıflama (1900, 1800–1899, 1300–1799) kurumda doğrulanacak.
+  - Uç adları ve sayfalama parametresi kurumdaki AE sürümünde doğrulanacak (U10). Sürüm notu: REST API belgesi sürüme göre değişir.
+- **İstemci:** `evren_core/connectors/sources/automic.py`; simülatör ve sentetik örnek `connectors/automic/samples/executions.json`.
 
 ## Gelecekte eklenebilecek kaynaklar
 

@@ -8,6 +8,8 @@ veritabanı sütun yetkisi de aynısını zorlar (göç 0020, 0021).
 * ``CHANGE_TABLES``: ``change_request`` → ``ref.sn_change_request``, ``task_ci`` → ``ref.sn_task_ci``. Yalnızca
   değişiklik kaynağı rolü yazar. Durum, onay ve tür sütunlarında Evren'in değişiklik sözlüğü durur (``CHANGE_STATES``
   …); ürün kodları eşleme dosyasında çevrilir (kural 8).
+* ``EVIDENCE_TABLES``: ``change_evidence`` → ``ref.change_evidence`` (ADR-0053): self-service talebi ve otomasyon işi,
+  ServiceNow dışındaki onaylı değişiklik kanıtı. Kaynak anahtarı ürünün kimliğidir; satırın sys_id'si türetilir.
 
 Kişisel veri en azdır: ``sys_user`` yalnızca kullanıcı adı, ad, e-posta, departman ve etkinlik taşır (KVKK).
 """
@@ -19,8 +21,22 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal
 
-__all__ = ["CHANGE_APPROVALS", "CHANGE_STATES", "CHANGE_TABLES", "CHANGE_TYPES", "REFERENCE_TABLES", "ROLE_TABLES",
-           "ReferenceDataError", "ReferenceTable", "coerce_reference", "is_reference", "parse_sn_datetime"]
+__all__ = [
+    "CHANGE_APPROVALS",
+    "CHANGE_STATES",
+    "CHANGE_TABLES",
+    "CHANGE_TYPES",
+    "EVIDENCE_KINDS",
+    "EVIDENCE_TABLES",
+    "REFERENCE_TABLES",
+    "ROLE_TABLES",
+    "ReferenceDataError",
+    "ReferenceTable",
+    "coerce_reference",
+    "evidence_sys_id",
+    "is_reference",
+    "parse_sn_datetime",
+]
 
 ColumnType = Literal["sysid", "text", "bool", "datetime", "choice"]
 _SYSID = re.compile(r"^[0-9a-f]{32}$")
@@ -31,6 +47,8 @@ CHANGE_STATES = ("new", "assess", "authorize", "scheduled", "implement", "review
 CHANGE_APPROVALS = ("not_requested", "requested", "approved", "rejected", "cancelled", "not_required", "skipped",
                     "other")
 CHANGE_TYPES = ("standard", "normal", "emergency", "other")
+#: Onaylı değişiklik kanıtının türü (ADR-0053): talep (onay burada) ve otomasyon işi (onay bağlı talepten)
+EVIDENCE_KINDS = ("request", "automation")
 
 
 class ReferenceDataError(ValueError):
@@ -47,6 +65,8 @@ class ReferenceTable:
     table: str = ""                 # ``ref`` şemasındaki tablo; boşsa ``name``
     writer: Literal["reference", "change"] = "reference"   # yazan rol yeteneği (reference_source / change_source)
     choices: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    keyed: bool = True              # kaynak anahtarı satırın sys_id'si (ServiceNow); değilse sys_id kaynaktan türetilir
+    max_text: Mapping[str, int] = field(default_factory=dict)   # sütun başına metin sınırı (yoksa MAX_TEXT)
 
     @property
     def fields(self) -> tuple[str, ...]:
@@ -84,7 +104,27 @@ CHANGE_TABLES: dict[str, ReferenceTable] = {t.name: t for t in (
     ReferenceTable("task_ci", {"task": "sysid", "ci_item": "sysid"}, required=("task", "ci_item"),
                    table="sn_task_ci", writer="change"),
 )}
-ROLE_TABLES: dict[str, ReferenceTable] = {**REFERENCE_TABLES, **CHANGE_TABLES}
+#: ServiceNow dışındaki onaylı değişiklik kanıtı (ServiceNow istemcisi bunları sorgulamaz)
+EVIDENCE_TABLES: dict[str, ReferenceTable] = {t.name: t for t in (
+    # Onaylı değişiklik kanıtı (ADR-0053): self-service talebi ve otomasyon işi. Kaynak anahtarı ürünün kimliğidir
+    # (talep numarası, iş numarası); satırın sys_id'si veri kaynağı + anahtardan türetilir.
+    ReferenceTable("change_evidence", {"kind": "choice", "number": "text", "short_description": "text",
+                                       "type": "choice", "state": "choice", "approval": "choice",
+                                       "start_date": "datetime", "end_date": "datetime", "work_start": "datetime",
+                                       "work_end": "datetime", "target": "text", "request_number": "text"},
+                   required=("kind", "number"), table="change_evidence", writer="change", keyed=False,
+                   choices={"kind": EVIDENCE_KINDS, "type": CHANGE_TYPES, "state": CHANGE_STATES,
+                            "approval": CHANGE_APPROVALS},
+                   max_text={"number": 100, "target": 255, "request_number": 100}),
+)}
+ROLE_TABLES: dict[str, ReferenceTable] = {**REFERENCE_TABLES, **CHANGE_TABLES, **EVIDENCE_TABLES}
+
+
+def evidence_sys_id(data_source: str, source_key: str) -> str:
+    """Kaynak anahtarı sys_id olmayan değişiklik kanıtının satır kimliği: veri kaynağı + anahtardan kararlı 32 hane."""
+    import hashlib
+
+    return hashlib.sha256(f"{data_source}\x1f{source_key}".encode()).hexdigest()[:32]
 
 
 def is_reference(class_hint: str) -> bool:
@@ -127,7 +167,7 @@ def coerce_reference(table: str, sys_id: str, attributes: dict[str, Any]) -> dic
     spec = ROLE_TABLES.get(table)
     if spec is None:
         raise ReferenceDataError("tanımsız referans tablosu")
-    if not _SYSID.match(sys_id):
+    if spec.keyed and not _SYSID.match(sys_id):
         raise ReferenceDataError("sys_id 32 haneli onaltılık olmalı")
     unknown = set(attributes) - set(spec.columns)
     if unknown:
@@ -158,8 +198,9 @@ def coerce_reference(table: str, sys_id: str, attributes: dict[str, Any]) -> dic
             out[column] = str(value)
         else:
             text = str(value).strip()
-            if len(text) > MAX_TEXT:
-                raise ReferenceDataError(f"{column}: {MAX_TEXT} karakteri aşıyor")
+            limit = spec.max_text.get(column, MAX_TEXT)
+            if len(text) > limit:
+                raise ReferenceDataError(f"{column}: {limit} karakteri aşıyor")
             out[column] = text or None
     for column in spec.required:
         if not out.get(column):

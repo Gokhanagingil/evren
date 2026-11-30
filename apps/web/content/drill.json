@@ -31,7 +31,7 @@
      "role_rank": 1
     }
    ],
-   "ci_count": 77,
+   "ci_count": 78,
    "discovery_coverage": 74,
    "golden_changes": 0,
    "provenance_changes": 0,
@@ -76,7 +76,7 @@
      "role_rank": 2
     }
    ],
-   "ci_count": 77,
+   "ci_count": 78,
    "discovery_coverage": 74,
    "golden_changes": 0,
    "provenance_changes": 0,
@@ -181,7 +181,7 @@
      "role_rank": 1
     }
    ],
-   "ci_count": 79,
+   "ci_count": 80,
    "discovery_coverage": 76,
    "golden_changes": 32,
    "provenance_changes": 178,
@@ -321,11 +321,11 @@
    ],
    "new_cis": [
     {
-     "ci": "e7e00000000000000000000000000024",
+     "ci": "e7e00000000000000000000000000025",
      "name": "ist-yeni-01"
     },
     {
-     "ci": "e7e00000000000000000000000000025",
+     "ci": "e7e00000000000000000000000000026",
      "name": "ist-yeni-02"
     }
    ],
@@ -412,7 +412,7 @@
      "role_rank": 1
     }
    ],
-   "ci_count": 79,
+   "ci_count": 80,
    "discovery_coverage": 75,
    "golden_changes": 5,
    "provenance_changes": 21,

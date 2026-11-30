@@ -2615,16 +2615,68 @@ def test_pending_install_ci_shows_the_request_intent(page, base_url):
 
     with psycopg.connect(autocommit=True) as conn:
         ci = conn.execute("""SELECT l.ci_sys_id FROM ingest.identity_link l
-                              WHERE l.data_source = 'SelfService' AND l.source_key = 'SS-2026-000587' AND l.active
+                              WHERE l.data_source = 'SelfService' AND l.source_key = 'SS-2026-001231' AND l.active
                            """).fetchone()[0]
     page.goto(base_url + f"/#/ci/{ci}")
     intent = page.locator("#ciIntent")
     expect(intent).to_contain_text("Kurulum bekliyor")
-    expect(intent).to_contain_text("SS-2026-000587 · Yeni sunucu · Self-service talepleri")
+    expect(intent).to_contain_text("SS-2026-001231 · Yeni sunucu · Self-service talepleri")
     expect(intent).to_contain_text("Hazırlanıyor")
     expect(intent).to_contain_text("Talep eden demo.talep")
     expect(intent).to_contain_text("İstenen boyut: 8 CPU · 32 GB bellek · 300 GB disk")
-    expect(intent).to_contain_text("otomasyon işi 1004587")
+    expect(intent).to_contain_text("otomasyon işi 1004231")
     intent.focus()
     expect(intent).to_be_focused()
     shot(page, "web_api_provisioning_intent")
+
+
+def test_provisioning_rule_form_and_evidence_in_ci_detail(page, base_url):
+    """S1.5b (ADR-0053): talep–keşif şablonu denetime göre alanları gösterir (klavyeyle değiştirilir) ve önizleme demo
+    verisindeki keşfin görmediği tamamlanmış talebi bulur; CI ayrıntısında otomasyon işi kanıt olarak, talebi yoksa "tek
+    başına onay sayılmaz" notuyla görünür."""
+    import psycopg
+
+    from evren_core.reference import evidence_sys_id
+
+    with psycopg.connect(autocommit=True) as conn:
+        conn.execute("""INSERT INTO iam.principal_role (principal_type, principal_id, role, granted_by, expires_at,
+                                                        justification)
+                        VALUES ('user', 'arayuz-testi', 'evren_config_manager', 'test-kurulum', now() + interval '1 hour',
+                                'Arayüz testi') ON CONFLICT DO NOTHING""")
+    page.goto(base_url + "/#/saglik/kurallar/yeni")
+    page.select_option("#ruleTemplate", "hazirlandi-gorulmuyor")
+    expect(page.locator("#ruleProvCheck")).to_have_value("not_seen")
+    expect(page.locator("#ruleProvAfter")).to_be_visible()
+    expect(page.locator("#ruleProvSince")).to_be_hidden()
+    page.fill("#ruleProvAfter", "0")
+    page.fill("#ruleQuery", "nameSTARTSWITHist-test-09")
+    page.locator("#ruleQuery").press("Enter")
+    expect(page.locator("#rulePreview")).to_contain_text("1 bulgu")
+    expect(page.locator("#ruleSample")).to_contain_text("SS-2026-001260 talebi tamamlandı")
+    check = page.locator("#ruleProvCheck")
+    check.focus()
+    check.select_option("no_request")  # klavye odağında seçim (Enter/ok tuşlarıyla aynı olay)
+    expect(page.locator("#ruleProvSince")).to_be_visible()
+    expect(page.locator("#ruleProvAfter")).to_be_hidden()
+    page.keyboard.press("Escape")
+
+    with psycopg.connect(autocommit=True) as conn:
+        ci, fqdn = conn.execute("""SELECT sys_id, lower(fqdn) FROM cmdb.cmdb_ci WHERE fqdn IS NOT NULL
+                                     AND sys_class_name = 'cmdb_ci_linux_server' ORDER BY name LIMIT 1""").fetchone()
+        conn.execute("""INSERT INTO ref.change_evidence (sys_id, data_source, source_key, kind, number, short_description,
+                                                          type, state, approval, work_start, work_end, target)
+                        VALUES (%s, 'Automic', 'web-88001', 'automation', 'İş 88001', 'VM_RESIZE_LINUX', 'normal',
+                                'closed', 'not_requested', now() - interval '3 hours', now() - interval '2 hours', %s)
+                        ON CONFLICT DO NOTHING""", (evidence_sys_id("Automic", "web-88001"), fqdn))
+    try:
+        page.goto(base_url + f"/#/ci/{ci}")
+        changes = page.locator("#ciChanges")
+        expect(changes).to_contain_text("İş 88001")
+        expect(changes).to_contain_text("Otomasyon işi")
+        expect(changes).to_contain_text("Bağlı talep yok: iş tek başına onay sayılmaz")
+        shot(page, "web_api_change_evidence")
+    finally:
+        with psycopg.connect(autocommit=True) as conn:
+            conn.execute("ALTER TABLE ref.change_evidence DISABLE TRIGGER change_evidence_no_delete")
+            conn.execute("DELETE FROM ref.change_evidence WHERE source_key = 'web-88001'")
+            conn.execute("ALTER TABLE ref.change_evidence ENABLE TRIGGER change_evidence_no_delete")

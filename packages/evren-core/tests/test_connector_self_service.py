@@ -60,7 +60,7 @@ def test_delta_asks_only_changed_requests():
     rows = list(client(sim).fetch("delta", since=datetime(2026, 11, 22, 0, 0, tzinfo=UTC)))
     assert sim.queries[0]["updated_since"] == "2026-11-22T00:00:00Z"
     assert {r["number"] for r in rows} == {"SS-2026-000587", "SS-2026-000601", "SS-2026-000615",
-                                           "SS-2026-000598"}
+                                           "SS-2026-000598", "SS-2026-000611"}
 
 
 def test_lost_page_is_a_partial_pull_not_a_short_list():
@@ -147,10 +147,33 @@ def test_completed_and_windows_requests():
 @pytest.mark.parametrize("number", ["SS-2026-000615",   # taslak: onaylanmamış niyet CI açmaz
                                     "SS-2026-000590",   # reddedildi
                                     "SS-2026-000598",   # ad atanmamış: kimliksiz (kural 7)
-                                    "SS-2026-000603",   # kaynak artırma: değişiklik kanıtı (S1.5b), CI özniteliği değil
+                                    "SS-2026-000603",   # kaynak artırma: değişiklik kanıtı (ADR-0053), CI özniteliği değil
                                     "SS-2026-000620"])  # sunucu dışı talep
 def test_out_of_scope_requests_are_not_records(number):
     assert mapped(number) is None
+
+
+def evidence(number: str) -> IngestRecord | None:
+    import yaml
+
+    m = FieldMapping.from_dict(yaml.safe_load((MAPPING.parent / "change_request.mapping.yaml").read_text(
+        encoding="utf-8")))
+    return m.apply(samples()[number], run_id=uuid4(), observed_at=NOW)
+
+
+def test_resize_request_is_change_evidence_with_approval_window():
+    """ADR-0053: kaynak artırma talebi CI kaydı değil, onaylı değişiklik kanıtıdır; pencere onaydan tamamlanmaya."""
+    done = evidence("SS-2026-000603")
+    assert done.class_hint == "change_evidence" and done.source_key == "SS-2026-000603" and done.relations == []
+    assert done.attributes == {"kind": "request", "number": "SS-2026-000603", "short_description": "Kaynak artırma",
+                               "type": "normal", "state": "closed", "approval": "approved",
+                               "work_start": "2026-11-21T16:00:00Z", "work_end": "2026-11-21T22:15:00Z",
+                               "target": "ist-app-02.corp.ornek.local"}
+    approved = evidence("SS-2026-000611")
+    assert (approved.attributes["state"], approved.attributes["approval"]) == ("scheduled", "approved")
+    assert "work_end" not in approved.attributes  # başlamamış talep pencere vermez (otomasyon işi verir)
+    for number in ("SS-2026-000587", "SS-2026-000620", "SS-2026-000615"):
+        assert evidence(number) is None  # yeni sunucu talebi, sunucu dışı talep, taslak kaynak artırma değil
 
 
 def test_unknown_environment_is_not_written():
@@ -165,8 +188,8 @@ def test_dry_run_counts(tmp_path):
     out = tmp_path / "out.jsonl"
     report = ConnectorRunner(client(), load_mappings(REPO / "connectors" / "self_service", "SelfService"),
                              DryRunGateway(out)).run()
-    assert report.completed and (report.fetched, report.sent) == (8, 4)
-    assert report.by_class == {"cmdb_ci_linux_server": 3, "cmdb_ci_win_server": 1}
+    assert report.completed and (report.fetched, report.sent) == (9, 6)
+    assert report.by_class == {"cmdb_ci_linux_server": 3, "cmdb_ci_win_server": 1, "change_evidence": 2}
 
 
 # ------------------------------------------------------------------ bağlam kimliğe girmez (ADR-0052)

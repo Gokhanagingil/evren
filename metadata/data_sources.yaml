@@ -53,10 +53,12 @@ source_roles:
   - name: Provisioning
     label_tr: Hazırlama (talep ve otomasyon)
     kind: provisioning
+    change_source: true   # onaylı talep ve otomasyon işi → ref.change_evidence (yetkisiz değişiklik tespiti, ADR-0053)
     description_tr: >-
       Self-service talepleri ve otomasyon. CI'ın niyetini verir (sahip, maliyet merkezi, ortam, uygulama hizmeti,
       istenen boyut); onaylı ama henüz kurulmamış makine "Kurulum bekliyor" CI'ı olarak doğar ve keşif makineyi
-      görünce kimlikle birleşir. Gözlemci değildir: CI'ı canlı tutmaz, keşif ve izleme değerlerini ezemez.
+      görünce kimlikle birleşir. Onaylı talep ve otomasyon işi, yetkisiz değişiklik tespitinde onaylı değişiklik
+      kanıtıdır. Gözlemci değildir: CI'ı canlı tutmaz, keşif ve izleme değerlerini ezemez.
   - name: Manual
     label_tr: Elle giriş
     kind: manual
@@ -149,10 +151,21 @@ data_sources:
     lifecycle: active
     product: {vendor: Kurum içi, name: Self-service uygulaması, interface: "REST (salt okunur talep listesi; sözleşme Evren önerisi, docs/04)"}
     connector: self_service
-    mappings: [connectors/self_service/server_request.mapping.yaml]
+    mappings: [connectors/self_service/server_request.mapping.yaml, connectors/self_service/change_request.mapping.yaml]
     schedule: "*/30 * * * *"
-    authoritative_for_tr: Talepteki niyet (sahip, maliyet merkezi, ortam, uygulama hizmeti, istenen boyut); onaylı ama kurulmamış sunucu
+    authoritative_for_tr: Talepteki niyet (sahip, maliyet merkezi, ortam, uygulama hizmeti, istenen boyut); onaylı ama kurulmamış sunucu; kaynak artırma ve emekliye ayırma talebinin onayı
     open_question: Talepler nerede tutuluyor ve okunabilir bir API var mı? Talep türleri ve form alanlarının listesi (F1-31, U10).
+  - name: Automic
+    label_tr: Automic (UC4) otomasyon işleri
+    role: Provisioning
+    role_rank: 2
+    lifecycle: active
+    product: {vendor: Broadcom, name: Automic Automation (eski adıyla UC4; kurumda "Atomic"), interface: "AE REST API: GET /ae/api/v1/{client}/executions (salt okuma)"}
+    connector: automic
+    mappings: [connectors/automic/execution.mapping.yaml]
+    schedule: "*/15 * * * *"
+    authoritative_for_tr: Otomasyon işinin gerçekleşen penceresi (onaylı değişiklik kanıtı; onay bağlı olduğu talepten)
+    open_question: AE sürümü, istemci (client) numarası, iş akışı adları ve değişken adları (hedef makine, talep numarası) kurumda doğrulanacak (U10).
   - name: Manual
     label_tr: Evren arayüzünde elle giriş
     role: Manual

@@ -193,6 +193,8 @@ def _sn_edits(ctx: Ctx, sys_id: str) -> list[dict[str, Any]]:
     return sn_edit_rows(ctx, rows)
 
 
+#: Değişiklik kanıtının kaynağı (ADR-0025, ADR-0053)
+EVIDENCE_KIND_TR = {"servicenow": "Değişiklik kaydı", "request": "Self-service talebi", "automation": "Otomasyon işi"}
 #: Hazırlama rolündeki talebin türü ve durumu (F1-31, ADR-0052); sözleşme değerleri kurum ortamında doğrulanır (U10)
 REQUEST_TYPE_TR = {"new_server": "Yeni sunucu", "resize": "Kaynak artırma", "decommission": "Emekliye ayırma"}
 REQUEST_STATE_TR = {"approved": "Onaylandı", "in_progress": "Hazırlanıyor", "completed": "Tamamlandı",
@@ -438,20 +440,36 @@ def _change_control(ctx: Ctx, sys_id: str, fields: dict[str, Any], grant: Any, p
             if grant.can_see(fields.get(a, {}).get("sensitivity", "internal"))]
         cur.execute("SELECT sn_sys_id FROM sync.sn_ci_map WHERE evren_sys_id = %s AND sn_sys_id IS NOT NULL", (sys_id,))
         ids = [sys_id, *(r[0] for r in cur.fetchall())]
+        # ServiceNow değişiklik kayıtları ve hazırlama kanıtı (talep, otomasyon işi; ADR-0053). İşin onayı bağlı talepten.
         cur.execute(
-            """SELECT cr.number, cr.short_description, cr.type, cr.state, cr.approval, cr.start_date, cr.end_date,
-                      cr.work_start, cr.work_end
-                 FROM ref.sn_change_request cr
-                WHERE cr.cmdb_ci = ANY(%(ids)s::bpchar[])
-                   OR EXISTS (SELECT 1 FROM ref.sn_task_ci t WHERE t.task = cr.sys_id
-                                                             AND t.ci_item = ANY(%(ids)s::bpchar[]))
-                ORDER BY COALESCE(cr.work_start, cr.start_date) DESC NULLS LAST, cr.number DESC LIMIT 20""",
-            {"ids": ids})
+            """SELECT * FROM (
+                 SELECT cr.number, cr.short_description, cr.type, cr.state, cr.approval, cr.start_date, cr.end_date,
+                        cr.work_start, cr.work_end, 'servicenow' AS kind, NULL::text AS request_number
+                   FROM ref.sn_change_request cr
+                  WHERE cr.cmdb_ci = ANY(%(ids)s::bpchar[])
+                     OR EXISTS (SELECT 1 FROM ref.sn_task_ci t WHERE t.task = cr.sys_id
+                                                               AND t.ci_item = ANY(%(ids)s::bpchar[]))
+                 UNION ALL
+                 SELECT e.number, e.short_description,
+                        CASE WHEN e.kind = 'automation' THEN coalesce(r.type, e.type) ELSE e.type END, e.state,
+                        CASE WHEN e.kind = 'automation' THEN coalesce(r.approval, 'not_requested') ELSE e.approval END,
+                        e.start_date, e.end_date, e.work_start, e.work_end, e.kind, e.request_number
+                   FROM ref.change_evidence e
+                   LEFT JOIN LATERAL (SELECT q.type, q.approval FROM ref.change_evidence q
+                                       WHERE e.kind = 'automation' AND q.kind = 'request'
+                                         AND q.number = e.request_number AND q.target = e.target
+                                       ORDER BY q.sys_updated_on DESC LIMIT 1) r ON true
+                  WHERE e.ci_sys_id = ANY(%(ids)s::bpchar[])
+                     OR (e.target IS NOT NULL AND e.target = (SELECT lower(fqdn) FROM cmdb.cmdb_ci
+                                                               WHERE sys_id = %(ci)s))) x
+                ORDER BY COALESCE(work_start, start_date) DESC NULLS LAST, number DESC LIMIT 20""",
+            {"ids": ids, "ci": sys_id})
         changes = [{"number": num, "short_description": desc, "type": t, "type_label": TYPE_TR.get(t or "", "—"),
                     "state": st, "state_label": STATE_TR.get(st or "", "—"), "approval": ap,
                     "approval_label": APPROVAL_TR.get(ap or "", "—"), "start_date": _iso(sd), "end_date": _iso(ed),
-                    "work_start": _iso(ws), "work_end": _iso(we)}
-                   for num, desc, t, st, ap, sd, ed, ws, we in cur.fetchall()]
+                    "work_start": _iso(ws), "work_end": _iso(we), "kind": kind,
+                    "kind_label": EVIDENCE_KIND_TR[kind], "request_number": req}
+                   for num, desc, t, st, ap, sd, ed, ws, we, kind, req in cur.fetchall()]
         cur.execute(
             """SELECT sys_id, status, severity, detected_at, explanation, related_change, reviewed_by, reviewed_at,
                       review_note

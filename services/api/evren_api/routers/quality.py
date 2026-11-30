@@ -152,7 +152,7 @@ def list_rules(ctx: Ctx = Depends(context)) -> dict[str, Any]:
         "dimensions": [{"id": d, "label": DIMENSION_TR[d]} for d in DIMENSIONS],
         "severities": [{"id": k, "label": v} for k, v in SEVERITY_TR.items()],
         "intervals": [{"id": k, "label": v} for k, v in INTERVALS.items()],
-        "roles": [{"id": r.name, "label": r.label_tr} for r in md.sources.roles.values()],
+        "roles": [{"id": r.name, "label": r.label_tr, "kind": r.kind} for r in md.sources.roles.values()],
         "relationship_types": sorted(t["name"] for t in md.relationship_types),
         "templates": TEMPLATES, "classes": _class_tree(md),
     }
@@ -243,7 +243,8 @@ def preview(body: PreviewIn, ctx: Ctx = Depends(context)) -> dict[str, Any]:
                         [*plan.detail_params, [s["sys_id"] for s in p["sample"]]])
             role_labels = {k: v.label_tr for k, v in md.sources.roles.items()}
             for ci, extra in cur.fetchall():
-                d = finalize_coverage(extra) if isinstance(extra, dict) else {"empty": list(extra or [])}
+                d = ((finalize_coverage(extra) if body.check_kind == "coverage_gap" else dict(extra))
+                     if isinstance(extra, dict) else {"empty": list(extra or [])})
                 texts[ci] = describe_details(body.check_kind, d, labels, role_labels=role_labels)
         for s in p["sample"]:
             s["why"] = texts.get(s["sys_id"]) or plan.summary
@@ -260,7 +261,7 @@ class RuleIn(BaseModel):
     name: str = Field(min_length=3, max_length=120)
     description: str = Field(default="", max_length=2000)
     check_kind: Literal["no_relation", "missing_fields", "not_seen_by_role", "matches_condition", "relation_not_allowed",
-                        "coverage_gap"]
+                        "coverage_gap", "provisioning_gap"]
     params: dict[str, Any] = Field(default_factory=dict)
     scope_class: str = Field(pattern=r"^[a-z][a-z0-9_]{1,79}$")
     scope_query: str = Field(default="", max_length=2000)

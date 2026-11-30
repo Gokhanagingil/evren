@@ -9,9 +9,10 @@ hiyerarşiden, roller kaynak rolü kaydından; değerler her zaman parametredir.
 """
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from .change_control import fmt_local
@@ -22,6 +23,7 @@ __all__ = [
     "CLOSURE_TR",
     "DIMENSION_TR",
     "INTERVALS",
+    "PROVISIONING_CHECKS",
     "SEVERITY_TR",
     "TEMPLATES",
     "TRIGGER_TR",
@@ -61,6 +63,14 @@ CHECK_KINDS: dict[str, dict[str, str]] = {
                 "seçilirse yalnızca son saatlerde çalıştığı görülen CI değerlendirilir (kapatılmış makineye görev "
                 "açılmaz). Gölge ve emekli kaynak kapsam saymaz. Rollerden birinin kaynağı sağlıklı değilse kural sonuç "
                 "vermez.",
+    },
+    "provisioning_gap": {
+        "label": "Talep ile keşif karşılaştırması",
+        "help": "Hazırlama rolündeki talep ile gözlemi karşılaştırır. Dört denetimden biri seçilir: hazırlandı ama "
+                "görülmüyor (talep tamamlandı, gözlemci roller CI'ı görmüyor), görülüyor ama talebi yok (belirtilen "
+                "tarihten sonra keşfedilen CI'ın talebi yok), istenen boyuttan sapma (gözlenen CPU veya bellek istenenden "
+                "farklı) ve talebi kalmayan kurulum bekliyor CI'ı (talep artık bildirilmiyor; ör. onaydan sonra iptal). "
+                "Hazırlama veya gözlemci rolün kaynağı sağlıklı değilse kural sonuç vermez.",
     },
     "relation_not_allowed": {
         "label": "İzinli olmayan ilişki",
@@ -118,6 +128,44 @@ TEMPLATES: list[dict[str, Any]] = [
      "task_instructions": "Bulgu, hangi rollerin sunucuyu görmediğini ve en son ne zaman gördüğünü yazar. Sunucuyu "
                           "eksik sistemlere ekleyin; giderildiğini sonraki kaynak çalışması doğrular ve görev "
                           "kendiliğinden kapanır. Sunucu kapsam dışıysa \"Geçerli değil\" ile nedenini yazın."},
+    {"id": "hazirlandi-gorulmuyor", "name": "Hazırlandı ama keşifte görülmüyor",
+     "description": "Self-service talebi tamamlandı, ama sanallaştırma veya keşif son 7 günde makineyi görmüyor: makine "
+                    "kurulmadı, başka adla kuruldu ya da keşif kapsamı dışında.",
+     "check_kind": "provisioning_gap", "scope_class": "cmdb_ci_server", "scope_query": "",
+     "params": {"check": "not_seen", "after_days": 3, "observed_by": ["Virtualization", "Discovery"], "fresh_days": 7},
+     "dimension": "coverage", "severity": "medium",
+     "task_title": "Hazırlanan sunucunun keşifte görünmesini sağlayın",
+     "task_instructions": "Makinenin kurulduğunu ve talepteki adla (FQDN) çalıştığını doğrulayın; keşif kapsamına "
+                          "alın. Makine kurulmadıysa \"Geçerli değil\" ile nedenini yazın."},
+    {"id": "talebi-olmayan-sunucu", "name": "Görülüyor ama talebi yok",
+     "description": "Self-service devreye alındıktan sonra keşfedilen sunucunun talebi yok: talep dışı kurulum, sahibi "
+                    "ve maliyet merkezi bilinmiyor olabilir.",
+     "check_kind": "provisioning_gap", "scope_class": "cmdb_ci_server", "scope_query": "",
+     "params": {"check": "no_request", "since": "2026-12-01", "observed_by": ["Virtualization", "Discovery"],
+                "fresh_days": 7},
+     "dimension": "compliance", "severity": "medium",
+     "task_title": "Sunucunun talebini bağlayın veya sahipliğini doğrulayın",
+     "task_instructions": "Sunucu bir talep olmadan kurulmuş görünüyor. Talebi varsa talepteki adı ve FQDN'i "
+                          "düzeltin; yoksa sahibini ve maliyet merkezini CI sayfasından girin."},
+    {"id": "istenen-boyuttan-sapma", "name": "İstenen boyuttan sapma",
+     "description": "Gözlenen CPU veya bellek, talepte istenenden yüzde 10'dan fazla farklı: onaysız kaynak değişikliği "
+                    "veya eksik hazırlama.",
+     "check_kind": "provisioning_gap", "scope_class": "cmdb_ci_server", "scope_query": "",
+     "params": {"check": "size_drift", "tolerance_pct": 10, "observed_by": ["Virtualization", "Discovery"],
+                "fresh_days": 7},
+     "dimension": "correctness", "severity": "low",
+     "task_title": "Sunucu boyutunu talep ile karşılaştırın",
+     "task_instructions": "Bulgu istenen ve gözlenen değerleri yazar. Fark onaylı bir değişiklikse \"Geçerli değil\" "
+                          "ile değişiklik numarasını yazın; değilse boyutu düzeltin."},
+    {"id": "talebi-kalmayan-kurulum", "name": "Talebi kalmayan kurulum bekliyor CI'ı",
+     "description": "CI kurulum bekliyor, ama talebi self-service'te artık görünmüyor (onaydan sonra iptal veya "
+                    "silinme). CI kendiliğinden emekliye ayrılmaz; karar sizde.",
+     "check_kind": "provisioning_gap", "scope_class": "cmdb_ci_server", "scope_query": "",
+     "params": {"check": "orphan_pending", "after_days": 1},
+     "dimension": "correctness", "severity": "low",
+     "task_title": "Kurulmayacak CI'ı emekliye ayırın",
+     "task_instructions": "Talep iptal edildiyse CI'ı emekliye ayırın (yaşam döngüsü: Ömür sonu). Talep sürüyorsa "
+                          "self-service kaydını kontrol edin."},
     {"id": "izinsiz-iliski", "name": "İzinli olmayan ilişki",
      "description": "CI'ın bir ilişkisi izinli ilişki kurallarına uymuyor (tip izinsiz veya yön ters).",
      "check_kind": "relation_not_allowed", "scope_class": "cmdb_ci", "scope_query": "", "params": {},
@@ -202,7 +250,8 @@ def compile_rule(md: Any, scope_class: str, scope_query: str, check_kind: str, p
     scope_sql, scope_params = campaign_scope(md, scope_class, scope_query)
     allowed = {"no_relation": {"related_classes", "exclude_classes", "rel_types"}, "missing_fields": {"fields"},
                "not_seen_by_role": {"role"}, "matches_condition": {"condition"}, "relation_not_allowed": set(),
-               "coverage_gap": {"roles", "fresh_days", "observed_by", "observed_within_hours"}}
+               "coverage_gap": {"roles", "fresh_days", "observed_by", "observed_within_hours"},
+               "provisioning_gap": {"check", "after_days", "observed_by", "fresh_days", "since", "tolerance_pct"}}
     unknown = set(params) - allowed[check_kind]
     if unknown:
         raise ValueError(f"Bu kural türünde olmayan parametre: {', '.join(sorted(unknown))}")
@@ -264,6 +313,9 @@ def compile_rule(md: Any, scope_class: str, scope_query: str, check_kind: str, p
 
     if check_kind == "coverage_gap":
         return _coverage_plan(md, scope_sql, scope_params, params)
+
+    if check_kind == "provisioning_gap":
+        return _provisioning_plan(md, scope_sql, scope_params, params)
 
     if check_kind == "matches_condition":
         cond = params.get("condition")
@@ -355,6 +407,103 @@ def _coverage_plan(md: Any, scope_sql: str, scope_params: list[Any], params: Map
     return RulePlan(scope_sql, scope_params, match, mparams, detail, dparams,
                     depends_on_roles=tuple(dict.fromkeys((*required, *observers))),
                     summary=f"{_join_or(labels)} rolünde son {fresh} günde görülmüyor{seen_by}")
+
+
+#: Talep ile keşif karşılaştırması (S1.5b, ADR-0053): denetim → Türkçe ad
+PROVISIONING_CHECKS = {"not_seen": "Hazırlandı ama görülmüyor", "no_request": "Görülüyor ama talebi yok",
+                       "size_drift": "İstenen boyuttan sapma", "orphan_pending": "Talebi kalmayan kurulum bekliyor"}
+_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+#: CI'ın hazırlama rolündeki (etkin veya devredilen kaynak) talep kaydı; ``{cond}`` kaydın koşulu. Görev çalışanı
+#: kaynak kayıtlarının değerlerini değil, dar görünümü (``ingest.provisioning_record``, göç 0052) okur.
+_PROV = ("EXISTS (SELECT 1 FROM ingest.identity_link l JOIN ingest.provisioning_record pr USING (data_source, source_key) "
+         "WHERE l.ci_sys_id = c.sys_id AND l.active AND {cond})")
+#: Gözlemci rollerden biri son günlerde görüyor (gölge ve emekli kaynak saymaz)
+_OBS = ("EXISTS (SELECT 1 FROM ingest.identity_link l JOIN ingest.source_record sr USING (data_source, source_key) "
+        "JOIN ingest.data_source d ON d.name = l.data_source WHERE l.ci_sys_id = c.sys_id AND l.active "
+        "AND d.lifecycle IN ('active', 'retiring') AND d.role = ANY(%s::text[]) "
+        "AND sr.last_seen >= now() - make_interval(days => %s))")
+_OBSERVED = "CASE WHEN jsonb_typeof(c.class_attributes->'{f}') = 'number' THEN (c.class_attributes->>'{f}')::numeric END"
+#: Bulgu ayrıntısı: en son değişen talep kaydı (talep numarası, durumu, istenen ve gözlenen boyut)
+_PROV_DETAIL = (
+    "(SELECT jsonb_build_object('check', %s::text, 'tolerance', %s::int, "
+    "'request', coalesce(pr.request_number, pr.source_key), 'state', pr.request_state, "
+    "'reported', pr.status = 'active', 'since', pr.last_changed, 'last_seen', pr.last_seen, "
+    "'requested', jsonb_build_object('cpu_count', pr.requested_cpu, 'ram', pr.requested_ram), "
+    "'observed', jsonb_build_object('cpu_count', " + _OBSERVED.format(f="cpu_count")
+    + ", 'ram', " + _OBSERVED.format(f="ram") + ")) "
+    "FROM ingest.identity_link l JOIN ingest.provisioning_record pr USING (data_source, source_key) "
+    "WHERE l.ci_sys_id = c.sys_id AND l.active ORDER BY pr.last_changed DESC LIMIT 1)")
+
+
+def _drift(requested: str, field: str) -> str:
+    obs = _OBSERVED.format(f=field)
+    return f"({requested} > 0 AND {obs} IS NOT NULL AND abs({obs} - {requested}) * 100 > %s * {requested})"
+
+
+def _provisioning_plan(md: Any, scope_sql: str, scope_params: list[Any], params: Mapping[str, Any]) -> RulePlan:
+    """Talep ile keşif karşılaştırması (S1.5b, ADR-0053). Hazırlama rolleri ``provisioning`` türündeki rollerdir (ürün
+    adı yok). Talebin tamamlandığı an, Evren'in kaydı tamamlandı olarak son gördüğü değişim anıdır (``last_changed``);
+    kaynağın serbest metin tarih alanı SQL'de tarihe çevrilmez."""
+    roles = md.sources.roles
+    prov = sorted(r.name for r in roles.values() if r.kind == "provisioning")
+    if not prov:
+        raise ValueError("Hazırlama türünde kaynak rolü yok.")
+    check = params.get("check")
+    if check not in PROVISIONING_CHECKS:
+        raise ValueError("Denetim seçin: " + ", ".join(PROVISIONING_CHECKS.values()) + ".")
+    allowed = {"not_seen": {"after_days", "observed_by", "fresh_days"}, "no_request": {"since", "observed_by",
+               "fresh_days"}, "size_drift": {"tolerance_pct", "observed_by", "fresh_days"},
+               "orphan_pending": {"after_days"}}[check]
+    extra = set(params) - allowed - {"check"}
+    if extra:
+        raise ValueError(f"Bu denetimde olmayan parametre: {', '.join(sorted(extra))}")
+    observers = _str_list(params.get("observed_by", ["Virtualization", "Discovery"]), "Gözlemci roller")
+    for r in observers:
+        if r not in roles:
+            raise ValueError(f"Bilinmeyen kaynak rolü: {r}")
+        if roles[r].kind not in ("discovery", "monitoring", "security"):
+            raise ValueError(f"{roles[r].label_tr} gözlemci rol değil.")
+    if check != "orphan_pending" and not observers:
+        raise ValueError("En az bir gözlemci rol seçin.")
+    fresh = _int_param(params.get("fresh_days", 7), "Görülme tazeliği (gün)", 1, 90)
+    tol = _int_param(params.get("tolerance_pct", 10), "Sapma payı (yüzde)", 0, 100) if check == "size_drift" else None
+    detail_params: list[Any] = [check, tol]
+    obs_labels = _join_or([roles[o].label_tr for o in observers])
+    if check == "not_seen":
+        after = _int_param(params.get("after_days", 3), "Tamamlandıktan sonra bekleme (gün)", 0, 90)
+        cond = ("pr.status = 'active' AND pr.request_state = 'completed' "
+                "AND pr.last_changed <= now() - make_interval(days => %s)")
+        match = f"{_PROV.format(cond=cond)} AND NOT {_OBS}"
+        return RulePlan(scope_sql, scope_params, match, [after, observers, fresh], _PROV_DETAIL, detail_params,
+                        depends_on_roles=tuple(dict.fromkeys((*prov, *observers))),
+                        summary=f"Talep tamamlandı ({after} günden önce), ama {obs_labels} son {fresh} günde görmüyor")
+    if check == "no_request":
+        since = params.get("since")
+        if not isinstance(since, str) or not _DATE.match(since):
+            raise ValueError("Başlangıç tarihi YYYY-AA-GG biçiminde olmalı (self-service'in devreye alındığı gün).")
+        try:
+            date.fromisoformat(since)
+        except ValueError:
+            raise ValueError("Başlangıç tarihi geçersiz.") from None
+        match = (f"c.first_discovered >= %s::date AND {_OBS} "
+                 f"AND NOT {_PROV.format(cond='true')}")
+        return RulePlan(scope_sql, scope_params, match, [since, observers, fresh], _PROV_DETAIL, detail_params,
+                        depends_on_roles=tuple(dict.fromkeys((*prov, *observers))),
+                        summary=f"{since} sonrasında keşfedildi, {obs_labels} görüyor, talebi yok")
+    if check == "size_drift":
+        cond = (f"pr.status = 'active' AND pr.request_state = 'completed' "
+                f"AND ({_drift('pr.requested_cpu', 'cpu_count')} OR {_drift('pr.requested_ram', 'ram')})")
+        match = f"{_PROV.format(cond=cond)} AND {_OBS}"
+        return RulePlan(scope_sql, scope_params, match, [tol, tol, observers, fresh], _PROV_DETAIL,
+                        detail_params, depends_on_roles=tuple(dict.fromkeys((*prov, *observers))),
+                        summary=f"Gözlenen CPU veya bellek istenenden yüzde {tol}'dan fazla farklı")
+    after = _int_param(params.get("after_days", 1), "Bildirilmeyeli geçen süre (gün)", 0, 90)
+    match = ("c.install_status = 4 AND " + _PROV.format(cond="pr.status = 'missing' AND pr.last_seen <= now() - "
+                                                            "make_interval(days => %s)")
+             + " AND NOT " + _PROV.format(cond="pr.status = 'active'"))
+    return RulePlan(scope_sql, scope_params, match, [after], _PROV_DETAIL, detail_params,
+                    depends_on_roles=tuple(prov),
+                    summary=f"Kurulum bekliyor, ama talebi {after} gündür bildirilmiyor")
 
 
 def relation_violations(md: Any, rows: Sequence[tuple[str, str, str, str]]) -> list[dict[str, str]]:
@@ -565,6 +714,8 @@ def describe_details(check_kind: str, details: Mapping[str, Any], field_labels: 
             parts.append(f"{label} rolü giderildi ({r.get('data_source')} gördü"
                          + (f", {fmt_local(at)})" if at else ")"))
         return _tr_capital("; ".join(parts)) if parts else str(details.get("summary") or "")
+    if check_kind == "provisioning_gap":
+        return _describe_provisioning(details)
     if check_kind == "missing_fields":
         names = [str((field_labels or {}).get(f, f)) for f in details.get("empty", [])]
         return "Boş alan: " + ", ".join(names) if names else "Alanlar boş."
@@ -575,3 +726,33 @@ def describe_details(check_kind: str, details: Mapping[str, Any], field_labels: 
         more = f" ve {len(rels) - 3} ilişki daha" if len(rels) > 3 else ""
         return "İzinli olmayan ilişki: " + "; ".join(parts) + more if parts else "İzinli olmayan ilişki."
     return str(details.get("summary") or "")
+
+
+def _describe_provisioning(d: Mapping[str, Any]) -> str:
+    """Talep–keşif bulgusunun Türkçe cümlesi."""
+    check, number = d.get("check"), d.get("request")
+    if check == "not_seen":
+        return f"{number} talebi tamamlandı, ama gözlemci roller makineyi görmüyor."
+    if check == "no_request":
+        return "Sunucu keşifte görülüyor, ama bağlı bir self-service talebi yok."
+    if check == "orphan_pending":
+        return f"Kurulum bekliyor, ama {number} talebi kaynakta artık görünmüyor (iptal veya silinme olabilir)."
+    if check == "size_drift":
+        req, obs, tol = d.get("requested") or {}, d.get("observed") or {}, d.get("tolerance") or 0
+
+        def off(field: str) -> bool:
+            r, o = req.get(field), obs.get(field)
+            return r is not None and o is not None and r > 0 and abs(o - r) * 100 > tol * r
+
+        parts = []
+        if off("cpu_count"):
+            parts.append(f"CPU istenen {_num(req['cpu_count'])}, gözlenen {_num(obs['cpu_count'])}")
+        if off("ram"):
+            parts.append(f"bellek istenen {_num(req['ram'] / 1024)} GB, gözlenen {_num(obs['ram'] / 1024)} GB")
+        return f"{number}: " + ("; ".join(parts) if parts else "istenen boyuttan sapma") + "."
+    return str(d.get("summary") or "")
+
+
+def _num(v: Any) -> str:
+    f = float(v)
+    return str(int(f)) if f == int(f) else f"{f:.1f}".replace(".", ",")

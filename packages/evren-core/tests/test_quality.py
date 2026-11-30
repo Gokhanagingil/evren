@@ -262,3 +262,39 @@ def test_closure_includes_roles_recovered_earlier_with_their_evidence():
     assert c["reason"] == "fixed" and [e["role"] for e in c["seen"]] == ["Monitoring", "EndpointSecurity"]
     assert c["text"].startswith("Bulgu giderildi: İzleme rolünde Zabbix gördü (29.11.2026 12:05); Uç nokta güvenliği "
                                 "rolünde Defender gördü (30.11.2026 12:00)")
+
+
+# --- S1.5b (ADR-0053): talep ile keşif karşılaştırması
+@pytest.mark.parametrize(("params", "needle"), [
+    ({"check": "bilinmeyen"}, "Denetim seçin"),
+    ({"check": "not_seen", "since": "2026-12-01"}, "olmayan parametre: since"),
+    ({"check": "no_request"}, "YYYY-AA-GG"),
+    ({"check": "no_request", "since": "2026-13-40"}, "geçersiz"),
+    ({"check": "size_drift", "tolerance_pct": 500}, "Sapma payı"),
+    ({"check": "not_seen", "observed_by": ["ITSM"]}, "gözlemci rol değil"),
+    ({"check": "not_seen", "observed_by": []}, "En az bir gözlemci"),
+    ({"check": "orphan_pending", "after_days": -1}, "Bildirilmeyeli"),
+])
+def test_provisioning_rule_validation(md, params, needle):
+    with pytest.raises(ValueError, match=needle):
+        compile_rule(md, "cmdb_ci_server", "", "provisioning_gap", params)
+
+
+def test_provisioning_rule_plans_depend_on_role_health_and_read_no_free_text_dates(md):
+    plan = compile_rule(md, "cmdb_ci_server", "", "provisioning_gap",
+                        {"check": "not_seen", "after_days": 3, "observed_by": ["Discovery"], "fresh_days": 7})
+    assert plan.depends_on_roles == ("Provisioning", "Discovery")
+    assert "last_changed" in plan.match_sql and "completed_on" not in plan.match_sql  # serbest metin tarihe çevrilmez
+    assert plan.summary == "Talep tamamlandı (3 günden önce), ama Keşif (sunucu envanteri) son 7 günde görmüyor"
+    orphan = compile_rule(md, "cmdb_ci_server", "", "provisioning_gap", {"check": "orphan_pending"})
+    assert orphan.depends_on_roles == ("Provisioning",) and "install_status = 4" in orphan.match_sql
+
+
+def test_provisioning_detail_texts():
+    base = {"request": "SS-1", "tolerance": 10}
+    assert describe_details("provisioning_gap", {**base, "check": "not_seen"}) == (
+        "SS-1 talebi tamamlandı, ama gözlemci roller makineyi görmüyor.")
+    drift = {**base, "check": "size_drift", "requested": {"cpu_count": 4, "ram": 16384},
+             "observed": {"cpu_count": 4, "ram": 32768}}
+    assert describe_details("provisioning_gap", drift) == "SS-1: bellek istenen 16 GB, gözlenen 32 GB."
+    assert "talebi yok" in describe_details("provisioning_gap", {"check": "no_request"})

@@ -211,10 +211,13 @@ def sn_server(g: Gen, h: Host, refs: dict[str, str], sys_id: str | None = None, 
     }
 
 
-#: Açık self-service talepleri: onaylandı veya hazırlanıyor, makine henüz yok (kurulum bekliyor; F1-31)
+#: Açık self-service talepleri (onaylandı/hazırlanıyor, makine henüz yok: kurulum bekliyor; F1-31) ve keşfin
+#: görmediği tamamlanmış talep
 PENDING_REQUESTS = [
-    ("SS-2026-000587", "in_progress", "ist-crm-05", "linux", "Uygulama Destek", USERS[0], "Production", (8, 32768, 300)),
-    ("SS-2026-000601", "approved", "ist-rapor-03", "win", "Sunucu Operasyon", USERS[3], "Test", (4, 16384, 150)),
+    ("SS-2026-001231", "in_progress", "ist-crm-05", "linux", "Uygulama Destek", USERS[0], "Production", (8, 32768, 300)),
+    ("SS-2026-001245", "approved", "ist-rapor-03", "win", "Sunucu Operasyon", USERS[3], "Test", (4, 16384, 150)),
+    # Tamamlandı ama keşif ve sanallaştırma görmüyor: "hazırlandı ama görülmüyor" (ADR-0053)
+    ("SS-2026-001260", "completed", "ist-test-09", "linux", "Uygulama Destek", USERS[2], "Test", (2, 8192, 80)),
 ]
 _ENV_CODE = {"Production": "prod", "Test": "test", "Development": "dev", "Disaster recovery": "dr"}
 
@@ -226,6 +229,7 @@ def self_service_request(number: str, state: str, name: str, family: str, group:
     return {
         "number": number, "category": "server", "type": "new_server", "state": state,
         "requested_by": "demo.talep", "requested_on": fmt(requested_on), "updated_on": fmt(NOW - timedelta(hours=2)),
+        "approved_on": fmt(requested_on + timedelta(hours=6)),
         "completed_on": fmt(requested_on + timedelta(days=1)) if state == "completed" else None,
         "owner": {"sys_id": ref_id(refs, "user", owner), "name": owner},
         "cost_center": {"sys_id": ref_id(refs, "cost_center", COST_CENTERS[group]), "name": COST_CENTERS[group]},
@@ -478,8 +482,9 @@ def feed(sink: Sink) -> tuple[dict[str, str], list[Host]]:
     done = [h for h in hosts if h.in_bmc and h.in_sn and h.owner and h.family == "linux"][:3]
     for i, h in enumerate(done):
         sink.ingest("self_service/server_request.mapping.yaml", self_service_request(
-            f"SS-2026-{400 + i:06d}", "completed", h.name, h.family, h.group, h.owner, h.used_for, refs,
-            ip=h.ip, size=(h.cpu, h.ram, 200), requested_on=NOW - timedelta(days=60 + 7 * i)), ss_seen)
+            f"SS-2026-{1100 + i:06d}", "completed", h.name, h.family, h.group, h.owner, h.used_for, refs,
+            ip=h.ip, size=(h.cpu * 2 if i == 2 else h.cpu, h.ram, 200),  # üçüncüsünde istenen CPU gözlenenin iki katı
+            requested_on=NOW - timedelta(days=60 + 7 * i)), ss_seen)
     for number, state, name, family, group, owner, used_for, size in PENDING_REQUESTS:
         sink.ingest("self_service/server_request.mapping.yaml", self_service_request(
             number, state, name, family, group, owner, used_for, refs, size=size,

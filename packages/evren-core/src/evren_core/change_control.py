@@ -40,6 +40,7 @@ VERDICT_TR = {"pending": "Değerlendirme bekliyor", "authorized": "Onaylı deği
               "unauthorized": "Yetkisiz değişiklik", "suppressed": "Değerlendirilmedi (devre kesici)"}
 ANOMALY_STATUS_TR = {"open": "Açık", "acknowledged": "İncelendi", "resolved": "Kapandı", "false_positive": "Yanlış alarm"}
 _MAX_CONSIDERED = 10
+_KIND_ORDER = {"servicenow": 0, "automation": 1, "request": 2}
 
 
 class ChangeControlError(ValueError):
@@ -202,10 +203,12 @@ class ChangeRecord:
     end_date: datetime | None = None
     work_start: datetime | None = None
     work_end: datetime | None = None
+    #: Kanıtın türü: ServiceNow değişiklik kaydı, self-service talebi veya otomasyon işi (ADR-0053)
+    kind: str = "servicenow"
 
     @classmethod
     def from_row(cls, row: Mapping[str, Any]) -> ChangeRecord:
-        return cls(**{k: row.get(k) for k in cls.__dataclass_fields__})
+        return cls(**{k: row[k] for k in cls.__dataclass_fields__ if k in row})
 
     def authorization(self, policy: ChangePolicy) -> str | None:
         """Yetkili değilse Türkçe gerekçe; yetkiliyse ``None``."""
@@ -252,7 +255,8 @@ def evaluate(observed_from: datetime | None, observed_at: datetime, candidates: 
     hi = observed_at
     tol = policy.tolerance
     considered: list[dict[str, str]] = []
-    for c in sorted(candidates, key=lambda c: (c.number, c.sys_id)):
+    # Önce ServiceNow kaydı, sonra kesin pencereli otomasyon işi, en son geniş pencereli talep (ADR-0053)
+    for c in sorted(candidates, key=lambda c: (_KIND_ORDER.get(c.kind, 9), c.number, c.sys_id)):
         reason = c.authorization(policy)
         windows = c.windows(now)
         if reason is None:

@@ -209,6 +209,19 @@ Yeni dış arayüz: Evren (bağlayıcı çalıştırıcı) → kurum içi self-s
 | I | Talep eden kullanıcı adının (kişisel veri) gereksiz yayılması | Talepten kişisel veri olarak yalnız talep edenin kullanıcı adı alınır, kaynak kaydının bağlamında durur; CI ayrıntısında yalnız CI'ı okuma yetkisi olana gösterilir; kimlik dizinine ve replikaya gitmez | `routers/ci.py`, `metadata/sn_sync.yaml` |
 | D | Yarıda kalan veya bozuk sayfalı çekmenin talepleri "artık yok" göstermesi | İlk sayfanın toplamından az kayıt, geçersiz imleç veya numarasız kayıt hata verir; çalışma tamamlanmadı kapanır, devre kesici yıkıcı işlemi durdurur (testli) | `SelfServiceClient.fetch`, test_connector_self_service |
 
+### Otomasyon işi ve onaylı değişiklik kanıtı (ADR-0053)
+
+Yeni dış arayüz: Evren (bağlayıcı çalıştırıcı) → Automic (UC4) AE REST API, giden HTTPS, `GET /executions` ve `/executions/{run_id}/variables` (salt okuma, Basic kimlik; parola dosyadan). Automic'ten Evren'e geri çağrı yoktur; Evren iş tetiklemez.
+
+| Tehdit | Senaryo | Denetim | Nerede |
+| --- | --- | --- | --- |
+| E/T | Otomasyonun talep dışı işinin (veya sahte iş kaydının) yetkisiz değişikliği "onaylı" göstermesi | İş tek başına onay değildir: onay aynı makine (FQDN) için açılmış bağlı talepten gelir; talepsiz veya başka makinenin talebine bağlı iş "onay istenmedi" sayılır ve gerekçesiyle listelenir; yarıda kalan iş ve reddedilen talep yetki vermez (testli) | `ReconcilerStore._change_candidates`, test_change_evidence_pg |
+| T | Kanıtın keşif veya başka rol tarafından yazılması, sonradan silinmesi | Yalnız değişiklik kaynağı rolü yazar (keşif reddedilir); API ve sn-sync yazamaz (yetki); kanıt silinemez (tetikleyici, sahip dahil) (testli) | göç 0052, test_postgres, test_change_evidence_pg |
+| S | Ad benzerliğiyle kanıtın yanlış makineye bağlanması | Kanıt yalnızca FQDN'i tek bir emekli olmayan CI'a uyuyorsa bağlanır; ad tek başına kimlik değildir (kural 7) | `ReconcilerStore._write_evidence` |
+| I | Görev çalışanının kaynak kayıtlarının değerlerini okuması | Talep–keşif kuralı dar görünümden okur (`ingest.provisioning_record`: talep numarası ve durumu, istenen CPU ve bellek, bildirilme durumu); kaynak kaydının `attributes` ve `context` sütunları kapalı kalır (testli) | göç 0052, test_postgres |
+| I | Automic parolasının veya sunucu iletisinin sızması | Parola yalnızca çalıştırıcıda, dosyadan; hata iletisi sunucu gövdesi ve parola içermez; kayıt/oynatma dosyalarında parola yok (testli) | `connectors/sources/automic.py`, test_connector_automic |
+| D | Sayfalamanın ilerlememesiyle sonsuz döngü; yarıda kalan çekme | Tekrar gelen numara atlanır, ilerlemeyen sayfa hata verir; çalışma tamamlanmadı kapanır (testli) | `AutomicClient.fetch`, test_connector_automic |
+
 ### ServiceNow uyumlu Table API (ADR-0044)
 
 Yeni dış arayüz: ServiceNow Table API'ye yazılmış betik ve entegrasyonlar → Evren, `GET /api/now/table/…` (salt okuma).

@@ -1,0 +1,33 @@
+# Automic (UC4) otomasyon işi → onaylı değişiklik kanıtı (Hazırlama rolü; F1-31, S1.5b, ADR-0053)
+# API: AE REST /executions + /executions/{run_id}/variables (istemci değişken adlarını sadeleştirir: &HOSTNAME# → HOSTNAME).
+#
+# İş CI özniteliği yazmaz ve CI açmaz; ref.change_evidence'a "automation" kanıtı olur. Gerçekleşen pencere işin
+# başlangıcı ve bitişidir. Onay işin kendisinde değil, bağlı olduğu talepte (REQUEST_NO; self-service talebi) aranır:
+# talebi olmayan iş "onay istenmedi" sayılır ve tek başına yetki vermez. Talep aynı makine (FQDN) için olmalıdır.
+#
+# Değişken adları (HOSTNAME, DOMAIN, REQUEST_NO) kurumun iş akışlarına göre değişebilir; bu dosyada düzeltilir (U10).
+description: Automic otomasyon işleri — gerçekleşen pencere ve bağlı talep (onaylı değişiklik kanıtı)
+verify: true
+data_source: Automic
+source_key: run_id
+class: change_evidence
+require:
+  - {from: _state, matches: "^(ended_ok|ended_not_ok|active)$"}
+  - {from: variables.HOSTNAME, matches: "^[A-Za-z0-9][A-Za-z0-9-]{0,62}$"}
+  - {from: variables.DOMAIN, matches: "^[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+$"}
+attributes:
+  kind: {const: automation}
+  number: {from: run_id, prefix: "İş "}
+  short_description: {from: name}
+  type: {const: normal}
+  # Başarıyla biten iş kapanmış, süren iş uygulamada; yarıda kalan veya iptal edilen iş yetki vermez
+  state: {from: _state, map: {ended_ok: closed, active: implement, ended_not_ok: canceled}}
+  approval: {const: not_requested}
+  work_start: {from: start_time}
+  work_end: {from: end_time}
+  target: {join: [variables.HOSTNAME, variables.DOMAIN], sep: ".", transform: lower}
+  request_number: {from: variables.REQUEST_NO, transform: strip}
+context:
+  workflow: {from: name}
+  status_text: {from: status_text}
+  activation_time: {from: activation_time}

@@ -390,3 +390,21 @@ def test_coverage_file_summarises_gap_service_priority_and_task(admin):
     assert out["tone"] == "neutral" and "hiçbir kapsam politikasının kapsamında değil; görenler: İzleme" in out["summary"]
     assert out["policy"]["required"] == [] and out["finding"] is None and out["priority"] is None
     assert admin.get(f"/api/v1/ci/{'0' * 32}/coverage").status_code == 404
+
+
+def test_provisioning_rule_preview_and_templates(admin):
+    """S1.5b (ADR-0053): talep ile keşif karşılaştırması API'den önizlenir; geçersiz denetim Türkçe nedenle reddedilir;
+    şablonlar listede, rollerin türü form için verilir."""
+    tag = f"qv{uuid.uuid4().hex[:6]}"
+    r = admin.post("/api/v1/quality/rules/preview", json={
+        "check_kind": "provisioning_gap", "params": {"check": "orphan_pending", "after_days": 1},
+        "scope_class": "cmdb_ci_server", "scope_query": f"nameSTARTSWITH{tag}"}, headers=CSRF)
+    assert r.status_code == 200, r.text
+    assert r.json()["valid"] and r.json()["matched"] == 0
+    bad = admin.post("/api/v1/quality/rules/preview", json={
+        "check_kind": "provisioning_gap", "params": {"check": "no_request"}, "scope_class": "cmdb_ci_server"},
+        headers=CSRF).json()
+    assert bad["valid"] is False and "YYYY-AA-GG" in bad["problem"]
+    listing = admin.get("/api/v1/quality/rules").json()
+    assert {"hazirlandi-gorulmuyor", "istenen-boyuttan-sapma"} <= {t["id"] for t in listing["templates"]}
+    assert next(r for r in listing["roles"] if r["id"] == "Provisioning")["kind"] == "provisioning"

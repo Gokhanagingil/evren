@@ -1,0 +1,32 @@
+# Self-service kaynak artırma ve emekliye ayırma talebi → onaylı değişiklik kanıtı (Hazırlama rolü; S1.5b, ADR-0053)
+#
+# Talep CI özniteliği değildir; ref.change_evidence'a "request" kanıtı olur. Onay talepte durur. Gerçekleşen pencere
+# talebin onaylandığı andan tamamlandığı ana uzanır (hazırlanıyorken bugüne). Onaylanmış ama başlamamış talep pencere
+# vermez; o sırada çalışan otomasyon işi (Automic) talebin onayını taşıyarak kesin pencereyi verir.
+description: Self-service kaynak artırma ve emekliye ayırma talepleri — onaylı değişiklik kanıtı
+verify: true
+data_source: SelfService
+source_key: number
+class: change_evidence
+require:
+  - {from: category, matches: "^server$"}
+  - {from: type, matches: "^(resize|decommission)$"}
+  - {from: hostname, matches: "^[A-Za-z0-9][A-Za-z0-9-]{0,62}$"}
+  - {from: domain, matches: "^[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+$"}
+attributes:
+  kind: {const: request}
+  number: {from: number}
+  short_description: {from: type, map: {resize: Kaynak artırma, decommission: Emekliye ayırma}}
+  type: {const: normal}
+  state: {from: state, map: {submitted: authorize, approved: scheduled, in_progress: implement, completed: closed,
+                             rejected: canceled, cancelled: canceled, "*": other}}
+  approval: {from: state, map: {submitted: requested, approved: approved, in_progress: approved, completed: approved,
+                                rejected: rejected, cancelled: cancelled, "*": other}}
+  work_start: {from: approved_on}
+  work_end: {from: completed_on}
+  target: {join: [hostname, domain], sep: ".", transform: lower}
+context:
+  request_type: {from: type}
+  request_state: {from: state}
+  requested_by: {from: requested_by}
+  requested_on: {from: requested_on}

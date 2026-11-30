@@ -126,3 +126,33 @@ def test_review_requires_permission_note_and_valid_transition(change_ci, reader)
         n = c.execute("""SELECT count(*) FROM audit.security_event WHERE action = 'anomaly_review'
                           AND resource = %s""", (f"anomaly:{anomaly}",)).fetchone()[0]
     assert n == 2
+
+
+def test_ci_detail_lists_request_and_automation_evidence(reader):
+    """S1.5b (ADR-0053): self-service talebi ve otomasyon işi değişiklik listesinde türüyle görünür; işin onayı bağlı
+    talepten gelir, talebi olmayan iş "onay: istenmedi"dir."""
+    from evren_core.reference import evidence_sys_id
+
+    with psycopg.connect(autocommit=True) as c:
+        ci, fqdn = c.execute("""SELECT sys_id, lower(fqdn) FROM cmdb.cmdb_ci WHERE fqdn IS NOT NULL
+                                  AND sys_class_name = 'cmdb_ci_linux_server' ORDER BY sys_id LIMIT 1""").fetchone()
+        rows = [("SelfService", "SS-API-1", "request", "SS-API-1", "scheduled", "approved", None, None, None),
+                ("Automic", "77001", "automation", "İş 77001", "closed", "not_requested", AT - timedelta(hours=2),
+                 AT - timedelta(hours=1), "SS-API-1"),
+                ("Automic", "77002", "automation", "İş 77002", "closed", "not_requested", AT - timedelta(hours=3),
+                 AT - timedelta(hours=2, minutes=50), None)]
+        c.execute("ALTER TABLE ref.change_evidence DISABLE TRIGGER change_evidence_no_delete")
+        try:
+            for ds, key, kind, num, st, ap, ws, we, req in rows:
+                c.execute("""INSERT INTO ref.change_evidence (sys_id, data_source, source_key, kind, number, type, state,
+                                                               approval, work_start, work_end, target, request_number)
+                             VALUES (%s, %s, %s, %s, %s, 'normal', %s, %s, %s, %s, %s, %s)""",
+                          (evidence_sys_id(ds, key), ds, key, kind, num, st, ap, ws, we, fqdn, req))
+            changes = {x["number"]: x for x in reader.get(f"/api/v1/ci/{ci}").json()["change_control"]["changes"]}
+            assert changes["İş 77001"]["kind_label"] == "Otomasyon işi" and changes["İş 77001"]["approval"] == "approved"
+            assert changes["İş 77001"]["request_number"] == "SS-API-1"
+            assert changes["İş 77002"]["approval_label"] == "istenmedi" and changes["İş 77002"]["request_number"] is None
+            assert changes["SS-API-1"]["kind_label"] == "Self-service talebi"
+        finally:
+            c.execute("DELETE FROM ref.change_evidence WHERE source_key IN ('SS-API-1', '77001', '77002')")
+            c.execute("ALTER TABLE ref.change_evidence ENABLE TRIGGER change_evidence_no_delete")

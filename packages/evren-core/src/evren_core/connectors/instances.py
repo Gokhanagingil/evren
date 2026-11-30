@@ -169,7 +169,7 @@ URL_EXAMPLES = {
     "zabbix": "https://zabbix.kurum.local/api_jsonrpc.php", "vcenter": "https://vcenter.kurum.local",
     "servicenow": "https://kurum.service-now.com", "servicenow_change": "https://kurum.service-now.com",
     "bmc_discovery": "https://discovery.kurum.local", "nnmi": "https://nnmi.kurum.local",
-    "self_service": "https://selfservice.kurum.local",
+    "self_service": "https://selfservice.kurum.local", "automic": "https://awi.kurum.local:8088/ae/api/v1/100",
 }
 _ORDER = ("name", "connector", "url", "user", "token_file", "password_file", "tenant_id", "client_id",
           "client_secret_file", "scope", "login_url", "ca_file", "gateway_token_file", "schedule", "schedule_mode",

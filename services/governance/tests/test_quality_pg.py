@@ -629,3 +629,89 @@ def test_priority_service_walk_ignores_retired_services_and_non_dependency_relat
     cycle(worker)
     [f] = findings(rid)
     assert f["details"]["priority"]["impact"] == 3 and "service" not in f["details"]["priority"]
+
+
+# --- S1.5b (ADR-0053): talep ile keşif karşılaştırması -----------------------------------------------------------------
+def provisioned(ci_id: str, number: str, *, state: str = "completed", changed_days_ago: float = 5, cpu: int = 4,
+                ram: int = 16384, status: str = "active", seen_days_ago: float = 0) -> None:
+    """CI'ın self-service talebi (hazırlama rolü kaynak kaydı + etkin bağ)."""
+    with owner() as c:
+        c.execute("""INSERT INTO ingest.source_record (data_source, source_key, class_hint, content_hash, attributes,
+                                                        context, status, last_seen, last_changed)
+                     VALUES ('SelfService', %s, 'cmdb_ci_linux_server', 'x', %s, %s, %s,
+                             now() - make_interval(secs => %s), now() - make_interval(secs => %s))""",
+                  (number, Jsonb({"cpu_count": cpu, "ram": ram}),
+                   Jsonb({"request_number": number, "request_state": state}), status, seen_days_ago * 86400,
+                   changed_days_ago * 86400))
+        c.execute("""INSERT INTO ingest.identity_link (data_source, source_key, ci_sys_id, method, decided_by)
+                     VALUES ('SelfService', %s, %s, 'rule', 'test')""", (number, ci_id))
+
+
+def set_ci(ci_id: str, **cols) -> None:
+    with owner() as c:
+        for k, v in cols.items():
+            value = Jsonb(v) if k == "class_attributes" else v
+            c.execute(f"UPDATE cmdb.cmdb_ci SET {k} = %s WHERE sys_id = %s", (value, ci_id))  # sütun: test sabiti
+
+
+def prov_rule(tag: str, params: dict) -> str:
+    healthy_runs("Provisioning", "Virtualization", "Discovery")
+    return rule(tag, "provisioning_gap", params, scope_class="cmdb_ci_server", dimension="coverage")
+
+
+def test_provisioned_but_not_seen_opens_a_finding_and_closes_when_discovery_sees_it(worker):
+    tag = f"hzr{uuid.uuid4().hex[:6]}"
+    gone, ok, fresh = (ci(f"{tag}-{n}", "cmdb_ci_linux_server") for n in ("gorulmuyor", "gorulen", "yeni"))
+    provisioned(gone, f"SS-{tag}-1")
+    provisioned(ok, f"SS-{tag}-2")
+    seen(ok, "vCenter", 1)
+    provisioned(fresh, f"SS-{tag}-3", changed_days_ago=1)   # 3 günlük bekleme dolmadı
+    rid = prov_rule(tag, {"check": "not_seen", "after_days": 3, "observed_by": ["Virtualization", "Discovery"],
+                          "fresh_days": 7})
+    cycle(worker)
+    assert last_run(rid)["status"] == "done", last_run(rid)["note"]
+    [f] = findings(rid)
+    assert f["ci_name"] == f"{tag}-gorulmuyor" and f["details"]["request"] == f"SS-{tag}-1"
+    assert f["details"]["text"] == f"SS-{tag}-1 talebi tamamlandı, ama gözlemci roller makineyi görmüyor."
+    assert len(tasks(f["sys_id"])) == 1
+    seen(gone, "BMC", 0)
+    healthy_runs("Provisioning", "Virtualization", "Discovery")
+    request_run(rid)
+    cycle(worker)
+    assert findings(rid)[0]["state"] == "resolved"
+
+
+def test_seen_without_request_and_size_drift(worker):
+    tag = f"tlp{uuid.uuid4().hex[:6]}"
+    rogue, with_req, old = (ci(f"{tag}-{n}", "cmdb_ci_linux_server") for n in ("talepsiz", "talepli", "eski"))
+    for x in (rogue, with_req, old):
+        seen(x, "BMC", 0.5)
+    set_ci(rogue, first_discovered="2026-12-05T00:00:00Z")
+    set_ci(with_req, first_discovered="2026-12-05T00:00:00Z")
+    set_ci(old, first_discovered="2026-10-01T00:00:00Z")      # self-service devreye alınmadan önce
+    provisioned(with_req, f"SS-{tag}-9", cpu=4, ram=16384)
+    set_ci(with_req, class_attributes={"cpu_count": 8, "ram": 16000})   # CPU iki katı; bellek payın içinde
+    rid = prov_rule(tag, {"check": "no_request", "since": "2026-12-01", "observed_by": ["Discovery"],
+                          "fresh_days": 7})
+    cycle(worker)
+    assert [f["ci_name"] for f in findings(rid)] == [f"{tag}-talepsiz"]
+    drift = prov_rule(f"{tag}-", {"check": "size_drift", "tolerance_pct": 10, "observed_by": ["Discovery"],
+                                  "fresh_days": 7})
+    cycle(worker)
+    [f] = findings(drift)
+    assert f["ci_name"] == f"{tag}-talepli" and f["details"]["requested"] == {"cpu_count": 4, "ram": 16384}
+    assert f["details"]["text"] == f"SS-{tag}-9: CPU istenen 4, gözlenen 8."
+
+
+def test_pending_install_whose_request_disappeared(worker):
+    tag = f"ktb{uuid.uuid4().hex[:6]}"
+    orphan, live = (ci(f"{tag}-{n}", "cmdb_ci_linux_server") for n in ("sahipsiz", "suren"))
+    set_ci(orphan, install_status=4)
+    set_ci(live, install_status=4)
+    provisioned(orphan, f"SS-{tag}-1", state="approved", status="missing", seen_days_ago=3)
+    provisioned(live, f"SS-{tag}-2", state="in_progress")
+    rid = prov_rule(tag, {"check": "orphan_pending", "after_days": 1})
+    cycle(worker)
+    [f] = findings(rid)
+    assert f["ci_name"] == f"{tag}-sahipsiz" and "kaynakta artık görünmüyor" in f["details"]["text"]
+    assert f["details"]["reported"] is False

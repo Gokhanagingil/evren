@@ -83,8 +83,10 @@ def test_requests_from_the_simulator_flow_into_cis_with_intent(as_reconciler, me
         "cmdb_ci_win_server", 4, "Test")
     unseen = ci_by_link(as_reconciler, "SelfService", "SS-2026-000377")  # tamamlandı ama keşif görmüyor (S1.5b)
     assert golden(as_reconciler, unseen, "install_status") == (1,)
-    # Kapsam dışı talepler kayıt olmaz; hiçbir talep eşleştirme kuyruğuna düşmez
-    assert fetch(as_reconciler, "SELECT count(*) FROM ingest.source_record WHERE data_source = 'SelfService'") == [(4,)]
+    # Kapsam dışı talepler kayıt olmaz (4 sunucu talebi + 2 kaynak artırma kanıtı, ADR-0053); kuyruğa düşen yok
+    assert fetch(as_reconciler, "SELECT class_hint, count(*) FROM ingest.source_record WHERE data_source = 'SelfService' "
+                                "GROUP BY 1 ORDER BY 1") == [("change_evidence", 2), ("cmdb_ci_linux_server", 3),
+                                                             ("cmdb_ci_win_server", 1)]
     assert fetch(as_reconciler, "SELECT count(*) FROM ingest.match_candidate WHERE data_source = 'SelfService'") == [
         (0,)]
     # Hazırlama gözlemci değildir: CI'ı canlı tutmaz, eskime kararına katılmaz (ADR-0028)

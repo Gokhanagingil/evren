@@ -44,7 +44,7 @@ from evren_core.identity.model import IdentityKeys
 from evren_core.identity.rules import IdentificationRule
 from evren_core.metadata import CORE_COLUMNS, Metadata
 from evren_core.reconcile import Reconciler, SourceValues
-from evren_core.reference import ROLE_TABLES, ReferenceDataError, coerce_reference, is_reference
+from evren_core.reference import ROLE_TABLES, ReferenceDataError, coerce_reference, evidence_sys_id, is_reference
 from evren_core.replica import ALWAYS_EXCLUDED, REPLICA_FIELDS_SQL, edited_fields, same_value
 from evren_core.rule_center import reconcile_fingerprints, rollout_scope
 from evren_core.staleness import RETIRED_VALUES
@@ -485,6 +485,8 @@ class ReconcilerStore:
             except ReferenceDataError as exc:
                 log.warning("Referans kaydı yazılmadı: %s %s (%s)", spec.name, record.source_key, exc)
                 return ApplyResult("reference_invalid", summary=f"Referans kaydı yazılmadı: {exc}")
+            if not spec.keyed:
+                return self._write_evidence(cur, record, values)
             guard = sql.SQL(" AND source = 'servicenow'") if spec.has_source else sql.SQL("")
             if record.deleted:
                 if not spec.has_active:
@@ -507,6 +509,37 @@ class ReconcilerStore:
                 log.warning("Referans kaydı yazılmadı (benzersizlik çakışması): %s %s", spec.name, record.source_key)
                 return ApplyResult("reference_conflict", summary="Aynı kullanıcı adıyla başka bir satır var")
             return ApplyResult("reference" if cur.rowcount else "reference_protected")
+
+    @staticmethod
+    def _write_evidence(cur: psycopg.Cursor[Any], record: IngestRecord, values: dict[str, Any]) -> ApplyResult:
+        """Onaylı değişiklik kanıtı → ``ref.change_evidence`` (ADR-0053): self-service talebi veya otomasyon işi.
+
+        * Satırın sys_id'si veri kaynağı + kaynak anahtarından türetilir; aynı kayıt güncellenir.
+        * Hedef FQDN küçük harfle saklanır. CI yalnızca FQDN tek bir emekli olmayan CI'a uyuyorsa bağlanır; ad tek
+          başına kimlik değildir (kural 7). Bağlanamayan kanıt değerlendirmede yine FQDN ile aranır.
+        * Kaynağın sildiği kanıt korunur (geçmişte verilmiş onay geçerliliğini yitirmez)."""
+        if record.deleted:
+            return ApplyResult("reference_kept", summary="Değişiklik kanıtı silinmez; satır korunur")
+        target = (values.get("target") or "").strip().lower() or None
+        ci = None
+        if target:
+            cur.execute("""SELECT sys_id FROM cmdb.cmdb_ci WHERE lower(fqdn) = %s AND fqdn IS NOT NULL
+                              AND coalesce(install_status, 0) <> 7 LIMIT 2""", (target,))
+            rows = cur.fetchall()
+            ci = rows[0][0] if len(rows) == 1 else None
+        values = {**values, "target": target, "ci_sys_id": ci}
+        cols = list(values)
+        query = sql.SQL(
+            "INSERT INTO ref.change_evidence (sys_id, data_source, source_key, {cols}, sys_updated_on) "
+            "VALUES (%s, %s, %s, {vals}, now()) ON CONFLICT (data_source, source_key) DO UPDATE SET {upd}, "
+            "sys_updated_on = now()").format(
+            cols=sql.SQL(", ").join(map(sql.Identifier, cols)),
+            vals=sql.SQL(", ").join([sql.Placeholder()] * len(cols)),
+            upd=sql.SQL(", ").join(sql.SQL("{c} = EXCLUDED.{c}").format(c=sql.Identifier(c)) for c in cols))
+        cur.execute(query, (evidence_sys_id(record.data_source, record.source_key), record.data_source,
+                            record.source_key, *values.values()))
+        return ApplyResult("reference", ci, summary="Değişiklik kanıtı" + ("" if ci else " (CI bulunamadı; FQDN ile "
+                                                                                       "aranacak)"))
 
     @staticmethod
     def _lock_identity(cur: psycopg.Cursor[Any], keys: IdentityKeys, family: str | None) -> None:
@@ -849,19 +882,39 @@ class ReconcilerStore:
         cur = self.conn.cursor()  # çağıranın imleci sözlük satırı döndürebilir
         cur.execute("SELECT sn_sys_id FROM sync.sn_ci_map WHERE evren_sys_id = %s AND sn_sys_id IS NOT NULL", (ci,))
         ids = [ci, *(r[0] for r in cur.fetchall())]
+        cur.execute("SELECT lower(fqdn) FROM cmdb.cmdb_ci WHERE sys_id = %s", (ci,))
+        fqdn = (cur.fetchone() or (None,))[0]
         tol = self.policy.tolerance
+        # ServiceNow değişiklik kayıtları ve hazırlama kanıtı (ADR-0053). Otomasyon işinin onayı ve türü, aynı makine
+        # için açılmış bağlı talepten gelir; talebi olmayan iş "onay istenmedi" sayılır (tek başına yetki vermez).
         cur.execute(
             """SELECT cr.sys_id, cr.number, cr.type, cr.state, cr.approval, cr.start_date, cr.end_date,
-                      cr.work_start, cr.work_end
+                      cr.work_start, cr.work_end, 'servicenow' AS kind
                  FROM ref.sn_change_request cr
                 WHERE (cr.cmdb_ci = ANY(%(ids)s::bpchar[])
                        OR EXISTS (SELECT 1 FROM ref.sn_task_ci t
                                    WHERE t.task = cr.sys_id AND t.ci_item = ANY(%(ids)s::bpchar[])))
                   AND ((cr.start_date <= %(hi)s AND cr.end_date >= %(lo)s)
                        OR (cr.work_start <= %(hi)s AND COALESCE(cr.work_end, %(now)s) >= %(lo)s))
-                ORDER BY cr.number LIMIT 100""",
-            {"ids": ids, "lo": lo - tol, "hi": hi + tol, "now": now})
-        cols = ("sys_id", "number", "type", "state", "approval", "start_date", "end_date", "work_start", "work_end")
+               UNION ALL
+               SELECT e.sys_id,
+                      e.number || CASE WHEN e.kind = 'automation' AND e.request_number IS NOT NULL
+                                       THEN ' (' || e.request_number || ')' ELSE '' END,
+                      CASE WHEN e.kind = 'automation' THEN coalesce(r.type, e.type) ELSE e.type END, e.state,
+                      CASE WHEN e.kind = 'automation' THEN coalesce(r.approval, 'not_requested') ELSE e.approval END,
+                      e.start_date, e.end_date, e.work_start, e.work_end, e.kind
+                 FROM ref.change_evidence e
+                 LEFT JOIN LATERAL (SELECT q.type, q.approval FROM ref.change_evidence q
+                                     WHERE e.kind = 'automation' AND q.kind = 'request'
+                                       AND q.number = e.request_number AND q.target = e.target
+                                     ORDER BY q.sys_updated_on DESC LIMIT 1) r ON true
+                WHERE (e.ci_sys_id = ANY(%(ids)s::bpchar[]) OR (e.target IS NOT NULL AND e.target = %(fqdn)s))
+                  AND ((e.start_date <= %(hi)s AND e.end_date >= %(lo)s)
+                       OR (e.work_start <= %(hi)s AND COALESCE(e.work_end, %(now)s) >= %(lo)s))
+                ORDER BY 2 LIMIT 100""",
+            {"ids": ids, "fqdn": fqdn, "lo": lo - tol, "hi": hi + tol, "now": now})
+        cols = ("sys_id", "number", "type", "state", "approval", "start_date", "end_date", "work_start", "work_end",
+                "kind")
         rows = cur.fetchall()
         cur.close()
         return [ChangeRecord.from_row(dict(zip(cols, r, strict=True))) for r in rows]
@@ -922,9 +975,9 @@ class ReconcilerStore:
                 if verdict.authorized and verdict.change:
                     cur.execute(
                         """UPDATE insight.config_change SET verdict = 'authorized', evaluated_at = %s,
-                                  change_sys_id = %s, change_number = %s, detail = %s
+                                  change_sys_id = %s, change_number = %s, change_kind = %s, detail = %s
                             WHERE sys_id = ANY(%s::bpchar[])""",
-                        (now, verdict.change.sys_id, verdict.change.number, Jsonb(detail), ids))
+                        (now, verdict.change.sys_id, verdict.change.number, verdict.change.kind, Jsonb(detail), ids))
                     counts["authorized"] += len(rows)
                     continue
                 summary, values = self._describe(cur, ci, rows[0]["sys_class_name"], rows)
@@ -971,8 +1024,8 @@ class ReconcilerStore:
                     f"({verdict.window} pencere).")
             cur.execute(
                 """UPDATE insight.config_change SET verdict = 'authorized', evaluated_at = %s, change_sys_id = %s,
-                          change_number = %s, detail = detail || %s WHERE sys_id = ANY(%s::bpchar[])""",
-                (now, verdict.change.sys_id, verdict.change.number,
+                          change_number = %s, change_kind = %s, detail = detail || %s WHERE sys_id = ANY(%s::bpchar[])""",
+                (now, verdict.change.sys_id, verdict.change.number, verdict.change.kind,
                  Jsonb({"late": True, "explanation": note, "window": verdict.window}), ids))
             cur.execute(
                 """UPDATE insight.anomaly SET status = 'resolved', related_change = %s,
