@@ -775,6 +775,7 @@ Doğrulanınca bu bölümden kaldırılacak.
   - GRC makine anahtarı tek ve geniş (GRC'nin modeli); kapsamın daraltılması GRC geliştirmesi olarak önerildi.
   - Kanıt listesi en çok 500 CI (toplam ayrıca); kampanya sonucu çalışma sonuçlanınca bir kez, ara sonuç yok.
   - Yerel veritabanında `test_pending_requests_without_a_running_reconciler_are_flagged` önceki testlerden kalan istekle kırmızı olabiliyor (değişiklikten önce de; sıfırdan kurulan veritabanında yeşil).
+  - `test_health_scopes_list_the_same_cis_the_dashboard_counts_and_respect_class_permissions` GitHub CI'da ikinci kez (A1.4 ve A1.5'in ara commit'i 98743d4) `QueryCanceled` (5 sn) ile kırmızı oldu; yeniden çalıştırmada ve sonraki commit'te yeşil. Zaman aşımına düşen sorgu CI listesi (`/api/v1/ci?scope=mukerrer-adayi&q=…`); yerelde 2–4 ms, birleştirme planı kötüye zorlansa da öyle. Olası neden kilit beklemesi; CI'da `log_lock_waits` açıldı, tekrar ederse kilidi tutan süreç günlükte görünecek.
 - Görev kanalının devri (A1.4, ADR-0060):
   - Canlı ServiceNow, e-posta ve Teams kabulü U10; testler simülatörlerle.
   - Kurumun görev tablosundaki "atlandı" durum kodu canlı kabulde doğrulanır (panelden değişir).

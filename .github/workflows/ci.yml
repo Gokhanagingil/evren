@@ -77,6 +77,9 @@ jobs:
       - run: python -m pip install --require-hashes -r requirements/dev.txt
       - name: Migrasyonlar ve tohum (iki kez — idempotentlik)
         run: |
+          # Tanı: 1 saniyeden uzun kilit beklemesi günlüğe (bekleyen ve tutan süreç, sorgu); sağlık kapsamı testinin ara
+          # sıra 5 sn zaman aşımına düşmesinin nedeni için (sorgu yerelde 2–4 ms; DURUM.md)
+          psql -qc "ALTER SYSTEM SET log_lock_waits = on" -c "SELECT pg_reload_conf()" >/dev/null
           for f in db/migrations/*.sql; do psql -v ON_ERROR_STOP=1 -q -f "$f"; done
           python tools/load_metadata.py --sql build/seed.sql
           psql -v ON_ERROR_STOP=1 -q -f build/seed.sql
