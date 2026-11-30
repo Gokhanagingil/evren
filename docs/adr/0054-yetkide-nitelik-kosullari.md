@@ -57,6 +57,7 @@ Aynı koşul her erişim yolunda geçerli olmalıdır: arayüz, REST API, MCP ve
    - Gerekçe zorunludur (en az 10 karakter).
    - **Koşul kaldırılamaz ve koşulsuz izne koşul eklenemez.** Bu yetkiyi genişletmenin ya da izni yeniden tanımlamanın kapısıdır; izin tanımı göçle değişir. Veritabanı tetikleyicisi de zorlar (göç 0053).
    - **Görevler ayrılığı:** kimse sahip olduğu rolün (kalıtılan dahil) koşulunu değiştiremez.
+   - **Makine hesabı rollerinin izni panelden değişmez** (göç 0054; API ve tetikleyici). Önizlemede bulundu: tohumdaki sn-sync izninin koşulu (`$data_source`) istek bağlamıdır, CI niteliği değildir. Koşul dili onu tanımaz ve izin vermez. Ama panel onu düzenlenebilir gösteriyordu; geçerli bir koşul yazılsaydı makine hesabına API'den yazma yetkisi açılabilirdi.
    - API yalnızca `condition` sütununu güncelleyebilir (sütun yetkisi). Rol, kaynak, işlem, alanlar, hassasiyet ve etki değişmez.
 10. **İz.** Tetikleyici her değişikliği eski ve yeni koşul, yapan ve gerekçeyle `audit.security_event`'e yazar (`permission_condition_update`). Olay yetki geçmişinde ve denetim izinde görünür. İzin önbelleği değişikliğin yapıldığı API örneğinde hemen boşaltılır; diğer örneklerde en geç 60 saniyede yenilenir.
 

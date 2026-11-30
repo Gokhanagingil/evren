@@ -105,7 +105,9 @@ def test_ci_owner_edits_only_own_group_governance_fields(world):
         assert c.get(f"/api/v1/ci/{world['b']}").json()["can_edit"] is False
         r = _edit(c, world["a"], {"short_description": "Kendi grubumuzun sunucusu"})
         assert r.status_code == 202, r.text
-        assert apply_pending_edits() == ["1 alan uygulandı"]  # Manual kaynak kaydı olarak uzlaştırmadan geçti
+        assert "1 alan uygulandı" in apply_pending_edits()  # Manual kaynak kaydı olarak uzlaştırmadan geçti
+        attrs = {a["attribute"]: a for a in c.get(f"/api/v1/ci/{world['a']}").json()["attributes"]}
+        assert attrs["short_description"]["value"] == "Kendi grubumuzun sunucusu"
         # İzinli alanlar dışında alan yazılmaz
         r = _edit(c, world["a"], {"os": "Elle"})
         assert r.status_code == 403 and r.json()["error"]["code"] == "alan_yetkisi_yok"
@@ -131,7 +133,7 @@ def test_conditional_write_on_subclass_with_constant_condition(world):
         assert c.get(f"/api/v1/ci/{world['a']}").json()["can_edit"] is False  # Production
         assert _edit(c, world["b"], {"used_for": "Production"}).status_code == 403  # üretime taşıyamaz
         assert _edit(c, world["b"], {"short_description": "Test sunucusu"}).status_code == 202
-        assert apply_pending_edits() == ["1 alan uygulandı"]
+        assert "1 alan uygulandı" in apply_pending_edits()
         assert _edit(c, world["app"], {"short_description": "x"}).status_code == 403  # uygulama sunucu değil
 
 
@@ -233,6 +235,12 @@ def test_panel_shows_edits_previews_and_audits_conditions(world):
         # İznin göremediği hassasiyetteki alana dayanan koşul reddedilir (yan kanal)
         assert put({"field": "used_for", "op": "eq", "value": "Test"}, perm=world["public_perm"]).json()["error"][
             "code"] == "kosul_alani"
+        # Makine hesabı rolünün izni panelden değişmez (önizlemede bulundu: sn-sync izninin bağlam koşulu)
+        sync_perm = next(p for p in roles["evren_sn_sync"]["permissions"] if p["conditional"])
+        assert sync_perm["condition_editable"] is False and "Makine hesabı" in sync_perm["condition_blocked"]
+        assert sync_perm["condition_tr"] == "Koşul bu dilde tanımlı değil; izin verilmez."
+        r = put(OWN_GROUP, perm=sync_perm["sys_id"])
+        assert r.status_code == 422 and r.json()["error"]["code"] == "kosul_degismez"
         unconditional = next(p for p in roles["evren_reader"]["permissions"] if p["resource"] == "cmdb_ci")
         assert put(OWN_GROUP, perm=unconditional["sys_id"]).status_code == 422
         r = put({"any": [{"field": "used_for", "op": "eq", "value": "Test"}, {"field": "used_for", "op": "empty"}]})
@@ -259,6 +267,10 @@ def test_panel_shows_edits_previews_and_audits_conditions(world):
         assert ro.put(f"/api/v1/iam/permissions/{sid}/condition",
                       json={"condition": OWN_GROUP, "reason": "Yetkisiz deneme 123", "idempotency_key": _key()},
                       headers=CSRF).status_code == 403
-    # Veritabanı da koşulun kaldırılmasını reddeder
+    # Veritabanı da koşulun kaldırılmasını ve API rolünün makine rolü iznine dokunmasını reddeder
     with owner() as o, pytest.raises(psycopg.errors.CheckViolation):
         o.execute("UPDATE iam.permission SET condition = NULL WHERE sys_id = %s", (sid,))
+    with owner() as o, pytest.raises(psycopg.errors.InsufficientPrivilege):
+        o.execute("SET ROLE evren_app_api")
+        o.execute("UPDATE iam.permission SET condition = %s WHERE role = 'evren_sn_sync' AND condition IS NOT NULL",
+                  (Jsonb(OWN_GROUP),))

@@ -167,6 +167,7 @@ def list_roles(ctx: Ctx = Depends(context)) -> dict[str, Any]:
         roles = _roles(cur)
         cur.execute("SELECT role, contains FROM iam.role_contains")
         contains = cur.fetchall()
+        machine = _machine_roles(cur)
         cur.execute("""SELECT sys_id, role, resource, operation, max_sensitivity, effect, condition, fields, description
                          FROM iam.permission ORDER BY role, resource, operation""")
         perms: dict[str, list[dict[str, Any]]] = {}
@@ -174,7 +175,7 @@ def list_roles(ctx: Ctx = Depends(context)) -> dict[str, Any]:
         admin = ctx.grant("iam", "iam_admin").allowed
         for sid, role, res, op, sens, eff, cond, flds, desc in cur.fetchall():
             row = {"sys_id": sid, "role": role, "resource": res, "operation": op, "effect": eff, "condition": cond}
-            blocked = _not_editable(ctx, row, mine)
+            blocked = _not_editable(ctx, row, mine, machine)
             perms.setdefault(role, []).append({
                 "sys_id": sid, "resource": res, "resource_tr": _resource_label(ctx, res), "operation": op,
                 "operation_tr": OPERATIONS.get(op, op), "max_sensitivity": sens, "effect": eff,
@@ -682,10 +683,17 @@ def _field_labels(ctx: Ctx, resource: str, names: list[str]) -> list[str]:
     return [(fields.get(n) or {}).get("label_tr", n) for n in names]
 
 
-def _not_editable(ctx: Ctx, perm: dict[str, Any], mine: set[str]) -> str | None:
+def _machine_roles(cur: psycopg.Cursor[Any]) -> set[str]:
+    cur.execute("SELECT name FROM iam.role WHERE machine")
+    return {r[0] for r in cur.fetchall()}
+
+
+def _not_editable(ctx: Ctx, perm: dict[str, Any], mine: set[str], machine: set[str]) -> str | None:
     """Koşulu düzenlenemiyorsa nedeni (Türkçe); düzenlenebiliyorsa ``None``."""
     if perm["condition"] is None:
         return "Koşulsuz izin; koşul eklenmez (izin tanımı göçle değişir)."
+    if perm["role"] in machine:
+        return "Makine hesabı rolünün izni panelden değişmez; göçle tanımlanır."
     if perm["effect"] != "allow" or perm["operation"] not in CONDITION_OPERATIONS or not _is_ci_class(ctx, perm["resource"]):
         return "Yalnızca CI sınıflarındaki okuma ve düzenleme izinlerinin koşulu panelden değişir."
     if perm["role"] in mine:
@@ -729,7 +737,7 @@ def _sentence(ctx: Ctx, cur: psycopg.Cursor[Any], cls: str, cond: dict[str, Any]
     try:
         cond = normalize(cond)
     except ConditionError:
-        return "Koşul geçersiz; izin verilmez."
+        return "Koşul bu dilde tanımlı değil; izin verilmez."
     collect(cond)
     names = ctx.state.presenter.resolve_refs(ctx.conn, refs) if refs else {}
     pres = ctx.state.presenter
@@ -808,7 +816,7 @@ def condition_editor(sys_id: str, ctx: Ctx = Depends(context)) -> dict[str, Any]
         if perm["condition"] is None:
             raise ApiError(404, "kosul_yok", "Bu izin koşulsuzdur.")
         roles = _roles(cur)
-        blocked = _not_editable(ctx, perm, _my_roles(ctx))
+        blocked = _not_editable(ctx, perm, _my_roles(ctx), _machine_roles(cur))
         fields = (_condition_fields(ctx, perm["resource"], perm["max_sensitivity"])
                   if _is_ci_class(ctx, perm["resource"]) else {})
         return {"sys_id": perm["sys_id"], "role": perm["role"],
@@ -833,7 +841,7 @@ def preview_condition(sys_id: str, body: ConditionPreview, ctx: Ctx = Depends(co
     ctx.require("iam", "iam_admin")
     with ctx.conn.cursor() as cur:
         perm = _permission(cur, sys_id)
-        if (blocked := _not_editable(ctx, perm, set())) is not None:  # prova kendi rolü için de yapılabilir (salt okur)
+        if (blocked := _not_editable(ctx, perm, set(), _machine_roles(cur))) is not None:  # prova kendi rolü için de (salt okur)
             raise ApiError(422, "kosul_degismez", blocked)
         cond = _validated(ctx, perm, body.condition)
         person = None
@@ -873,7 +881,7 @@ def update_condition(sys_id: str, body: ConditionBody, ctx: Ctx = Depends(contex
         if (prior := replay(cur, p.audit_id, body.idempotency_key, digest)) is not None:
             return prior
         perm = _permission(cur, sys_id)
-        blocked = _not_editable(ctx, perm, _my_roles(ctx))
+        blocked = _not_editable(ctx, perm, _my_roles(ctx), _machine_roles(cur))
         if blocked is not None:
             code = "gorevler_ayriligi" if perm["role"] in _my_roles(ctx) and perm["condition"] is not None else "kosul_degismez"
             ctx.security_event("permission_condition_update", "deny", f"permission:{perm['sys_id']}",

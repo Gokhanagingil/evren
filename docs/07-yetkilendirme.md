@@ -65,6 +65,7 @@ Python kararı (`evaluate`) ile SQL süzgeci (`compile_sql`) aynı anlamı taş�
 - Koşul kaldırılamaz ve koşulsuz izne koşul eklenemez. Veritabanı tetikleyicisi de zorlar; izin tanımının kendisi göçle değişir.
 - Alanlar sözlükten gelir; iznin göremediği hassasiyetteki alana dayanan koşul reddedilir (yan kanal). Seçim listesi alanlarında yalnızca listedeki değerler kullanılır.
 - **Görevler ayrılığı:** kimse sahip olduğu rolün (kalıtılanlar dahil) koşulunu değiştiremez.
+- Makine hesabı rollerinin izni panelden değişmez; göçle tanımlanır (API ve veritabanı tetikleyicisi).
 - Değişiklik eski ve yeni koşulla, gerekçesiyle `audit.security_event`'e `permission_condition_update` olarak yazılır ve yetki geçmişinde görünür. İzin önbelleği o API örneğinde hemen, diğerlerinde en geç 60 saniyede yenilenir.
 
 ## Görevler ayrılığı (veritabanında zorlanır)
