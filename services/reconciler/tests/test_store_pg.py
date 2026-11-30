@@ -44,7 +44,15 @@ def test_demo_estate_matches_in_memory_pipeline(as_reconciler):
     demo = build_demo.build()
     assert summary["nnmi_partial"] == "open"
 
-    by_class = dict(fetch(as_reconciler, "SELECT sys_class_name, count(*) FROM cmdb.cmdb_ci GROUP BY 1"))
+    # Bağımlı CI'lar (keşifin çalışan yazılımı ve veri dosya sistemleri, F1-23) ana CI bağlamında yalnızca uzlaştırıcıda
+    # çözülür; bellek içi hat onları bilerek atlar. Geri kalan golden record birebir aynıdır.
+    deps = dict(fetch(as_reconciler, """SELECT c.sys_class_name, count(*) FROM cmdb.cmdb_ci c
+                                         WHERE EXISTS (SELECT 1 FROM ingest.dependent_key k WHERE k.ci_sys_id = c.sys_id)
+                                         GROUP BY 1"""))
+    assert sum(deps.values()) == 28 and deps["cmdb_ci_file_system"] == 4 and deps["cmdb_ci_db_ora_instance"] == 4
+    by_class = dict(fetch(as_reconciler, """SELECT sys_class_name, count(*) FROM cmdb.cmdb_ci c WHERE NOT EXISTS
+                                              (SELECT 1 FROM ingest.dependent_key k WHERE k.ci_sys_id = c.sys_id)
+                                             GROUP BY 1"""))
     expected: dict[str, int] = {}
     for c in demo["cis"]:
         expected[c["class"]] = expected.get(c["class"], 0) + 1

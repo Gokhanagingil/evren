@@ -433,6 +433,8 @@ def validate(md: Metadata) -> ValidationReport:
                     r.errors.append(f"{where}: sınıf anahtarı '{a}' bu sınıfta veya atalarında tanımlı değil")
         if not rule.get("independent", True) and not (rule.get("parent_relation") or rule.get("parent_reference")):
             r.errors.append(f"{where}: bağımlı kural üst bağlam ister (parent_relation veya parent_reference)")
+        if rule.get("class_scoped") and rule.get("independent", True):
+            r.errors.append(f"{where}: class_scoped yalnızca bağımlı kuralda anlamlıdır")
         rel = (rule.get("parent_relation") or {}).get("type")
         if rel and rel not in rel_names:
             r.errors.append(f"{where}: ilişki tipi tanımsız {rel}")
@@ -759,6 +761,8 @@ def generate_seed_sql(md: Metadata) -> str:
         ident = sys_id_for("cmdb_identifier", rule["applies_to"])
         dependency = rule.get("parent_relation") or ({"parent_reference": rule["parent_reference"]}
                                                      if rule.get("parent_reference") else None)
+        if dependency is not None and rule.get("class_scoped"):
+            dependency = {**dependency, "class_scoped": True}
         dep_sql = "NULL" if dependency is None else f"{_q(_json(dependency))}::jsonb"
         out.append(
             "INSERT INTO meta.cmdb_identifier (sys_id, applies_to, independent, description, dependency) VALUES ("

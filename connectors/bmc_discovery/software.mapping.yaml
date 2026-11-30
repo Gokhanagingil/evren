@@ -1,0 +1,56 @@
+# BMC Helix Discovery — SoftwareInstance → cmdb_ci_appl ve alt sınıfları (F1-23, ADR-0050)
+#
+# Çalışan yazılım bağımlı CI'dır: kimliği çalıştığı sunucunun CI'ı + addır (identification_rules.yaml,
+# cmdb_ci_appl: parent_relation "Runs on::Runs" → donanım). Bağlayıcı yalnızca ana Host'un düğüm anahtarını bildirir;
+# uzlaştırıcı ana CI'ı Host kaydının kimlik bağından bulur ve "Runs on" ilişkisini ekler (ADR-0029).
+#
+# Ad = ürün tipi + örnek adı (ör. "Oracle Database Server ORCLPRD"). SI'ın kendi "name" alanı sürümü içerir; sürüm
+# yükseltmesinde yeni CI açılmasın diye kimlikte kullanılmaz, sürüm ayrı alana yazılır.
+#
+# Sorgu ve takma adlar: bmc_discovery.py SOFTWARE_QUERY (host_key, parent_type). Masaüstündeki yazılım Host
+# eşlemesiyle aynı süzgeçle kapsam dışıdır. Paket envanteri (kurulu yazılım listesi) CI değildir, alınmaz.
+# verify: true → sorgudaki ilişki yolu ve öznitelik adları kurum örneğinde doğrulanınca kalkar (F1-01).
+description: BMC Helix Discovery SoftwareInstance düğümleri — sunucuda çalışan yazılım (bağımlı CI)
+verify: true
+data_source: BMC
+source_key: key
+class: cmdb_ci_appl
+parent:
+  source_key: {from: "host_key[0]"}
+require:
+  - {from: _kind, matches: "^SoftwareInstance$"}
+  - {from: type, matches: "\\S"}
+include_when:
+  - {from: parent_type, matches: "(?i)server|hypervisor|mainframe"}
+class_rules:
+  - when: {from: type, matches: "(?i)tomcat"}
+    class: cmdb_ci_app_server_tomcat
+  - when: {from: type, matches: "(?i)jboss|wildfly"}
+    class: cmdb_ci_app_server_jboss
+  - when: {from: type, matches: "(?i)weblogic"}
+    class: cmdb_ci_app_server_weblogic
+  - when: {from: type, matches: "(?i)websphere"}
+    class: cmdb_ci_app_server_websphere
+  - when: {from: type, matches: "(?i)apache httpd|apache web"}
+    class: cmdb_ci_apache_web_server
+  - when: {from: type, matches: "(?i)\\biis\\b|internet information"}
+    class: cmdb_ci_microsoft_iis_web_server
+  - when: {from: type, matches: "(?i)nginx"}
+    class: cmdb_ci_nginx_web_server
+  - when: {from: type, matches: "(?i)oracle database"}
+    class: cmdb_ci_db_ora_instance
+  - when: {from: type, matches: "(?i)sql server"}
+    class: cmdb_ci_db_mssql_instance
+  - when: {from: type, matches: "(?i)postgres"}
+    class: cmdb_ci_db_postgresql_instance
+  - when: {from: type, matches: "(?i)mysql|mariadb"}
+    class: cmdb_ci_db_mysql_instance
+  - when: {from: type, matches: "(?i)db2"}
+    class: cmdb_ci_db_db2_instance
+attributes:
+  name: {join: [type, instance], transform: strip}
+  version: {from: product_version, transform: strip}
+  edition: {from: edition, transform: strip}
+  install_directory: {from: install_root, transform: strip}
+external_ids:
+  bmc_discovery_key: {from: key}

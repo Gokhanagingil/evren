@@ -105,7 +105,9 @@ export async function renderModel(view, param) {
         e.attributes.map((a) => fields.get(a)?.label_tr || ATTR_TR[a] || a).join(' + '),
         e.search_table ? h('span', { class: 'cell-sub' }, `${e.search_table} tablosunda`) : null,
         e.evren_extension ? pill('Evren uzantısı', 'info') : null))),
-      !id.independent ? h('p', { class: 'muted small' }, 'Üst bağlam çözümlemesi U7\'de; o zamana kadar bu sınıfın kayıtları güvenli varsayılanla "kimlik yetersiz" olarak kuyruğa düşer.') : null,
+      !id.independent ? h('p', { class: 'muted small' }, id.class_scoped
+        ? 'Anahtar sınıf başına aranır: aynı üst CI\'da aynı adı taşıyan farklı türler (ör. Deployment ve Service) ayrı CI\'dır. Üst CI ayrılırsa bağımlı CI de yeni üst CI\'a taşınır.'
+        : 'Anahtar kimlik ailesinde aranır (ör. uygulama ve Tomcat aynı CI olabilir). Üst CI ayrılırsa bağımlı CI de yeni üst CI\'a taşınır.') : null,
       verifyPill(id.verify));
   }
 

@@ -6,6 +6,9 @@
   güvenliği. Her kayıt gerçek uzlaştırıcıdan (``ReconcilerStore.apply``) geçer: kimlik çözümleme, uzlaştırma,
   denetim izi, outbox. Ölçü kayıt/sn ve sonuç dağılımıdır.
 - **Günlük tekrar:** Değişmeyen çalışma (içerik özeti süzgeci) ve %5'i değişen çalışma.
+- **Bağımlı CI (``--dependents N``, F1-23):** keşif kaynağı her sunucu için N bağımlı kayıt (çalışan yazılım ve yerel
+  dosya sistemi) gönderir; birinci günün karışık akışında bir kısmı ana sunucusundan önce gelir ve çalışma sonunda
+  çözülür. Bütünlük: her sunucuda N bağımlı CI, bekleyen bağımlı kayıt yok.
 - **Çalışma kapanışı:** Devre kesici, görülmeyen kayıtların işaretlenmesi, ilişki çözümü.
 - **API:** En sık ekranların uç noktaları (CI listesi, ad araması, sınıf süzgeci, CI ayrıntısı, kapsam dosyası, etki
   analizi, bulgular, kural merkezi etkisi). İstek içi gecikme p50/p95/en çok.
@@ -15,6 +18,7 @@
 Kullanım (boş bir veritabanında; ``tools/migrate.py`` ve tohum uygulanmış):
 
     python tools/load_test.py --servers 40000 --network 100000 --report build/load-test.json
+    python tools/load_test.py --servers 10000 --network 0 --dependents 8 --workers 4 --skip-api --skip-governance
 
 Sentetik veridir; canlı entegrasyon kabulü değildir. Sonuç makineye bağlıdır: rapor makine bilgisini ve PostgreSQL
 ayarlarını yazar.
@@ -46,7 +50,8 @@ for _p in ("services/reconciler", "services/api", "services/governance"):
     if str(REPO_ROOT / _p) not in sys.path:
         sys.path.insert(0, str(REPO_ROOT / _p))
 
-from evren_core.envelope import IngestRecord, LookupData  # noqa: E402
+from evren_core.envelope import IngestRecord, LookupData, ParentRef  # noqa: E402
+from evren_core.messaging import partition_key  # noqa: E402
 from evren_core.metadata import load_metadata  # noqa: E402
 
 NS = uuid.UUID("2f0b6d1e-9a7c-4c55-8a1e-00000000f120")
@@ -58,9 +63,30 @@ def _ip(prefix: int, i: int) -> str:
     return f"{prefix}.{(i >> 16) & 255}.{(i >> 8) & 255}.{i & 255 or 1}"
 
 
-def server_records(n: int, run: dict[str, uuid.UUID], now: datetime, *, changed: Callable[[int], bool] | None = None
-                   ) -> dict[str, list[IngestRecord]]:
-    """Sunucu başına kaynak kayıtları. ServiceNow %90, keşif %100, izleme %85, uç nokta güvenliği %90."""
+_SOFTWARE = ("cmdb_ci_app_server_tomcat", "cmdb_ci_db_ora_instance", "cmdb_ci_apache_web_server", "cmdb_ci_appl")
+
+
+def dependent_records(i: int, n: int, run_id: uuid.UUID, now: datetime) -> list[IngestRecord]:
+    """Keşifin ``bmc-{i}`` sunucusunda gördüğü n bağımlı kayıt: çiftler çalışan yazılım, tekler yerel dosya sistemi."""
+    out = []
+    for k in range(n):
+        parent = ParentRef(source_key=f"bmc-{i}")
+        if k % 2 == 0:
+            out.append(IngestRecord(data_source="BMC", run_id=run_id, source_key=f"bmc-{i}/si/{k}", parent=parent,
+                                    class_hint=_SOFTWARE[(k // 2) % len(_SOFTWARE)], observed_at=now,
+                                    attributes={"name": f"Yük yazılımı {k}", "version": "1.0"}))
+        else:
+            out.append(IngestRecord(data_source="BMC", run_id=run_id, source_key=f"bmc-{i}/fs/{k}", parent=parent,
+                                    class_hint="cmdb_ci_file_system", observed_at=now,
+                                    attributes={"name": f"/yuk{k}", "mount_point": f"/yuk{k}", "file_system": "xfs",
+                                                "capacity": 51200}))
+    return out
+
+
+def server_records(n: int, run: dict[str, uuid.UUID], now: datetime, *, changed: Callable[[int], bool] | None = None,
+                   dependents: int = 0) -> dict[str, list[IngestRecord]]:
+    """Sunucu başına kaynak kayıtları. ServiceNow %90, keşif %100 (+ ``dependents`` bağımlı kayıt), izleme %85, uç
+    nokta güvenliği %90."""
     out: dict[str, list[IngestRecord]] = {"ServiceNow": [], "BMC": [], "Zabbix": [], "Defender": []}
     for i in range(n):
         name = f"{MARK}-srv-{i:05d}"
@@ -83,6 +109,7 @@ def server_records(n: int, run: dict[str, uuid.UUID], now: datetime, *, changed:
                         "bios_uuid": str(uuid.uuid5(NS, f"bios-{i}")), "os": os_name, "cpu_count": 2, "ram": ram,
                         "ip_address": ip},
             lookup=LookupData(ip_addresses=[ip], serial_numbers=[serial])))
+        out["BMC"].extend(dependent_records(i, dependents, run["BMC"], now))
         if i % 100 < 85:
             out["Zabbix"].append(IngestRecord(
                 data_source="Zabbix", run_id=run["Zabbix"], source_key=f"zbx-srv-{i}", class_hint=cls, observed_at=now,
@@ -118,6 +145,21 @@ def network_records(n: int, run: dict[str, uuid.UUID], now: datetime) -> dict[st
     return out
 
 
+def interleave(streams: list[list[IngestRecord]], *, seed: int) -> list[IngestRecord]:
+    """Bağlayıcılar aynı anda gönderir: akışlar rastgele karışır, her kaynağın kendi sırası korunur (bağlayıcı ana kaydı
+    bağımlılarından önce gönderir). Aynı sunucuyu anlatan farklı kaynak kayıtları farklı çalışanlara düşer."""
+    rng = random.Random(seed)  # noqa: S311 - sentetik akış sırası
+    pos = [0] * len(streams)
+    out: list[IngestRecord] = []
+    left = [len(x) for x in streams]
+    while any(left):
+        k = rng.choices(range(len(streams)), weights=left)[0]
+        out.append(streams[k][pos[k]])
+        pos[k] += 1
+        left[k] -= 1
+    return out
+
+
 # ---------------------------------------------------------------------------------------------- ölçüm yardımcıları
 def _rate(n: int, seconds: float) -> float:
     return round(n / seconds, 1) if seconds > 0 else 0.0
@@ -144,8 +186,8 @@ _JOB: dict[str, Any] = {}  # çatallanan çalışanlara bellekten geçer (kayıt
 
 
 def _partition(rec: IngestRecord, n: int) -> int:
-    """Kafka'daki gibi: aynı ``<kaynak>:<anahtar>`` hep aynı bölüme (ADR-0017)."""
-    return zlib.crc32(f"{rec.data_source}:{rec.source_key}".encode()) % n
+    """Kafka'daki gibi: aynı mesaj anahtarı hep aynı bölüme (ADR-0017); bağımlı kayıt ana kaydının bölümüne (ADR-0050)."""
+    return zlib.crc32(partition_key(rec)) % n
 
 
 def _apply_all(store: Any, records: list[IngestRecord], batch: int) -> tuple[Counter[str], int]:
@@ -216,7 +258,7 @@ def ingest(store: Any, runs: list[tuple[str, uuid.UUID]], records: list[IngestRe
 
 # ---------------------------------------------------------------------------------------------- aşamalar
 def phase_ingest(conn: psycopg.Connection[Any], md: Any, servers: int, network: int, progress: Callable[[str], None],
-                 *, batch: int, workers: int) -> dict[str, Any]:
+                 *, batch: int, workers: int, dependents: int = 0) -> dict[str, Any]:
     """1) ServiceNow ilk yüklemesi (sys_id ile), 2) birinci gün: keşif, ağ, izleme ve uç nokta güvenliği aynı anda
     (kayıtları tek akışta karışık; aynı sunucuyu anlatan farklı kaynak kayıtları farklı çalışanlara düşer: eşzamanlı
     kimlik çözümlemesi sınanır), 3) günlük tekrar: izleme değişmeden, keşif %5 değişerek."""
@@ -227,15 +269,14 @@ def phase_ingest(conn: psycopg.Connection[Any], md: Any, servers: int, network: 
     store = ReconcilerStore(conn, md)
     runs = {s: uuid.uuid4() for s in ("ServiceNow", "BMC", "NNMi", "Zabbix", "Defender")}
     t0 = time.perf_counter()
-    srv = server_records(servers, runs, now)
+    srv = server_records(servers, runs, now, dependents=dependents)
     net = network_records(network, runs, now)
     gen_s = time.perf_counter() - t0
     out: dict[str, Any] = {"generate_s": round(gen_s, 2)}
     sn = srv["ServiceNow"] + net["ServiceNow"]
     out["servicenow_import"] = ingest(store, [("ServiceNow", runs["ServiceNow"])], sn, now, progress, batch=batch,
                                       workers=workers, label="ServiceNow ilk yükleme")
-    day1 = [r for s in ("BMC", "NNMi", "Zabbix", "Defender") for r in srv.get(s, []) + net.get(s, [])]
-    random.Random(20).shuffle(day1)  # noqa: S311 - sentetik akış sırası; bağlayıcılar aynı anda gönderir
+    day1 = interleave([srv.get(s, []) + net.get(s, []) for s in ("BMC", "NNMi", "Zabbix", "Defender")], seed=20)
     out["day1_concurrent"] = ingest(store, [(s, runs[s]) for s in ("BMC", "NNMi", "Zabbix", "Defender")], day1, now,
                                     progress, batch=batch, workers=workers, label="Birinci gün (4 kaynak aynı anda)")
     later = now + timedelta(hours=1)
@@ -244,16 +285,17 @@ def phase_ingest(conn: psycopg.Connection[Any], md: Any, servers: int, network: 
                                                                                        later)["Zabbix"]
     out["rerun_unchanged"] = ingest(store, [("Zabbix", rerun["Zabbix"])], z, later, progress, batch=batch,
                                     workers=workers, label="Tekrar: izleme, değişiklik yok")
-    b = server_records(servers, {**runs, **rerun}, later, changed=lambda i: i % 20 == 0)["BMC"]
+    b = server_records(servers, {**runs, **rerun}, later, changed=lambda i: i % 20 == 0, dependents=dependents)["BMC"]
     out["rerun_changed_5pct"] = ingest(store, [("BMC", rerun["BMC"])], b, later, progress, batch=batch,
                                        workers=workers, label="Tekrar: keşif, %5 değişti")
-    out["integrity"] = integrity(conn, servers, network)
+    out["integrity"] = integrity(conn, servers, network, dependents)
     progress(f"  bütünlük: {out['integrity']}")
     return out
 
 
-def integrity(conn: psycopg.Connection[Any], servers: int, network: int) -> dict[str, Any]:
-    """Paralel alımın doğruluk denetimi: her sentetik nesne tek CI (mükerrer yok), bekleyen kuyruk kaydı yok."""
+def integrity(conn: psycopg.Connection[Any], servers: int, network: int, dependents: int = 0) -> dict[str, Any]:
+    """Paralel alımın doğruluk denetimi: her sentetik nesne tek CI (mükerrer yok), bekleyen kuyruk kaydı yok; bağımlı
+    kayıtlarda her sunucuda ``dependents`` bağımlı CI ve ana kaydını bekleyen kayıt yok."""
     like = f"{MARK}-%"
     cis = conn.execute("SELECT count(*) FROM cmdb.cmdb_ci WHERE name LIKE %s", (like,)).fetchone()[0]
     dups = conn.execute("""SELECT count(*) FROM (SELECT name FROM cmdb.cmdb_ci WHERE name LIKE %s
@@ -261,8 +303,21 @@ def integrity(conn: psycopg.Connection[Any], servers: int, network: int) -> dict
     queued = conn.execute("""SELECT count(*) FROM ingest.match_candidate m
                                JOIN ingest.source_record sr USING (data_source, source_key)
                               WHERE m.status = 'open' AND sr.attributes->>'name' LIKE %s""", (like,)).fetchone()[0]
-    return {"ci_count": cis, "expected": servers + network, "duplicate_names": dups, "open_queue": queued,
-            "ok": cis == servers + network and dups == 0}
+    out = {"ci_count": cis, "expected": servers + network, "duplicate_names": dups, "open_queue": queued,
+           "ok": cis == servers + network and dups == 0}
+    if dependents:
+        dep_cis, per_parent = conn.execute(
+            """SELECT count(DISTINCT k.ci_sys_id), count(DISTINCT (k.parent_ci_sys_id, k.family, k.value))
+                 FROM ingest.dependent_key k JOIN cmdb.cmdb_ci p ON p.sys_id = k.parent_ci_sys_id
+                WHERE p.name LIKE %s""", (f"{MARK}-srv-%",)).fetchone()
+        waiting = conn.execute("""SELECT count(*) FROM ingest.source_record sr
+                                   WHERE sr.data_source = 'BMC' AND sr.parent IS NOT NULL AND sr.source_key LIKE 'bmc-%%'
+                                     AND NOT EXISTS (SELECT 1 FROM ingest.identity_link l WHERE l.active
+                                                        AND l.data_source = sr.data_source
+                                                        AND l.source_key = sr.source_key)""").fetchone()[0]
+        out.update(dependent_cis=dep_cis, dependent_expected=servers * dependents, dependent_waiting=waiting,
+                   ok=out["ok"] and dep_cis == per_parent == servers * dependents and waiting == 0)
+    return out
 
 
 def phase_api(md: Any, reps: int, progress: Callable[[str], None]) -> dict[str, Any]:
@@ -375,7 +430,7 @@ def _ingest_main(conn: psycopg.Connection[Any], md: Any, args: argparse.Namespac
     conn.execute("SET ROLE evren_app_reconciler")
     t0 = time.perf_counter()
     report["ingest"] = phase_ingest(conn, md, args.servers, args.network, progress, batch=args.batch,
-                                    workers=args.workers)
+                                    workers=args.workers, dependents=args.dependents)
     report["ingest_total_s"] = round(time.perf_counter() - t0, 1)
     conn.execute("RESET ROLE")
     conn.execute("ANALYZE")
@@ -390,6 +445,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--batch", type=int, default=20,
                     help="tek işlemde uygulanan kayıt sayısı (tüketicinin tx_batch'i; 1: kayıt başına işlem)")
     ap.add_argument("--workers", type=int, default=1, help="paralel alım çalışanı (bölüm başına bir tüketici gibi)")
+    ap.add_argument("--dependents", type=int, default=0,
+                    help="keşifin sunucu başına gönderdiği bağımlı kayıt (yazılım, dosya sistemi; F1-23)")
     ap.add_argument("--reuse", action="store_true",
                     help="alım yapılmaz: önceki yük testinin verisinde yalnız görev çalışanı ve API yeniden ölçülür "
                          "(ör. dizin değişikliğinden sonra)")
@@ -401,7 +458,8 @@ def main(argv: list[str] | None = None) -> int:
     progress = (lambda _m: None) if args.quiet else (lambda m: print(m, flush=True))
     md = load_metadata(REPO_ROOT / "metadata")
     report: dict[str, Any] = {"started_at": datetime.now(UTC).isoformat(), "servers": args.servers,
-                              "network": args.network, "batch": args.batch, "workers": args.workers}
+                              "network": args.network, "batch": args.batch, "workers": args.workers,
+                              "dependents": args.dependents}
     with psycopg.connect(database_url(), autocommit=True) as conn:
         existing = conn.execute(f"SELECT count(*) FROM cmdb.cmdb_ci WHERE name LIKE '{MARK}-%'").fetchone()[0]  # noqa: S608 - sabit
         if args.reuse:

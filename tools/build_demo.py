@@ -244,6 +244,36 @@ def bmc_host(g: Gen, h: Host, serial: str, bios: str) -> dict:
     }
 
 
+# Keşifin gördüğü çalışan yazılım (F1-23, ADR-0050): uygulama kodu → (ürün tipi, sürüm, örnek adı)
+SOFTWARE = {
+    "erp": ("Apache Tomcat Application Server", "9.0.89", None),
+    "db": ("Oracle Database Server", "19.24.0.0", "ERPPRD"),
+    "web": ("Apache HTTPD Webserver", "2.4.62", None),
+    "muh": ("Microsoft SQL Server", "16.0.4135.4", "MSSQLSERVER"),
+    "crm": ("Microsoft IIS Web Server", "10.0", None),
+    "bi": ("PostgreSQL Database Server", "16.4", None),
+}
+
+
+def bmc_dependents(h: Host, host_key: str) -> list[tuple[str, dict]]:
+    """Keşifin aynı sunucuda gördüğü çalışan yazılım ve veritabanı sunucusunun veri dosya sistemi (bağımlı CI, F1-23).
+
+    Satırlar sunucunun düğüm anahtarından türetilir; rastgele sayı tüketmez, demonun geri kalanı değişmez."""
+    base, app = host_key.split("/")[0], h.name.split("-")[1]
+    parent = {"host_key": [host_key], "parent_type": [f"{OS[h.family][4]} Server"]}
+    out: list[tuple[str, dict]] = []
+    if app in SOFTWARE:
+        typ, ver, inst = SOFTWARE[app]
+        out.append(("bmc_discovery/software.mapping.yaml", {
+            "_kind": "SoftwareInstance", "key": f"{base}-si/SoftwareInstance", "name": f"{typ} {ver} on {h.name}",
+            "type": typ, "product_version": ver, "instance": inst, **parent}))
+    if app == "db":
+        out.append(("bmc_discovery/file_system.mapping.yaml", {
+            "_kind": "FileSystem", "key": f"{base}-fs/FileSystem", "name": "/u01", "mount": "/u01", "fs_type": "xfs",
+            "fs_kind": "LOCAL", "size": 524288000, "used": 314572800, **parent}))
+    return out
+
+
 def zabbix_host(h: Host, hostid: int) -> dict:
     tech = h.ip if h.quirks.get("zabbix_ip_as_name") else (
         h.name.upper().replace("-", "_") if h.family == "win" else h.name)
@@ -299,7 +329,9 @@ class Pipeline:
 
     def ingest(self, mapping: str, raw: dict, observed_at: datetime, *, import_sys_id: str | None = None) -> None:
         rec = self.mappings[mapping].apply(raw, run_id=RUN, observed_at=observed_at)
-        if rec is None:
+        if rec is None or rec.parent is not None:
+            # Bağımlı CI (yazılım, dosya sistemi) ana CI bağlamında uzlaştırıcıda çözülür (ADR-0029); bellek içi demo
+            # hattının kimlik motoru bunu yapmaz, bu kayıtlar yalnızca PostgreSQL demosunda (load_demo_pg) yer alır.
             return
         sr = source_record_from_ingest(rec)
         res = self.engine.import_existing(sr, import_sys_id) if import_sys_id else self.engine.process(sr)
@@ -381,11 +413,14 @@ def feed(sink: Sink) -> tuple[dict[str, str], list[Host]]:
         sink.ingest("vcenter/vm_instance.mapping.yaml", raw, vc_seen)
         sink.ingest("vcenter/guest_server.mapping.yaml", raw, vc_seen)
 
-    # 3) BMC Helix Discovery
+    # 3) BMC Helix Discovery (sunucular, sonra üzerlerinde çalışan yazılım ve veri dosya sistemleri)
     for h in hosts:
         if h.in_bmc:
-            sink.ingest("bmc_discovery/host.mapping.yaml", bmc_host(g, h, h.serial, h.bios_uuid),
-                     NOW - timedelta(days=h.bmc_age_days))
+            raw = bmc_host(g, h, h.serial, h.bios_uuid)
+            seen = NOW - timedelta(days=h.bmc_age_days)
+            sink.ingest("bmc_discovery/host.mapping.yaml", raw, seen)
+            for mapping, dep in bmc_dependents(h, raw["key"]):
+                sink.ingest(mapping, dep, seen)
 
     # 4) NNMi
     for i, (name, cat, fw, _sn, _zb) in enumerate(NET):

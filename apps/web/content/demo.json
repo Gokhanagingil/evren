@@ -261,10 +261,12 @@
    },
    "connector": "bmc_discovery",
    "mappings": [
-    "connectors/bmc_discovery/host.mapping.yaml"
+    "connectors/bmc_discovery/host.mapping.yaml",
+    "connectors/bmc_discovery/software.mapping.yaml",
+    "connectors/bmc_discovery/file_system.mapping.yaml"
    ],
    "schedule": "30 2 * * *",
-   "authoritative_for_tr": "Sunucu işletim sistemi, donanım envanteri, seri numaraları",
+   "authoritative_for_tr": "Sunucu işletim sistemi, donanım envanteri, seri numaraları; çalışan yazılım ve yerel dosya sistemleri (bağımlı CI)",
    "open_question": "Kurulum on-prem appliance mı, Helix SaaS mı? API aynı; ağ yolu ve kimlik bilgisi farklı.",
    "stats": {
     "records": 35,
@@ -3099,7 +3101,7 @@
    {
     "applies_to": "cmdb_ci_kubernetes_component",
     "class_label": "Kubernetes bileşeni",
-    "description": "Kubernetes bileşeni — küme bağlamında ad alanı + ad",
+    "description": "Kubernetes bileşeni — küme bağlamında tür + ad alanı + ad",
     "independent": false,
     "entries": [
      {
@@ -3111,6 +3113,42 @@
       "label": "öncelik 100: namespace+name",
       "evren_extension": false,
       "sentence": "Ad alanı ve Ad aynıysa aynı CI sayılır."
+     }
+    ],
+    "attribute_options": []
+   },
+   {
+    "applies_to": "cmdb_ci_kubernetes_namespace",
+    "class_label": "Kubernetes ad alanı",
+    "description": "Kubernetes ad alanı — küme bağlamında ad (küme kapsamlı nesne)",
+    "independent": false,
+    "entries": [
+     {
+      "priority": 100,
+      "attributes": [
+       "name"
+      ],
+      "label": "öncelik 100: name",
+      "evren_extension": false,
+      "sentence": "Ad aynıysa aynı CI sayılır."
+     }
+    ],
+    "attribute_options": []
+   },
+   {
+    "applies_to": "cmdb_ci_kubernetes_node",
+    "class_label": "Kubernetes düğümü",
+    "description": "Kubernetes düğümü — küme bağlamında ad (küme kapsamlı nesne)",
+    "independent": false,
+    "entries": [
+     {
+      "priority": 100,
+      "attributes": [
+       "name"
+      ],
+      "label": "öncelik 100: name",
+      "evren_extension": false,
+      "sentence": "Ad aynıysa aynı CI sayılır."
      }
     ],
     "attribute_options": []

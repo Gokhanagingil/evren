@@ -127,7 +127,7 @@ python tools/dev_stack.py down         # durdur; --volumes veriyi de siler
 
 ## Yük testi (F1-20, 30.11.2026)
 
-`tools/load_test.py` boş bir veritabanında sentetik kaynak kayıtlarını gerçek uzlaştırıcıdan geçirir: kimlik çözümleme, uzlaştırma, denetim izi ve outbox. Paralel çalışanlar Kafka bölümü gibi davranır: kayıt `<kaynak>:<anahtar>`'a göre bölümlenir ve her çalışanın kendi bağlantısı olur. Kafka ve alım geçidi bu ölçümün dışındadır.
+`tools/load_test.py` boş bir veritabanında sentetik kaynak kayıtlarını gerçek uzlaştırıcıdan geçirir: kimlik çözümleme, uzlaştırma, denetim izi ve outbox. Paralel çalışanlar Kafka bölümü gibi davranır: kayıt `<kaynak>:<anahtar>`'a göre (bağımlı kayıt ana kaydının anahtarına göre, ADR-0050) bölümlenir ve her çalışanın kendi bağlantısı olur. Kaynaklar karışık gelir, her bağlayıcının kendi sırası korunur. Kafka ve alım geçidi bu ölçümün dışındadır.
 
 ```bash
 python tools/load_test.py --servers 40000 --network 100000 --workers 4 --report build/load-test.json
@@ -189,11 +189,31 @@ Ayrıntı ve gerekçe ADR-0048'dedir.
 6. **CI listesinin sıralaması.** Sıralama için dizin yoktu; ad sırası dizini eklendi (göç 0047).
 7. **Süzülmüş liste dizinden yürüyordu.** Süzgeç varken artık önce süzülür, sonra sıralanır.
 
+### Bağımlı CI hacmi (S1.3, F1-23, ADR-0050)
+
+`--dependents 8`: keşif kaynağı her sunucu için 8 bağımlı kayıt gönderir (4 çalışan yazılım, 4 dosya sistemi). 10.000 sunucu, 80.000 bağımlı kayıt, 4 çalışan, aynı makine. Komut:
+
+```bash
+python tools/load_test.py --servers 10000 --network 0 --dependents 8 --workers 4 --skip-api --skip-governance
+```
+
+| Aşama | Kayıt | Uygulama | Çalışma kapanışı |
+|---|---|---|---|
+| Birinci gün (keşif + bağımlılar, izleme, uç nokta güvenliği aynı anda) | 107.500 | 201 sn (535 kayıt/sn) | 83 sn |
+| Tekrar: keşif, %5 değişti | 90.000 | 49 sn (1.856 kayıt/sn) | 40 sn |
+
+- Bütünlük: her sunucuda 8 bağımlı CI (80.000), mükerrer yok, ana kaydını bekleyen kayıt yok.
+- **Bulunup düzeltilen:** İlk koşuda kaynaklar tamamen karışık gönderiliyordu ve bağımlı kayıt kendi anahtarıyla bölümleniyordu. Bu yüzden 40.080 bağımlı kayıt ana sunucusundan önce işlendi ve çalışma kapanışında tek iş parçacığıyla çözüldü (408 sn).
+  - Düzeltme: bağımlı kayıt Kafka'ya ana kaydının anahtarıyla gönderilir (`partition_key`). Böylece ana kaydıyla aynı bölümde, bağlayıcının sırasıyla (önce ana kayıt) işlenir. Eski anahtarla gelmiş mesaj da kabul edilir.
+  - Yük testi artık kaynakları karıştırırken her bağlayıcının kendi sırasını korur.
+  - Sonuç: bekletme 0, birinci günün toplam süresi 542 → 284 sn.
+- **Kalan darboğaz (F1-33):** Çalışma kapanışı kaynak ilişkilerini ilişki başına yazar. 40.000 "Runs on" ilişkisi ilk çalışmada 83 sn, değişmeyen tekrarda 40 sn sürüyor. 40.000 sunucu × 10 yazılımda bu dakikalar demektir; küme tabanlı yazım plana alındı.
+
 ### Sınırlar (dürüstçe)
 
 - Veri sentetiktir. Adlar düzenlidir (`lt-srv-…`, `lt-net-…`). Gerçek veride kirli ad, eksik seri ve yeniden kullanılan IP kuyruğu ve aday sayısını artırır. Canlı kabul değildir (U10).
 - Kafka ve alım geçidi ölçülmedi. Geçit bölümleri ayrıca sınanmıştır (ADR-0017); üretimde tüketici sayısı bölüm sayısıyla sınırlıdır (6).
-- Hacim tahminindeki bağımlı CI'lar ölçülmedi: ağ adaptörü, IP, yazılım kurulumu (milyonlar). İlişki ve dizinleyici (OpenSearch) de ölçüm dışıdır. F0 planındaki 5 milyon kaynak kaydı / 3 milyon CI hedefi bu ölçümle karşılanmadı. Bağımlı CI kapsamı genişleyince (F1-23) aynı araçla yinelenmeli.
+- Bağımlı CI hacmi 10.000 sunucu × 8 kayıtla ölçüldü (yukarıda); ağ adaptörü ve IP hacmi (milyonlar) ve dizinleyici (OpenSearch) ölçüm dışıdır. F0 planındaki 5 milyon kaynak kaydı / 3 milyon CI hedefi tek makinede denenmedi; hedef ortamda aynı araçla yinelenmeli (U10).
 - Ad süzgeci (`q`, `%…%`) PostgreSQL'de tam taramadır: 140.000 CI'da 100 ms, milyonlarca CI'da saniyeler. Ctrl+K araması OpenSearch'tedir (ADR-0018).
 - Kural merkezi etkisi (811 ms) değer kaynağını her istekte sayar. Milyonlarca CI'da görev çalışanının periyodik özetine taşınmalıdır (K1.1'de yazılı sınır).
 - Ad öneki adayı ölçekte bulanık eşleştirme sağlamaz (ADR-0048).

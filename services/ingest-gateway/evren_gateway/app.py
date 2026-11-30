@@ -46,7 +46,7 @@ from evren_core.envelope import IngestEnvelope, RunEnvelope, RunSummary
 from evren_core.ire_inbound import IreInputError, parse_payload
 from evren_core.ire_inbound import response as ire_response
 from evren_core.kafka_client import KafkaPublisher, Publisher, PublishError
-from evren_core.messaging import TOPIC_RECORD, TOPIC_RUN, MessageError, encode_record, record_key
+from evren_core.messaging import TOPIC_RECORD, TOPIC_RUN, MessageError, encode_record, partition_key
 from evren_core.metadata import Metadata, load_metadata
 from evren_core.sources import SourceRegistryError
 from evren_core.web import SECURITY_HEADERS
@@ -364,7 +364,7 @@ def create_app(settings: GatewaySettings, *, pool: Any | None = None, publisher:
                 except MessageError:
                     errors.append({"index": i, "field": "data", "type": "kayit_buyuk"})
                     continue
-                messages.append((TOPIC_RECORD, record_key(r.data_source, r.source_key), value,
+                messages.append((TOPIC_RECORD, partition_key(r), value,
                                  [("evren-connector", cred.name.encode()), ("evren-ingested-at", ingested)]))
         if errors:
             raise GatewayError(400, "gecersiz_kayit", "Toplu gönderimdeki kayıtlar reddedildi; hiçbiri alınmadı.",
@@ -460,7 +460,7 @@ def create_app(settings: GatewaySettings, *, pool: Any | None = None, publisher:
                 close_failed(run_id, cred, len(parsed.records))
                 raise GatewayError(400, "kayit_buyuk", "Bir öğe olay boyut sınırını aşıyor; hiçbir öğe alınmadı.",
                                    [f"items[{i}] çok büyük."]) from None
-            messages.append((TOPIC_RECORD, record_key(rec.data_source, rec.source_key), value,
+            messages.append((TOPIC_RECORD, partition_key(rec), value,
                              [("evren-connector", cred.name.encode()), ("evren-ingested-at", ingested)]))
         try:
             publisher.publish(messages, timeout=settings.publish_timeout_s)

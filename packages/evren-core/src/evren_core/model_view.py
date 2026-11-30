@@ -63,6 +63,7 @@ def model_view(md: Metadata) -> dict[str, Any]:
         return {
             "applies_to": rule.applies_to, "inherited": rule.applies_to != name, "independent": rule.independent,
             "description": rule.description, "verify": bool(raw.get("verify")), "context": context,
+            "class_scoped": rule.class_scoped,
             "entries": [{"priority": e.priority, "attributes": list(e.attributes), "search_table": e.search_table,
                          "evren_extension": bool(next((x.get("evren_extension") for x in raw["entries"]
                                                        if int(x["priority"]) == e.priority), False))}

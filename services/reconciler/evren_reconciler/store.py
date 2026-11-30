@@ -525,10 +525,13 @@ class ReconcilerStore:
 
     def _process_dependent(self, cur: psycopg.Cursor[Any], record: IngestRecord, rule: IdentificationRule,
                            digest: str, links: PostgresLinkStore, linked: str | None,
-                           row: tuple[Any, ...] | None) -> ApplyResult:
+                           row: tuple[Any, ...] | None, *, split_ref: str | None = None) -> ApplyResult:
         """Bağımlı sınıfın kaydı (ADR-0029): ana CI bulunur, yerel anahtar ana CI bağlamında aranır; eşleşme yoksa CI
         açılır. Ana kayıt henüz bağlı değilse kayıt saklanır ve çalışma sonunda yeniden denenir (``deferred``).
-        Anahtarlar küresel kimlik dizinine girmez; ana CI ile ilişki veya başvuru alanı kaynak kaydına eklenir."""
+        Anahtarlar küresel kimlik dizinine girmez; ana CI ile ilişki veya başvuru alanı kaynak kaydına eklenir.
+
+        ``split_ref``: ana kaydı ayrıldığı için yeniden çözülen kayıt (ADR-0050): bağ ``split`` yöntemiyle, uzlaştırma
+        girdi özeti değişmese de (başvuru alanı yeni ana CI) zorla ve ``split`` nedeniyle yapılır."""
         src = self.registry.source(record.data_source)
         if record.parent is None:
             self._upsert_source_record(cur, record, digest)
@@ -550,7 +553,9 @@ class ReconcilerStore:
             rels.append(relation)
         stored = record.model_copy(update={"attributes": attrs, "relations": rels})
         self._upsert_source_record(cur, stored, digest)
-        family = self.hierarchy.family(record.class_hint) or record.class_hint
+        # Anahtar kapsamı: kimlik ailesi (uygulama ↔ Tomcat aynı CI) ya da sınıf başına kuralda kaydın sınıfı (aynı ad
+        # alanında "web" adlı Deployment ve Service ayrı CI; ADR-0050)
+        family = rule.scope(record.class_hint, self.hierarchy.family(record.class_hint))
         keys = dependent_keys(rule, attrs)
         empty = keys_from_json({})
         index = PostgresCandidateIndex(cur)
@@ -582,15 +587,90 @@ class ReconcilerStore:
                 return ApplyResult(kind, None, [], note)
             ci, how, outcome = self._create_ci(cur, stored), "yeni bağımlı CI", "new"
         if not linked:
-            self._attach(cur, index, resolver, stored, empty, ci, method="rule", rule=how, resolution=None)
+            self._attach(cur, index, resolver, stored, empty, ci, method="split" if split_ref else "rule",
+                         rule=f"ana CI ayrıldı:{split_ref}" if split_ref else how, resolution=None)
         for signature, value in keys:
             cur.execute("""INSERT INTO ingest.dependent_key (parent_ci_sys_id, family, signature, value, ci_sys_id,
                                                              data_source)
                            VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING""",
                         (parent_ci, family, signature, value, ci, record.data_source))
         self._close_open_candidates(cur, record, "Bağımlı kimlik çözüldü")
-        return ApplyResult(outcome, ci, self._reconcile(cur, ci, record.run_id),
-                           f"Bağımlı CI: ana CI bağlamında {how}")
+        changes = (self._reconcile(cur, ci, None, force=True, reason="split") if split_ref
+                   else self._reconcile(cur, ci, record.run_id))
+        return ApplyResult(outcome, ci, changes, f"Bağımlı CI: ana CI bağlamında {how}")
+
+    def _move_dependents(self, cur: psycopg.Cursor[Any], data_source: str, source_key: str, old_parent: str,
+                         new_parent: str, ref: str, *, depth: int = 0) -> tuple[int, list[dict[str, Any]]]:
+        """Ana kayıt başka bir CI'a ayrılınca (split) onu ana kaydı olarak bildiren bağımlı kayıtları yeni ana CI'a
+        taşır (F1-23, ADR-0050). Ayrılan kayıt başka bir makineyi anlatıyorsa onun yazılımı ve dosya sistemleri de o
+        makineye aittir.
+
+        * Bağımlı CI'ı yalnızca bu kayıtlar destekliyorsa CI **bütün olarak taşınır**: sys_id korunur, yerel anahtarları
+          yeni ana CI'a geçer, başvuru alanı (ör. dosya sisteminin ``computer`` alanı) yeniden uzlaştırılır, ilişki
+          (ör. "Runs on") yeni ana CI'a yazılır.
+        * Bağımlı CI'ı başka kayıtlar da destekliyorsa (ör. aynı uygulamayı asıl sunucuda başka kaynak da görüyor) CI
+          asıl ana CI'da kalır; yalnızca bu kayıtlar yeni ana CI bağlamında yeniden çözülür (var olan bağımlıya bağlanır
+          veya yeni bağımlı CI açılır). Yeni ana CI'da aynı yerel anahtarlı bağımlı zaten varsa da böyle yapılır;
+          kaynağı kalmayan eski bağımlı CI silinmez (kural 3), eskime kuralıyla emekliye önerilir.
+        * Yeniden çözülen kaydın kendi bağımlıları (ör. veritabanı örneği → veritabanı) aynı yolla izler.
+
+        Eski ana CI'daki ilişki satırı silinmez; kaynağın sonraki tam çalışmasında bildirilmediği için biter (ADR-0031).
+        Dönen değer: taşınan bağımlı kayıt sayısı ve CI değişiklikleri."""
+        if depth > 3:  # veritabanı → örnek → sunucu zincirinden derini beklenmez
+            return 0, []
+        with self.conn.cursor(row_factory=dict_row) as dcur:
+            dcur.execute(
+                """SELECT sr.data_source, sr.source_key, sr.class_hint, sr.attributes, sr.lookup, sr.external_ids,
+                          sr.relations, sr.last_seen, sr.last_run, sr.parent, sr.content_hash, l.ci_sys_id
+                     FROM ingest.source_record sr
+                     JOIN ingest.identity_link l ON l.active AND l.data_source = sr.data_source
+                                                AND l.source_key = sr.source_key
+                    WHERE sr.parent IS NOT NULL AND sr.parent->>'source_key' = %s
+                      AND coalesce(sr.parent->>'data_source', sr.data_source) = %s AND sr.status <> 'deleted'
+                    ORDER BY sr.data_source, sr.source_key""", (source_key, data_source))
+            rows = dcur.fetchall()
+        by_ci: dict[str, list[dict[str, Any]]] = {}
+        for r in rows:
+            by_ci.setdefault(r["ci_sys_id"], []).append(r)
+        links = PostgresLinkStore(cur)
+        moved, changes = 0, []
+        for dep_ci, recs in by_ci.items():
+            cur.execute("SELECT count(*) FROM ingest.identity_link WHERE ci_sys_id = %s AND active", (dep_ci,))
+            whole = cur.fetchone()[0] == len(recs)  # type: ignore[index]
+            if whole:
+                # Yeni ana CI'da aynı yerel anahtarlı başka bir bağımlı varsa ikisi aynı nesnedir: kayıtlar ona bağlanır
+                cur.execute("""SELECT 1 FROM ingest.dependent_key k
+                                 JOIN ingest.dependent_key n ON n.parent_ci_sys_id = %s AND n.family = k.family
+                                  AND n.signature = k.signature AND n.value = k.value AND n.ci_sys_id <> k.ci_sys_id
+                                WHERE k.ci_sys_id = %s AND k.parent_ci_sys_id = %s LIMIT 1""",
+                            (new_parent, dep_ci, old_parent))
+                whole = cur.fetchone() is None
+            if whole:
+                cur.execute("""UPDATE ingest.dependent_key SET parent_ci_sys_id = %s
+                                WHERE ci_sys_id = %s AND parent_ci_sys_id = %s""", (new_parent, dep_ci, old_parent))
+            for r in recs:
+                record = _record_from_row(r)
+                rule = self.rules.for_class(record.class_hint)
+                if rule is None or rule.independent:
+                    continue  # ana kaydı olan bağımsız sınıf: kimliği ana CI'a bağlı değildir
+                if not whole:
+                    cur.execute("""UPDATE ingest.identity_link SET active = false, ended_at = now(), end_reason = %s
+                                    WHERE data_source = %s AND source_key = %s AND active""",
+                                (f"ana CI ayrıldı: {ref}"[:500], record.data_source, record.source_key))
+                res = self._process_dependent(cur, record, rule, r["content_hash"], links, dep_ci if whole else None,
+                                              None, split_ref=ref)
+                moved += 1
+                changes += res.changes
+                self._resolve_relations_of(cur, record.data_source, record.source_key)
+                if not whole and res.ci_sys_id and res.ci_sys_id != dep_ci:
+                    m, c = self._move_dependents(cur, record.data_source, record.source_key, dep_ci, res.ci_sys_id,
+                                                 ref, depth=depth + 1)
+                    moved, changes = moved + m, changes + c
+            if not whole:
+                cur.execute("SELECT 1 FROM ingest.identity_link WHERE ci_sys_id = %s AND active LIMIT 1", (dep_ci,))
+                if cur.fetchone():  # kaynağı kalmayan bağımlı CI son değerleriyle kalır (eskime kuralına bırakılır)
+                    changes += self._reconcile(cur, dep_ci, None, released=recs[0]["data_source"])
+        return moved, changes
 
     def resolve_deferred_dependents(self, run_id: UUID, *, passes: int = 3) -> dict[str, int]:
         """Çalışmada ana kaydı henüz bağlı olmadığı için bekletilen bağımlı kayıtları yeniden dener (zincir için
@@ -1603,15 +1683,23 @@ class ReconcilerStore:
                 self._rebuild_profile(cur, index, resolver, ci)
                 changes = self._reconcile(cur, ci, None, released=ds) + self._reconcile(cur, target, None)
                 self._resolve_relations_of(cur, ds, key)
+                # Ayrılan kaydın bağımlıları (yazılım, dosya sistemi…) da yeni ana CI'a (F1-23, ADR-0050)
+                self.actor = by
+                try:
+                    moved, dep_changes = self._move_dependents(cur, ds, key, ci, target, str(req["sys_id"]))
+                finally:
+                    self.actor = actor
+                changes += dep_changes
                 self._outbox(cur, ci, "evren.ci.split.v1", {
                     "sys_id": ci, "new_ci": target, "created": req["target_ci"] is None, "data_source": ds,
-                    "source_key": key, "by": by, "request": req["sys_id"]})
+                    "source_key": key, "by": by, "request": req["sys_id"], "dependents_moved": moved})
+                note = "Yeni CI açıldı" if req["target_ci"] is None else "Seçilen CI'a bağlandı"
+                if moved:
+                    note += f"; {moved} bağımlı kayıt (yazılım, dosya sistemi vb.) yeni ana CI'a taşındı"
                 cur.execute(
                     """UPDATE ingest.split_request SET status = 'applied', result_ci = %s, applied_at = now(),
                               result_note = %s
-                        WHERE sys_id = %s""",
-                    (target, "Yeni CI açıldı" if req["target_ci"] is None else "Seçilen CI'a bağlandı",
-                     req["sys_id"]))
+                        WHERE sys_id = %s""", (target, note, req["sys_id"]))
             return ApplyResult("split", target, changes, "Ayırma uygulandı")
 
         def fail(cur: psycopg.Cursor[Any], req: dict[str, Any], note: str) -> None:

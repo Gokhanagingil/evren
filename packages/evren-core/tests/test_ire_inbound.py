@@ -107,3 +107,22 @@ def test_dependent_item_without_its_parent_relation_is_accepted_with_a_warning()
     p = parse({"items": [app]})
     assert p.records[0].parent is None
     assert any("bağımlı sınıf" in w and "Runs on::Runs" in w for w in p.items[0].warnings)
+
+
+def test_kubernetes_component_gets_its_cluster_as_parent_from_either_direction():
+    """Küme "Contains" bileşen: bağımlı uç ilişkinin çocuğudur (ADR-0050). Ad alanı küme kapsamlıdır."""
+    def k8s(cls, key, **values):
+        return {"className": cls, "values": values, "sys_object_source_info": {"source_native_key": key}}
+
+    doc = {"items": [k8s("cmdb_ci_kubernetes_cluster", "c1", name="prod-k8s"),
+                     k8s("cmdb_ci_kubernetes_namespace", "c1/ns/odeme", name="odeme"),
+                     k8s("cmdb_ci_kubernetes_deployment", "c1/deploy/odeme/web", name="web", namespace="odeme"),
+                     k8s("cmdb_ci_kubernetes_service", "c1/svc/odeme/web", name="web", namespace="odeme")],
+           "relations": [{"parent": 0, "child": i, "type": "Contains::Contained by"} for i in (1, 2, 3)]
+           + [{"parent": 1, "child": 2, "type": "Contains::Contained by"}]}
+    p = parse(doc)
+    cluster, ns, deploy, svc = p.records
+    assert cluster.parent is None
+    assert [r.parent.source_key for r in (ns, deploy, svc)] == ["c1", "c1", "c1"]  # ad alanı ana CI değildir
+    assert not any("bağımlı sınıf" in w for it in p.items for w in it.warnings)
+    assert {r.target_source_key for r in ns.relations} == {"c1/deploy/odeme/web"}  # ilişki ebeveyn uçta kalır

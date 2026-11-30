@@ -24,7 +24,7 @@ Aynı nedenle bekleyen birçok kayıt için:
 
 ## Yanlış karar verdiyseniz
 
-**Karar verilenler** sekmesinde **Kararı geri al** kullanılabilir. Uygulanmış yanlış bir birleştirme ise CI panelindeki **Ayır…** ile geri alınır; kaynak kaydı ayrı bir CI'a taşınır.
+**Karar verilenler** sekmesinde **Kararı geri al** kullanılabilir. Uygulanmış yanlış bir birleştirme ise CI panelindeki **Ayır…** ile geri alınır; kaynak kaydı ayrı bir CI'a taşınır. Kaydın getirdiği yazılım ve dosya sistemleri gibi bağımlı CI'lar da onunla birlikte yeni CI'a geçer.
 
 > **İpucu:** Ad tek başına kanıt değildir. Seri numarası, UUID veya işletim sistemi çelişiyorsa birleştirmeyin.
 
@@ -32,4 +32,5 @@ Aynı nedenle bekleyen birçok kayıt için:
 
 - [Kimlik çözümleme](belge:03-kimlik-ve-uzlastirma)
 - [Birleştirmeyi ayırma (karar kaydı)](belge:adr/0011-birlestirmeyi-ayirma)
+- [Bağımlı CI kapsamı ve ayırmada taşınması (karar kaydı)](belge:adr/0050-bagimli-ci-kapsami)
 - [Toplu karar ve atama (karar kaydı)](belge:adr/0049-toplu-kuyruk-karari-ve-iliski-modeli)

@@ -77,9 +77,10 @@ data_sources:
     lifecycle: active
     product: {vendor: BMC, name: Helix Discovery (eski adıyla BMC Discovery / ADDM), interface: "REST /api/v1.x/data/search (on-prem ve SaaS aynı API)"}
     connector: bmc_discovery
-    mappings: [connectors/bmc_discovery/host.mapping.yaml]
+    mappings: [connectors/bmc_discovery/host.mapping.yaml, connectors/bmc_discovery/software.mapping.yaml,
+               connectors/bmc_discovery/file_system.mapping.yaml]
     schedule: "30 2 * * *"
-    authoritative_for_tr: Sunucu işletim sistemi, donanım envanteri, seri numaraları
+    authoritative_for_tr: Sunucu işletim sistemi, donanım envanteri, seri numaraları; çalışan yazılım ve yerel dosya sistemleri (bağımlı CI)
     open_question: Kurulum on-prem appliance mı, Helix SaaS mı? API aynı; ağ yolu ve kimlik bilgisi farklı.
   - name: NNMi
     label_tr: OpenText NNMi

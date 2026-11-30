@@ -499,9 +499,11 @@
       "kind_label": "Evren bileşeni",
       "chapter": "sense",
       "phase": "F1",
-      "text": "Uygulama ve ağ adaptörü gibi bağımlı CI'lar yalnızca üst CI bağlamında tanımlanır. Bu uygulanana kadar küresel ad eşleştirmesi yapılmaz; bu bilinçli bir güvenli varsayılandır.",
+      "text": "Çalışan yazılım, dosya sistemi, ağ adaptörü ve Kubernetes bileşeni gibi bağımlı CI'lar yalnızca üst CI bağlamında tanımlanır: kimlik üst CI + yerel anahtardır, anahtar küresel dizine girmez (ADR-0029). Keşif kaynağı yazılım ve dosya sistemlerini, ağ kaynağı adaptörleri getirir; Kubernetes'te anahtar sınıf başınadır (aynı adlı Deployment ve Service ayrı CI). Üst CI ayrılınca bağımlılar da yeni üst CI'a taşınır (ADR-0050).",
       "tech": [
-        "identification_rules.yaml · independent false"
+        "identification_rules.yaml · independent false",
+        "ingest.dependent_key",
+        "class_scoped (Evren uzantısı)"
       ],
       "security": []
     },

@@ -123,3 +123,24 @@ def test_kafka_password_only_from_file_and_never_in_repr(tmp_path):
     with pytest.raises(KafkaConfigError, match="birlikte"):
         KafkaSettings.from_env({"EVREN_KAFKA_BOOTSTRAP": "k", "EVREN_KAFKA_SECURITY_PROTOCOL": "SSL",
                                 "EVREN_KAFKA_CERT_FILE": "/c.pem"})
+
+
+
+def test_dependent_record_is_keyed_by_its_parent_and_old_keys_still_decode():
+    """Bağımlı kayıt ana kaydının bölümüne gider (ADR-0050); S1.3 öncesi kendi anahtarıyla gelen mesaj da çözülür."""
+    from evren_core.envelope import ParentRef
+    from evren_core.messaging import partition_key
+
+    now = datetime(2026, 11, 30, tzinfo=UTC)
+    dep = IngestRecord(data_source="BMC", run_id=uuid.uuid4(), source_key="h1/si/1", class_hint="cmdb_ci_appl",
+                       attributes={"name": "Tomcat"}, observed_at=now, parent=ParentRef(source_key="h1"))
+    assert partition_key(dep) == record_key("BMC", "h1")
+    other = dep.model_copy(update={"parent": ParentRef(source_key="n1", data_source="NNMi")})
+    assert partition_key(other) == record_key("NNMi", "n1")
+    host = dep.model_copy(update={"parent": None, "source_key": "h1"})
+    assert partition_key(host) == record_key("BMC", "h1")
+    value = encode_record(IngestEnvelope(id="e-2", source="urn:evren:connector:bmc", time=now, data=dep))
+    assert decode_record(value, record_key("BMC", "h1")).data.source_key == "h1/si/1"
+    assert decode_record(value, record_key("BMC", "h1/si/1")).data.source_key == "h1/si/1"
+    with pytest.raises(MessageError, match="uyuşmuyor"):
+        decode_record(value, record_key("BMC", "h2"))

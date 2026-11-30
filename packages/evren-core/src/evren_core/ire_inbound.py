@@ -17,8 +17,9 @@ ServiceNow'dan bilinçli farklar:
 * ``related`` (bağımlı öğeler) ve ``referenceItems`` bu sürümde işlenmez; yanıtta uyarı olarak belirtilir.
 
 Bağımlı sınıflar (ADR-0029; ör. uygulama): ServiceNow'daki gibi ana CI ilişkisiyle gelir (uygulama ``Runs on::Runs``
-sunucu). Kuraldaki ilişki tipi ve ana sınıfla eşleşen ilişki, kaydın ana kaydı (``parent``) olur; ilişki yoksa öğe
-uyarıyla alınır ve kimliği çözülemediği için eşleştirme kuyruğuna düşer.
+sunucu; Kubernetes kümesi ``Contains::Contained by`` bileşen). Kuraldaki ilişki tipi ve ana sınıfla eşleşen ilişki, hangi
+yönde olursa olsun kaydın ana kaydı (``parent``) olur; ilişki yoksa öğe uyarıyla alınır ve kimliği çözülemediği için
+eşleştirme kuyruğuna düşer.
 """
 from __future__ import annotations
 
@@ -209,11 +210,15 @@ def parse_payload(doc: Any, *, md: Any, data_source: str, run_id: UUID, now: dat
             continue
         if not parsed[p] or not parsed[c]:
             continue  # uçlardan biri zaten hatalı
-        target = parsed[c]["item"]
-        rule = rules.for_class(parsed[p]["item"].class_name)
-        if (rule is not None and not rule.independent and rule.parent_relation and rule.parent_relation[0] == t
-                and md.hierarchy.is_a(target.class_name, rule.parent_relation[1]) and parsed[p].get("parent") is None):
-            parsed[p]["parent"] = ParentRef(source_key=target.source_key, data_source=data_source)
+        source, target = parsed[p]["item"], parsed[c]["item"]
+        # Bağımlı uç ilişkinin ebeveyni (uygulama "Runs on" sunucu) veya çocuğu (küme "Contains" Kubernetes bileşeni)
+        # olabilir; kuraldaki ilişki tipi ve ana sınıfla eşleşen karşı uç, kaydın ana kaydıdır (ADR-0029, ADR-0050).
+        for dep, other in ((p, target), (c, source)):
+            rule = rules.for_class(parsed[dep]["item"].class_name)
+            if (rule is not None and not rule.independent and rule.parent_relation and rule.parent_relation[0] == t
+                    and md.hierarchy.is_a(other.class_name, rule.parent_relation[1])
+                    and parsed[dep].get("parent") is None):
+                parsed[dep]["parent"] = ParentRef(source_key=other.source_key, data_source=data_source)
         parsed[p]["relations"].append(RelationRef(type=t, direction="parent", target_source_key=target.source_key,
                                                   target_data_source=data_source, target_class_hint=target.class_name))
         relations_out.append({"index": r_i, "type": t, "parent": p, "child": c})

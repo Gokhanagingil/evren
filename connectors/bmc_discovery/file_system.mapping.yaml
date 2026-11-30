@@ -1,0 +1,28 @@
+# BMC Helix Discovery — FileSystem → cmdb_ci_file_system (F1-23, ADR-0050)
+#
+# Dosya sistemi bağımlı CI'dır: kimliği bağlı olduğu bilgisayarın CI'ı + bağlama noktasıdır (identification_rules.yaml,
+# cmdb_ci_file_system: parent_reference computer). Uzlaştırıcı "computer" alanına ana CI'ın sys_id'sini yazar.
+# Yalnızca yerel dosya sistemleri: uzak bağlama (NFS/SMB) paylaşımı sunan sistemin dosya sistemidir, burada alınmaz.
+#
+# Sorgu ve takma adlar: bmc_discovery.py FILE_SYSTEM_QUERY (host_key, parent_type). "size" KB kabul edilir.
+# verify: true → ilişki yolu, öznitelik adları ve birimler kurum örneğinde doğrulanınca kalkar (F1-01).
+description: BMC Helix Discovery FileSystem düğümleri — sunucunun yerel dosya sistemleri (bağımlı CI)
+verify: true
+data_source: BMC
+source_key: key
+class: cmdb_ci_file_system
+parent:
+  source_key: {from: "host_key[0]"}
+require:
+  - {from: _kind, matches: "^FileSystem$"}
+  - {from: mount, matches: "\\S"}
+  - {from: fs_kind, matches: "(?i)^local$"}
+include_when:
+  - {from: parent_type, matches: "(?i)server|hypervisor|mainframe"}
+attributes:
+  name: {from: mount, transform: strip}
+  mount_point: {from: mount, transform: strip}
+  file_system: {from: fs_type, transform: strip}
+  capacity: {from: size, transform: kb_to_mb}
+external_ids:
+  bmc_discovery_key: {from: key}

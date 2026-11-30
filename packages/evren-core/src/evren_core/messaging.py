@@ -27,7 +27,7 @@ from .envelope import IngestEnvelope
 __all__ = [
     "MAX_MESSAGE_BYTES", "TOPIC_ACTIVITY", "TOPIC_AUDIT", "TOPIC_CI_CHANGED", "TOPIC_DLQ", "TOPIC_RECORD", "TOPIC_RUN",
     "KafkaConfigError", "KafkaSettings", "MessageError", "decode_record", "dlq_headers", "encode_record",
-    "outbox_message", "record_key", "redact_payload", "topic_for_event",
+    "outbox_message", "partition_key", "record_key", "redact_payload", "topic_for_event",
 ]
 
 TOPIC_RECORD = "evren.ingest.record.v1"
@@ -53,6 +53,18 @@ def record_key(data_source: str, source_key: str) -> bytes:
     return f"{data_source}:{source_key}".encode()
 
 
+def partition_key(record: Any) -> bytes:
+    """Kafka mesaj (bölüm) anahtarı: kaydın kendi ``<kaynak>:<anahtar>``'ı; bağımlı kayıtta ana kaydınınki (ADR-0050).
+
+    Bağımlı kayıt (yazılım, dosya sistemi, ağ adaptörü) ana kaydıyla aynı bölüme düşer ve bağlayıcının gönderdiği
+    sırayla, önce ana kayıt işlenir; çalışma sonunda ana kaydını bekleyen kayıt kalmaz. Aynı kaydın bütün mesajları yine
+    aynı bölümdedir (ana kayıt değişmedikçe)."""
+    parent = getattr(record, "parent", None)
+    if parent is not None:
+        return record_key(parent.data_source or record.data_source, parent.source_key)
+    return record_key(record.data_source, record.source_key)
+
+
 def encode_record(envelope: IngestEnvelope) -> bytes:
     value = envelope.model_dump_json().encode()
     if len(value) > MAX_MESSAGE_BYTES:
@@ -71,7 +83,8 @@ def decode_record(value: bytes | None, key: bytes | None = None) -> IngestEnvelo
     except ValidationError as exc:
         locs = sorted({".".join(str(p) for p in e["loc"]) for e in exc.errors()})[:10]
         raise MessageError("Zarf doğrulanamadı: " + ", ".join(locs)) from None
-    if key is not None and key != record_key(env.data.data_source, env.data.source_key):
+    # S1.3 öncesi üretici bağımlı kaydı kendi anahtarıyla gönderiyordu; ikisi de kabul (yükseltme sırasında kuyrukta kalan)
+    if key is not None and key not in (partition_key(env.data), record_key(env.data.data_source, env.data.source_key)):
         raise MessageError("Mesaj anahtarı kayıtla uyuşmuyor")
     return env
 

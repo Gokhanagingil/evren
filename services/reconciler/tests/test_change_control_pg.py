@@ -252,8 +252,9 @@ def test_evren_born_ci_matches_changes_through_its_servicenow_sys_id(as_reconcil
     store = ReconcilerStore(as_reconciler, metadata, clock=lambda: clock[0])
     _ds, recs = pull("bmc", T0)
     run(store, "BMC", recs, T0)
+    # Sunucu kaydı (BMC yazılım ve dosya sistemlerini de bağımlı CI olarak getirir; F1-23)
     (ci,), = fetch(as_reconciler, "SELECT ci_sys_id FROM ingest.identity_link WHERE data_source = 'BMC' AND active "
-                                  "ORDER BY source_key LIMIT 1")
+                                  "AND source_key LIKE '%%/Host' ORDER BY source_key LIMIT 1")
     as_reconciler.execute("RESET ROLE")
     as_reconciler.execute("INSERT INTO sync.sn_ci_map (evren_sys_id, sn_sys_id, state) VALUES (%s, %s, 'in_sync')",
                           (ci, "9" * 32))

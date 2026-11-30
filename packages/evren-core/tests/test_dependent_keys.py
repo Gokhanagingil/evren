@@ -43,3 +43,54 @@ def test_mapping_parent_is_carried_and_required():
     assert rec.parent is not None and (rec.parent.source_key, rec.parent.data_source) == ("n1", None)
     with pytest.raises(MappingError, match="ana kayıt"):
         m.apply({"_key": "n1/if/2", "mac": "AA:BB:CC:00:00:02"}, run_id=uuid.uuid4(), observed_at=NOW)
+
+
+# --- F1-23 (ADR-0050): sınıf başına anahtar, Kubernetes kuralları, eşlemede ad birleştirme -------------------------
+def test_kubernetes_rules_are_class_scoped(rules):
+    comp = rules.for_class("cmdb_ci_kubernetes_deployment")
+    assert comp.applies_to == "cmdb_ci_kubernetes_component" and comp.class_scoped
+    assert comp.parent_relation == ("Contains::Contained by", "cmdb_ci_kubernetes_cluster")
+    # Kapsam kaydın sınıfıdır: aynı ad alanında aynı adlı Deployment ve Service iki ayrı anahtar kümesinde aranır
+    assert comp.scope("cmdb_ci_kubernetes_deployment", "cmdb_ci_kubernetes_component") == "cmdb_ci_kubernetes_deployment"
+    assert comp.scope("cmdb_ci_kubernetes_service", "cmdb_ci_kubernetes_component") == "cmdb_ci_kubernetes_service"
+    assert dependent_keys(comp, {"namespace": "Odeme", "name": "web"}) == [("namespace+name", "odeme\x1fweb")]
+    assert dependent_keys(comp, {"name": "web"}) == []  # ad alanı yoksa anahtar yok (yetersiz kimlik)
+    ns = rules.for_class("cmdb_ci_kubernetes_namespace")
+    node = rules.for_class("cmdb_ci_kubernetes_node")
+    assert ns.applies_to == "cmdb_ci_kubernetes_namespace" and node.applies_to == "cmdb_ci_kubernetes_node"
+    assert dependent_keys(ns, {"name": "odeme"}) == [("name", "odeme")] and ns.class_scoped and node.class_scoped
+    # Varsayılan kapsam kimlik ailesidir: uygulama ↔ Tomcat aynı yerel anahtarla aynı CI
+    appl = rules.for_class("cmdb_ci_app_server_tomcat")
+    assert not appl.class_scoped and appl.scope("cmdb_ci_app_server_tomcat", "cmdb_ci_appl") == "cmdb_ci_appl"
+
+
+def test_class_scoped_is_only_valid_on_dependent_rules(metadata):
+    import copy
+
+    from evren_core.metadata import validate
+
+    md = copy.deepcopy(metadata)
+    rule = next(r for r in md.identification if r["applies_to"] == "cmdb_ci_kubernetes_cluster")
+    rule["class_scoped"] = True
+    assert any("class_scoped yalnızca bağımlı" in e for e in validate(md).errors)
+
+
+def test_mapping_join_builds_a_versionless_name():
+    m = FieldMapping.from_dict({"data_source": "BMC", "source_key": "key", "class": "cmdb_ci_appl",
+                                "parent": {"source_key": {"from": "host_key[0]"}},
+                                "attributes": {"name": {"join": ["type", "instance"], "transform": "strip"},
+                                               "short": {"join": ["kind", "type"], "sep": " / ", "fallback": "key"}}})
+    rid = uuid.uuid4()
+    rec = m.apply({"key": "si1", "type": "Oracle Database Server ", "instance": "ORCLPRD", "host_key": ["h1"]},
+                  run_id=rid, observed_at=NOW)
+    assert rec.attributes["name"] == "Oracle Database Server ORCLPRD" and rec.parent.source_key == "h1"
+    assert rec.attributes["short"] == "Oracle Database Server"
+    rec = m.apply({"key": "si2", "type": "Apache Tomcat", "instance": None, "host_key": ["h1"]}, run_id=rid,
+                  observed_at=NOW)
+    assert rec.attributes["name"] == "Apache Tomcat"
+    rec = m.apply({"key": "si3", "host_key": ["h1"]}, run_id=rid, observed_at=NOW)
+    assert "name" not in rec.attributes and rec.attributes["short"] == "si3"  # join boşsa yedek yol
+    for bad in ({"join": "type"}, {"join": ["type"], "from": "x"}, {"join": [""]}, {"join": ["type"], "const": "x"}):
+        with pytest.raises(MappingError, match="join"):
+            FieldMapping.from_dict({"data_source": "BMC", "source_key": "key", "class": "cmdb_ci_appl",
+                                    "attributes": {"name": bad}})

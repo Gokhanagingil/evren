@@ -21,7 +21,7 @@ Değerlendirilen seçenekler: aiokafka (asyncio, saf Python; SASL/TLS olgun ama 
 
 | Konu | Anahtar | İçerik | Yazan → okuyan |
 | --- | --- | --- | --- |
-| `evren.ingest.record.v1` (6 bölüm, 7 gün) | `<veri_kaynağı>:<source_key>` | `IngestEnvelope` (CloudEvents) | geçit → alım tüketicisi |
+| `evren.ingest.record.v1` (6 bölüm, 7 gün) | `<veri_kaynağı>:<source_key>`; bağımlı kayıtta ana kaydınınki (ADR-0050) | `IngestEnvelope` (CloudEvents) | geçit → alım tüketicisi |
 | `evren.ingest.run.v1` | veri kaynağı | `RunEnvelope` (bilgilendirme) | geçit → izleme |
 | `evren.cmdb.ci.changed.v1` | `sys_id` | `cmdb.ci.*` olayları (oluşturma, değişiklik) | outbox → tüketen uygulamalar |
 | `evren.cmdb.activity.v1` | `sys_id` | insan istekleri (elle düzenleme, ayırma …) | outbox → izleme |

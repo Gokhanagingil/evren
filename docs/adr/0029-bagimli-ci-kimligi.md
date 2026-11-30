@@ -45,7 +45,7 @@ Evren'de bağımlı kurallar sözlükte tanımlı ve doğrulanıyor (`identifica
 
 - Ağ adaptörü, uygulama örneği, dosya sistemi, küme düğümü ve veritabanı gibi bağımlı sınıflar artık tanımlanabilir; bağlayıcı eşlemesi gelince çalışır. Kural sözlükte olduğundan yeni bağımlı sınıf için kod gerekmez.
 - Bağımlı kayıt ana kaydından önce gelirse aynı çalışmada çözülür; sıra bağlayıcı için zorunlu değildir.
-- Ana CI ayrılır (split) veya birleştirilirse bağımlının bağı yapışkandır: bağlı kayıt aynı CI'da kalır. Bağımlıyı yeni ana CI'a taşımak kaynak kaydın yeniden işlenmesiyle olur; bu davranış bilinen bir sınırdır.
+- Ana CI ayrılır (split) veya birleştirilirse bağımlının bağı yapışkandır: bağlı kayıt aynı CI'da kalır. Bağımlıyı yeni ana CI'a taşımak kaynak kaydın yeniden işlenmesiyle olur; bu davranış bilinen bir sınırdır. **Güncelleme (ADR-0050, 30.11.2026):** ayırma artık bağımlıları da yeni ana CI'a taşır; Kubernetes kuralları sınıf başına anahtar kullanır.
 - Alım zarfı sözleşmesine geriye uyumlu bir alan eklendi (`schemas/ingest-envelope.schema.json`).
 
 ## Alternatifler

@@ -73,6 +73,13 @@ class IdentificationRule:
     #: Bağımlı kural (ADR-0029): ana CI ile ilişki tipi ve ana sınıf, ya da ana CI'ı tutan başvuru alanı
     parent_relation: tuple[str, str] | None = None
     parent_reference: str | None = None
+    #: Bağımlı anahtar sınıf başına (Evren uzantısı, ADR-0050): kardeş sınıflar aynı yerel anahtarla ayrı CI'dır
+    #: (ör. aynı ad alanında "web" adlı Deployment ve Service). Varsayılan: aile başına (uygulama ↔ Tomcat aynı CI).
+    class_scoped: bool = False
+
+    def scope(self, class_name: str, family: str | None) -> str:
+        """Bağımlı anahtarın arandığı kapsam: sınıf başına kuralda kaydın sınıfı, aksi hâlde kimlik ailesi."""
+        return class_name if self.class_scoped else (family or class_name)
 
     def ordered(self) -> list[IdentifierEntry]:
         return sorted(self.entries, key=lambda e: e.priority)
@@ -95,7 +102,8 @@ class RuleSet:
             rules.append(IdentificationRule(
                 str(item["applies_to"]), entries, bool(item.get("independent", True)), str(item.get("description", "")),
                 (str(rel["type"]), str(rel["parent_class"])) if isinstance(rel, Mapping) else None,  # type: ignore[index]
-                str(item["parent_reference"]) if item.get("parent_reference") else None))
+                str(item["parent_reference"]) if item.get("parent_reference") else None,
+                bool(item.get("class_scoped", False))))
         return cls(rules, hierarchy)
 
     def for_class(self, class_name: str) -> IdentificationRule | None:

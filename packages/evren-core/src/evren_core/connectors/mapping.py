@@ -96,6 +96,9 @@ class FieldSpec:
     value_map: Mapping[str, Any] | None = None
     split: str | None = None
     prefix: str | None = None
+    #: Birden çok alanın boş olmayan değerleri ``sep`` ile birleştirilir (ör. ürün tipi + örnek adı; F1-23)
+    join: tuple[str, ...] = ()
+    sep: str = " "
 
     @classmethod
     def parse(cls, spec: Any) -> FieldSpec:
@@ -103,9 +106,13 @@ class FieldSpec:
             return cls(source=spec)
         if not isinstance(spec, Mapping):
             raise MappingError(f"Geçersiz alan tanımı: {spec!r}")
-        unknown = set(spec) - {"from", "fallback", "const", "transform", "map", "split", "prefix"}
+        unknown = set(spec) - {"from", "fallback", "const", "transform", "map", "split", "prefix", "join", "sep"}
         if unknown:
             raise MappingError(f"Bilinmeyen anahtarlar: {sorted(unknown)}")
+        join = spec.get("join", ())
+        if join and (not isinstance(join, list) or not all(isinstance(j, str) and j for j in join)
+                     or "from" in spec or "const" in spec):
+            raise MappingError("join: alan yolları listesi olmalı; from/const ile birlikte kullanılmaz")
         transforms = spec.get("transform", ())
         transforms = (transforms,) if isinstance(transforms, str) else tuple(transforms)
         for t in transforms:
@@ -120,13 +127,20 @@ class FieldSpec:
             value_map={str(k): v for k, v in spec["map"].items()} if "map" in spec else None,
             split=spec.get("split"),
             prefix=spec.get("prefix"),
+            join=tuple(join),
+            sep=str(spec.get("sep", " ")),
         )
 
     def extract(self, data: Any) -> Any:
         if self.const is not None:
             return self.const
         value = None
-        for path in ((self.source,) if self.source else ()) + self.fallback:
+        if self.join:
+            parts = [resolve_path(data, p) for p in self.join]
+            value = self.sep.join(str(v).strip() for v in parts
+                                  if v not in (None, "", []) and not isinstance(v, list | dict) and str(v).strip())
+        paths = ((self.source,) if self.source else ()) + self.fallback
+        for path in paths if value in (None, "") else ():  # join boşsa yedek yollar denenir
             value = resolve_path(data, path)
             if value not in (None, "", []):
                 break
