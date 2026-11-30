@@ -455,7 +455,9 @@ def test_unauthorized_change_review_with_keyboard(page, base_url):
     import psycopg
 
     with psycopg.connect(autocommit=True) as conn:
-        ci = conn.execute("""SELECT sys_id FROM cmdb.cmdb_ci WHERE sys_class_name LIKE 'cmdb_ci_%%server'
+        ci = conn.execute("""SELECT sys_id FROM cmdb.cmdb_ci
+                              WHERE sys_class_name IN ('cmdb_ci_linux_server', 'cmdb_ci_win_server', 'cmdb_ci_esx_server',
+                                                       'cmdb_ci_server')
                               ORDER BY sys_id DESC LIMIT 1""").fetchone()[0]
         anomaly = conn.execute(
             """INSERT INTO insight.anomaly (kind, severity, ci_sys_id, data_source, window_start, window_end,

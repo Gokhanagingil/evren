@@ -77,7 +77,8 @@ def test_create_request_is_written_idempotent_and_status_is_readable(editor, rea
             assert c.execute("SELECT count(*) FROM audit.security_event WHERE action = 'ci_create' AND resource = %s",
                              (f"manual_create:{rid}",)).fetchone()[0] == 1
             existing = c.execute("SELECT sys_id, name, sys_class_name FROM cmdb.cmdb_ci "
-                                 "WHERE sys_class_name LIKE 'cmdb_ci_%%server' ORDER BY sys_id LIMIT 1").fetchone()
+                                 "WHERE sys_class_name IN ('cmdb_ci_linux_server', 'cmdb_ci_win_server', "
+                                 "'cmdb_ci_esx_server', 'cmdb_ci_server') ORDER BY sys_id LIMIT 1").fetchone()
         status = reader.get(f"/api/v1/ci-requests/{rid}").json()
         assert (status["status"], status["status_label"], status["name"]) == ("pending", "Uygulanmayı bekliyor",
                                                                               "api-elle-02")

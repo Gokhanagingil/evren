@@ -19,7 +19,9 @@ def change_ci():
     Evren'de doğmuş gibi ServiceNow sys_id'siyle (sn_ci_map) değişiklik kaydına bağlanır."""
     with psycopg.connect(autocommit=True) as c:
         ci, other = [r[0] for r in c.execute(
-            """SELECT ci.sys_id FROM cmdb.cmdb_ci ci WHERE ci.sys_class_name LIKE 'cmdb_ci_%%server'
+            # Sunucu sınıfları açıkça: "…_web_server" (bağımlı yazılım, F1-23) da kalıba uyar ve RAM alanı yoktur
+            """SELECT ci.sys_id FROM cmdb.cmdb_ci ci
+                WHERE ci.sys_class_name IN ('cmdb_ci_linux_server', 'cmdb_ci_win_server', 'cmdb_ci_esx_server', 'cmdb_ci_server')
                 AND NOT EXISTS (SELECT 1 FROM sync.sn_ci_map m WHERE m.evren_sys_id = ci.sys_id)
                 ORDER BY ci.sys_id LIMIT 2""").fetchall()]
         anomaly = c.execute(
