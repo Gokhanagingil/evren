@@ -986,11 +986,18 @@ def test_ci_panel_past_moment_and_timeline(page, base_url):
 
 
 def test_system_status_page_groups_states_and_refreshes_with_keyboard(page, base_url):
-    """U8.1 (ADR-0032): sistem durumu; bileşenler üç grupta, durumları ve gerekçeleriyle; "Yenile" klavyeyle."""
+    """U8.1 (ADR-0032): sistem durumu; bileşenler dört grupta, durumları ve gerekçeleriyle; "Yenile" klavyeyle.
+    API'nin bildirdiği her bileşen ekranda bir kartta görünür (görev çalışanı, replika ve yedekleme dahil; A1.1)."""
     page.goto(base_url + "/#/sistem-durumu")
     expect(page.locator("#subnav a[data-route='sistem-durumu']")).to_have_attribute("aria-current", "page")
     expect(page.locator("#sysOverall")).to_contain_text("Genel durum:")
-    expect(page.locator(".sys-group")).to_have_count(3)
+    expect(page.locator(".sys-group")).to_have_count(4)
+    ids = page.evaluate("""async () => (await (await fetch('/api/v1/system/status')).json()).components.map(c => c.id)""")
+    for cid in ids:
+        expect(page.locator(f"#sys-{cid}")).to_have_count(1)
+    assert {"svc_governance", "svc_sn_sync", "backup"} <= set(ids)
+    expect(page.locator("#sys-backup")).to_contain_text("Yedekleme ve kurtarma")
+    expect(page.locator("#sys-backup")).to_contain_text("RPO 15 dakika · RTO 4 saat")
     expect(page.locator("#sys-database")).to_contain_text("PostgreSQL")
     expect(page.locator("#sys-database .pill")).to_have_text("Çalışıyor")
     expect(page.locator("#sys-opensearch")).to_contain_text("Bu kurulumda yok")  # testte OpenSearch yok: yedek

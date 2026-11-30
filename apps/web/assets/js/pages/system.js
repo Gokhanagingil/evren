@@ -8,9 +8,12 @@ import { alertsSection, notifySection } from './system-ops.js';
 const TONE = { ok: 'good', warn: 'warn', bad: 'bad', off: 'neutral' };
 const GROUPS = [
   ['Altyapı', ['api', 'database', 'migrations', 'kafka', 'opensearch']],
-  ['Servisler', ['svc_requests', 'svc_ingest', 'svc_indexer', 'svc_connector', 'svc_gateway']],
+  ['Servisler', ['svc_requests', 'svc_ingest', 'svc_indexer', 'svc_connector', 'svc_gateway', 'svc_governance',
+    'svc_sn_sync']],
   ['Veri akışı ve kuyruklar', ['outbox', 'queues', 'sources']],
+  ['Yedekleme ve kurtarma', ['backup']],
 ];
+const KNOWN = new Set(GROUPS.flatMap(([, ids]) => ids));
 const REFRESH_MS = 30000;
 
 
@@ -57,9 +60,14 @@ export async function renderSystem(view, param) {
         metric({ label: 'Sorun var', value: d.counts.bad, tone: d.counts.bad ? 'bad' : '' }),
         metric({ label: 'Bu kurulumda yok', value: d.counts.off }));
       const byId = new Map(d.components.map((c) => [c.id, c]));
-      clear(body).append(...GROUPS.map(([title, ids]) => h('section', { class: 'sys-group', 'aria-label': title },
-        h('h2', { class: 'sys-group-title' }, title),
-        h('div', { class: 'sys-grid' }, ids.filter((id) => byId.has(id)).map((id) => card(byId.get(id)))))));
+      // Gruba atanmamış bileşen kaybolmasın (API'ye yeni bileşen eklenince "Diğer" altında görünür)
+      const other = d.components.filter((c) => !KNOWN.has(c.id)).map((c) => c.id);
+      const groups = other.length ? [...GROUPS, ['Diğer', other]] : GROUPS;
+      clear(body).append(...groups
+        .filter(([, ids]) => ids.some((id) => byId.has(id)))
+        .map(([title, ids]) => h('section', { class: 'sys-group', 'aria-label': title },
+          h('h2', { class: 'sys-group-title' }, title),
+          h('div', { class: 'sys-grid' }, ids.filter((id) => byId.has(id)).map((id) => card(byId.get(id)))))));
     } catch (err) {
       clear(body).append(err.status === 403
         ? h('div', { class: 'notice', role: 'note', id: 'sysForbidden' }, h('strong', {}, 'Yetkiniz yok. '),

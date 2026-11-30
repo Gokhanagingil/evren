@@ -192,7 +192,7 @@ def test_backup_component_reads_events_archive_and_drills():
         items = {i["label"]: i["value"] for i in comp["items"]}
         # WAL arşivi kapalı: yalnızca temel yedeğin anına dönülebilir → dikkat
         assert comp["state"] == "warn" and "WAL arşivi kapalı" in comp["summary"]
-        assert items["Son başarılı temel yedek"].startswith("2 sa önce · 20261130T010000Z · 50.0 MB")
+        assert items["Son başarılı temel yedek"].startswith("2 sa önce · 20261130T010000Z · 50,0 MB")
         assert items["Son geri yükleme tatbikatı"] == "24 sa önce · başarılı · 12 dk 34 sn"
         assert items["WAL arşivi"] == "kapalı" and items["Hedef"] == "RPO 15 dakika · RTO 4 saat"
         add("drill", "failed", 1, {"seconds": 30, "checks": [{"label": "Göçler", "ok": True},
@@ -205,6 +205,7 @@ def test_backup_component_reads_events_archive_and_drills():
         assert "Son temel yedek denemesi başarısız." in comp["summary"] + (comp["note"] or "")
         assert "Son geri yükleme tatbikatı başarısız." in comp["summary"] + (comp["note"] or "")
         assert "depo dolu" not in str(comp)  # araç hatası yalnızca aracın günlüğünde
+        assert items["Son geri yükleme tatbikatı"] == "60 dk önce · BAŞARISIZ · 30 sn"
         c.rollback()
 
 

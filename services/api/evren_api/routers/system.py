@@ -64,6 +64,11 @@ def _num(n: int | float) -> str:
     return f"{int(n):,}".replace(",", ".")
 
 
+def _mb(size: int | float) -> str:
+    """Megabayt, Türkçe ondalık virgülüyle (ör. 106,3 MB)."""
+    return f"{size / 1048576:.1f}".replace(".", ",") + " MB"
+
+
 def _database(cur: Any, now: datetime) -> dict[str, Any]:
     cur.execute("""SELECT split_part(current_setting('server_version'), ' ', 1), pg_database_size(current_database()),
                           (SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()),
@@ -73,7 +78,7 @@ def _database(cur: Any, now: datetime) -> dict[str, Any]:
     state = "warn" if ratio >= 0.8 else "ok"
     return _component("database", "Veritabanı (PostgreSQL)", state,
                       f"PostgreSQL {version} · {size / 1048576:.0f} MB · {conns}/{max_conns} bağlantı",
-                      [("Sürüm", version), ("Boyut", f"{size / 1048576:.1f} MB"), ("Bağlantı", f"{conns} / {max_conns}"),
+                      [("Sürüm", version), ("Boyut", _mb(size)), ("Bağlantı", f"{conns} / {max_conns}"),
                        ("Çalışma süresi", _ago(started, now))],
                       "Bağlantıların %80'i dolu: havuz boyutlarını veya max_connections'ı gözden geçirin."
                       if state == "warn" else None)
@@ -344,9 +349,11 @@ def _backup(cur: Any, now: datetime) -> dict[str, Any]:
     failed = [c.get("label") for c in drill_details.get("checks", []) if isinstance(c, dict) and not c.get("ok")]
     drill_text = None
     if drill_at is not None:
-        drill_text = (f"{_ago(drill_at, now)} · {'başarılı' if drill_status == 'ok' else 'BAŞARISIZ'}"
-                      f"{f' · {int(seconds // 60)} dk {int(seconds % 60)} sn' if isinstance(seconds, (int, float)) else ''}")
-    items = [("Son başarılı temel yedek", f"{_ago(base_at, now)} · {base_id} · {(base_size or 0) / 1048576:.1f} MB"
+        took = ""
+        if isinstance(seconds, (int, float)):
+            took = f" · {int(seconds)} sn" if seconds < 60 else f" · {int(seconds // 60)} dk {int(seconds % 60)} sn"
+        drill_text = f"{_ago(drill_at, now)} · {'başarılı' if drill_status == 'ok' else 'BAŞARISIZ'}{took}"
+    items = [("Son başarılı temel yedek", f"{_ago(base_at, now)} · {base_id} · {_mb(base_size or 0)}"
               if base_at else "yok"),
              ("Son başarısız yedek denemesi", _ago(base_failed, now)),
              ("WAL arşivi", ("açık · son arşiv " + (_ago(wal_last, now) or "yok")) if archive_on else "kapalı"),
