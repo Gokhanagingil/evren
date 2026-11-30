@@ -105,6 +105,10 @@ class Settings:
     trusted_proxies: tuple[str, ...] = ()
     #: /metrics belirteci (ADR-0040); yalnızca dosyadan. Yoksa /metrics kapalıdır (404).
     metrics_token: str | None = field(default=None, repr=False)
+    #: Olay aboneliği (ADR-0059): sır şifreleme anahtarı dosyası (yoksa abonelik oluşturulamaz) ve özel ağdaki
+    #: alıcılar için kurum izin listesi (görev çalışanıyla aynı değer)
+    webhook_key_file: str | None = None
+    webhook_allowed_hosts: str | None = None
 
     @property
     def session_cookie(self) -> str:
@@ -153,4 +157,6 @@ class Settings:
             dev_roles=roles, entra=entra, dev_container=dev_container, opensearch=_opensearch(env),
             trusted_proxies=_trusted_proxies(env.get("EVREN_TRUSTED_PROXIES", "")),
             metrics_token=_metrics_token(env),
+            webhook_key_file=env.get("EVREN_WEBHOOK_KEY_FILE") or None,
+            webhook_allowed_hosts=env.get("EVREN_WEBHOOK_ALLOWED_HOSTS") or None,
         )

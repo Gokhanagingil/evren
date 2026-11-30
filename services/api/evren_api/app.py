@@ -60,6 +60,7 @@ from .routers import (
     system,
     tasks,
     timeline,
+    webhooks,
 )
 from .rules_view import build_rules_view
 from .security import SessionCodec
@@ -217,7 +218,7 @@ def create_app(settings: Settings, *, pool: Any | None = None, entra: Entra | No
               connectors.router, insight.router, manual.router, attestation.router, staleness.router, impact.router,
               timeline.router, graph.router, system.router, admin.router, iam.router, tasks.router, campaigns.router,
               quality.router, integrations.router, audit.router, notifications.router, replica.router, proposals.router, mcp.router,
-              rule_exceptions.router,
+              rule_exceptions.router, webhooks.router,
               sn_table.router, auth.router):
         app.include_router(r)
 

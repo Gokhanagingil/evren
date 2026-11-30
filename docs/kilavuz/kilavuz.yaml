@@ -44,6 +44,9 @@ topics:
      summary: "Kim, ne zaman, neyi yaptı; mühürler, doğrulama ve dönem incelemesi.", routes: [denetim]}
   - {id: bildirimler, file: 16-bildirimler.md, title: "Bildirimler ve uyarılar",
      summary: "Zil, görev bildirimleri, platform uyarıları, e-posta ve Teams yönlendirmesi."}
+  - {id: olay-abonelikleri, file: 17-olay-abonelikleri.md, title: "Olay abonelikleri (webhook)",
+     summary: "Dış sistemi CI değişikliklerine abone etmek; imza, sınama, askıya alma ve yeniden gönderme.",
+     routes: [olay-abonelikleri]}
   - {id: sozluk, file: 11-sozluk.md, title: "Kavramlar sözlüğü",
      summary: "Evren'de geçen terimlerin kısa açıklamaları."}
   - {id: teknik, file: 12-teknik.md, title: "Teknik belgeler",

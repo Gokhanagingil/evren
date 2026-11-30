@@ -52,3 +52,11 @@ tables:
     legal_basis: >-
       Türetilmiş veri: kaynağı değişim geçmişidir; amaç (yayın) gerçekleşince ve yeniden yayın penceresi geçince
       silinir (KVKK md. 7, amaç ortadan kalkınca silme).
+
+  - table: events.webhook_delivery
+    online_days: 30
+    personal_data: false   # teslim sonucu ve olay kimlikleri; olay içeriği tutulmaz
+    purpose: >-
+      Webhook teslimlerinin sonucu, yeniden deneme ve elle yeniden gönderme (ADR-0059).
+    legal_basis: >-
+      Türetilmiş işletim kaydı: teslim kanıtı ve sorun giderme; içerik olay kaydından yeniden üretilir.

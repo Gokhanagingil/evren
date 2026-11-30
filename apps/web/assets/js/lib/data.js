@@ -647,6 +647,20 @@ export function replicaResolve(id, action, note) {
   return api(`/api/v1/replica/items/${encodeURIComponent(id)}/resolve`, { method: 'POST', body: JSON.stringify({ action, note }) });
 }
 
+// ---------------------------------------------------------------------------------------------- olay abonelikleri (A1.3)
+const hook = (id) => `/api/v1/webhooks/${encodeURIComponent(id)}`;
+export const webhooks = () => api('/api/v1/webhooks');
+export function webhookCreate(body) {
+  return api('/api/v1/webhooks', { method: 'POST', body: JSON.stringify(body) });
+}
+export function webhookPatch(id, body) {
+  return api(hook(id), { method: 'PATCH', body: JSON.stringify(body) });
+}
+export const webhookRotate = (id) => api(`${hook(id)}/secret`, { method: 'POST' });
+export const webhookPing = (id) => api(`${hook(id)}/ping`, { method: 'POST' });
+export const webhookDeliveries = (id) => api(`${hook(id)}/deliveries`);
+export const webhookResend = (id, delivery) => api(`${hook(id)}/deliveries/${encodeURIComponent(delivery)}/resend`, { method: 'POST' });
+
 // ---------------------------------------------------------------------------------------------- yapay zekâ önerileri (U9.2)
 export const proposalsList = (status = 'pending') => api(`/api/v1/proposals?${new URLSearchParams({ status })}`);
 export function proposalDecide(id, decision, note) {

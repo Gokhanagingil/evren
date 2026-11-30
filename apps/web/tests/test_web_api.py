@@ -1806,14 +1806,19 @@ def test_audit_trail_filters_pivots_exports_verifies_and_reviews(browser, audito
 
 
 @pytest.fixture(scope="module")
-def operator_url():
-    """Platform operatörü oturumu (uyarı onayı, bildirim yönlendirmesi; ADR-0040)."""
+def operator_url(tmp_path_factory):
+    """Platform operatörü oturumu (uyarı onayı, bildirim yönlendirmesi, ADR-0040; olay abonelikleri, ADR-0059).
+    Abonelik sırrının anahtarı test içinde üretilir."""
+    from cryptography.fernet import Fernet
+
+    key = tmp_path_factory.mktemp("webhook") / "anahtar"
+    key.write_text(Fernet.generate_key().decode())
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
     settings = Settings.from_env({"EVREN_AUTH_MODE": "dev", "EVREN_DEV_ROLES": "evren_operator,evren_reader",
                                   "EVREN_DEV_USER": "operator-arayuz", "EVREN_DEV_NAME": "Operatör Arayüz",
-                                  "EVREN_DB_POOL_SIZE": "3"})
+                                  "EVREN_DB_POOL_SIZE": "3", "EVREN_WEBHOOK_KEY_FILE": str(key)})
     server = uvicorn.Server(uvicorn.Config(create_app(settings), host="127.0.0.1", port=port, log_level="warning"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
@@ -1895,6 +1900,114 @@ def test_notification_bell_alert_ack_and_routing(browser, operator_url):
     mp.goto(operator_url + "/#/sistem-durumu/uyarilar")
     expect(mp.locator("#alertList")).to_be_visible()
     mp.wait_for_timeout(150)
+    assert mp.evaluate("document.scrollingElement.scrollWidth - window.innerWidth") <= 1
+    mobile.close()
+
+
+def test_webhook_subscription_created_with_keyboard_secret_once_ping_pause_and_resend(browser, operator_url):
+    """A1.3 (ADR-0059): Platform operatörü klavyeyle abonelik oluşturur (http adres reddedilir), sınıf çipi ekler ve
+    çıkarır; sır bir kez gösterilir ve pencere kapanınca alandan silinir; ayrıntı panelinde sınama teslim geçmişine
+    düşer, duraklatma ve sürdürme, teslim edilmiş teslimi yeniden gönderme. Sistem Durumu'nda bileşen; mobil taşma."""
+    import uuid as _uuid
+
+    import psycopg
+
+    tag = _uuid.uuid4().hex[:6]
+    context = browser.new_context(viewport={"width": 1440, "height": 900}, locale="tr-TR")
+    context.grant_permissions(["clipboard-read", "clipboard-write"])
+    pg = context.new_page()
+    problems: list[str] = []
+    pg.on("console", lambda m: problems.append(m.text) if m.type in ("error", "warning") else None)
+    pg.on("pageerror", lambda e: problems.append(str(e)))
+    pg.goto(operator_url + "/#/olay-abonelikleri")
+    expect(pg.locator("#hookStats")).to_be_visible()
+    expect(pg.locator('#subnav a[data-route="olay-abonelikleri"]')).to_have_attribute("aria-current", "page")
+    pg.locator("#hookNew").focus()
+    pg.keyboard.press("Enter")
+    expect(pg.locator("#hookName")).to_be_focused()
+    pg.keyboard.type(f"ITSM arayüz {tag}")
+    pg.keyboard.press("Tab")
+    expect(pg.locator("#hookUrl")).to_be_focused()
+    pg.keyboard.type("http://93.184.216.34/evren")
+    pg.click("#hookSave")
+    expect(pg.locator("#hookError")).to_contain_text("https://")
+    expect(pg.locator("#hookUrl")).to_have_attribute("aria-invalid", "true")
+    pg.fill("#hookUrl", "https://127.0.0.1/evren")
+    pg.click("#hookSave")
+    expect(pg.locator("#hookError")).to_contain_text("loopback")          # sunucunun SSRF denetimi
+    pg.fill("#hookUrl", "https://93.184.216.34/evren/olay")
+    expect(pg.locator("#hookTypes input:checked")).to_have_count(2)       # varsayılan: oluşturma ve değişiklik
+    pg.select_option("#hookClassSelect", "cmdb_ci_linux_server")
+    pg.select_option("#hookClassSelect", "cmdb_ci_win_server")
+    expect(pg.locator("#hookClasses li")).to_have_count(2)
+    pg.locator("#hookClasses button").last.focus()
+    pg.keyboard.press("Enter")
+    expect(pg.locator("#hookClasses li")).to_have_count(1)
+    expect(pg.locator("#hookClassSelect")).to_be_focused()
+    expect(pg.locator("#hookRole")).to_have_value("evren_integration")
+    shot(pg, "web_api_webhook_create")
+    pg.click("#hookSave")
+    secret = pg.locator("#hookSecret")
+    expect(secret).to_have_value(re.compile(r"^whsec_"))
+    expect(pg.locator("#hookSecretWarn")).to_contain_text("bir daha gösterilmez")
+    expect(pg.locator("#hookSecretCopy")).to_be_focused()
+    shot(pg, "web_api_webhook_secret")
+    pg.keyboard.press("Escape")
+    expect(secret).to_have_count(0)
+
+    # Ayrıntı paneli: yeni abonelik açılır; sınama teslim geçmişine düşer
+    expect(pg.locator("#detailTitle")).to_have_text(f"ITSM arayüz {tag}")
+    expect(pg.locator("#detailContent")).to_contain_text("Linux sunucu")
+    expect(pg.locator("#detailContent")).not_to_contain_text("whsec_")
+    pg.click("#hookPing")
+    expect(pg.locator("#toast")).to_contain_text("Sınama olayı sıraya alındı")
+    row = pg.locator("#hookDeliveries tbody tr").first
+    expect(row).to_contain_text("Sınama")
+    expect(row).to_contain_text("Gönderilecek")
+    expect(row.locator("button")).to_have_count(0)                      # bekleyen teslim yeniden gönderilmez
+    with psycopg.connect(autocommit=True) as conn:
+        sid = conn.execute("SELECT sys_id FROM events.webhook_subscription WHERE name = %s",
+                           (f"ITSM arayüz {tag}",)).fetchone()[0]
+        conn.execute("""UPDATE events.webhook_delivery SET status = 'delivered', attempts = 1, last_status = 204,
+                               duration_ms = 42, delivered_at = now() WHERE subscription = %s""", (sid,))
+    pg.click("#hookPause")
+    expect(pg.locator("#toast")).to_contain_text("Abonelik güncellendi")
+    expect(pg.locator("#hookPaused")).to_be_visible()
+    expect(pg.locator("#hookResume")).to_be_visible()
+    row = pg.locator("#hookDeliveries tbody tr").first
+    expect(row).to_contain_text("Teslim edildi")
+    expect(row).to_contain_text("HTTP 204 · 42 ms")
+    expect(row).to_contain_text("1 deneme")
+    row.get_by_role("button", name=re.compile("yeniden gönder")).click()
+    expect(pg.locator("#toast")).to_contain_text("yeniden sıraya alındı")
+    expect(pg.locator("#hookDeliveries tbody tr").first).to_contain_text("yeniden")
+    pg.click("#hookResume")
+    expect(pg.locator("#hookPause")).to_be_visible()
+    shot(pg, "web_api_webhook_detail")
+    pg.keyboard.press("Escape")
+    listing = pg.locator("#hookBody table tbody tr", has_text=f"ITSM arayüz {tag}")
+    expect(listing).to_contain_text("93.184.216.34")
+    expect(listing).to_contain_text("Etkin")
+
+    # Doğrudan bağlantı aboneliğin panelini açar
+    pg.goto(operator_url + f"/#/olay-abonelikleri/{sid}")
+    expect(pg.locator("#detailTitle")).to_have_text(f"ITSM arayüz {tag}")
+    expect(pg.locator("#hookDeliveries tbody tr")).to_have_count(2)
+
+    # Sistem Durumu: bileşen veri akışı grubunda
+    pg.goto(operator_url + "/#/sistem-durumu")
+    expect(pg.locator("#sys-webhooks")).to_contain_text("Olay abonelikleri")
+    context.close()
+    problems = [m for m in problems if "status of 422" not in m]   # loopback adresinin reddi (beklenen)
+    assert not problems, f"Konsol hatası/CSP ihlali: {problems}"
+
+    mobile = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True)
+    mp = mobile.new_page()
+    mp.goto(operator_url + "/#/olay-abonelikleri")
+    expect(mp.locator("#hookBody table")).to_be_visible()
+    mp.locator("#hookBody table tbody tr", has_text=f"ITSM arayüz {tag}").click()
+    expect(mp.locator("#hookDeliveries")).to_be_visible()
+    mp.wait_for_timeout(200)
     assert mp.evaluate("document.scrollingElement.scrollWidth - window.innerWidth") <= 1
     mobile.close()
 

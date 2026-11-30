@@ -48,6 +48,8 @@ def me(ctx: Ctx = Depends(context)) -> dict[str, Any]:
                     "attest": ctx.grant("cmdb_ci", "attest").allowed,
                     "retire": ctx.grant("cmdb_ci", "retire").allowed,
                     "system": ctx.grant("platform", "read").allowed,
+                    # Olay abonelikleri (ADR-0059) ve platform ayarları: Platform operatörü yönetir
+                    "ops_admin": ctx.grant("platform", "ops_admin").allowed,
                     # ServiceNow replikası (ADR-0042): görme ve yönetme
                     "replica": ctx.grant("platform", "read").allowed or ctx.grant("platform", "replica_admin").allowed,
                     "replica_admin": ctx.grant("platform", "replica_admin").allowed,

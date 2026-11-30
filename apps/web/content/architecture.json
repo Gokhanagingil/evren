@@ -873,14 +873,18 @@
       "kind_label": "Evren bileşeni",
       "chapter": "consume",
       "phase": "F2",
-      "text": "CI değişiklikleri CloudEvents olarak yayınlanır. Dış uygulamalar HMAC imzalı webhook ile abone olur.",
+      "text": "CI değişiklikleri CloudEvents olarak Kafka'ya yayınlanır (kurum içi tüketiciler). Dış sistemler imzalı webhook ile abone olur (A1.3, ADR-0059): kaynak olay kaydı, teslimi görev çalışanı yapar (tek etkin örnek, Kafka gerekmez); CloudEvents toplu gövdesi, olay kimliğiyle en az bir kez teslim, üstel yeniden deneme, 10 başarısızlıkta askıya alma ve uyarı, teslim geçmişi ve elle yeniden gönderme. Platform operatörü Olay Abonelikleri sayfasından yönetir.",
       "tech": [
         "Kafka evren.cmdb.ci.changed.v1",
-        "Webhook"
+        "HTTPS webhook (Standard Webhooks, application/cloudevents-batch+json)",
+        "evren_core.webhooks",
+        "events.webhook_subscription"
       ],
       "security": [
-        "HMAC imza",
-        "Abonelik başına kapsam"
+        "HMAC-SHA256 imza, 5 dk pencere",
+        "Sır bir kez gösterilir ve anahtar dosyasıyla şifreli",
+        "Abonelik makine rolüne bağlı (koşulsuz okuma izni ve hassasiyet)",
+        "SSRF: yalnız https, bütün adresler, sabitlenmiş bağlantı, yönlendirme yok, özel ağ yalnız izin listesiyle"
       ]
     },
     "evren_mcp": {

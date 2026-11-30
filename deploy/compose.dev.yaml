@@ -142,7 +142,8 @@ services:
       EVREN_DEV_ROLES: evren_reader,evren_match_reviewer,evren_cmdb_editor,evren_data_steward,evren_schema_designer,evren_security_reader,evren_config_manager
       EVREN_DATABASE_URL_FILE: /run/secrets/api_dsn
       EVREN_SESSION_KEY_FILE: /run/secrets/session_key
-    secrets: [api_dsn, session_key]
+      EVREN_WEBHOOK_KEY_FILE: /run/secrets/webhook_key
+    secrets: [api_dsn, session_key, webhook_key]
     ports: ["127.0.0.1:8088:8088"]
     healthcheck:
       test: ["CMD", "python", "/app/deploy/evren.py", "healthcheck", "api"]
@@ -202,10 +203,12 @@ services:
       EVREN_DATABASE_URL_FILE: /run/secrets/governance_dsn
       EVREN_SN_TASK_SIMULATE: "1"          # yalnızca geliştirme yığını
       EVREN_NOTIFY_SIMULATE: "1"           # e-posta ve Teams bellek içi simülatöre (ADR-0040)
+      EVREN_WEBHOOK_KEY_FILE: /run/secrets/webhook_key
+      EVREN_WEBHOOK_SIMULATE: "1"          # webhook teslimi bellek içi alıcıya (ADR-0059); dışarıya istek gitmez
       EVREN_PUBLIC_URL: http://127.0.0.1:8088
       EVREN_WORKER_POLL_SECONDS: "5"
       EVREN_WORKER_HEALTH_FILE: /tmp/governance.alive
-    secrets: [governance_dsn]
+    secrets: [governance_dsn, webhook_key]
     healthcheck:
       test: ["CMD", "python", "/app/deploy/evren.py", "healthcheck", "governance"]
       interval: 10s
@@ -354,6 +357,7 @@ secrets:
   evren_governance_svc: {file: ./secrets/evren_governance_svc}
   evren_sync_svc: {file: ./secrets/evren_sync_svc}
   session_key: {file: ./secrets/session_key}
+  webhook_key: {file: ./secrets/webhook_key}
 
 volumes:
   pg_data:

@@ -132,3 +132,12 @@ rules:
     for_minutes: 60
     audience: [evren_operator]
     advice: Görev çalışanını denetleyin (bölümleri saatte bir açar); çalışmıyorsa DBA audit.history_ensure_partitions() çağırabilir.
+
+  # Olay aboneliği (A1.3, ADR-0059)
+  - id: webhook_askida
+    signal: webhook_suspended
+    title: "{subject} olay aboneliği askıya alındı"
+    severity: warning
+    for_minutes: 1
+    audience: [evren_operator]
+    advice: Teslim geçmişinde hatayı okuyun (alıcı yanıt vermiyor veya adres yasak); giderilince aboneliği sürdürün.

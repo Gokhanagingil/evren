@@ -53,6 +53,7 @@ from .notifier import Notifier
 from .ops_watch import watch
 from .quality import RuleEvaluator, snapshot_health
 from .tasks import NoChannel, open_ci_tasks
+from .webhooks import WebhookDispatcher
 
 __all__ = ["CHANNEL", "GovernanceWorker"]
 
@@ -89,6 +90,7 @@ class GovernanceWorker:
                                  base_url=config.public_url, batch=max(config.batch, 50))
         self.leader = LeaderLock(GOVERNANCE_LOCK)  # tek etkin örnek: teslimler iki kez gitmez (ADR-0057)
         self.history = HistoryKeeper()              # bölümler ve olay kaydı temizliği (ADR-0058)
+        self._webhooks: WebhookDispatcher | None = None
 
     @staticmethod
     def _email_channel(config: GovernanceConfig) -> EmailChannel | None:
@@ -169,6 +171,7 @@ class GovernanceWorker:
         totals["audit_sealed"] = seal_streams(conn)
         totals["audit_verified"], totals["audit_seal_failed"] = verify_recent(conn)
         self.alerts_and_notifications(conn, totals)
+        self.webhooks.cycle(conn, totals)
         sn = self._sn_settings(conn)
         if sn is not None and self.sn_ready:
             ch = self.channel(sn)
@@ -180,6 +183,13 @@ class GovernanceWorker:
         if self.config.health_file:
             Path(self.config.health_file).touch()
         return totals
+
+    @property
+    def webhooks(self) -> WebhookDispatcher:
+        """Olay aboneliği teslimi (ADR-0059); ilk kullanımda kurulur (metadata ve anahtar dosyası)."""
+        if self._webhooks is None:
+            self._webhooks = WebhookDispatcher.from_config(self.config, self.metadata)
+        return self._webhooks
 
     def alerts_and_notifications(self, conn: psycopg.Connection[Any], totals: dict[str, int]) -> None:
         """Platform uyarıları, görev ve uyarı bildirimleri, dış kanallara teslim. Bir adımın hatası diğerlerini
@@ -401,7 +411,7 @@ class GovernanceWorker:
                                      count(*) FILTER (WHERE external_closed AND state = 'open')
                                 FROM gov.task WHERE state = 'open'""").fetchone()
         details = {"channel": self.channel_mode, "pending": row[0], "failed": row[1],
-                   "external_closed": row[2], "role": self.leader.role,
+                   "external_closed": row[2], "role": self.leader.role, "webhooks": self.webhooks.mode,
                    "notify": {"email": self.config.email_mode, "teams": self.config.teams_mode,
                               # Teams hedef adları sır değildir (adres sır dosyasında); yönlendirme seçimi için
                               "teams_targets": sorted(self.config.teams_webhooks),

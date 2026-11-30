@@ -66,6 +66,11 @@ class GovernanceConfig:
     mail_from: str | None = None
     teams_webhooks: dict[str, str] = field(default_factory=dict, repr=False)
     notify_simulate: bool = False
+    # Olay aboneliği (ADR-0059): sır anahtarı dosyadan; özel ağdaki alıcılar için kurum izin listesi
+    webhook_key_file: str | None = None
+    webhook_allowed_hosts: str | None = None
+    webhook_ca_file: str | None = None
+    webhook_simulate: bool = False
 
     @property
     def email_mode(self) -> str:
@@ -126,6 +131,10 @@ class GovernanceConfig:
             "sn_token": token, "sn_ca_file": env.get("EVREN_SN_TASK_CA_FILE") or None, "sn_allow_http": allow_http,
             "simulate": simulate, "health_file": env.get("EVREN_WORKER_HEALTH_FILE") or None,
             "log_level": env.get("EVREN_LOG_LEVEL", "WARNING").upper(),
+            "webhook_key_file": env.get("EVREN_WEBHOOK_KEY_FILE") or None,
+            "webhook_allowed_hosts": env.get("EVREN_WEBHOOK_ALLOWED_HOSTS") or None,
+            "webhook_ca_file": env.get("EVREN_WEBHOOK_CA_FILE") or None,
+            "webhook_simulate": env.get("EVREN_WEBHOOK_SIMULATE") == "1",
         }
         if env.get("EVREN_WORKER_NAME"):
             values["worker_id"] = env["EVREN_WORKER_NAME"]

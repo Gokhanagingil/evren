@@ -254,6 +254,18 @@ Yeni dış arayüz: ServiceNow'a IRE ile yazan araçlar → Evren alım geçidi,
 | I | Hata iletisiyle girdinin veya iç ayrıntının yansıması | Hata ServiceNow biçiminde; ayrıntı yalnızca konum ve kural; değer yansıtılmaz (testli) | `evren_core.ire_inbound.IreInputError` |
 | R | Alımın inkârı | Her kabul `ire_ingest` olayı (çalışma, öğe ve ilişki sayısı); ret geçidin ret olaylarıyla | `evren_gateway` |
 
+### Olay abonelikleri — imzalı webhook (ADR-0059)
+
+Yeni dış arayüz: Evren (görev çalışanı) → kurumun dış sistemleri, giden HTTPS `POST` (CloudEvents toplu gövdesi, Standard Webhooks imzası). Alıcıdan Evren'e geri çağrı yoktur; yönetim API'si (`/api/v1/webhooks`) yalnız Platform operatörüne açıktır.
+
+| Tehdit | Senaryo | Denetim | Nerede |
+| --- | --- | --- | --- |
+| I/T | Webhook alıcı adresiyle sunucu taraflı istek sahteciliği (SSRF): iç ağ, bulut meta-veri adresi (169.254.169.254), yerel servisler; DNS yeniden bağlamayla denetimden sonra adresin değişmesi; yönlendirmeyle iç adrese sıçrama | Yalnız `https`, kullanıcı bilgisi yok; ad çözülür ve bütün adresler denetlenir (döngü, bağlantı yerel, çoklu yayın, ayrılmış her zaman ret; özel ağ yalnız kurum izin listesindeki ad için); bağlantı denetlenen adrese sabitlenir, sertifika ve SNI ad üzerinden; yönlendirme izlenmez (3xx başarısızlık); kayıt anında ve her teslimde denetim; yasak adres aboneliği hemen askıya alır (ADR-0059) | `evren_core/webhooks.py`, governance |
+| S/T | Sahte Evren isteği veya yakalanan isteğin yeniden oynatılması | HMAC-SHA256 imza (`webhook-id.zaman.gövde`), sabit sürede karşılaştırma, 5 dakikalık zaman penceresi, olay kimliğiyle tekilleştirme; doğrulama örneği belgede ve testte çalıştırılır | alıcı, docs/08 |
+| I | Webhook sırrının sızması (veritabanı dökümü, günlük, ekran) | Sır yalnız oluşturma ve yenileme yanıtında bir kez; veritabanında anahtar dosyasıyla şifreli (`EVREN_WEBHOOK_KEY_FILE`); API sır sütununu okuyamaz, görev çalışanı değiştiremez; ekranda, denetim izinde ve günlükte yalnız parmak izi; yenileme eski sırrı hemen geçersiz kılar | göç 0058, api, governance |
+| I | Aboneye yetkisi olmayan sınıfın, alanın veya kısıtlı verinin gitmesi | Abonelik yalnız makine rolüne bağlı (veritabanı tetikleyicisi); olay yalnız rolün koşulsuz okuma izni olan sınıftan; rolün hassasiyet sınırını aşan alan adıyla birlikte çıkarılır; gizli alan değeri olay kaydında zaten yok; kısıtlı duruş verisi olaya girmez | governance, `evren_core/authz.py` |
+| D/E | Webhook teslimiyle görev çalışanının veya alıcının boğulması; aboneliği değiştirerek veri sızdırma | Tur başına abonelik başına 20, toplam 200 teslim; teslim başına 100 olay; 10 saniye zaman aşımı, yanıt en çok 64 KB okunur; üstel geri çekilme ve askıya alma; abonelik yalnız Platform operatörünce, her değişiklik güvenlik olayı; görev çalışanı aboneliğin adresini, rolünü ve sırrını değiştiremez | governance, api, göç 0058 |
+
 ### Kural merkezi ve kural değişikliği (ADR-0047)
 
 Yeni iç arayüz, dış değil: `GET /api/v1/rules/impact` (yalnızca sayı) ve `POST /api/v1/schema/rule-preview` (etki provası, yazmaz).

@@ -287,7 +287,7 @@ body.resizing #detail { transition: none; }
 .dialog .body p { margin: 0 0 10px; }
 .dialog > footer { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; padding: 12px 20px; border-top: 1px solid var(--stroke); background: #fafbfc; border-radius: 0 0 12px 12px; }
 .dialog .body label.field { display: block; font-weight: 600; margin: 12px 0 4px; }
-.dialog .body input[type=text], .dialog .body input[type=search], .dialog .body progress { width: 100%; }
+.dialog .body input[type=text], .dialog .body input[type=search], .dialog .body input[type=url], .dialog .body progress { width: 100%; }
 .dialog .body input[type=number], .dialog .body input[type=datetime-local], .dialog .body select { width: 100%; }
 /* bağlayıcı yönetimi (ADR-0021): bölüm altı eylemler */
 .row-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 8px; }
@@ -840,3 +840,14 @@ label.check input { width: 16px; height: 16px; min-height: 16px; accent-color: v
 .proposal { background: var(--surface); border: 1px solid var(--stroke); border-radius: 10px; padding: 12px 14px; display: grid; gap: 6px; }
 .proposal-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .proposal-rationale { white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 0; }
+
+/* Olay abonelikleri (A1.3) */
+fieldset.hook-types { border: 0; padding: 0; margin: 6px 0 10px; min-width: 0; display: grid; gap: 8px; }
+fieldset.hook-types legend { padding: 0; margin-bottom: 4px; }
+fieldset.hook-types label.check { align-items: flex-start; }
+fieldset.hook-types label.check input { margin-top: 2px; }
+ul.hook-classes { margin: 6px 0 10px; }
+ul.hook-classes .chip { padding: 2px 4px 2px 10px; }
+.chip-x { border: 0; background: transparent; color: var(--text2); cursor: pointer; font-size: 12px; line-height: 1; padding: 3px 5px; border-radius: 999px; min-height: 0; }
+.chip-x:hover { background: #e3e5e8; color: var(--text); }
+.chip-x:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

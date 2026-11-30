@@ -44,6 +44,8 @@ SIGNALS: dict[str, tuple[str, str | None]] = {
     "restore_drill_failed": ("Son geri yükleme tatbikatı başarısız", None),
     # Değişim geçmişi (A1.2, ADR-0058): önümüzdeki ayların bölümleri açık mı
     "history_partition_missing": ("Değişim geçmişinin gelecek bölümleri açık değil", "ay"),
+    # Olay aboneliği (A1.3, ADR-0059): alıcı art arda yanıt vermedi veya adres yasak
+    "webhook_suspended": ("Olay aboneliği askıya alındı", None),
 }
 _ROLE = re.compile(r"^evren_[a-z_]{2,40}$")
 _ID = re.compile(r"^[a-z][a-z0-9_]{2,60}$")
@@ -98,6 +100,7 @@ class OpsSnapshot:
     drill_last_ok_at: datetime | None = None
     drill_last_failed: bool = False             # en son tatbikat başarısız
     history_ahead_until: datetime | None = None # değişim geçmişinin son bölümünün bitişi
+    webhooks_suspended: Sequence[str] = ()      # askıdaki olay aboneliklerinin adları
 
 
 @dataclass(frozen=True)
@@ -259,6 +262,10 @@ def evaluate(snap: OpsSnapshot, rules: Sequence[AlertRule]) -> list[Condition]:
                 out.append(Condition(rule, "", max(months, 0),
                                      "Gelecek ayın bölümü yok: yeni kayıtlar varsayılan bölüme düşer." if months < 1
                                      else f"Yalnızca {months} ay ileriye bölüm açık."))
+        elif rule.signal == "webhook_suspended":
+            for name in snap.webhooks_suspended:
+                out.append(Condition(rule, name, None, "Alıcı art arda yanıt vermedi veya adres yasak; teslimler "
+                                                       "bekliyor. Sorun giderilince aboneliği sürdürün."))
         elif rule.signal == "restore_drill_failed" and snap.drill_last_failed:
             out.append(Condition(rule, "", None, "Tatbikat ayrıntısı Sistem Durumu sayfasında."))
     return out

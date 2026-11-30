@@ -14,13 +14,14 @@ from psycopg.types.json import Jsonb
 
 from evren_api import create_app
 from evren_api.config import Settings
-from evren_api.routers.system import _backup
+from evren_api.routers.system import _backup, _webhooks
 from evren_core.opensearch_client import OpenSearchError
 
 from .conftest import make_client
 
 COMPONENTS = {"api", "database", "migrations", "kafka", "opensearch", "svc_requests", "svc_ingest", "svc_indexer",
-              "svc_connector", "svc_gateway", "svc_governance", "svc_sn_sync", "outbox", "queues", "sources", "backup", "history"}
+              "svc_connector", "svc_gateway", "svc_governance", "svc_sn_sync", "outbox", "webhooks", "queues", "sources",
+              "backup", "history"}
 
 
 @pytest.fixture
@@ -221,3 +222,37 @@ def test_single_active_services_show_active_and_standby_instances(operator, beat
     items = {i["label"]: i["value"] for i in sn["items"]}
     assert sn["state"] == "ok" and sn["summary"] == "1 etkin, 1 bekleyen örnek"
     assert items["Etkin / bekleyen örnek"] == "1 / 1" and items["Mod"] == "Etkin"   # ayrıntı etkin örnekten
+
+
+def test_webhook_component_counts_backlog_and_suspended_subscriptions():
+    """Olay abonelikleri bileşeni (A1.3, ADR-0059): askıdaki abonelik ve eski bekleyen teslim dikkat ister;
+    duraklatılmış aboneliğin biriken teslimi gecikme sayılmaz. Senaryo geri alınan işlemde kurulur."""
+    with psycopg.connect() as conn, conn.transaction(force_rollback=True), conn.cursor() as cur:
+        now = cur.execute("SELECT now()").fetchone()[0]
+        cur.execute("UPDATE events.webhook_subscription SET status = 'paused'")
+        cur.execute("DELETE FROM events.webhook_delivery")
+        cur.execute("DELETE FROM events.webhook_subscription")
+        assert _webhooks(cur, now)["state"] == "off"
+
+        def sub(name: str, status: str) -> str:
+            return cur.execute("""INSERT INTO events.webhook_subscription (name, url, event_types, role, status,
+                                                                            secret_enc, secret_fingerprint, created_by)
+                                  VALUES (%s, 'https://alici.ornek.test/x', '{cmdb.ci.changed.v1}', 'evren_integration',
+                                          %s, '\\x00', '0123456789ab', 'test') RETURNING sys_id""",
+                               (name, status)).fetchone()[0]
+
+        active, paused = sub("ITSM", "active"), sub("Bakımda", "paused")
+        cur.execute("""INSERT INTO events.webhook_delivery (subscription, kind, status, attempts, delivered_at, created_at)
+                       VALUES (%s, 'ping', 'delivered', 2, now(), now()), (%s, 'ping', 'pending', 0, NULL, now()),
+                              (%s, 'ping', 'pending', 0, NULL, now() - interval '3 hours')""",
+                    (active, active, paused))
+        comp = _webhooks(cur, now)
+        items = {i["label"]: i["value"] for i in comp["items"]}
+        assert comp["state"] == "ok" and comp["summary"].startswith("1 etkin abonelik")
+        assert items["Etkin / duraklatılmış / askıda"] == "1 / 1 / 0" and items["Teslim bekleyen"] == "1"
+        assert items["Biriken (duraklatılmış veya askıda)"] == "1" and items["Son 24 saatte başarısız deneme"] == "1"
+        sub("Kırık alıcı", "suspended")
+        cur.execute("""INSERT INTO events.webhook_delivery (subscription, kind, created_at)
+                       VALUES (%s, 'ping', now() - interval '2 hours')""", (active,))
+        comp = _webhooks(cur, now)
+        assert comp["state"] == "warn" and "Kırık alıcı" in comp["summary"] and "2 teslim bekliyor" in comp["note"]

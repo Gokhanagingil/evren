@@ -389,7 +389,69 @@ Kafka `evren.cmdb.ci.changed.v1` (anahtar: `sys_id`, CloudEvents; outbox'tan yay
 - İnsan istekleri (elle düzenleme, ayırma …) `evren.cmdb.activity.v1` konusundadır.
 - Platform uyarısının ateşlenmesi, çözülmesi ve onayı `evren.cmdb.activity.v1` konusundadır: `type` = `evren.ops.alert.fired|resolved|acked` (kural, konu, önem, başlık, ayrıntı, değer).
 - Denetim izi `evren.audit.v1` konusundadır (1 yıl saklama, ADR-0039): `type` = `evren.audit.security_event` (kim, ne, nesne, izin/ret, kaynak IP, istek kimliği, ayrıntı), `evren.audit.seal` (akış, dönem, kayıt sayısı, özet, önceki zincir, zincir), `evren.audit.seal_check` (mühür, doğrulayan, sonuç, sorun). Kurum SIEM'i bu konuyu tüketir; mühür zincir değerleri veritabanı dışında tanık olur.
-- Webhook (F2-06): `X-Evren-Signature: sha256=<HMAC>` + zaman damgası (tekrar saldırısına karşı 5 dakika penceresi).
+- Dış sistemler aynı olayları Kafka'ya bağlanmadan imzalı HTTPS isteğiyle alabilir: aşağıda "Olay abonelikleri".
+
+## Olay abonelikleri (webhook, ADR-0059)
+
+Dış sistem (ITSM, izleme, GRC Platformu) CI olaylarına HTTPS ile abone olur. Teslimi görev çalışanı yapar; kaynak olay kaydıdır, Kafka kapalıyken de çalışır.
+
+**Yönetim** (`platform` okuma: Platform operatörü, Veri sorumlusu, Denetçi; değişiklik `platform/ops_admin`, CSRF başlığıyla):
+
+- `GET /api/v1/webhooks` → `{items, event_types, roles, classes, configured, can_manage}`. Sır hiçbir yanıtta yoktur; `secret_fingerprint` (12 onaltılık) görünür. `items[].pending`: bekleyen teslim sayısı.
+- `POST /api/v1/webhooks` `{name, url, event_types, classes?, role?}` → `201 {item, secret, message}`. **Sır yalnız bu yanıtta döner.** `role` makine rolüdür (varsayılan `evren_integration`). Hatalar:
+  - `422 adres_gecersiz`: https değil, kullanıcı bilgisi var, yasak adres;
+  - `422 olay_turu_gecersiz`;
+  - `422 sinif_gecersiz`;
+  - `422 rol_gecersiz`: makine rolü değil;
+  - `409 ad_kullaniliyor`;
+  - `409 webhook_anahtari_yok`: `EVREN_WEBHOOK_KEY_FILE` tanımlı değil.
+- `PATCH /api/v1/webhooks/{sys_id}` `{name?, url?, event_types?, classes?, status?: active|paused}`. Askıdaki abonelik `active` ile sürdürülür: hata sayacı sıfırlanır, biriken teslimler hemen denenir.
+- `POST /api/v1/webhooks/{sys_id}/secret` → `{item, secret}`. Eski sır hemen geçersiz olur.
+- `POST /api/v1/webhooks/{sys_id}/ping` → `202`. Sınama olayı (`evren.webhook.ping.v1`) kuyruğa girer.
+- `GET /api/v1/webhooks/{sys_id}/deliveries?limit` → son teslimler: tür, olay sayısı, durum (`pending`, `delivered`, `skipped`, `expired`), deneme, son durum kodu, hata, süre. Olay içeriği dönmez.
+- `POST /api/v1/webhooks/{sys_id}/deliveries/{id}/resend` → `202`. Aynı olaylar aynı kimliklerle yeniden gider.
+
+**Teslim** (`POST <alıcı adresi>`):
+
+| Başlık | Değer |
+| --- | --- |
+| `content-type` | `application/cloudevents-batch+json` |
+| `webhook-id` | Teslim kimliği (`dlv_<n>`); yeniden denemede aynı kalır, elle yeniden gönderimde yenidir |
+| `webhook-timestamp` | Gönderim anı (Unix saniyesi) |
+| `webhook-signature` | `v1,<Base64(HMAC-SHA256(anahtar, "<webhook-id>.<webhook-timestamp>.<gövde>"))>`; anahtar, `whsec_` önekinden sonraki Base64'ün çözülmüş baytlarıdır |
+| `user-agent` | `Evren-Webhook/1` |
+
+- **Gövde:** en çok 100 CloudEvents olayından oluşan dizi. Olaylar Kafka'daki olayla aynıdır: yukarıda "Olaylar". Abonelik bir makine rolüne bağlıdır; alıcı yalnız rolün koşulsuz okuyabildiği sınıfların olaylarını alır. Değişiklik listesinden rolün hassasiyet sınırını aşan alanlar çıkarılır.
+- **Yanıt:** 2xx başarıdır. Gövde işlenmez. 3xx başarısızlıktır: yönlendirme izlenmez.
+- **Yeniden deneme:** üstel aralıklarla yapılır (1 dakikadan 60 dakikaya). Üst üste 10 başarısızlıkta abonelik askıya alınır ve uyarı açılır. Askıdayken olaylar birikir.
+- **Adres kuralları:** yalnız `https`. Döngü, bağlantı yerel, çoklu yayın ve ayrılmış adresler reddedilir. Özel ağ adresi yalnız `EVREN_WEBHOOK_ALLOWED_HOSTS` listesindeki ad için kabul edilir. Bağlantı denetlenen adrese sabitlenir.
+
+**Alıcı tarafında doğrulama** (Python; yalnız standart kütüphane):
+
+```python
+import base64, hashlib, hmac, json, time
+
+TOLERANCE = 300  # saniye: daha eski veya ileri tarihli istek reddedilir (yeniden oynatma)
+
+
+def verify(secret: str, headers: dict[str, str], body: bytes) -> list[dict]:
+    """Doğrulanmış olayları döner; imza veya zaman tutmazsa ValueError (alıcı 400 dönmeli)."""
+    msg_id, ts = headers["webhook-id"], headers["webhook-timestamp"]
+    if abs(time.time() - int(ts)) > TOLERANCE:
+        raise ValueError("zaman damgası pencere dışında")
+    key = base64.b64decode(secret.removeprefix("whsec_"))
+    expected = base64.b64encode(hmac.new(key, f"{msg_id}.{ts}.".encode() + body, hashlib.sha256).digest()).decode()
+    if not any(hmac.compare_digest(expected, sig.removeprefix("v1,"))
+               for sig in headers["webhook-signature"].split() if sig.startswith("v1,")):
+        raise ValueError("imza geçersiz")
+    return json.loads(body)
+
+# Gövde ayrıştırılmadan önce, ham baytlarla doğrulanır. Her olay "id" ile tekilleştirilir (en az bir kez teslim):
+# for event in verify(SECRET, request.headers, request.body):
+#     if not seen(event["id"]): handle(event)
+```
+
+Bu örnek, Evren'in kendi testlerindeki doğrulamayla aynıdır (`evren_core.webhooks.verify`).
 
 ## GRC Platformu (tedarik) entegrasyonu (F2-08)
 

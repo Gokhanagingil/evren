@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends
 
 from evren_core import backup as bk
 from evren_core import retention as rt
+from evren_core import webhooks as wh
 from evren_core.opensearch_client import OpenSearchError
 from evren_core.search import ALIAS
 
@@ -151,6 +152,8 @@ def _service(kind: str, rows: list[dict[str, Any]], now: datetime) -> dict[str, 
                              "simülatör": "simülatör (geliştirme)"}.get(d.get("channel"), "ServiceNow")),
                   ("Teslim bekleyen", _num(int(d.get("pending") or 0))),
                   ("Teslim edilemeyen", _num(int(d.get("failed") or 0)))]
+        if d.get("webhooks"):
+            items.append(("Olay abonelikleri (webhook)", d["webhooks"]))
         n = d.get("notify") or {}
         if n:
             items += [("Bildirim: e-posta / Teams", f"{n.get('email', '—')} / {n.get('teams', '—')}"),
@@ -418,6 +421,37 @@ def _history(cur: Any, now: datetime) -> dict[str, Any]:
     return _component("history", label, state, summary, items, " ".join(findings[1:]) or None)
 
 
+def _webhooks(cur: Any, now: datetime) -> dict[str, Any]:
+    """Olay abonelikleri (ADR-0059): abonelik durumları, etkin aboneliklerin bekleyen teslimleri, son 24 saat."""
+    cur.execute("""SELECT count(*) FILTER (WHERE status = 'active'), count(*) FILTER (WHERE status = 'paused'),
+                          coalesce(array_agg(name ORDER BY lower(name)) FILTER (WHERE status = 'suspended'), '{}')
+                     FROM events.webhook_subscription""")
+    active, paused, suspended = cur.fetchone()
+    cur.execute("""SELECT count(*) FILTER (WHERE d.status = 'pending' AND s.status = 'active'),
+                          min(d.created_at) FILTER (WHERE d.status = 'pending' AND s.status = 'active'),
+                          count(*) FILTER (WHERE d.status = 'pending' AND s.status <> 'active'),
+                          count(*) FILTER (WHERE d.status = 'delivered' AND d.delivered_at > now() - interval '1 day'),
+                          coalesce(sum(d.attempts - (d.status = 'delivered')::int)
+                                   FILTER (WHERE d.created_at > now() - interval '1 day'), 0)
+                     FROM events.webhook_delivery d JOIN events.webhook_subscription s ON s.sys_id = d.subscription""")
+    pending, oldest, held, delivered, failed = cur.fetchone()
+    state, findings = wh.status_findings(active=active, paused=paused, suspended=suspended, pending=pending,
+                                         oldest_pending=oldest, failed_24h=int(failed), delivered_24h=delivered,
+                                         now=now)
+    label = "Olay abonelikleri"
+    if state == "off":
+        return _component("webhooks", label, "off", "Olay aboneliği yok",
+                          note="Dış sistemler CI değişikliklerine Kaynaklar → Olay abonelikleri sayfasından abone edilir.")
+    items = [("Etkin / duraklatılmış / askıda", f"{active} / {paused} / {len(suspended)}"),
+             ("Teslim bekleyen", _num(pending)),
+             ("En eski bekleyen", _ago(oldest, now)),
+             ("Biriken (duraklatılmış veya askıda)", _num(held) if held else None),
+             ("Son 24 saatte teslim", _num(delivered)),
+             ("Son 24 saatte başarısız deneme", _num(failed) if failed else None)]
+    summary = findings[0] if findings else f"{active} etkin abonelik; teslimler zamanında"
+    return _component("webhooks", label, state, summary, items, " ".join(findings[1:]) or None)
+
+
 @router.get("/system/status")
 def system_status(ctx: Ctx = Depends(context)) -> dict[str, Any]:
     """Platformun bütün parçalarının durumu (yalnızca ``platform`` okuma izniyle)."""
@@ -437,6 +471,7 @@ def system_status(ctx: Ctx = Depends(context)) -> dict[str, Any]:
             _opensearch(ctx, cur),
             *[_service(kind, beats.get(kind, []), now) for kind in SERVICES],
             _outbox(cur, beats, now),
+            _webhooks(cur, now),
             _queues(cur, beats),
             _sources(cur, now),
             _backup(cur, now),

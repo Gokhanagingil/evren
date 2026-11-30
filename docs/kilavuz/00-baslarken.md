@@ -10,6 +10,7 @@ Evren, kurumun altyapısını tek ve güvenilir bir kayıtta toplar. Keşif, san
 - [Sorumlu olduğunuz kayıtları onaylamak](kilavuz:yasam-dongusu)
 - [Veri modeline sınıf veya alan eklemek](kilavuz:veri-modeli)
 - [Yeni bir veri kaynağı bağlamak](kilavuz:entegrasyonlar)
+- [Dış sistemi CI değişikliklerine abone etmek](kilavuz:olay-abonelikleri)
 - [Kullanıcılara yetki vermek](kilavuz:kullanicilar)
 - [Sistemin sağlığını izlemek](kilavuz:isletim)
 - [Raporları ve kontrolleri izlemek](kilavuz:raporlar)

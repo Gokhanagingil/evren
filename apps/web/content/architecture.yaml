@@ -353,9 +353,9 @@ details:
     security: [javascript ile başlayan değerler reddedilir, Alan adları sözlükten çözülür, Görülmeyen alan sorguda da kullanılamaz, Reddedilen alt sınıf üst tabloda görünmez, Okumada Entra taşıyıcı belirteci; alımda bağlayıcı belirteci, Golden record'a doğrudan yazma yok]
   event_stream:
     phase: F2
-    text: CI değişiklikleri CloudEvents olarak yayınlanır. Dış uygulamalar HMAC imzalı webhook ile abone olur.
-    tech: [Kafka evren.cmdb.ci.changed.v1, Webhook]
-    security: [HMAC imza, Abonelik başına kapsam]
+    text: "CI değişiklikleri CloudEvents olarak Kafka'ya yayınlanır (kurum içi tüketiciler). Dış sistemler imzalı webhook ile abone olur (A1.3, ADR-0059): kaynak olay kaydı, teslimi görev çalışanı yapar (tek etkin örnek, Kafka gerekmez); CloudEvents toplu gövdesi, olay kimliğiyle en az bir kez teslim, üstel yeniden deneme, 10 başarısızlıkta askıya alma ve uyarı, teslim geçmişi ve elle yeniden gönderme. Platform operatörü Olay Abonelikleri sayfasından yönetir."
+    tech: [Kafka evren.cmdb.ci.changed.v1, "HTTPS webhook (Standard Webhooks, application/cloudevents-batch+json)", evren_core.webhooks, events.webhook_subscription]
+    security: ["HMAC-SHA256 imza, 5 dk pencere", Sır bir kez gösterilir ve anahtar dosyasıyla şifreli, Abonelik makine rolüne bağlı (koşulsuz okuma izni ve hassasiyet), "SSRF: yalnız https, bütün adresler, sabitlenmiş bağlantı, yönlendirme yok, özel ağ yalnız izin listesiyle"]
   evren_mcp:
     phase: F2
     text: Evren'in kendi MCP sunucusu; ayrı servis değil, API'de POST /mcp (Streamable HTTP, JSON-RPC). Sekiz okuma aracı (CI arama ve ayrıntı, ilişkiler, etki, eşleşme açıklaması, sağlık, kapsam boşlukları, anomaliler) REST işlevlerini çağıranın rolleriyle çağırır. İki öneri aracı Evren'e yazmaz; öneri ai.proposal'a düşer, yetkili kişi kabul edince her zamanki yoldan uygulanır (ADR-0043).

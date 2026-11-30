@@ -28,6 +28,7 @@ import { renderArchitecture } from './pages/architecture.js';
 import { renderRoadmap } from './pages/roadmap.js';
 import { renderReplica } from './pages/replica.js';
 import { renderProposals } from './pages/proposals.js';
+import { renderWebhooks } from './pages/webhooks.js';
 
 const ROUTES = {
   'genel-bakis': { title: 'Genel Bakış', icon: 'home', render: renderOverview,
@@ -54,6 +55,8 @@ const ROUTES = {
     help: 'MCP ajanlarının veya kurum MCP uygulamasının önerileri: CI değişikliği ve eşleştirme kararı. Yapay zekâ Evren\'e yazamaz; öneriyi yetkili bir kişi gerekçesini okuyup kabul eder veya reddeder. Kabul, sizin yetkinizle her zamanki yoldan uygulanır (elle düzenleme Manual kaynağı olarak uzlaştırmaya girer). Kendi önerinize karar veremezsiniz.' },
   replika: { title: 'ServiceNow Replikası', tab: 'SN replikası', icon: 'layers', render: renderReplica,
     help: 'Evren ana kaynaktır, ServiceNow CMDB replikadır. Kapsamdaki CI\'lar ServiceNow\'a kimlik ve uzlaştırma API\'siyle (IRE) yazılır. Önce gölge modda çalışır: ServiceNow\'a yazılmaz, kayıtların nasıl tanınacağı denenir. Etkin modda bir CI\'ın ilk itmesi yine önce denenir; ServiceNow beklenenden başka bir kayıt bulursa yazılmaz, "Karar bekleyenler"e düşer. Tur sınırını aşan toplu değişiklik onay bekler. Konfigürasyon yöneticisi ve Platform yöneticisi yönetir.' },
+  'olay-abonelikleri': { title: 'Olay Abonelikleri', tab: 'Olay abonelikleri', icon: 'bell', render: renderWebhooks,
+    help: 'Dış sistemleri (ITSM, izleme, GRC) CI değişikliklerine abone edin: CI oluşturuldu, değişti, birleştirme ayrıldı. Her teslim imzalıdır (HMAC-SHA256); alıcı imzayı abonelik sırrıyla doğrular, olay kimliğiyle tekrarı ayıklar. Alıcı yalnız bağlı makine rolünün okuyabildiği sınıfları ve alanları alır. Alıcı hata verirse üstel aralıklarla yeniden denenir; 10 başarısızlıktan sonra abonelik askıya alınır ve uyarı açılır. Bir aboneliğe tıklayın: sınama, duraklatma, sır yenileme ve teslim geçmişi. Platform operatörü yönetir.' },
   kaynaklar: { title: 'Veri Kaynakları', tab: 'Veri kaynakları', icon: 'plug', render: renderSources,
     help: 'Her veri kaynağı bir rolü doldurur. Kurallar role bağlı olduğu için ürün değiştiğinde kurallar değişmez. Devre kesici kısmi çalışmada yıkıcı işlemleri durdurur.' },
   sema: { title: 'Şema ve Değişiklikler', tab: 'Şema', icon: 'key', render: renderSchema,
@@ -88,7 +91,7 @@ const HUBS = [
   { id: 'ana', label: 'Ana sayfa', icon: 'home', routes: ['genel-bakis'] },
   { id: 'islerim', label: 'İşlerim', icon: 'inbox', routes: ['gorevler', 'kuyruk', 'sahiplik-onayi', 'oneriler'] },
   { id: 'cmdb', label: 'CMDB', icon: 'server', routes: ['ci', 'iliski-haritasi', 'saglik', 'eskime', 'veri-modeli'] },
-  { id: 'kaynaklar', label: 'Kaynaklar', icon: 'plug', routes: ['kaynaklar', 'kurallar', 'golge-mod', 'replika', 'kontroller'] },
+  { id: 'kaynaklar', label: 'Kaynaklar', icon: 'plug', routes: ['kaynaklar', 'kurallar', 'golge-mod', 'replika', 'olay-abonelikleri', 'kontroller'] },
   { id: 'yonetim', label: 'Yönetim', icon: 'gear', routes: ['yonetim', 'kullanicilar', 'sema', 'denetim', 'sistem-durumu'] },
   { id: 'kilavuz', label: 'Kılavuz', icon: 'book', routes: ['kilavuz', 'buyuk-resim', 'mimari', 'yol-haritasi'], also: ['belge'] },
 ];

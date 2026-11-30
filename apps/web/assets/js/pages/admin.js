@@ -18,6 +18,7 @@ const ROLE_FOR = {
   create_ci: 'Konfigürasyon analisti', relate: 'Konfigürasyon analisti', review_match: 'Eşleştirme analisti',
   schema_draft: 'Şema tasarımcısı', schema_approve: 'Şema onaylayıcı', connector_admin: 'Veri sorumlusu',
   retire: 'Veri sorumlusu', anomaly_review: 'Veri sorumlusu', attest: 'CI sahibi', system: 'Platform operatörü',
+  ops_admin: 'Platform operatörü',
   iam_admin: 'Yetki yöneticisi', audit_read: 'Denetçi', iam_read: 'Yetki yöneticisi veya Denetçi',
   task_admin: 'Konfigürasyon yöneticisi', replica_admin: 'Konfigürasyon yöneticisi veya Platform yöneticisi',
 };
@@ -114,6 +115,8 @@ function tasks(goCi) {
         desc: 'Uzlaştırma, tanımlama, veri tazeleme ve eskime kuralları.' },
       { id: 'replika', title: 'ServiceNow replikasını yönet', icon: 'layers', cap: 'replica_admin', guide: 'entegrasyonlar',
         href: '#/replika', desc: 'Önce gölge, sonra etkin; kapsam, toplu itme onayı ve çelişki kararları.' },
+      { id: 'olay-aboneligi', title: 'Dış sistemi CI değişikliklerine abone et', icon: 'bell', cap: 'ops_admin', guide: 'olay-abonelikleri',
+        href: '#/olay-abonelikleri', desc: 'ITSM, izleme veya GRC sistemine imzalı webhook; sınama, teslim geçmişi ve yeniden gönderme.' },
     ] },
     { group: 'Yönetişim görevleri', desc: 'Sorumlulara zamanlanmış ve kurala bağlı görevler; şimdilik ServiceNow, ileride Evren üzerinden.', items: [
       { id: 'zamanli-gorev', title: 'Zamanlanmış görev tanımla', icon: 'clock', cap: 'task_admin', guide: 'gorevler',

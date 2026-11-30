@@ -578,6 +578,26 @@ def test_segregation_of_duties_enforced():
         ("evren_app_archive", "UPDATE meta.retention_policy SET online_months = 1 WHERE false"),
         ("evren_app_reconciler", "SELECT events.outbox_prune()"),
         ("evren_readonly", "SELECT count(*) FROM ops.history_archive"),
+        # 0058 (ADR-0059): olay aboneliği — API sırrı yazar ama okuyamaz; görev çalışanı aboneliğin tanımını (adres,
+        # rol, sır) değiştiremez, olay içeriğini değiştiremez; salt okur ve öteki servisler abonelikleri göremez
+        ("evren_app_api", "SELECT secret_enc FROM events.webhook_subscription LIMIT 1"),
+        ("evren_app_api", "UPDATE events.webhook_subscription SET role = 'evren_integration' WHERE false"),
+        ("evren_app_api", "UPDATE events.webhook_delivery SET status = 'delivered' WHERE false"),
+        ("evren_app_api", "DELETE FROM events.webhook_subscription WHERE false"),
+        ("evren_app_api", "SELECT events.webhook_prune(1)"),
+        ("evren_app_governance", "UPDATE events.webhook_subscription SET url = 'https://x.test/' WHERE false"),
+        ("evren_app_governance", "UPDATE events.webhook_subscription SET secret_enc = '\\x00' WHERE false"),
+        ("evren_app_governance", "UPDATE events.webhook_subscription SET role = 'evren_integration' WHERE false"),
+        ("evren_app_governance", "UPDATE events.outbox SET payload = '{}' WHERE false"),
+        ("evren_app_governance", "DELETE FROM events.webhook_delivery WHERE false"),
+        ("evren_app_governance", "INSERT INTO events.webhook_delivery (subscription, kind, requested_by) "
+                                 "SELECT 'x', 'ping', 'x' WHERE false"),
+        ("evren_auditor_ro", "SELECT secret_enc FROM events.webhook_subscription LIMIT 1"),
+        ("evren_readonly", "SELECT count(*) FROM events.webhook_subscription"),
+        ("evren_readonly", "SELECT count(*) FROM events.webhook_delivery"),
+        ("evren_app_mcp", "SELECT count(*) FROM events.webhook_subscription"),
+        ("evren_app_reconciler", "SELECT count(*) FROM events.webhook_subscription"),
+        ("evren_app_ingest", "SELECT count(*) FROM events.webhook_delivery"),
     ],
 )
 def test_least_privilege_boundaries(role, statement):
@@ -746,6 +766,26 @@ def test_least_privilege_boundaries(role, statement):
         ("evren_app_archive", "SELECT count(*) FROM audit.seal"),
         ("evren_app_archive", "INSERT INTO ops.history_archive (kind, status, tbl, period_start, period_end, actor) "
                               "SELECT 'verify', 'ok', 'audit.ci_change', now(), now() + interval '1 day', 'x' WHERE false"),
+        # 0058 (ADR-0059): API yönetir, görev çalışanı dağıtır ve teslim eder, Denetçi görür
+        ("evren_app_api", "INSERT INTO events.webhook_subscription (name, url, event_types, classes, role, secret_enc, "
+                          "secret_fingerprint, created_by) SELECT 'x', 'https://x.test/', '{cmdb.ci.changed.v1}', '{}', "
+                          "'evren_integration', '\\x00', '0123456789ab', 'x' WHERE false"),
+        ("evren_app_api", "UPDATE events.webhook_subscription SET status = 'paused', secret_enc = '\\x00', "
+                          "updated_by = 'x', updated_at = now() WHERE false"),
+        ("evren_app_api", "SELECT name, url, status, secret_fingerprint FROM events.webhook_subscription LIMIT 1"),
+        ("evren_app_api", "INSERT INTO events.webhook_delivery (subscription, kind, requested_by) "
+                          "SELECT 'x', 'ping', 'x' WHERE false"),
+        ("evren_app_api", "UPDATE events.webhook_delivery SET next_try_at = now() WHERE false"),
+        ("evren_app_governance", "SELECT secret_enc, role, url FROM events.webhook_subscription LIMIT 1"),
+        ("evren_app_governance", "UPDATE events.webhook_subscription SET status = 'suspended', failures = 1 WHERE false"),
+        ("evren_app_governance", "INSERT INTO events.webhook_delivery (subscription, kind, event_ids, event_count) "
+                                 "SELECT 'x', 'events', '{1}', 1 WHERE false"),
+        ("evren_app_governance", "UPDATE events.webhook_delivery SET status = 'delivered', attempts = 1 WHERE false"),
+        ("evren_app_governance", "UPDATE events.outbox SET fanout_at = now() WHERE false"),
+        ("evren_app_governance", "SELECT events.webhook_prune(1)"),
+        ("evren_app_governance", "SELECT role, resource, operation, max_sensitivity, effect FROM iam.permission LIMIT 1"),
+        ("evren_auditor_ro", "SELECT name, url, status FROM events.webhook_subscription LIMIT 1"),
+        ("evren_auditor_ro", "SELECT count(*) FROM events.webhook_delivery"),
     ],
 )
 def test_allowed_paths_work(role, statement):
@@ -1006,3 +1046,15 @@ def test_api_inserts_only_test_notifications():
         psql("BEGIN; INSERT INTO notify.notification (kind, audience_kind, audience, title, source, dedup_key) "
              "VALUES ('test', 'role', 'evren_operator', 'Sınama', 'test', 'test:pg-degisiklik'); "
              "UPDATE notify.notification SET title = 'değişti' WHERE dedup_key = 'test:pg-degisiklik'; ROLLBACK")
+
+
+def test_webhook_subscription_binds_only_machine_roles():
+    """ADR-0059: abonelik kişi rolüne bağlanamaz (görünürlüğü makine rolü belirler; izni panelden değişmez)."""
+    with pytest.raises(SqlError, match="makine rolüne"):
+        psql("INSERT INTO events.webhook_subscription (name, url, event_types, role, secret_enc, secret_fingerprint, "
+             "created_by) VALUES ('kişi rolü', 'https://x.test/', '{cmdb.ci.changed.v1}', 'evren_reader', '\\x00', "
+             "'0123456789ab', 'test')")
+    with pytest.raises(SqlError, match="check"):
+        psql("INSERT INTO events.webhook_subscription (name, url, event_types, role, secret_enc, secret_fingerprint, "
+             "created_by) VALUES ('düz http', 'http://x.test/', '{cmdb.ci.changed.v1}', 'evren_integration', "
+             "'\\x00', '0123456789ab', 'test')")

@@ -182,6 +182,30 @@ Süreler başlangıç önerisidir; kurumun saklama ve imha politikasıyla (KVKK)
   toplu değişiklik sınırı panelden. İlk yükleme önce gölge modda denenir, sonra onayla sınıf sınıf ve gece penceresinde
   etkinleştirilir (IRE kapasitesi). Sistem Durumu'nda "ServiceNow replikası (sn-sync)"; dışarıdan
   `evren_service_up{kind="sn_sync"}` izlenir.
+- **Olay abonelikleri (imzalı webhook, ADR-0059):** teslimi görev çalışanı yapar; kaynak olay kaydıdır, Kafka
+  gerekmez. Abonelik sırrı veritabanında şifreli durur; şifreleme anahtarı API'ye ve görev çalışanına **aynı dosyadan**
+  verilir. Dosya kurum sır kasasından bağlanır, depoya ve imaja konmaz.
+  - Anahtar üretimi:
+
+    ```bash
+    python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+    ```
+
+  - Ortam değişkenleri:
+
+    | Değişken | Nerede | Anlam |
+    | --- | --- | --- |
+    | `EVREN_WEBHOOK_KEY_FILE` | api, governance | Abonelik sırlarını şifreleyen anahtar |
+    | `EVREN_WEBHOOK_ALLOWED_HOSTS` | api, governance | Özel ağ adresine çözülmesine izin verilen alıcı adları (virgülle; tam ad veya `.alan.local` soneki) |
+    | `EVREN_WEBHOOK_CA_FILE` | governance | Kurum iç CA paketi (iç alıcının sertifikası için) |
+
+  - Anahtar yoksa abonelik oluşturulmaz, teslim yapılmaz. Sistem Durumu görev çalışanında "Olay abonelikleri
+    (webhook): kapalı (anahtar yok)" gösterir.
+  - Anahtar değişirse kayıtlı sırlar açılamaz ve abonelikler askıya alınır. Sırları panelden yenileyin ve alıcılara
+    yeniden girin.
+  - Güvenlik duvarında görev çalışanından alıcılara giden 443 açılır. Teslim geçmişi 30 gün tutulur
+    (`metadata/retention.yaml`).
+  - Sistem Durumu'nda "Olay abonelikleri" bileşeni vardır. Askıya alınan abonelik `webhook_askida` uyarısını açar.
 
 ## Dağıtım
 
