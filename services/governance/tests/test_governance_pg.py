@@ -336,3 +336,24 @@ def test_priority_is_delivered_and_pushed_again_when_it_changes(worker, sim):
                   "WHERE sys_id = %s", (t,))
         with pytest.raises(psycopg.errors.CheckViolation, match="önceliği"):
             c.execute("UPDATE gov.task SET priority = 3 WHERE sys_id = %s", (t,))
+
+
+def test_only_one_instance_delivers_at_a_time(worker, sim):
+    """Yüksek erişilebilirlik (A1.1, ADR-0057): iki örnek aynı anda çalışırsa görevi yalnızca etkin olan teslim eder;
+    bekleyen örnek yalnızca nabız yazar ve etkin örneğin oturumu bitince devralır."""
+    from evren_core.leader import GOVERNANCE_LOCK
+
+    u, g = person(), group()
+    t = task(user=u, grp=g)
+    with psycopg.connect(autocommit=True) as active:
+        assert active.execute("SELECT pg_try_advisory_lock(%s)", (GOVERNANCE_LOCK,)).fetchone()[0]
+        totals = cycle(worker)
+        assert totals["delivered"] == 0 and not sim.calls and worker.leader.standby
+        with psycopg.connect() as c:
+            role = c.execute("SELECT details->>'role' FROM ingest.worker_heartbeat WHERE worker_id = %s",
+                             (worker.config.worker_id,)).fetchone()[0]
+        assert role == "standby"
+    assert cycle(worker)["delivered"] >= 1 and not worker.leader.standby
+    with psycopg.connect() as c:
+        status = c.execute("SELECT delivery_status FROM gov.task WHERE sys_id = %s", (t,)).fetchone()[0]
+    assert status == "delivered"

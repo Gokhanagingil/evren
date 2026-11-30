@@ -41,6 +41,7 @@ from evren_core.governance import (
     campaign_scope,
     next_run,
 )
+from evren_core.leader import GOVERNANCE_LOCK, LeaderLock
 from evren_core.metadata import Metadata, load_metadata
 from evren_core.ops import AlertRule, load_rules
 
@@ -85,6 +86,7 @@ class GovernanceWorker:
         self.notifier = Notifier(email=email if email is not None else self._email_channel(config),
                                  teams=teams if teams is not None else self._teams_channel(config),
                                  base_url=config.public_url, batch=max(config.batch, 50))
+        self.leader = LeaderLock(GOVERNANCE_LOCK)  # tek etkin örnek: teslimler iki kez gitmez (ADR-0057)
 
     @staticmethod
     def _email_channel(config: GovernanceConfig) -> EmailChannel | None:
@@ -154,6 +156,9 @@ class GovernanceWorker:
                   "campaign_tasks": 0, "reminded": 0, "overdue": 0, "exceptions_expired": 0, "rules_inconclusive": 0,
                   "rules_triggered": 0, "findings_opened": 0, "findings_resolved": 0, "rule_tasks": 0,
                   "tasks_reprioritized": 0, "priority_pushed": 0}
+        if not self.leader.acquire(conn):  # başka örnek etkin (ADR-0057): yalnızca nabız
+            self.heartbeat(conn)
+            return totals
         self.campaigns(conn, totals)
         evaluated = RuleEvaluator(self.metadata, self._event).cycle(conn, totals)
         self.due_events(conn, totals)
@@ -393,7 +398,7 @@ class GovernanceWorker:
                                      count(*) FILTER (WHERE external_closed AND state = 'open')
                                 FROM gov.task WHERE state = 'open'""").fetchone()
         details = {"channel": self.channel_mode, "pending": row[0], "failed": row[1],
-                   "external_closed": row[2],
+                   "external_closed": row[2], "role": self.leader.role,
                    "notify": {"email": self.config.email_mode, "teams": self.config.teams_mode,
                               # Teams hedef adları sır değildir (adres sır dosyasında); yönlendirme seçimi için
                               "teams_targets": sorted(self.config.teams_webhooks),

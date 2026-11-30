@@ -84,6 +84,13 @@ jobs:
       - name: Entegrasyon testleri (+ göç aracı, kendi geçici veritabanlarında)
         working-directory: packages/evren-core
         run: python -m pytest -q tests/test_postgres.py tests/test_migrate_pg.py
+      - name: Yedekleme ve geri yükleme tatbikatı (kendi geçici PostgreSQL kümesinde; ADR-0057)
+        # Çalıştırıcı imajındaki PostgreSQL 16 sunucu araçları (initdb, pg_ctl, pg_basebackup) kullanılır; bulunamazsa
+        # test atlanmaz, iş kırmızı olur.
+        working-directory: packages/evren-core
+        env:
+          EVREN_REQUIRE_PG_TOOLS: "1"
+        run: python -m pytest -q tests/test_backup_pg.py
       - name: Uzlaştırıcı (en az yetkili rolle, gerçek PostgreSQL)
         run: python -m pytest -q services/reconciler/tests
       - name: Demo envanteri uzlaştırıcıyla yüklenir

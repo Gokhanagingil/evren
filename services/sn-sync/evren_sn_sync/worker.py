@@ -32,6 +32,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from evren_core.connectors.http import HttpClient, HttpError, Transport, UrllibTransport
+from evren_core.leader import SN_SYNC_LOCK, LeaderLock
 from evren_core.metadata import load_metadata
 from evren_core.replica import (
     ALWAYS_EXCLUDED,
@@ -155,6 +156,7 @@ class ReplicaWorker:
             self.client = IreClient(http, self.source_name)
         self._fields: dict[str, list[ReplicaField]] = {}
         self._refs: dict[tuple[str, str], str | None] = {}
+        self.leader = LeaderLock(SN_SYNC_LOCK)  # tek etkin örnek (ADR-0057)
 
     # ------------------------------------------------------------------ bağlantı
     def open(self) -> psycopg.Connection[Any]:
@@ -394,6 +396,9 @@ class ReplicaWorker:
         self._refs.clear()
         totals = {"sent": 0, "inserted": 0, "updated": 0, "unchanged": 0, "conflicts": 0, "errors": 0, "relations": 0,
                   "held": 0, "skipped_same": 0}
+        if not self.leader.acquire(conn):  # başka örnek etkin: yalnızca nabız (sistem durumunda "bekliyor")
+            self.heartbeat(conn)
+            return totals
         mode, max_changes = self.setting(conn)
         failure: str | None = None
         if mode != "off" and self.client is not None:
@@ -617,7 +622,8 @@ class ReplicaWorker:
         states = dict(conn.execute("SELECT state, count(*) FROM sync.sn_ci_map GROUP BY state").fetchall())
         held = conn.execute("SELECT count(*) FROM sync.replica_run WHERE status = 'held'").fetchone()[0]  # type: ignore[index]
         details = {"connection": self.connection, "mode": mode, "max_changes": max_changes, "source": self.source_name,
-                   "states": {k: int(v) for k, v in states.items()}, "held": int(held)}
+                   "states": {k: int(v) for k, v in states.items()}, "held": int(held),
+                   "role": self.leader.role}
         conn.execute(
             """INSERT INTO ingest.worker_heartbeat (worker_id, started_at, seen_at, stopped_at, processed, failed,
                                                    last_error_at, poll_seconds, kind, details)

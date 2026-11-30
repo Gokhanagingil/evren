@@ -347,3 +347,27 @@ def test_unpulled_servicenow_edit_is_not_overwritten(tx):
     cycle(tx, w)
     assert sim.commits == commits + 1 and sim.cis[sn].values["name"] == "cekilmemis-01-yeni"
     assert sim.cis[sn].values["short_description"] == "ServiceNow'da elle yazıldı"  # gönderilmeyen alan korunur
+
+
+def test_second_instance_waits_while_the_active_one_holds_the_lock(tx):
+    """Yüksek erişilebilirlik (A1.1, ADR-0057): aynı anda tek örnek ServiceNow'a yazar; ikinci örnek bekler ve etkin
+    örneğin oturumu bitince devralır."""
+    from evren_core.leader import SN_SYNC_LOCK as LEADER_LOCK
+
+    mode(tx, "shadow")
+    ci(tx, "tek-etkin-01")
+    sim = IreSimulator()
+    w = worker(sim)
+    with psycopg.connect(autocommit=True) as other:
+        assert other.execute("SELECT pg_try_advisory_lock(%s)", (LEADER_LOCK,)).fetchone()[0]
+        assert cycle(tx, w)["sent"] == 0 and sim.calls == []
+        details = tx.execute("SELECT details FROM ingest.worker_heartbeat WHERE worker_id = %s",
+                             (w.config.worker_id,)).fetchone()[0]
+        assert details["role"] == "standby"
+    # Etkin örneğin bağlantısı kapandı: kilit bırakıldı, bu örnek devralır
+    assert cycle(tx, w)["sent"] == 1 and sim.calls
+    assert not w.leader.standby
+    assert cycle(tx, w)["sent"] == 0          # aynı oturumda kilit yeniden istenmez (yeniden girişli sayaç birikmez)
+    unlock = "SELECT pg_advisory_unlock(%s)"
+    assert tx.execute(unlock, (LEADER_LOCK,)).fetchone()[0] is True
+    assert tx.execute(unlock, (LEADER_LOCK,)).fetchone()[0] is False  # tek kez alınmış

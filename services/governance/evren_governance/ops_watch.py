@@ -54,8 +54,21 @@ def snapshot(conn: psycopg.Connection[Any], now: datetime | None = None) -> OpsS
     seal_end = conn.execute("SELECT max(period_end) FROM audit.seal").fetchone()[0]
     seal_failed = conn.execute("SELECT count(*) FROM audit.seal_check WHERE NOT ok AND checked_at > %s - interval "
                                "'24 hours'", (now,)).fetchone()[0]
+    # Yedekleme ve kurtarma (ADR-0057): kayıtlar ops.backup_event'ten, WAL tazeliği PostgreSQL istatistiğinden
+    any_base, base_ok, drill_ok_at, drill_last = conn.execute(
+        """SELECT EXISTS (SELECT 1 FROM ops.backup_event WHERE kind = 'base'),
+                  (SELECT max(finished_at) FROM ops.backup_event WHERE kind = 'base' AND status = 'ok'),
+                  (SELECT max(finished_at) FROM ops.backup_event WHERE kind = 'drill' AND status = 'ok'),
+                  (SELECT status FROM ops.backup_event WHERE kind = 'drill' ORDER BY finished_at DESC, id DESC
+                    LIMIT 1)""").fetchone()
+    archive_on = conn.execute("SELECT current_setting('archive_mode') <> 'off'").fetchone()[0]
+    wal_last, wal_failed_at = conn.execute(
+        "SELECT last_archived_time, last_failed_time FROM pg_stat_archiver").fetchone()
     return OpsSnapshot(now=now, beats=beats, outbox_backlog=backlog, outbox_oldest=oldest, requests_waiting=waiting,
-                       breakers_open=breakers, seal_last_end=seal_end, seal_failed_24h=seal_failed)
+                       breakers_open=breakers, seal_last_end=seal_end, seal_failed_24h=seal_failed,
+                       backup_configured=bool(any_base or archive_on), backup_last_ok=base_ok, archive_on=archive_on,
+                       wal_last=wal_last, wal_failed=bool(wal_failed_at and (wal_last is None or wal_failed_at > wal_last)),
+                       drill_last_ok_at=drill_ok_at, drill_last_failed=drill_last == "failed")
 
 
 def watch(conn: psycopg.Connection[Any], rules: list[AlertRule], *, now: datetime | None = None) -> list[Transition]:

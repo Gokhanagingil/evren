@@ -86,3 +86,39 @@ rules:
     for_minutes: 0
     audience: [evren_auditor, evren_operator]
     advice: Denetim İzi → Bütünlük sekmesinde dönemi inceleyin; kayıtlar mühürlendikten sonra değişmiş olabilir.
+
+  # Yedekleme ve kurtarma (A1.1, ADR-0057): yalnızca yedekleme kurulduysa (yedek kaydı var veya WAL arşivi açık)
+  - id: yedek_eskidi
+    signal: backup_stale
+    threshold: 26
+    title: "Başarılı temel yedek {value} saattir yok"
+    severity: critical
+    for_minutes: 30
+    audience: [evren_operator]
+    advice: Yedek aracının günlüğüne bakın (tools/backup.py base); depo diski dolu veya bağlantı kopuk olabilir.
+
+  - id: wal_arsivi_gecikiyor
+    signal: wal_archive_lag
+    threshold: 15
+    title: "WAL arşivi gecikiyor ({value} dk)"
+    severity: critical
+    for_minutes: 5
+    audience: [evren_operator]
+    advice: archive_command hatasını PostgreSQL günlüğünde arayın; arşiv işlemezse RPO hedefi (15 dk) aşılır.
+
+  - id: tatbikat_gecikti
+    signal: restore_drill_overdue
+    threshold: 35
+    title: "Geri yükleme tatbikatı gecikti"
+    severity: warning
+    for_minutes: 60
+    audience: [evren_operator]
+    advice: Aylık tatbikatı çalıştırın (tools/backup.py drill); sonuç Sistem Durumu'nda görünür.
+
+  - id: tatbikat_basarisiz
+    signal: restore_drill_failed
+    title: "Son geri yükleme tatbikatı başarısız"
+    severity: critical
+    for_minutes: 1
+    audience: [evren_operator]
+    advice: Tatbikatın başarısız denetimini Sistem Durumu'nda okuyun; yedek veya WAL arşivi kullanılamaz olabilir.

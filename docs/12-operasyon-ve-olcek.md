@@ -27,10 +27,92 @@ Sentetik yük testi (aşağıda, 30.11.2026) tek 4 çekirdekli makinede alımın
 
 ## Yüksek erişilebilirlik ve felaket kurtarma
 
-- PostgreSQL: senkron yedek ve otomatik yük devretme (kurum standardı: Patroni veya eşdeğeri). Şifreli PITR yedekleri; aylık geri yükleme tatbikatı.
-- Kafka: 3 replika, `min.insync.replicas=2`.
-- OpenSearch kayıt sistemi değildir; kaybedilirse golden record'dan yeniden dizinlenir.
-- RPO ve RTO iş etki analiziyle belirlenir (ISO 22301). Başlangıç önerisi: RPO 15 dk, RTO 4 saat. CMDB çökerse ServiceNow replika çalışmaya devam eder.
+RPO ve RTO iş etki analiziyle kesinleşir (ISO 22301). Başlangıç hedefleri `evren_core.backup.BackupPolicy`'de tanımlıdır; Sistem Durumu ve uyarılar bu değerleri kullanır (ADR-0057):
+
+| Hedef | Değer | Karşılığı |
+| --- | --- | --- |
+| RPO (site kaybı) | 15 dakika | Sürekli WAL arşivi; `archive_timeout = 300` |
+| RPO (aynı sitede yük devri) | ≈ 0 | Senkron yedek (`synchronous_commit = on`) |
+| RTO | 4 saat | Aylık tatbikatta ölçülür |
+| Temel yedek | Günde bir | `tools/backup.py base` (zamanlanmış) |
+| Geri yükleme tatbikatı | Ayda bir | `tools/backup.py drill` |
+
+CMDB çökerse ServiceNow replikası okunmaya devam eder.
+
+### Neyin yedeği alınır
+
+| Bileşen | Kayıt sistemi mi | Kurtarma |
+| --- | --- | --- |
+| PostgreSQL | Evet (tek) | Temel yedek + WAL arşivi → belirli bir ana dönüş |
+| Kafka | Hayır | Konular yeniden kurulur (`deploy/kafka/create-topics.sh`); `tools/backup.py outbox-replay --since ZAMAN` olayları yeniden yayına alır. Uzlaştırılmamış alım kayıtları için bağlayıcı yeniden çalıştırılır veya ham yük arşivinden yeniden işlenir (ADR-0024). |
+| OpenSearch | Hayır | `python -m evren_indexer --reindex` (yeni dizin + atomik takma ad) |
+| Ham yük arşivi, yedek deposu | Ayrı depo | Kurumun depolama yedeği; anahtarlar sır kasasında, depodan ayrı |
+
+### Kurulum (DBA ile)
+
+1. Anahtar üretilir ve kurum sır kasasına konur:
+
+   ```bash
+   python tools/backup.py keygen --out /run/secrets/evren-backup.key
+   ```
+
+   Anahtar yedekle aynı yerde durmaz. Anahtar kaybı yedeğin kaybıdır.
+2. Yedek hesabı oluşturulur: `CREATE ROLE evren_backup LOGIN REPLICATION IN ROLE evren_app_backup;`. pg_hba'da bu hesaba `replication` izni verilir. Bağlantı dizgesi dosyaya yazılır (`EVREN_BACKUP_DSN_FILE`); parola varsa yalnızca o dosyadadır.
+3. PostgreSQL'de WAL arşivi açılır:
+
+   ```
+   archive_mode = on
+   archive_timeout = 300
+   archive_command = 'python3 /opt/evren/tools/backup.py --repo /yedek/evren --key-file /run/secrets/evren-backup.key wal-push %p %f'
+   ```
+
+4. Temel yedek günde bir alınır, eski yedekler haftada bir temizlenir, tatbikat ayda bir yapılır (cron veya kurum zamanlayıcısı):
+
+   ```bash
+   python tools/backup.py base
+   python tools/backup.py prune --keep 7
+   python tools/backup.py drill --run-as postgres
+   ```
+
+Kurumun standart aracı (ör. pgBackRest) kullanılıyorsa 1–4 yerine o araç kurulur. Tatbikatta o araçla geri yüklenen kopya Evren denetimlerinden geçirilir ve sonuç aynı yere yazılır:
+
+```bash
+python tools/backup.py check --restored-dsn-file /run/secrets/geri-yuklenen.dsn --label <yedek> --seconds <süre>
+```
+
+### Tatbikat ne denetler
+
+`drill`:
+
+- Yedeği boş bir dizine açar ve geçici kümeyi yalnızca özel bir soketle başlatır (ağ dinlenmez).
+- Kurtarma bitince şunları denetler:
+  - kurtarma tamamlandı mı;
+  - yedekteki göçlerin hepsi var mı ve bu sürümle uyumlu mu;
+  - CI'lar okunabiliyor mu;
+  - WAL arşivinin sonuna kadar ilerlendi mi;
+  - geri dönülen an;
+  - denetim izi mühür zinciri.
+- Süreyi (RTO) ölçer ve sonucu `ops.backup_event`'e yazar.
+
+Arşivde boşluk varsa PostgreSQL hata vermeden erken yükselir. Tatbikat bunu "WAL arşivinin sonuna kadar" denetimiyle yakalar.
+
+### Gerçek bir kurtarma
+
+1. **Geri yükleme.** Hedef dizin boş olmalıdır. Küme başlatılınca kurtarma WAL arşivinden ilerler ve kendiliğinden yükselir.
+
+   ```bash
+   python tools/backup.py restore <KİMLİK> --target /var/lib/postgresql/16/main --time 2026-11-30T14:00:00+03:00
+   ```
+
+2. **Uygulamayı başlatmadan önce:** geri yüklenen kopyada `check` çalıştırılır. Sonra Kafka konuları kurulur ve kesinti anından itibaren `outbox-replay` yapılır. Son olarak dizinleyici `--reindex` ile çalıştırılır.
+3. **Kaynaklar yeniden çalıştırılır.** Geri dönülen andan sonra kaynaklarda olan değişiklikler, kaynakların bir sonraki çalışmasıyla gelir (uzlaştırma aynı girdide aynı sonucu verir). Elle yapılmış ve kaybolmuş değişiklikler ancak denetim izi dışa aktarımından (SIEM) izlenebilir.
+
+### Yüksek erişilebilirlik
+
+- **PostgreSQL:** kurum standardı (Patroni veya eşdeğeri) ile bir birincil ve bir senkron yedek; uzak sitede asenkron yedek veya WAL arşivinden geri yükleme. Servisler sanal adrese veya çok sunuculu bağlantı dizgesine bağlanır (`host=pg1,pg2 target_session_attrs=read-write`). Yük devrinde servisler geri çekilmeli yeniden bağlanır.
+- **Yatay ölçeklenen servisler:** API, alım geçidi, alım tüketicisi, dizinleyici, uzlaştırıcı, bağlayıcı çalıştırıcı (iş kilitleri: `SKIP LOCKED`, danışma kilidi).
+- **Tek etkin örnekli servisler:** görev çalışanı ve ServiceNow replikası. Oturum düzeyindeki danışma kilidiyle (`evren_core.leader`) aynı anda yalnızca bir örnek iş yapar; ikinci örnek bekler. Etkin örnek düşerse bekleyen örnek en geç bir yoklama aralığında devralır. Sistem Durumu etkin ve bekleyen örnekleri gösterir.
+- **Kafka:** 3 replika, `min.insync.replicas=2`. **OpenSearch:** 3 düğüm. İkisi de kayıt sistemi değildir.
 
 ## Gözlemlenebilirlik
 

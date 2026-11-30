@@ -2,7 +2,7 @@
 
 > Bu dosya `apps/web/content/roadmap.json` dosyasından üretilir (`python tools/build_plan.py`); elle düzenlemeyin. Aynı plan uygulamadaki **Yol Haritası** sayfasında, mimari ise **Büyük Resim** ve **Mimari Harita** sayfalarındadır.
 
-**Son güncelleme:** 30.11.2026 · **Etkin faz:** F0 — Temel ve gölge mod · **İlerleme:** 36/85 adım tamamlandı
+**Son güncelleme:** 30.11.2026 · **Etkin faz:** F0 — Temel ve gölge mod · **İlerleme:** 37/85 adım tamamlandı
 
 ## Nasıl izlenir
 
@@ -28,7 +28,7 @@
 - [x] **K1** Kural merkezi: akıl katmanının bütün kurallarını tek yerden görmek, panelden değiştirmek ve istisna kaydı açmak — değişiklik setiyle (taslak → onay → yayın), yayın öncesi etki provasıyla, istisnalar gerekçeli ve süreli — _Tamamlandı_ (ilgili: F1-32, F1-05)
 - [x] **P1** Pilot senaryosu — kapalı döngü kapsam güvencesi: üretimde çalışan ama izlenmeyen veya uç nokta koruması olmayan sunucuyu bul, taşıdığı uygulama/hizmeti, kaynak başına son görülmeyi ve sorumluyu tek ekranda göster, sorumluya görev aç, giderildiğini sonraki kaynak çalışmasında doğrulayıp kanıtla kapat — _Tamamlandı_ (ilgili: F1-30)
 - [x] **S1** Temel sağlamlaştırma (F1 kalanları): ölçek ve yük testi (40.000 sunucu + 100.000 ağ cihazı, sentetik); eşleştirme kuyruğunda toplu karar ve atama; ilişki tipi ve izinli ilişki kuralının değişiklik setiyle yönetimi; bağımlı CI kapsamının genişletilmesi (yazılım, dosya sistemi); ServiceNow'da elle yapılan değişikliklerin çekilmesi (simülatörle); hazırlama rolü ve self-service bağlayıcısı (simülatörle); yetkide ABAC koşulları; sağlık panosunun kalan ölçümleri (mükerrer adayı, kopuk referans, sahiplik onayı oranı); çalışma kapanışında ilişki yazımının toplu yapılması — _Tamamlandı_ (ilgili: F1-20, F1-29, F1-22, F1-23, F1-12, F1-31, F1-10, F1-09, F1-33)
-- [ ] **A1** Evren ana kaynak (F2): yedekleme, felaket kurtarma ve yüksek erişilebilirlik (PostgreSQL PITR, Kafka, OpenSearch; geri yükleme tatbikatı); değişim geçmişi bölüm yönetimi; olay akışı ve imzalı webhook; görev kanalının Evren'e devri; GRC Platformu entegrasyonu (CMDB modülünün Evren'den beslenmesi, kanıt aktarımı); maruziyet yönetimi (zafiyet × kritiklik × hizmet); öznitelik güven puanı; self-service'in Evren'den okuması — _Planlandı_ (ilgili: F2-09, F2-10, F2-06, F2-11, F2-08, F2-12, F2-13, F2-14) — tahmin: 8 adım · ~16–20 saat
+- [ ] **A1** Evren ana kaynak (F2): yedekleme, felaket kurtarma ve yüksek erişilebilirlik (PostgreSQL PITR, Kafka, OpenSearch; geri yükleme tatbikatı); değişim geçmişi bölüm yönetimi; olay akışı ve imzalı webhook; görev kanalının Evren'e devri; GRC Platformu entegrasyonu (CMDB modülünün Evren'den beslenmesi, kanıt aktarımı); maruziyet yönetimi (zafiyet × kritiklik × hizmet); öznitelik güven puanı; self-service'in Evren'den okuması — _Devam ediyor_ (ilgili: F2-09, F2-10, F2-06, F2-11, F2-08, F2-12, F2-13, F2-14) — tahmin: 8 adım · ~16–20 saat (tamamlandı: A1.1; kalan 7 adım · ~14–18 saat)
 - [ ] **Z1** Zekâ (F3): değişiklik zekâsı (risk puanı, planlanan ↔ gözlenen); yaşam sonu, lisans ve maliyet radarı; "ya şöyle olursa?" simülasyonu; eşleşme açıklama asistanı; anomali açıklamaları; doğal dille CI sorgulama; operasyon yardımcısı (MCP); yapay zekâ etki değerlendirmesi ve ISO/IEC 42001 eşlemesi. Model bağımsız ve simülatörle; onaylı model seçimi şirket ortamında — _Planlandı_ (ilgili: F3-06, F3-07, F3-08, F3-03, F3-04, F3-02, F3-09, F3-05) — tahmin: 8 adım · ~16–20 saat
 - [ ] **E1** ESM omurgası (F4): task veri modeli (ServiceNow task deseni); metadata ile süreç uygulaması kurma (kayıt türü, form, onay, SLA; üç adım); süreç olaylarının ortak denetim izi; ESM süreç kataloğu ve ISO/IEC 20000-1 eşlemesi; olay → CI bağlama; alarm korelasyonu ve hizmet sağlığı; Teams ve e-postadan etkileşimli onay; kapalı döngü self servis; deneyim göstergeleri (XLA); otomasyon kataloğu; Incident/Change pilot kapsamı ve lisans çıkış planı — _Planlandı_ (ilgili: F4-02, F4-06, F4-04, F4-05, F4-01, F4-07, F4-08, F4-09, F4-10, F4-11, F4-03) — tahmin: 13 adım · ~26–32 saat
 - [ ] **D1** Şirket sunucularına aktarım paketi: üretim kurulumu (konteyner, yapılandırma şablonu, sır dosyaları), yükseltme ve geri dönüş yönergesi, kurulum sonrası duman testi, tek seferlik "sizden gerekenler" listesi (Entra kaydı, ServiceNow ve kaynak hesapları, ağ), kullanım kılavuzunun son hâli, son güvenlik gözden geçirmesi — _Planlandı_ (ilgili: F1-27) — tahmin: 3 adım · ~6–8 saat
@@ -226,7 +226,7 @@ Beş kaynağın tamamı canlı. Öznitelik düzeyinde uzlaştırma, devre kesici
 
 ## F2 · Evren ana kaynak, ServiceNow replika
 
-_Ay 6–9 · Haz – Ağu 2027 (öneri)_ · 1/15 adım
+_Ay 6–9 · Haz – Ağu 2027 (öneri)_ · 2/15 adım
 
 Evren ana kaynak olur. ServiceNow CMDB'yi IRE API üzerinden besler. Task kayıtları ve business rule'lar değişmeden çalışmaya devam eder.
 
@@ -245,7 +245,8 @@ Evren ana kaynak olur. ServiceNow CMDB'yi IRE API üzerinden besler. Task kayıt
   - Not: 28.11.2026 (U9.2, ADR-0043): Evren MCP sunucusu API'de (POST /mcp): sekiz okuma ve iki öneri aracı, çağıranın rolleriyle; Entra taşıyıcı belirteci; öneriler ai.proposal (göç 0037), İşlerim → Öneriler, öneren karar veremez. Kalan: kurum MCP uygulamasıyla uçtan uca kabul (U10).
 - [ ] **F2-08** GRC Platformu (tedarik) entegrasyonu: CMDB modülünün Evren'den beslenmesi ve CMDB tabanlı otomatik kontroller — _Planlandı_
   - Sizden gereken: GRC Platformu'nda CMDB modülünün Evren bağlantısıyla yapılandırılması
-- [ ] **F2-09** Yedekleme, felaket kurtarma ve yüksek erişilebilirlik: PostgreSQL PITR, Kafka/OpenSearch çoğaltma, geri yükleme tatbikatı — _Planlandı_
+- [x] **F2-09** Yedekleme, felaket kurtarma ve yüksek erişilebilirlik: PostgreSQL PITR, Kafka/OpenSearch çoğaltma, geri yükleme tatbikatı
+  - Not: 30.11.2026 (A1.1, ADR-0057, göç 0056): yalnız PostgreSQL yedeklenir — temel yedek + WAL arşivi = belirli ana dönüş; RPO 15 dk, RTO 4 sa, günlük yedek, aylık tatbikat. Şifreli parçalı biçim (AES-256-GCM, yeni bağımlılık yok), manifesto ve dosya özeti; tatbikat boş dizine geri yükler, geçici kümeyi özel soketle başlatır, göçleri, CI'ları, WAL arşivinin sonuna kadar ilerlemeyi ve denetim izi mühür zincirini doğrular, süreyi ölçer. ops.backup_event salt ekleme; Sistem Durumu bileşeni ve 4 uyarı. Kafka: olay yeniden yayını; OpenSearch: yeniden dizinleme. Yüksek erişilebilirlik: Patroni senkron yedek (tasarım), durumsuz servisler, görev çalışanı ve replikada tek etkin örnek kilidi. Olumsuz senaryolar gerçek PostgreSQL kümesinde testli (yanlış anahtar, bozuk yedek, eksik WAL, kopuk mühür zinciri). Kurum ortamında tatbikat ve yük devri U10'da.
 - [ ] **F2-10** Değişim geçmişi saklama ve bölüm yönetimi: aylık bölümlerin otomatik açılması, saklama süresi kararı (denetim ve KVKK), eski bölümlerin arşivlenmesi; zaman içinde sorgunun ufku — _Planlandı_
 - [ ] **F2-11** Görev kanalının ServiceNow'dan Evren'e devri: Evren görev ekranı (Görevlerim), e-posta ve Teams bildirimi, kanal başına gölge → etkin → emekli (ADR-0009 deseni); açık görevlerin taşınması — _Planlandı_
 - [ ] **F2-12** Maruziyet yönetimi: zafiyet × CI kritikliği × etkilediği iş hizmeti ile önceliklendirme; sahibine görev, GRC Platformu'na kanıt — _Planlandı_

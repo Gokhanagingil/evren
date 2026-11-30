@@ -14,6 +14,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends
 
+from evren_core import backup as bk
 from evren_core.opensearch_client import OpenSearchError
 from evren_core.search import ALIAS
 
@@ -133,8 +134,13 @@ def _service(kind: str, rows: list[dict[str, Any]], now: datetime) -> dict[str, 
     lag = sum(int(k.get("lag") or 0) for k in kafka if k.get("ok"))
     if kafka and any(k.get("ok") for k in kafka) and kind in ("ingest", "indexer"):
         items.append(("Kafka gecikmesi", f"{_num(lag)} kayıt"))
+    # Tek etkin örnekli servisler (ADR-0057): ayrıntı etkin örnekten; bekleyenler sıcak yedektir
+    active = [r for r in live if r["details"].get("role") != "standby"]
+    standby = len(live) - len(active)
+    if kind in ("governance", "sn_sync") and live:
+        items.append(("Etkin / bekleyen örnek", f"{len(active)} / {standby}"))
     if kind == "governance" and live:
-        d = live[0]["details"]
+        d = (active or live)[0]["details"]
         items += [("Kanal", {"kapalı": "ServiceNow ayarı yok (görevler Evren'de bekler)",
                              "simülatör": "simülatör (geliştirme)"}.get(d.get("channel"), "ServiceNow")),
                   ("Teslim bekleyen", _num(int(d.get("pending") or 0))),
@@ -144,7 +150,7 @@ def _service(kind: str, rows: list[dict[str, Any]], now: datetime) -> dict[str, 
             items += [("Bildirim: e-posta / Teams", f"{n.get('email', '—')} / {n.get('teams', '—')}"),
                       ("Etkin uyarı", _num(int(n.get("alerts_firing") or 0)))]
     if kind == "sn_sync" and live:
-        d = live[0]["details"]
+        d = (active or live)[0]["details"]
         st = d.get("states") or {}
         items += [("Mod", {"off": "Kapalı", "shadow": "Gölge (yazmaz)", "active": "Etkin"}.get(d.get("mode"), "—")),
                   ("Bağlantı", {"yok": "ServiceNow ayarı yok", "simülatör": "simülatör (geliştirme)"}.get(
@@ -156,6 +162,13 @@ def _service(kind: str, rows: list[dict[str, Any]], now: datetime) -> dict[str, 
                       "kapalı (Kafka yapılandırılmamış)"))
     if live:
         state, summary, note = "ok", f"{len(live)} örnek çalışıyor", None
+        if kind in ("governance", "sn_sync") and standby:
+            summary = f"{len(active)} etkin, {standby} bekleyen örnek"
+        live = active or live
+        if kind in ("governance", "sn_sync") and not active:
+            return _component(f"svc_{kind}", label, "warn", "Etkin örnek yok: hepsi bekliyor", items,
+                              "Tek etkin örnek kilidi kapanmamış bir oturumda kalmış olabilir; eski bağlantıyı "
+                              "kapatın (pg_stat_activity).")
         if kind == "ingest" and sum(r["failed"] for r in live):
             state, note = "warn", "DLQ'ya kayıt düştü: alım tüketicisinin işleyemediği kayıtlar DLQ konusunda bekliyor."
         if kafka and not all(k.get("ok") for k in kafka):
@@ -302,6 +315,49 @@ def _sources(cur: Any, now: datetime) -> dict[str, Any]:
                       f"{len(rows)} kaynak; son çalışmalar sağlıklı" if rows else "Etkin kaynak yok", items)
 
 
+def _backup(cur: Any, now: datetime) -> dict[str, Any]:
+    """Yedekleme ve kurtarma (ADR-0057): son temel yedek, WAL arşivi (RPO) ve son geri yükleme tatbikatı (RTO)."""
+    cur.execute("""SELECT b.finished_at, b.backup_id, b.size_bytes, d.finished_at, d.status, d.details,
+                          (SELECT max(finished_at) FROM ops.backup_event WHERE kind = 'base' AND status = 'failed'),
+                          current_setting('archive_mode') <> 'off', a.last_archived_time, a.last_failed_time
+                     FROM pg_stat_archiver a
+                     LEFT JOIN LATERAL (SELECT finished_at, backup_id, size_bytes FROM ops.backup_event
+                                         WHERE kind = 'base' AND status = 'ok'
+                                         ORDER BY finished_at DESC, id DESC LIMIT 1) b ON true
+                     LEFT JOIN LATERAL (SELECT finished_at, status, details FROM ops.backup_event WHERE kind = 'drill'
+                                         ORDER BY finished_at DESC, id DESC LIMIT 1) d ON true""")
+    (base_at, base_id, base_size, drill_at, drill_status, drill_details, base_failed, archive_on, wal_last,
+     wal_failed_at) = cur.fetchone()
+    drill_details = drill_details or {}
+    seconds = drill_details.get("seconds")
+    state, findings = bk.status_findings(
+        now=now, last_base_ok=base_at, last_base_failed=base_failed, archive_on=archive_on, last_wal=wal_last,
+        wal_failed_after=bool(wal_failed_at and (wal_last is None or wal_failed_at > wal_last)),
+        last_drill=drill_at, last_drill_ok=None if drill_status is None else drill_status == "ok",
+        last_drill_seconds=seconds)
+    label = "Yedekleme ve kurtarma"
+    policy = bk.POLICY.labels
+    if state == "off":
+        return _component("backup", label, "off", "Yedekleme kurulmadı",
+                          [("Hedef", f"RPO {policy['rpo']} · RTO {policy['rto']}")],
+                          "Kurulum ve tatbikat docs/12'de: temel yedek, WAL arşivi ve aylık geri yükleme tatbikatı.")
+    failed = [c.get("label") for c in drill_details.get("checks", []) if isinstance(c, dict) and not c.get("ok")]
+    drill_text = None
+    if drill_at is not None:
+        drill_text = (f"{_ago(drill_at, now)} · {'başarılı' if drill_status == 'ok' else 'BAŞARISIZ'}"
+                      f"{f' · {int(seconds // 60)} dk {int(seconds % 60)} sn' if isinstance(seconds, (int, float)) else ''}")
+    items = [("Son başarılı temel yedek", f"{_ago(base_at, now)} · {base_id} · {(base_size or 0) / 1048576:.1f} MB"
+              if base_at else "yok"),
+             ("Son başarısız yedek denemesi", _ago(base_failed, now)),
+             ("WAL arşivi", ("açık · son arşiv " + (_ago(wal_last, now) or "yok")) if archive_on else "kapalı"),
+             ("Son geri yükleme tatbikatı", drill_text or "yapılmadı"),
+             ("Başarısız denetim", ", ".join(str(f) for f in failed) if failed and drill_status != "ok" else None),
+             ("Hedef", f"RPO {policy['rpo']} · RTO {policy['rto']}")]
+    summary = (findings[0] if findings else
+               f"Son yedek {_ago(base_at, now)}, son tatbikat {_ago(drill_at, now)} başarılı")
+    return _component("backup", label, state, summary, items, " ".join(findings[1:]) or None)
+
+
 @router.get("/system/status")
 def system_status(ctx: Ctx = Depends(context)) -> dict[str, Any]:
     """Platformun bütün parçalarının durumu (yalnızca ``platform`` okuma izniyle)."""
@@ -323,6 +379,7 @@ def system_status(ctx: Ctx = Depends(context)) -> dict[str, Any]:
             _outbox(cur, beats, now),
             _queues(cur, beats),
             _sources(cur, now),
+            _backup(cur, now),
         ]
     worst = max((c["state"] for c in components), key=lambda s: SEVERITY[s])
     overall = worst if worst != "off" else "ok"

@@ -258,3 +258,35 @@ def test_rule_exception_notifications_reach_the_rule_admin_role_once(tx):
     assert notifier().from_exceptions(tx) == 0  # aynı durum için ikinci bildirim yok
     with pytest.raises(psycopg.errors.InsufficientPrivilege), tx.transaction():
         tx.execute("UPDATE ingest.rule_exception SET status = 'revoked' WHERE false")
+
+
+def test_backup_alerts_from_backup_events(tx):
+    """Yedekleme uyarıları (A1.1, ADR-0057): görev çalışanı rolü yedek kayıtlarını ve WAL arşivi istatistiğini
+    okuyabilir; yedekleme kurulmadan uyarı yok, eskiyen yedek ve başarısız tatbikat ateşlenir."""
+    from evren_governance.ops_watch import snapshot
+
+    rules = [r for r in load_rules(load_metadata(REPO / "metadata").alerts)
+             if r.signal in {"backup_stale", "wal_archive_lag", "restore_drill_overdue", "restore_drill_failed"}]
+    assert len(rules) == 4
+    if tx.execute("SELECT count(*) FROM ops.backup_event").fetchone()[0] or \
+            tx.execute("SELECT current_setting('archive_mode') <> 'off'").fetchone()[0]:
+        pytest.skip("Bu veritabanında yedekleme kurulu: boş başlangıç gereken senaryo")
+    t0 = tx.execute("SELECT now()").fetchone()[0]
+    as_worker(tx)
+    snap = snapshot(tx, t0)
+    assert not snap.backup_configured and snap.backup_last_ok is None
+    assert watch(tx, rules, now=t0) == []
+    as_owner(tx)
+    tx.execute("""INSERT INTO ops.backup_event (kind, status, backup_id, started_at, finished_at, actor, details)
+                  VALUES ('base', 'ok', '20261101T010000Z', %s, %s, 'tool:test', '{}'),
+                         ('drill', 'failed', '20261101T010000Z', %s, %s, 'tool:test', '{}')""",
+               (t0 - timedelta(hours=30), t0 - timedelta(hours=29), t0 - timedelta(hours=2), t0 - timedelta(hours=1)))
+    as_worker(tx)
+    snap = snapshot(tx, t0)
+    assert snap.backup_configured and snap.drill_last_failed and snap.drill_last_ok_at is None
+    watch(tx, rules, now=t0)
+    fired = watch(tx, rules, now=t0 + timedelta(hours=2))
+    assert {t.title for t in fired} == {"Başarılı temel yedek 31 saattir yok", "Geri yükleme tatbikatı gecikti",
+                                        "Son geri yükleme tatbikatı başarısız"}
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        tx.execute("INSERT INTO ops.backup_event (kind, status, actor) VALUES ('base', 'ok', 'sahte')")

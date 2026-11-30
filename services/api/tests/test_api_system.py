@@ -14,12 +14,13 @@ from psycopg.types.json import Jsonb
 
 from evren_api import create_app
 from evren_api.config import Settings
+from evren_api.routers.system import _backup
 from evren_core.opensearch_client import OpenSearchError
 
 from .conftest import make_client
 
 COMPONENTS = {"api", "database", "migrations", "kafka", "opensearch", "svc_requests", "svc_ingest", "svc_indexer",
-              "svc_connector", "svc_gateway", "svc_governance", "svc_sn_sync", "outbox", "queues", "sources"}
+              "svc_connector", "svc_gateway", "svc_governance", "svc_sn_sync", "outbox", "queues", "sources", "backup"}
 
 
 @pytest.fixture
@@ -165,3 +166,57 @@ def test_only_platform_readers_see_system_status():
         with make_client(roles, "yetki-testi") as c:
             assert c.get("/api/v1/system/status").status_code == code, roles
             assert c.get("/api/v1/me").json()["can"]["system"] is (code == 200)
+
+
+def test_backup_component_reads_events_archive_and_drills():
+    """Yedekleme bileşeni (A1.1, ADR-0057): kayıtlar ops.backup_event'e yalnızca ekleme yapılabildiği için senaryo
+    geri alınan bir işlemde kurulur; WAL arşivi bu test kümesinde kapalıdır."""
+    with psycopg.connect() as c, c.cursor() as cur:
+        cur.execute("SELECT now(), current_setting('archive_mode') <> 'off'")
+        now, archive_on = cur.fetchone()
+        if cur.execute("SELECT count(*) FROM ops.backup_event").fetchone()[0] or archive_on:
+            pytest.skip("Bu veritabanında yedekleme kurulu: boş başlangıç gereken senaryo")
+        off = _backup(cur, now)
+        assert off["state"] == "off" and off["summary"] == "Yedekleme kurulmadı"
+
+        def add(kind: str, status: str, hours_ago: float, details: dict[str, Any] | None = None) -> None:
+            cur.execute("""INSERT INTO ops.backup_event (kind, status, backup_id, started_at, finished_at, actor,
+                                                         size_bytes, details)
+                           VALUES (%s, %s, '20261130T010000Z', now() - %s * interval '1 hour',
+                                   now() - %s * interval '1 hour', 'tool:test', 52428800, %s)""",
+                        (kind, status, hours_ago, hours_ago, Jsonb(details or {})))
+
+        add("base", "ok", 2)
+        add("drill", "ok", 24, {"seconds": 754.0, "checks": [{"label": "Göçler", "ok": True}]})
+        comp = _backup(cur, now)
+        items = {i["label"]: i["value"] for i in comp["items"]}
+        # WAL arşivi kapalı: yalnızca temel yedeğin anına dönülebilir → dikkat
+        assert comp["state"] == "warn" and "WAL arşivi kapalı" in comp["summary"]
+        assert items["Son başarılı temel yedek"].startswith("2 sa önce · 20261130T010000Z · 50.0 MB")
+        assert items["Son geri yükleme tatbikatı"] == "24 sa önce · başarılı · 12 dk 34 sn"
+        assert items["WAL arşivi"] == "kapalı" and items["Hedef"] == "RPO 15 dakika · RTO 4 saat"
+        add("drill", "failed", 1, {"seconds": 30, "checks": [{"label": "Göçler", "ok": True},
+                                                             {"label": "Denetim izi mühür zinciri", "ok": False}]})
+        add("base", "failed", 0.5, {"error": "depo dolu"})
+        comp = _backup(cur, now)
+        items = {i["label"]: i["value"] for i in comp["items"]}
+        assert comp["state"] == "bad"
+        assert items["Başarısız denetim"] == "Denetim izi mühür zinciri"
+        assert "Son temel yedek denemesi başarısız." in comp["summary"] + (comp["note"] or "")
+        assert "Son geri yükleme tatbikatı başarısız." in comp["summary"] + (comp["note"] or "")
+        assert "depo dolu" not in str(comp)  # araç hatası yalnızca aracın günlüğünde
+        c.rollback()
+
+
+def test_single_active_services_show_active_and_standby_instances(operator, beats):
+    """Görev çalışanı ve replika tek etkin örnekle çalışır (ADR-0057): bekleyen örnek sorun değildir; hepsi
+    bekliyorsa dikkat."""
+    beats("sn_sync", details={"role": "standby", "mode": "shadow", "connection": "ServiceNow", "states": {}})
+    sn = status(operator)["by_id"]["svc_sn_sync"]
+    assert sn["state"] == "warn" and sn["summary"] == "Etkin örnek yok: hepsi bekliyor"
+    beats("sn_sync", details={"role": "active", "mode": "active", "connection": "ServiceNow",
+                              "states": {"in_sync": 3}})
+    sn = status(operator)["by_id"]["svc_sn_sync"]
+    items = {i["label"]: i["value"] for i in sn["items"]}
+    assert sn["state"] == "ok" and sn["summary"] == "1 etkin, 1 bekleyen örnek"
+    assert items["Etkin / bekleyen örnek"] == "1 / 1" and items["Mod"] == "Etkin"   # ayrıntı etkin örnekten

@@ -136,6 +136,14 @@ def test_audit_trail_is_append_only():
     for stmt in stmts:
         with pytest.raises(SqlError, match="değiştirilemez"):
             psql(stmt)
+    # 0056 (ADR-0057): yedek ve tatbikat kaydı da salt eklemedir. Ekleme ile değişiklik aynı işlemde: hata işlemi geri
+    # alır, deneme satırı kalmaz.
+    row = ("INSERT INTO ops.backup_event (kind, status, started_at, actor) "
+           "VALUES ('drill', 'failed', now(), 'test:salt-ekleme'); ")
+    for stmt in ("UPDATE ops.backup_event SET status = 'ok'", "DELETE FROM ops.backup_event", "TRUNCATE ops.backup_event"):
+        with pytest.raises(SqlError, match="değiştirilemez"):
+            psql(row + stmt)
+    assert psql("SELECT count(*) FROM ops.backup_event WHERE actor = 'test:salt-ekleme'") == "0"
 
 def test_api_writes_only_people_it_created():
     """0030 (ADR-0034): API rolü ServiceNow/Entra kaynaklı kişi açamaz, adını/durumunu değiştiremez; yalnızca Entra
@@ -529,6 +537,20 @@ def test_segregation_of_duties_enforced():
         ("evren_app_sync", "UPDATE ref.change_evidence SET approval = 'approved' WHERE false"),
         ("evren_app_governance", "SELECT context FROM ingest.source_record LIMIT 1"),
         ("evren_app_connector", "SELECT count(*) FROM ingest.provisioning_record"),
+        # 0056 (ADR-0057): yedek kaydını yalnızca yedek aracı ekler, kimse değiştiremez; yedek rolü veri okuyamaz
+        ("evren_app_api", "INSERT INTO ops.backup_event (kind, status, started_at, actor) "
+                          "SELECT 'drill', 'ok', now(), 'sahte' WHERE false"),
+        ("evren_app_governance", "INSERT INTO ops.backup_event (kind, status, started_at, actor) "
+                                 "SELECT 'base', 'ok', now(), 'sahte' WHERE false"),
+        ("evren_app_backup", "UPDATE ops.backup_event SET status = 'ok' WHERE false"),
+        ("evren_app_backup", "DELETE FROM ops.backup_event WHERE false"),
+        ("evren_app_backup", "SELECT details FROM ops.backup_event LIMIT 1"),
+        ("evren_app_backup", "SELECT name FROM cmdb.cmdb_ci LIMIT 1"),
+        ("evren_app_backup", "SELECT count(*) FROM audit.ci_change"),
+        ("evren_app_backup", "SELECT payload FROM events.outbox LIMIT 1"),
+        ("evren_app_backup", "UPDATE events.outbox SET payload = '{}' WHERE false"),
+        ("evren_app_backup", "SELECT count(*) FROM cmdb.ci_security_posture"),
+        ("evren_readonly", "SELECT count(*) FROM ops.backup_event"),
     ],
 )
 def test_least_privilege_boundaries(role, statement):
@@ -673,6 +695,17 @@ def test_least_privilege_boundaries(role, statement):
         ("evren_app_reconciler", "SELECT context FROM ingest.source_record LIMIT 1"),
         ("evren_app_api", "SELECT attribute, outcome, edited_by FROM sync.sn_edit LIMIT 1"),
         ("evren_auditor_ro", "SELECT attribute, outcome, repushed_at FROM sync.sn_edit LIMIT 1"),
+        # 0056 (ADR-0057): yedek aracı kayıt ekler, yedek anındaki sayıları okur, olayları yeniden yayına alır
+        ("evren_app_backup", "INSERT INTO ops.backup_event (kind, status, backup_id, started_at, actor, size_bytes, "
+                             "details) SELECT 'base', 'ok', 'x', now(), 'tool:test', 0, '{}' WHERE false"),
+        ("evren_app_backup", "SELECT count(*) FROM cmdb.cmdb_ci"),
+        ("evren_app_backup", "SELECT version FROM meta.schema_migration LIMIT 1"),
+        ("evren_app_backup", "SELECT max(period_end) FROM audit.seal"),
+        ("evren_app_backup", "UPDATE events.outbox SET published_at = NULL WHERE created_at > now()"),
+        ("evren_app_api", "SELECT kind, status, details FROM ops.backup_event LIMIT 1"),
+        ("evren_app_governance", "SELECT max(finished_at) FROM ops.backup_event"),
+        ("evren_auditor_ro", "SELECT count(*) FROM ops.backup_event"),
+        ("evren_app_governance", "SELECT last_archived_time, last_failed_time FROM pg_stat_archiver"),
     ],
 )
 def test_allowed_paths_work(role, statement):

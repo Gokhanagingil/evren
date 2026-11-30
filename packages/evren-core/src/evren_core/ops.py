@@ -37,6 +37,11 @@ SIGNALS: dict[str, tuple[str, str | None]] = {
     "task_delivery_failed": ("Görev kanala teslim edilemiyor", "görev"),
     "audit_seal_lag": ("Denetim izi mühürlenmiyor", "dakika"),
     "audit_seal_failed": ("Denetim izi mührü doğrulanamadı (son 24 saat)", None),
+    # Yedekleme ve kurtarma (A1.1, ADR-0057): yalnızca yedekleme kurulduysa (yedek kaydı var veya WAL arşivi açık)
+    "backup_stale": ("Başarılı temel yedek eskidi", "saat"),
+    "wal_archive_lag": ("WAL arşivi gecikiyor veya başarısız (RPO)", "dakika"),
+    "restore_drill_overdue": ("Başarılı geri yükleme tatbikatı gecikti", "gün"),
+    "restore_drill_failed": ("Son geri yükleme tatbikatı başarısız", None),
 }
 _ROLE = re.compile(r"^evren_[a-z_]{2,40}$")
 _ID = re.compile(r"^[a-z][a-z0-9_]{2,60}$")
@@ -83,6 +88,13 @@ class OpsSnapshot:
     breakers_open: Sequence[str] = ()          # son tamamlanmış çalışmasında devre kesici açık kaynaklar
     seal_last_end: datetime | None = None
     seal_failed_24h: int = 0
+    backup_configured: bool = False             # temel yedek kaydı var veya WAL arşivi açık
+    backup_last_ok: datetime | None = None
+    archive_on: bool = False
+    wal_last: datetime | None = None
+    wal_failed: bool = False                    # son arşivleme denemesi başarısız (pg_stat_archiver)
+    drill_last_ok_at: datetime | None = None
+    drill_last_failed: bool = False             # en son tatbikat başarısız
 
 
 @dataclass(frozen=True)
@@ -219,6 +231,25 @@ def evaluate(snap: OpsSnapshot, rules: Sequence[AlertRule]) -> list[Condition]:
         elif rule.signal == "audit_seal_failed" and snap.seal_failed_24h > 0:
             out.append(Condition(rule, "", snap.seal_failed_24h,
                                  f"{snap.seal_failed_24h} doğrulama kayıtların mühürden sonra değiştiğini gösteriyor."))
+        elif rule.signal == "backup_stale" and snap.backup_configured:
+            if snap.backup_last_ok is None:
+                out.append(Condition(rule, "", None, "Başarılı temel yedek hiç alınmadı."))
+            elif (age := (now - snap.backup_last_ok).total_seconds() / 3600) > rule.threshold:
+                out.append(Condition(rule, "", round(age, 1), f"Son başarılı temel yedek {age:.0f} saat önce."))
+        elif rule.signal == "wal_archive_lag" and snap.archive_on:
+            if snap.wal_failed:
+                out.append(Condition(rule, "", None, "Son WAL arşivleme denemesi başarısız; veri kaybı riski."))
+            elif snap.wal_last is None:
+                out.append(Condition(rule, "", None, "WAL arşivi açık ama hiç dosya arşivlenmedi."))
+            elif (age_m := _minutes(now - snap.wal_last)) > rule.threshold:
+                out.append(Condition(rule, "", age_m, f"Son WAL {age_m:g} dakika önce arşivlendi."))
+        elif rule.signal == "restore_drill_overdue" and snap.backup_configured:
+            if snap.drill_last_ok_at is None:
+                out.append(Condition(rule, "", None, "Başarılı geri yükleme tatbikatı hiç yapılmadı."))
+            elif (days := (now - snap.drill_last_ok_at).days) > rule.threshold:
+                out.append(Condition(rule, "", days, f"Son başarılı tatbikat {days} gün önce."))
+        elif rule.signal == "restore_drill_failed" and snap.drill_last_failed:
+            out.append(Condition(rule, "", None, "Tatbikat ayrıntısı Sistem Durumu sayfasında."))
     return out
 
 

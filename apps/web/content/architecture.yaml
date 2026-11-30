@@ -86,7 +86,7 @@ chapters:
       - {id: cache, kind: store, col: 2, row: 1, label: Valkey, sub: ["Önbellek, CI kilidi,", "hız sınırı"]}
       - {id: outbox, kind: store, col: 3, row: 1, label: Outbox, sub: ["İşlemsel olay yayını", "→ Kafka"]}
       - {id: security_posture, kind: security, col: 4, row: 1, label: Güvenlik duruşu, sub: ["KISITLI tablo,", "ayrı yetki"]}
-      - {id: backup_dr, kind: store, col: 5, row: 1, label: Yedek ve DR, sub: ["Şifreli yedek,", "RPO/RTO hedefleri"]}
+      - {id: backup_dr, kind: store, col: 5, row: 1, label: Yedek ve DR, sub: ["Şifreli PITR,", "aylık tatbikat"]}
     edges:
       - {from: cmdb_ci, to: sn_views}
       - {from: cmdb_ci, to: search_index}
@@ -327,10 +327,10 @@ details:
     tech: [cmdb.ci_security_posture, "IngestRecord.posture (ADR-0023)", "ReconcilerStore._write_posture"]
     security: [Kısıtlı sınıf, "Yalnızca uç nokta güvenliği rolü yazar (rol içi sıra)", "API yalnızca restricted yetkiyle; okuma denetim izinde (restricted_read)"]
   backup_dr:
-    phase: F1
-    text: Şifreli, test edilmiş yedekler. RPO ve RTO hedefleri iş etki analiziyle belirlenir (ISO 22301).
-    tech: [PostgreSQL PITR]
-    security: [Yedek şifreleme, Geri yükleme tatbikatı]
+    phase: F2
+    text: Kayıt sistemi yalnızca PostgreSQL'dir ve yalnız o yedeklenir. Temel yedek ile sürekli WAL arşivi belirli bir ana dönüşü sağlar (RPO 15 dk, RTO 4 saat; ISO 22301 iş etki analiziyle kesinleşir). Yedek AES-256-GCM ile parça parça şifrelenir, dosyalar manifestoda özetlenir. Aylık tatbikat yedeği boş dizine açar, geçici kümeyi başlatır; göçleri, CI'ları, WAL arşivinin sonuna kadar ilerlemeyi ve denetim izi mühür zincirini doğrular, süreyi ölçer. Sonuçlar Sistem Durumu'nda ve uyarılarda görünür. Kafka olay kaydından yeniden yayınla, OpenSearch yeniden dizinlemeyle kurtarılır. Yüksek erişilebilirlik Patroni senkron yedeği, durumsuz servisler ve dışa yan etkili çalışanlarda tek etkin örnek kilidiyle sağlanır (ADR-0057).
+    tech: [pg_basebackup + WAL arşivi, "tools/backup.py", ops.backup_event, Patroni (kurum standardı)]
+    security: [AES-256-GCM yedek şifreleme (anahtar dosyadan), Salt ekleme yedek kaydı, Mühür zinciriyle geri yükleme doğrulaması, Veri okuyamayan yedek rolü]
   ops_status:
     phase: F1
     text: Platformun bütün parçalarının durumu tek ekranda ve tek API'de (ADR-0032). Servisler (uzlaştırıcı, alım tüketicisi, dizinleyici, bağlayıcı çalıştırıcı, alım geçidi) nabızlarına ayrıntı yazar; Kafka'nın durumu onu kullanan servislerin bildirdiğidir, API Kafka'ya bağlanmaz. Veritabanı, göç defteri, OpenSearch (küme ve dizin farkı), olay yayını gecikmesi, istek kuyrukları ve kaynak çalışmaları da denetlenir. Görev çalışanı platformu metadata kurallarıyla izler; koşul süre boyunca sürerse uyarı ateşlenir, ilgili rollere bildirilir (uygulama içi, e-posta, Teams), Platform operatörü gerekçeyle onaylar, koşul kalkınca çözülür. Kurumun izleme sistemi /metrics'i kazır (Prometheus metin biçimi) (ADR-0040).

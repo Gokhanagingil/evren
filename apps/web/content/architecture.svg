@@ -348,13 +348,13 @@
 <text x="864.0" y="1457.0" fill="#7d3a3a" font-size="12" font-weight="400" text-anchor="start">KISITLI tablo,</text>
 <text x="864.0" y="1473.0" fill="#7d3a3a" font-size="12" font-weight="400" text-anchor="start">ayrı yetki</text>
 </g>
-<g class="node" id="n-backup_dr" data-node="backup_dr" data-chapter="store" tabindex="0" role="button" aria-label="Yedek ve DR: Şifreli yedek, RPO/RTO hedefleri">
+<g class="node" id="n-backup_dr" data-node="backup_dr" data-chapter="store" tabindex="0" role="button" aria-label="Yedek ve DR: Şifreli PITR, aylık tatbikat">
 <rect x="1050.0" y="1394.0" width="180.0" height="98.0" rx="10" fill="#f0f3fb" stroke="#4a5fa8" stroke-width="1.6"/>
-<rect x="1190.0" y="1403.0" width="30" height="18" rx="9" fill="#3f7f5f"/>
-<text x="1205.0" y="1416.0" fill="#ffffff" font-size="11" font-weight="700" text-anchor="middle">F1</text>
+<rect x="1190.0" y="1403.0" width="30" height="18" rx="9" fill="#6a4fa0"/>
+<text x="1205.0" y="1416.0" fill="#ffffff" font-size="11" font-weight="700" text-anchor="middle">F2</text>
 <text x="1064.0" y="1420.0" fill="#26346b" font-size="15" font-weight="700" text-anchor="start">Yedek ve DR</text>
-<text x="1064.0" y="1438.0" fill="#4a5684" font-size="12" font-weight="400" text-anchor="start">Şifreli yedek,</text>
-<text x="1064.0" y="1454.0" fill="#4a5684" font-size="12" font-weight="400" text-anchor="start">RPO/RTO hedefleri</text>
+<text x="1064.0" y="1438.0" fill="#4a5684" font-size="12" font-weight="400" text-anchor="start">Şifreli PITR,</text>
+<text x="1064.0" y="1454.0" fill="#4a5684" font-size="12" font-weight="400" text-anchor="start">aylık tatbikat</text>
 </g>
 </g>
 <g id="ch-consume" data-chapter="consume">
