@@ -151,6 +151,12 @@ ADR-0015. `GET /api/v1/schema/catalog` (sınıflar ve kendi alanları, referans 
 - `POST /api/v1/tasks/{sys_id}/complete`: `{outcome: confirmed|corrected|not_applicable|rejected, note}` (sorumlu, grubunun üyesi veya Konfigürasyon yöneticisi; `confirmed` dışında açıklama ≥ 10 karakter). `POST /api/v1/tasks/{sys_id}/cancel`: `{reason}` (yalnızca Konfigürasyon yöneticisi).
 - `GET /api/v1/task-channels`: kanallar (tür, yaşam döngüsü, varsayılan, ayar, açık ve teslim edilemeyen sayısı) ve görev çalışanının durumu. `PATCH /api/v1/task-channels/{name}`: `{is_default?, lifecycle?, settings?: {table, close_state, cancel_state, closed_states, default_group}, reason}`; ayar doğrulanır, denetim izine yazılır.
 - ServiceNow tarafı (görev çalışanı, Table API): `POST /api/now/table/<tablo>` yalnızca standart alanlarla, `GET …?sysparm_query=correlation_id=<görev>` (tekillik), `GET …/<sys_id>` (eşitleme), `PATCH …/<sys_id>` (`state`, `close_notes`).
+- `POST /api/v1/tasks/bulk-complete` `{ids (≤200), note?}`: seçilen görevler "Doğrulandı / yapıldı" kararıyla kapanır (ADR-0060). Her görev ayrı denetlenir; dönen `{done, skipped: [{id, number?, reason}], message}`. Görünmeyen görev "bulunamadı"; kapalı ve bulgu görevi atlanır.
+- Kanal devri (`task_admin`, gerekçe ≥ 10 karakter, ADR-0060): `GET /api/v1/task-channels` her ServiceNow kanalı için `handover: {step: start|move|moving|retire|done, state, findings, stats}` döner. `stats` alanları: açık, görevi göremeyecek sorumlu, e-postasız, taşınmayı bekleyen, taşınamayan, son 30 günde Evren'de karar ve ServiceNow'da kararsız kapatma.
+  - `POST /api/v1/task-channels/{name}/handover` `{reason}`: Evren varsayılan olur, kanal devrediliyor olur.
+  - `POST /api/v1/task-channels/{name}/transfer` `{reason}` → `{requested}`: açık görevler taşınmak üzere işaretlenir. Kanal devrediliyor değilse `409 devir_baslamadi`.
+  - `PATCH …` `lifecycle` geçişi kurallıdır. İhlalde `409 gecis_yapilamaz` döner (açık görev varken emekli, taşıma sürerken geri alma). Ayarda `transfer_state` (varsayılan `7`).
+  - ServiceNow tarafında taşıma: `PATCH …/<sys_id>` `{state: <transfer_state>, close_notes}`.
 
 ### Sihirbazlar (ADR-0038)
 

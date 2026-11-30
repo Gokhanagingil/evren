@@ -39,7 +39,7 @@ from .ops_watch import Transition
 __all__ = ["Notifier"]
 
 log = logging.getLogger("evren.governance.notify")
-TASK_ACTIONS = ("created", "reassigned", "reminded", "overdue")
+TASK_ACTIONS = ("created", "reassigned", "transferred", "reminded", "overdue")
 
 
 def insert_drafts(conn: psycopg.Connection[Any], drafts: Iterable[Draft], actor: str = "evren:bildirim") -> int:

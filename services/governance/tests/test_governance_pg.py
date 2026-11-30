@@ -357,3 +357,119 @@ def test_only_one_instance_delivers_at_a_time(worker, sim):
     with psycopg.connect() as c:
         status = c.execute("SELECT delivery_status FROM gov.task WHERE sys_id = %s", (t,)).fetchone()[0]
     assert status == "delivered"
+
+
+# ---------------------------------------------------------------------------------------------- kanal devri (A1.4)
+def _transfer(t: str) -> None:
+    with owner() as c:
+        c.execute("UPDATE gov.task SET transfer_to = 'evren' WHERE sys_id = %s", (t,))
+
+
+def _transfer_only(worker: GovernanceWorker, *, connected: bool = True) -> dict:
+    totals: dict = {}
+    with worker.open() as conn:
+        ch = worker.channel(worker._sn_settings(conn)) if connected else None
+        worker.transfer(conn, ch, totals)
+    return totals
+
+
+def test_transfer_closes_servicenow_record_keeps_identity_and_notifies(worker, sim):
+    """Taşıma (ADR-0060): ServiceNow kaydı yalnız standart alanlarla taşıma durumuna kapatılır; görevin kimliği,
+    numarası, ServiceNow numarası ve geçmişi aynı görevde kalır; sorumluya "Evren'e taşındı" bildirimi gider."""
+    u, g = person(), group()
+    with owner() as c:
+        c.execute("UPDATE ref.sys_user SET email = %s WHERE sys_id = %s", (f"{u[:8]}@kurum.ornek", u))
+    t = task(user=u, grp=g)
+    cycle(worker)
+    before = row(t)
+    assert before["delivery_status"] == "delivered"
+    _transfer(t)
+    totals = cycle(worker)
+    assert totals["transferred"] >= 1
+    r = row(t)
+    assert (r["channel"], r["transfer_to"], r["delivery_status"], r["external_closed"]) == ("evren", None, "not_needed",
+                                                                                             True)
+    assert (r["number"], r["external_number"], r["external_ref"]) == (before["number"], before["external_number"],
+                                                                      before["external_ref"])
+    sn = sim.rows[r["external_ref"]]
+    assert sn["state"] == "7" and sn["active"] == "false" and "Evren'e taşındı" in sn["close_notes"]
+    assert f"https://evren.ornek.test/#/gorevler/{t}" in sn["close_notes"] and not sim.unknown_fields
+    assert events(t)[-1] == "transferred" and "delivered" in events(t)
+    cycle(worker)  # bildirim olaydan sonraki turda üretilir; taşınan görevin e-postası artık engellenmez
+    with owner() as c:
+        n = c.execute("""SELECT n.title, d.channel FROM notify.notification n
+                           LEFT JOIN notify.delivery d ON d.notification = n.sys_id
+                          WHERE n.kind = 'task_transferred' AND n.source = %s""", (f"task:{t}",)).fetchall()
+    assert n and n[0][0].startswith("Göreviniz Evren'e taşındı")
+    # Taşınan görev bir daha ServiceNow'a gönderilmez ve eşitlenmez
+    calls = len(sim.calls)
+    cycle(worker)
+    assert not any(r["external_ref"] in path for _m, path in sim.calls[calls:])
+
+
+def test_transfer_without_servicenow_record_and_pending_delivery_moves_directly(worker, sim):
+    """ServiceNow kaydı olmayan görev (karşılığı yok veya henüz teslim edilmemiş) bağlantısız taşınır; taşınması istenen
+    bekleyen görev ServiceNow'a gönderilmez."""
+    kept = task(user=person(source="entra"))
+    cycle(worker)
+    assert row(kept)["delivery_status"] == "kept_in_evren"
+    pending = task(user=person(), grp=group())
+    _transfer(kept)
+    _transfer(pending)
+    _transfer_only(worker, connected=False)
+    for t in (kept, pending):
+        assert (row(t)["channel"], row(t)["transfer_to"]) == ("evren", None)
+    cycle(worker)
+    assert not any(r.get("correlation_id") == pending for r in sim.rows.values())
+
+
+def test_interrupted_transfer_resumes_and_servicenow_failure_is_retried(worker, sim):
+    """Olumsuz senaryo: ServiceNow yanıt vermezse görev yerinde kalır, deneme sayılır ve olay yazılır; sonraki turda
+    taşınır. Kaydı kapatıldıktan sonra kesilen taşıma (kanal değişmedi) yeniden çalışınca aynı kaydı yeniden kapatır,
+    tek "transferred" olayı yazılır. Bağlantı yoksa ServiceNow kaydı olan görev taşınmaz."""
+    t1, t2 = task(user=person(), grp=group()), task(user=person(), grp=group())
+    cycle(worker)
+    _transfer(t1)
+    _transfer(t2)
+    no_link = _transfer_only(worker, connected=False)
+    assert no_link == {} and row(t1)["channel"] == "servicenow" and "bağlantısı" in row(t1)["transfer_note"]
+    sim.fail_next = 10
+    failed = _transfer_only(worker)
+    assert failed["transfer_failed"] == 2 and row(t1)["transfer_attempts"] == 1 and row(t1)["channel"] == "servicenow"
+    assert "transfer_failed" in events(t1)
+    sim.fail_next = 0
+    sim.rows[row(t2)["external_ref"]].update(state="7", active="false")   # önceki tur kaydı kapatıp kesilmiş gibi
+    done = _transfer_only(worker)
+    assert done["transferred"] == 2
+    for t in (t1, t2):
+        assert row(t)["channel"] == "evren" and events(t).count("transferred") == 1
+
+
+def test_task_decided_in_evren_while_transfer_pending_is_closed_not_transferred(worker, sim):
+    t = task(user=person(), grp=group())
+    cycle(worker)
+    _transfer(t)
+    with owner() as c:
+        c.execute("""UPDATE gov.task SET state = 'done', outcome = 'confirmed', closed_by = 'test', closed_at = now()
+                      WHERE sys_id = %s""", (t,))
+    cycle(worker)
+    r = row(t)
+    assert (r["channel"], r["transfer_to"], r["delivery_status"]) == ("servicenow", None, "closed_sent")
+    assert sim.rows[r["external_ref"]]["state"] == "3" and "transferred" not in events(t)
+
+
+def test_task_cannot_be_opened_or_transferred_into_an_inactive_channel():
+    name = f"devir-{uuid.uuid4().hex[:6]}"
+    with owner() as c:
+        c.execute("INSERT INTO gov.task_channel (name, kind, label_tr, lifecycle) VALUES (%s, 'servicenow', 'Test', "
+                  "'retiring')", (name,))
+        with pytest.raises(psycopg.errors.CheckViolation, match="etkin kanala"):
+            task(channel=name)
+        t = task()
+        with pytest.raises(psycopg.errors.CheckViolation, match="etkin kanal"):
+            c.execute("UPDATE gov.task SET transfer_to = %s WHERE sys_id = %s", (name, t))
+        with pytest.raises(psycopg.errors.CheckViolation):
+            c.execute("UPDATE gov.task SET transfer_to = 'servicenow' WHERE sys_id = %s", (t,))   # aynı kanal
+        c.execute("UPDATE gov.task_channel SET lifecycle = 'retired' WHERE name = %s", (name,))   # görevsiz kanal
+        c.execute("UPDATE gov.task SET state = 'cancelled', outcome = 'cancelled', closed_by = 'test', closed_at = now() "
+                  "WHERE sys_id = %s", (t,))

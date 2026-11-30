@@ -5,6 +5,9 @@
   yönetir; Denetçi (``audit_read``) hepsini salt okunur görür.
 * Görev ServiceNow kanalındaysa görev çalışanı teslim eder (``pg_notify('evren_task')`` ile uyanır). Karar Evren'de
   verilir; çalışan ServiceNow kaydını kararla kapatır.
+* Kanal devri (A1.4, ADR-0060): devir hazırlığı ölçümü, "yeni görevleri Evren'e aç" (Evren varsayılan, ServiceNow
+  devrediliyor), açık görevlerin taşınması (çalışan ServiceNow kaydını kapatır), emekliye ayırma. Toplu karar
+  (yalnız "Doğrulandı / yapıldı"; bulgu görevleri tek tek).
 """
 from __future__ import annotations
 
@@ -18,7 +21,18 @@ from fastapi.responses import JSONResponse
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
-from evren_core.governance import DECISIONS, OUTCOMES, ChannelSettings, Party, pick_assignee
+from evren_core.governance import (
+    CHANNEL_LIFECYCLE_TR,
+    DECISIONS,
+    OUTCOMES,
+    ChannelSettings,
+    HandoverStats,
+    Party,
+    channel_transition,
+    handover_step,
+    pick_assignee,
+    transfer_readiness,
+)
 from evren_core.priority import PRIORITY_TR
 
 from ..deps import Ctx, context, require_csrf
@@ -34,6 +48,7 @@ KIND_TR = {"manual": "Tek seferlik", "attestation": "Veri güncelliği teyidi", 
            "checklist": "Kontrol listesi", "finding": "Bulgu"}
 BASIS_TR = {"owned_by": "CI sahibi", "managed_by": "CI'ı yöneten", "support_group": "Destek grubu",
             "assigned": "Elle atandı", "unassigned": "Atanmamış"}
+BULK_MAX = 200
 DELIVERY_TR = {"pending": "Teslim bekliyor", "delivered": "ServiceNow'da açık", "not_needed": "Evren'de",
                "failed": "Teslim edilemedi", "closed_sent": "ServiceNow'da kapatıldı",
                "kept_in_evren": "Evren'de (ServiceNow'da karşılık yok)"}
@@ -301,6 +316,52 @@ def complete_task(sys_id: str, body: CompleteIn, ctx: Ctx = Depends(context)) ->
     return {"sys_id": sys_id, "state": "done", "message": f"{item['number']} kapatıldı: {OUTCOMES[body.outcome]}.{tail}"}
 
 
+class BulkCompleteIn(BaseModel):
+    ids: list[str] = Field(min_length=1, max_length=BULK_MAX)
+    note: str = Field(default="", max_length=2000)
+
+
+@router.post("/tasks/bulk-complete", dependencies=[Depends(require_csrf)])
+def bulk_complete(body: BulkCompleteIn, ctx: Ctx = Depends(context)) -> dict[str, Any]:
+    """Seçilen görevleri "Doğrulandı / yapıldı" kararıyla kapatır (ör. sahiplik teyidi kampanyası). Her görev ayrı
+    denetlenir: yalnız kişinin veya grubunun görevi (Konfigürasyon yöneticisi hepsini); bulgu görevi ve kapalı görev
+    atlanır, nedeni döner. Görünmeyen görevin varlığı sızmaz ("bulunamadı")."""
+    ids = list(dict.fromkeys(i for i in body.ids if _SYSID.fullmatch(i)))
+    admin = _admin(ctx)
+    user = ctx.sys_user()
+    groups = _my_groups(ctx, user)
+    note = body.note.strip() or None
+    actor = ctx.principal.audit_id
+    done: list[str] = []
+    skipped: list[dict[str, str]] = []
+    with ctx.conn.transaction(), ctx.conn.cursor() as cur:
+        cur.execute("""SELECT sys_id, number, kind, state, assignee_user, assignee_group FROM gov.task
+                        WHERE sys_id = ANY(%s) FOR UPDATE""", (ids,))
+        rows = {r[0]: r for r in cur.fetchall()}
+        for sid in body.ids:
+            r = rows.get(sid)
+            mine = bool(r) and bool(user) and (r[4] == user["sys_id"] or r[5] in groups)  # type: ignore[index]
+            if r is None or not (mine or admin):
+                skipped.append({"id": sid, "reason": "Görev bulunamadı."})
+            elif r[3] != "open":
+                skipped.append({"id": sid, "number": r[1], "reason": "Görev zaten kapalı."})
+            elif r[2] == "finding":
+                skipped.append({"id": sid, "number": r[1], "reason": "Bulgu görevi tek tek karara bağlanır."})
+            else:
+                cur.execute("""UPDATE gov.task SET state = 'done', outcome = 'confirmed', outcome_note = %s,
+                                      closed_by = %s, closed_at = now() WHERE sys_id = %s AND state = 'open'""",
+                            (note, actor, sid))
+                cur.execute("INSERT INTO gov.task_event (task, actor, action, detail) VALUES (%s, %s, 'completed', %s)",
+                            (sid, actor, Jsonb({"outcome": "confirmed", "bulk": True})))
+                done.append(sid)
+        if done:
+            cur.execute("SELECT pg_notify('evren_task', 'bulk')")
+    msg = f"{len(done)} görev kapatıldı: {OUTCOMES['confirmed']}."
+    if skipped:
+        msg += f" {len(skipped)} görev atlandı."
+    return {"done": done, "skipped": skipped, "message": msg}
+
+
 class CancelIn(BaseModel):
     reason: str = Field(min_length=1, max_length=2000)
 
@@ -331,12 +392,21 @@ def list_channels(ctx: Ctx = Depends(context)) -> dict[str, Any]:
     with ctx.conn.cursor() as cur:
         cur.execute("""SELECT c.name, c.kind, c.label_tr, c.lifecycle, c.is_default, c.settings, c.updated_by, c.updated_at,
                               count(t.sys_id) FILTER (WHERE t.state = 'open'),
-                              count(t.sys_id) FILTER (WHERE t.delivery_status = 'failed' AND t.state = 'open')
+                              count(t.sys_id) FILTER (WHERE t.delivery_status = 'failed' AND t.state = 'open'),
+                              count(t.sys_id) FILTER (WHERE t.transfer_to IS NOT NULL)
                          FROM gov.task_channel c LEFT JOIN gov.task t ON t.channel = c.name
                         GROUP BY c.name ORDER BY c.is_default DESC, c.name""")
-        channels = [{"name": a, "kind": b, "label_tr": c, "lifecycle": d, "is_default": e, "settings": f,
-                     "updated_by": g, "updated_at": h.isoformat() if h else None, "open": i, "failed": j}
-                    for a, b, c, d, e, f, g, h, i, j in cur.fetchall()]
+        channels = [{"name": a, "kind": b, "label_tr": c, "lifecycle": d, "lifecycle_tr": CHANNEL_LIFECYCLE_TR.get(d, d),
+                     "is_default": e, "settings": f, "updated_by": g, "updated_at": h.isoformat() if h else None,
+                     "open": i, "failed": j, "transfer_pending": k}
+                    for a, b, c, d, e, f, g, h, i, j, k in cur.fetchall()]
+        for ch in channels:
+            if ch["kind"] != "evren":
+                try:  # eksik kaydedilmiş ayar varsayılanlarla tamamlanır (ekranda "undefined" görünmesin)
+                    ch["settings"] = ChannelSettings.from_json(ch["settings"] or {}).to_json()
+                except ValueError:
+                    pass
+                ch["handover"] = _handover(ctx, cur, ch)
         cur.execute("""SELECT seen_at, stopped_at, details FROM ingest.worker_heartbeat WHERE kind = 'governance'
                         ORDER BY seen_at DESC LIMIT 1""")
         hb = cur.fetchone()
@@ -345,6 +415,115 @@ def list_channels(ctx: Ctx = Depends(context)) -> dict[str, Any]:
         worker = {"seen_at": hb[0].isoformat(), "stopped": hb[1] is not None, "channel": (hb[2] or {}).get("channel"),
                   "alive": hb[1] is None and hb[0] > datetime.now(UTC) - timedelta(minutes=5)}
     return {"channels": channels, "worker": worker, "can_admin": _admin(ctx)}
+
+
+def _handover(ctx: Ctx, cur: psycopg.Cursor[Any], ch: dict[str, Any]) -> dict[str, Any]:
+    """Devir kartı (ADR-0060): adım ve hazırlık ölçümü. Sorumlunun Evren'de görevi görebilmesi: Entra oturumunda kişi
+    veya grup üyesinin değişmez kimliği (``entra_oid``) eşlenmiş olmalı; geliştirme oturumunda etkin kullanıcı yeter."""
+    mapped = "x.entra_oid IS NOT NULL" if ctx.state.settings.auth_mode == "entra" else "x.active"
+    cur.execute(f"""
+        SELECT count(*) FILTER (WHERE t.state = 'open'),
+               count(*) FILTER (WHERE t.state = 'open' AND NOT (
+                   EXISTS (SELECT 1 FROM ref.sys_user x WHERE x.sys_id = t.assignee_user AND x.active AND {mapped})
+                   OR EXISTS (SELECT 1 FROM ref.sys_user_grmember m JOIN ref.sys_user x ON x.sys_id = m."user"
+                               WHERE m."group" = t.assignee_group AND x.active AND {mapped}))),
+               count(*) FILTER (WHERE t.state = 'open' AND nullif(trim(u.email), '') IS NULL
+                                  AND nullif(trim(g.email), '') IS NULL),
+               count(*) FILTER (WHERE t.state = 'open' AND t.assignee_basis = 'unassigned'),
+               count(*) FILTER (WHERE t.transfer_to IS NOT NULL),
+               count(*) FILTER (WHERE t.transfer_to IS NOT NULL AND t.transfer_attempts > 0),
+               count(*) FILTER (WHERE t.state = 'done' AND t.outcome = ANY(%s) AND t.closed_at > now() - interval '30 days'),
+               (SELECT count(DISTINCT e.task) FROM gov.task_event e JOIN gov.task t2 ON t2.sys_id = e.task
+                 WHERE e.action = 'external_closed' AND e.at > now() - interval '30 days'
+                   AND (t2.channel = %s OR EXISTS (SELECT 1 FROM gov.task_event f WHERE f.task = e.task
+                                                     AND f.action = 'transferred' AND f.detail->>'from' = %s)))
+          FROM gov.task t
+          LEFT JOIN ref.sys_user u ON u.sys_id = t.assignee_user
+          LEFT JOIN ref.sys_user_group g ON g.sys_id = t.assignee_group
+         WHERE t.channel = %s""", (list(DECISIONS), ch["name"], ch["name"], ch["name"]))  # noqa: S608 - koşul sabit
+    stats = HandoverStats(*[int(v or 0) for v in cur.fetchone()])  # type: ignore[union-attr]
+    state, findings = transfer_readiness(stats)
+    step = handover_step(ch["lifecycle"], open_tasks=stats.open_tasks, pending_transfers=stats.pending_transfers)
+    return {"step": step, "state": state, "findings": findings, "stats": stats.__dict__}
+
+
+def _channel_event(cur: psycopg.Cursor[Any], actor: str, action: str, name: str, detail: dict[str, Any]) -> None:
+    cur.execute("INSERT INTO audit.security_event (principal, action, resource, decision, detail) "
+                "VALUES (%s, %s, %s, 'allow', %s)", (actor, action, f"task_channel:{name}", Jsonb(detail)))
+
+
+class ReasonIn(BaseModel):
+    reason: str = Field(min_length=1, max_length=500)
+
+
+def _reason(body: ReasonIn) -> str:
+    reason = body.reason.strip()
+    if len(reason) < MIN_TEXT:
+        raise ApiError(422, "gerekce_gerekli", f"Gerekçe en az {MIN_TEXT} karakter olmalı.")
+    return reason
+
+
+@router.post("/task-channels/{name}/handover", dependencies=[Depends(require_csrf)])
+def start_handover(name: str, body: ReasonIn, ctx: Ctx = Depends(context)) -> dict[str, Any]:
+    """Devrin ilk adımı: yeni görevler Evren'de açılır (Evren varsayılan kanal), bu kanal "devrediliyor" olur (yeni
+    görev almaz; açık görevleri eşitlenmeye devam eder). Geri alınabilir (kanalı yeniden etkin yapmak)."""
+    ctx.require("governance", "task_admin")
+    reason = _reason(body)
+    actor = ctx.principal.audit_id
+    with ctx.conn.transaction(), ctx.conn.cursor() as cur:
+        cur.execute("SELECT kind, lifecycle, is_default FROM gov.task_channel WHERE name = %s FOR UPDATE", (name,))
+        row = cur.fetchone()
+        if row is None:
+            raise ApiError(404, "bulunamadi", "Kanal bulunamadı.")
+        kind, lifecycle, is_default = row
+        if kind == "evren":
+            raise ApiError(422, "evren_kanali", "Evren kanalı devredilmez; devir başka bir kanaldan Evren'e yapılır.")
+        if lifecycle != "active":
+            raise ApiError(409, "etkin_degil", "Devir yalnız etkin kanaldan başlar.")
+        cur.execute("UPDATE gov.task_channel SET is_default = false, updated_by = %s, updated_at = now() WHERE is_default",
+                    (actor,))
+        cur.execute("UPDATE gov.task_channel SET is_default = true, updated_by = %s, updated_at = now() "
+                    "WHERE kind = 'evren' AND name = 'evren'", (actor,))
+        cur.execute("UPDATE gov.task_channel SET lifecycle = 'retiring', updated_by = %s, updated_at = now() "
+                    "WHERE name = %s", (actor, name))
+        _channel_event(cur, actor, "task_channel_handover", name, {"step": "start", "was_default": is_default,
+                                                                   "reason": reason})
+        cur.execute("SELECT pg_notify('evren_task', %s)", (name,))
+    return {"name": name, "message": "Yeni görevler artık Evren'de açılıyor. Açık görevler taşınana kadar bu kanalda "
+                                     "eşitlenmeye devam eder."}
+
+
+@router.post("/task-channels/{name}/transfer", dependencies=[Depends(require_csrf)])
+def request_transfer(name: str, body: ReasonIn, ctx: Ctx = Depends(context)) -> dict[str, Any]:
+    """Devredilen kanalın açık görevleri Evren'e taşınır. Görev çalışanı ServiceNow kaydını standart alanlarla kapatır
+    ve görevin kanalını değiştirir; görevin kimliği, numarası ve geçmişi aynı kalır. Tekrar istemek zararsızdır."""
+    ctx.require("governance", "task_admin")
+    reason = _reason(body)
+    actor = ctx.principal.audit_id
+    with ctx.conn.transaction(), ctx.conn.cursor() as cur:
+        cur.execute("SELECT kind, lifecycle FROM gov.task_channel WHERE name = %s FOR UPDATE", (name,))
+        row = cur.fetchone()
+        if row is None:
+            raise ApiError(404, "bulunamadi", "Kanal bulunamadı.")
+        if row[0] == "evren":
+            raise ApiError(422, "evren_kanali", "Evren kanalından taşıma yapılmaz.")
+        if row[1] != "retiring":
+            raise ApiError(409, "devir_baslamadi", "Önce yeni görevleri Evren'e açın (kanal devrediliyor olmalı); "
+                                                   "aksi hâlde taşınan görevlerin yerine yenileri bu kanala açılır.")
+        # Yeni istek ve daha önce ServiceNow kaydı kapatılamadığı için bekleyen görevler (yeniden denenir)
+        cur.execute("""UPDATE gov.task SET transfer_to = 'evren', transfer_attempts = 0
+                        WHERE channel = %s AND state = 'open' AND (transfer_to IS NULL OR transfer_attempts > 0)
+                        RETURNING sys_id""", (name,))
+        ids = [r[0] for r in cur.fetchall()]
+        if ids:
+            cur.execute("""INSERT INTO gov.task_event (task, actor, action, detail)
+                           SELECT x, %s, 'transfer_requested', %s FROM unnest(%s::text[]) AS x""",
+                        (actor, Jsonb({"from": name, "to": "evren"}), ids))
+        _channel_event(cur, actor, "task_transfer_request", name, {"count": len(ids), "reason": reason})
+        cur.execute("SELECT pg_notify('evren_task', %s)", (name,))
+    return {"name": name, "requested": len(ids),
+            "message": f"{len(ids)} açık görev Evren'e taşınacak; görev çalışanı ServiceNow kayıtlarını kapatıyor."
+            if ids else "Taşınacak açık görev yok."}
 
 
 class ChannelPatch(BaseModel):
@@ -377,8 +556,13 @@ def update_channel(name: str, body: ChannelPatch, ctx: Ctx = Depends(context)) -
                 raise ApiError(422, "ayar_gecersiz", str(exc)) from None
             changes["settings"] = settings
         if body.lifecycle is not None and body.lifecycle != lifecycle:
-            if kind == "evren":
-                raise ApiError(422, "evren_kanali", "Evren kanalı her zaman etkindir.")
+            cur.execute("""SELECT count(*) FILTER (WHERE state = 'open'), count(*) FILTER (WHERE transfer_to IS NOT NULL)
+                             FROM gov.task WHERE channel = %s""", (name,))
+            open_n, pending_n = cur.fetchone()  # type: ignore[misc]
+            why = channel_transition(kind, lifecycle, body.lifecycle, is_default=is_default, open_tasks=open_n,
+                                     pending_transfers=pending_n)
+            if why:
+                raise ApiError(409 if open_n or pending_n else 422, "gecis_yapilamaz", why)
             changes["lifecycle"] = lifecycle = body.lifecycle
         if body.is_default and not is_default:
             if lifecycle != "active":

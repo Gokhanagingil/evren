@@ -1,11 +1,12 @@
 // Yönetişim görevleri (U8.4, ADR-0035, F1-24): bana atanan görevler ve kararı; Konfigürasyon yöneticisi için bütün
 // görevler, atanmamışlar, dikkat isteyenler, görev açma ve kanal ayarı. Görev ServiceNow'da açıldıysa karar yine burada
-// verilir; görev çalışanı ServiceNow kaydını kararla kapatır.
+// verilir; görev çalışanı ServiceNow kaydını kararla kapatır. Kanal devri (A1.4, ADR-0060): Kanallar sekmesinde adım
+// adım (hazırlık → yeni görevler Evren'de → açık görevleri taşı → emekliye ayır); "Bana atanan"da toplu karar.
 import { h, append, clear, dataTable, formatDateTime, kv, pill, priorityPill, section, tabs } from '../lib/dom.js';
 import { closeDetail, closeOverlay, dialog, openDetail, setHeader, toast } from '../lib/shell.js';
 import {
-  backend, ciSearch, refSearch, taskCancel, taskChannels, taskChannelUpdate, taskComplete, taskCreate, taskDetail,
-  tasksList,
+  backend, ciSearch, refSearch, taskCancel, taskChannelHandover, taskChannels, taskChannelTransfer, taskChannelUpdate,
+  taskComplete, taskCreate, taskDetail, tasksBulkComplete, tasksList,
 } from '../lib/data.js';
 import { campaignsTab } from './campaigns.js';
 
@@ -23,8 +24,15 @@ const EVENT_TR = {
   external_closed: 'ServiceNow\'da karar verilmeden kapatıldı', completed: 'Karar verildi', cancelled: 'İptal edildi',
   closed_sent: 'ServiceNow kaydı kapatıldı', reassigned: 'Yeniden atandı', reminded: 'Hatırlatıldı (son tarih yaklaşıyor)',
   overdue: 'Süresi geçti', priority_changed: 'Öncelik değişti (taşıdığı hizmetin kritikliği)',
+  transfer_requested: 'Evren\'e taşınması istendi', transferred: 'Evren\'e taşındı',
+  transfer_failed: 'Taşınamadı (ServiceNow kaydı kapatılamadı; yeniden denenecek)',
 };
-const eventSub = (e) => (e.action === 'priority_changed' && e.detail ? ` · ${e.detail.from ?? '—'} → ${e.detail.to}` : '');
+const LIFECYCLE_TONE = { active: 'good', retiring: 'warn', retired: 'neutral', shadow: 'neutral' };
+const eventSub = (e) => {
+  if (e.action === 'priority_changed' && e.detail) return ` · ${e.detail.from ?? '—'} → ${e.detail.to}`;
+  if (e.action === 'transferred' && e.detail?.number) return ` · ServiceNow ${e.detail.number} kapatıldı`;
+  return '';
+};
 
 function stateCell(t) {
   if (t.state !== 'open') return pill(t.outcome_tr || 'Kapalı', t.state === 'cancelled' ? 'neutral' : 'good');
@@ -107,6 +115,79 @@ function openCancelDialog(t, onDone) {
     footer: [h('button', { class: 'btn secondary', type: 'button', onclick: closeOverlay }, 'Vazgeç'), send], focus: why });
 }
 
+/** Gerekçe isteyen tek adımlık pencere (kanal devri adımları). ``run(reason)`` başarılıysa kapanır, ileti gösterilir. */
+function reasonDialog({ title, intro, action, placeholder, run, onDone }) {
+  const why = h('input', { type: 'text', id: 'handWhy', maxlength: '500', placeholder });
+  const error = h('div', { id: 'handError' });
+  const send = h('button', { class: 'btn', type: 'button', id: 'handSend' }, action);
+  send.addEventListener('click', async () => {
+    if (!needText(why, error, `Gerekçe en az ${MIN_TEXT} karakter olmalı.`)) return;
+    send.disabled = true;
+    try {
+      const res = await run(why.value.trim());
+      closeOverlay();
+      toast(res.message);
+      onDone();
+    } catch (err) {
+      send.disabled = false;
+      clear(error).append(h('div', { class: 'notice bad', role: 'alert' }, err.message));
+    }
+  });
+  wire([why], send, error);
+  dialog({ title, body: [h('p', {}, intro), h('label', { class: 'field', for: 'handWhy' }, 'Gerekçe'), why, error],
+    footer: [h('button', { class: 'btn secondary', type: 'button', onclick: closeOverlay }, 'Vazgeç'), send], focus: why });
+}
+
+/** Kanal devri kartı (ADR-0060): üç adım, yalnız sıradaki adımın düğmesi etkin; hazırlık bulguları adımın üstünde. */
+function handoverCard(c, canAdmin, onDone) {
+  const ho = c.handover;
+  const st = ho.stats;
+  const order = ['start', 'move', 'retire'];
+  const at = ho.step === 'moving' ? 1 : ho.step === 'done' ? 3 : order.indexOf(ho.step);
+  const labels = ['Evren\'e geç…', 'Taşı…', 'Emekliye ayır…'];
+  const steps = [
+    ['Yeni görevleri Evren\'de açın', `Evren varsayılan kanal olur; ${c.label_tr} yeni görev almaz. Açık görevler orada eşitlenmeye devam eder; adım geri alınabilir.`],
+    ['Açık görevleri Evren\'e taşıyın', ho.step === 'moving'
+      ? `Taşınıyor: ${st.pending_transfers} görev kaldı. Görev çalışanı ServiceNow kayıtlarını "atlandı" diye kapatıyor.`
+      : `${st.open_tasks} açık görev taşınır; ServiceNow kaydı Evren bağlantılı notla kapanır, görevin numarası ve geçmişi aynı kalır. Sorumlulara "göreviniz Evren'e taşındı" bildirimi gider.`],
+    ['Kanalı emekliye ayırın', 'Açık görev kalmayınca kanal emekliye ayrılır; geçmiş görevlerin ServiceNow numaraları tarihçe olarak durur.'],
+  ];
+  const actions = {
+    start: () => reasonDialog({ title: `${c.label_tr}: yeni görevleri Evren'de aç`, action: 'Evren\'e geç', onDone,
+      intro: 'Bundan sonra açılan görevler Evren\'de açılır ve sorumlulara Evren bildirir (uygulama içi, e-posta, Teams). ServiceNow\'daki açık görevler taşınana kadar orada kalır.',
+      placeholder: 'Ör. süreç sahibi kararı DK-12, duyuru yapıldı', run: (r) => taskChannelHandover(c.name, r) }),
+    move: () => reasonDialog({ title: `${st.open_tasks} açık görevi Evren'e taşı`, action: 'Taşı', onDone,
+      intro: 'Görev çalışanı her görevin ServiceNow kaydını kapatır ve görevi Evren kanalına alır. Yarıda kesilirse kaldığı yerden sürer.',
+      placeholder: 'Ör. devir takvimi, ikinci hafta', run: (r) => taskChannelTransfer(c.name, r) }),
+    retire: () => reasonDialog({ title: `${c.label_tr}: emekliye ayır`, action: 'Emekliye ayır', onDone,
+      intro: 'Kanal bir daha görev almaz ve eşitlenmez. Gerekirse yeniden etkinleştirilebilir.',
+      placeholder: 'Ör. devir tamamlandı, DK-12', run: (r) => taskChannelUpdate(c.name, { lifecycle: 'retired', reason: r }) }),
+  };
+  const list = h('ol', { class: 'handover-steps' }, steps.map(([title, text], i) => {
+    const state = i < at ? 'done' : i === at ? 'current' : 'todo';
+    const key = order[i];
+    const btn = canAdmin && state === 'current' && ho.step !== 'moving'
+      ? h('button', { class: 'btn small', type: 'button', dataset: { step: key }, onclick: actions[key] }, labels[i])
+      : null;
+    return h('li', { class: `handover-step ${state}`, 'aria-current': state === 'current' ? 'step' : null },
+      h('div', { class: 'handover-mark', 'aria-hidden': 'true' }, state === 'done' ? '✓' : String(i + 1)),
+      h('div', {}, h('strong', {}, title), h('p', { class: 'small muted' }, text), btn));
+  }));
+  const readiness = ho.findings.length
+    ? h('div', { class: 'notice warn handover-ready', role: 'status' }, h('strong', {}, 'Devirden önce bakın: '),
+      h('ul', { class: 'handover-findings' }, ho.findings.map((f) => h('li', {}, f))))
+    : h('p', { class: 'notice success handover-ready', role: 'status' },
+      ho.step === 'done' ? 'Devir tamamlandı: görevler Evren\'de.' : 'Hazırlık sorunu yok: açık görevlerin sorumluları Evren\'de görevlerini görebilir ve e-posta alabilir.');
+  const moving = ho.step === 'moving'
+    ? h('div', { class: 'task-actions' }, h('button', { class: 'btn small secondary', type: 'button', dataset: { step: 'refresh' }, onclick: onDone }, 'Yenile'),
+      st.failed_transfers && canAdmin ? h('button', { class: 'btn small', type: 'button', dataset: { step: 'retry' }, onclick: actions.move }, 'Yeniden dene…') : null)
+    : null;
+  return h('section', { class: 'panel handover', dataset: { channel: c.name }, 'aria-labelledby': `handoverTitle-${c.name}` },
+    h('h3', { id: `handoverTitle-${c.name}` }, `Görev kanalının devri: ${c.label_tr} → Evren`),
+    h('p', { class: 'small muted' }, `Son 30 günde kararı Evren'de verilen ${st.decided_30d}, ServiceNow'da kararsız kapatılan ${st.closed_undecided_30d} görev · açık ${st.open_tasks} görev.`),
+    readiness, list, moving);
+}
+
 /** Tek seferlik görev aç. CI seçilirse sorumlu CI'dan bulunur (sahip → yöneten → destek grubu). */
 export async function openNewTaskDialog(onDone) {
   const { channels } = await taskChannels();
@@ -184,6 +265,7 @@ function openChannelDialog(c, onDone) {
   const table = h('input', { type: 'text', id: 'chTable', value: s.table || 'sc_task', maxlength: '80' });
   const close = h('input', { type: 'text', id: 'chClose', value: s.close_state || '3', maxlength: '4' });
   const cancel = h('input', { type: 'text', id: 'chCancel', value: s.cancel_state || '4', maxlength: '4' });
+  const moved = h('input', { type: 'text', id: 'chTransfer', value: s.transfer_state || '7', maxlength: '4' });
   const group = h('input', { type: 'text', id: 'chGroup', value: s.default_group || '', maxlength: '32', placeholder: 'ServiceNow grup sys_id (isteğe bağlı)' });
   const why = h('input', { type: 'text', id: 'chWhy', maxlength: '500', placeholder: 'Ör. süreç sahibi kararı, TALEP-8' });
   const error = h('div', { id: 'chError' });
@@ -194,7 +276,7 @@ function openChannelDialog(c, onDone) {
     try {
       const res = await taskChannelUpdate(c.name, { reason: why.value.trim(), settings: { table: table.value.trim(),
         close_state: close.value.trim(), cancel_state: cancel.value.trim(), closed_states: s.closed_states,
-        default_group: group.value.trim() || null } });
+        transfer_state: moved.value.trim(), default_group: group.value.trim() || null } });
       closeOverlay();
       toast(res.message);
       onDone();
@@ -203,13 +285,14 @@ function openChannelDialog(c, onDone) {
       clear(error).append(h('div', { class: 'notice bad', role: 'alert' }, err.message));
     }
   });
-  wire([table, close, cancel, group, why], send, error);
+  wire([table, close, cancel, moved, group, why], send, error);
   dialog({
     title: `Kanal ayarı: ${c.label_tr}`,
     body: [h('p', { class: 'muted small' }, 'Görev ServiceNow\'da bu tabloya, yalnızca standart görev alanlarıyla açılır; ServiceNow\'da kural veya alan değişikliği gerekmez. Bağlantı adresi ve kimliği sunucu ayarındadır, burada değişmez.'),
       h('label', { class: 'field', for: 'chTable' }, 'Hedef tablo'), table,
       h('label', { class: 'field', for: 'chClose' }, 'Kapanış durumu (tamamlandı)'), close,
       h('label', { class: 'field', for: 'chCancel' }, 'Kapanış durumu (iptal)'), cancel,
+      h('label', { class: 'field', for: 'chTransfer' }, 'Kapanış durumu (Evren\'e taşındı)'), moved,
       h('label', { class: 'field', for: 'chGroup' }, 'Varsayılan atama grubu'), group,
       h('p', { class: 'muted small' }, 'Sorumlunun ServiceNow\'da karşılığı yoksa görev bu gruba açılır; boşsa görev Evren\'de kalır.'),
       h('label', { class: 'field', for: 'chWhy' }, 'Gerekçe'), why, error],
@@ -252,6 +335,35 @@ export async function renderTasks(view, param) {
     }, 'Görev görünümleri'));
   }
 
+  const picked = new Set();
+  let skippedNote = null;
+
+  function openBulkDialog(ids, onDone) {
+    const note = h('textarea', { id: 'bulkTaskNote', rows: '2', maxlength: '2000', placeholder: 'İsteğe bağlı. Ör. kayıtlar güncel, değişiklik yok.' });
+    const error = h('div', { id: 'bulkTaskError' });
+    const send = h('button', { class: 'btn', type: 'button', id: 'bulkTaskSend' }, `${ids.length} görevi kapat`);
+    send.addEventListener('click', async () => {
+      send.disabled = true;
+      try {
+        const res = await tasksBulkComplete(ids, note.value.trim());
+        closeOverlay();
+        toast(res.message);
+        skippedNote = res.skipped.length ? res.skipped : null;
+        onDone();
+      } catch (err) {
+        send.disabled = false;
+        clear(error).append(h('div', { class: 'notice bad', role: 'alert' }, err.message));
+      }
+    });
+    dialog({
+      title: 'Toplu karar: Doğrulandı / yapıldı',
+      body: [h('p', {}, `Seçtiğiniz ${ids.length} görev "Doğrulandı / yapıldı" kararıyla kapanır. Düzeltme, geçerli değil veya red gibi açıklama isteyen kararları görevi açıp tek tek verin.`),
+        h('label', { class: 'field', for: 'bulkTaskNote' }, 'Açıklama'), note, error],
+      footer: [h('button', { class: 'btn secondary', type: 'button', onclick: closeOverlay }, 'Vazgeç'), send],
+      focus: send,
+    });
+  }
+
   async function listTab() {
     const search = h('input', { type: 'search', class: 'searchbar', id: 'taskSearch', placeholder: 'Numara, başlık veya CI', value: q, 'aria-label': 'Görev ara' });
     const stateSel = h('select', { id: 'taskState', 'aria-label': 'Durum' },
@@ -261,14 +373,30 @@ export async function renderTasks(view, param) {
       h('a', { href: `#/gorevler/kampanyalar/${campaign}` }, 'Kampanyayı aç'), ' · ',
       h('a', { href: '#/gorevler/tumu' }, 'Bütün görevler')) : null;
     append(clear(body), [scoped, h('div', { class: 'toolbar' }, search, stateSel), list]);
-    async function load() {
-      const res = first || await tasksList({ view: active, state, q, campaign });
-      first = null;
-      renderTabs(res.counts);
-      clear(list).append(dataTable({
-        label: 'Görevler', idOf: (t) => t.sys_id, selectedId: () => selected,
-        empty: active === 'mine' ? 'Size atanmış açık görev yok.' : 'Bu görünümde görev yok.',
-        columns: [
+    let res = null;
+    const bulkOn = () => active === 'mine' && state === 'open';
+    function pickColumn(rows) {
+      const pickable = rows.filter((t) => t.kind !== 'finding');
+      const all = h('input', { type: 'checkbox', id: 'taskPickAll', 'aria-label': 'Görünen görevlerin tümünü seç',
+        checked: pickable.length > 0 && pickable.every((t) => picked.has(t.sys_id)),
+        onchange: (ev) => { for (const t of pickable) { if (ev.target.checked) picked.add(t.sys_id); else picked.delete(t.sys_id); } paint(); } });
+      return { key: 'pick', label: all, sortable: false,
+        render: (t) => (t.kind === 'finding' ? h('span', { class: 'muted small', title: 'Bulgu görevi tek tek karara bağlanır' }, '—')
+          : h('input', { type: 'checkbox', checked: picked.has(t.sys_id), dataset: { pick: t.sys_id },
+            'aria-label': `Seç: ${t.number} ${t.title}`, onclick: (ev) => ev.stopPropagation(), onkeydown: (ev) => ev.stopPropagation(),
+            onchange: (ev) => { if (ev.target.checked) picked.add(t.sys_id); else picked.delete(t.sys_id); paint(); } })) };
+    }
+    function paint() {
+      const ids = res.items.filter((t) => picked.has(t.sys_id)).map((t) => t.sys_id);
+      const bar = bulkOn() && ids.length ? h('div', { class: 'notice bulk-bar', id: 'taskBulkBar', role: 'region', 'aria-label': 'Toplu işlem' },
+        h('strong', { id: 'taskBulkCount' }, `${ids.length} görev seçildi`),
+        h('button', { class: 'btn small', type: 'button', id: 'taskBulkDecide', onclick: () => openBulkDialog(ids, () => { picked.clear(); load(); }) }, 'Doğrulandı olarak kapat…'),
+        h('button', { class: 'btn small ghost', type: 'button', id: 'taskBulkClear', onclick: () => { picked.clear(); paint(); } }, 'Seçimi temizle')) : null;
+      const skipped = skippedNote ? h('div', { class: 'notice warn', id: 'taskBulkSkipped', role: 'status' },
+        h('strong', {}, `${skippedNote.length} görev atlandı: `),
+        skippedNote.map((x) => `${x.number || ''} ${x.reason}`.trim()).join(' · ')) : null;
+      skippedNote = null;
+      const columns = [
           { key: 'number', label: 'Görev', render: (t) => h('div', {}, h('strong', {}, t.title), h('div', { class: 'cell-sub' }, `${t.number} · ${t.kind_tr}`)) },
           { key: 'priority', label: 'Öncelik', render: (t) => priorityPill(t.priority, t.priority_tr) || h('span', { class: 'muted' }, '—'), sortValue: (t) => t.priority ?? 9 },
           { key: 'ci', label: 'CI', render: (t) => (t.ci ? t.ci.name : '—'), sortValue: (t) => t.ci?.name || '' },
@@ -277,9 +405,19 @@ export async function renderTasks(view, param) {
           { key: 'channel', label: 'Kanal', render: (t) => h('div', {}, pill(t.delivery_tr, DELIVERY_TONE[t.delivery_status] || 'neutral'),
             t.external_number ? h('div', { class: 'cell-sub' }, t.external_number) : null) },
           { key: 'state', label: 'Durum', render: stateCell },
-        ],
-        rows: res.items, onOpen: (t, tr) => openTask(t.sys_id, tr),
-      }));
+      ];
+      if (bulkOn() && res.items.some((t) => t.kind !== 'finding')) columns.unshift(pickColumn(res.items));
+      append(clear(list), [skipped, bar, dataTable({
+        label: 'Görevler', idOf: (t) => t.sys_id, selectedId: () => selected,
+        empty: active === 'mine' ? 'Size atanmış açık görev yok.' : 'Bu görünümde görev yok.',
+        columns, rows: res.items, onOpen: (t, tr) => openTask(t.sys_id, tr),
+      })]);
+    }
+    async function load() {
+      res = first || await tasksList({ view: active, state, q, campaign });
+      first = null;
+      renderTabs(res.counts);
+      paint();
     }
     reload = load;
     let timer = null;
@@ -350,10 +488,11 @@ export async function renderTasks(view, param) {
       }
       if (res.can_admin && c.kind === 'servicenow') actions.push(h('button', { class: 'btn small secondary', type: 'button', id: 'chEdit', onclick: () => openChannelDialog(c, channelsTab) }, 'Ayarları düzenle'));
       cards.append(h('section', { class: 'panel channel-card', dataset: { name: c.name } },
-        h('h3', {}, c.label_tr, ' ', c.is_default ? pill('Varsayılan', 'good') : null),
+        h('h3', {}, c.label_tr, ' ', c.is_default ? pill('Varsayılan', 'good') : null, ' ',
+          c.lifecycle !== 'active' ? pill(c.lifecycle_tr, LIFECYCLE_TONE[c.lifecycle]) : null),
         kv([['Açık görev', String(c.open)], ['Teslim edilemeyen', String(c.failed)],
           c.kind === 'servicenow' ? ['Hedef tablo', h('span', { class: 'mono' }, s.table)] : null,
-          c.kind === 'servicenow' ? ['Kapanış durumları', `tamamlandı ${s.close_state}, iptal ${s.cancel_state}`] : null,
+          c.kind === 'servicenow' ? ['Kapanış durumları', `tamamlandı ${s.close_state}, iptal ${s.cancel_state}, taşındı ${s.transfer_state}`] : null,
           c.kind === 'servicenow' ? ['Varsayılan grup', s.default_group ? h('span', { class: 'mono' }, s.default_group) : 'yok (karşılığı olmayan görev Evren\'de kalır)'] : null,
           c.updated_by ? ['Son değişiklik', `${c.updated_by} · ${formatDateTime(c.updated_at)}`] : null]),
         actions.length ? h('div', { class: 'task-actions' }, actions) : null));
@@ -361,7 +500,9 @@ export async function renderTasks(view, param) {
     const status = !w ? h('p', { class: 'notice warn' }, 'Görev çalışanı hiç çalışmadı: ServiceNow kanalındaki görevler teslim bekliyor.')
       : w.alive ? h('p', { class: 'notice success' }, `Görev çalışanı çalışıyor (kanal: ${w.channel}).`)
         : h('p', { class: 'notice warn' }, `Görev çalışanı ${formatDateTime(w.seen_at)} tarihinden beri görülmüyor.`);
-    clear(body).append(status, h('p', { class: 'muted small' }, 'Görev Evren\'de tutulur; kanal teslim ve iş takibidir. ServiceNow kanalı ileride Evren kanalıyla değiştirilebilir: varsayılanı değiştirmek yeni görevleri etkiler, açık görevler kanallarında kalır.'), cards);
+    const handover = res.channels.filter((c) => c.handover && c.handover.step !== 'done')
+      .map((c) => handoverCard(c, res.can_admin, channelsTab));
+    clear(body).append(status, ...handover, h('p', { class: 'muted small' }, 'Görev Evren\'de tutulur; kanal teslim ve iş takibidir. Karar her kanalda Evren\'de verilir.'), cards);
     renderTabs({});
     reload = channelsTab;
   }
@@ -379,6 +520,9 @@ export async function renderTasks(view, param) {
     active = id;
     campaign = opts.campaign || null;
     camp = null;
+    // Açılışta alınan "Bana atanan" listesi yalnız ilk gösterimde kullanılır; başka sekmeden dönünce yeniden alınır
+    // (ör. Kanallar sekmesinde görevler taşındıktan sonra bayat liste görünmesin)
+    if (id !== 'mine') first = null;
     if (id === 'channels') { await channelsTab(); return; }
     if (id === 'campaigns') { await campaignsView(); return; }
     await listTab();

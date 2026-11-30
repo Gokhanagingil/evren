@@ -173,12 +173,13 @@ class GovernanceWorker:
         self.alerts_and_notifications(conn, totals)
         self.webhooks.cycle(conn, totals)
         sn = self._sn_settings(conn)
-        if sn is not None and self.sn_ready:
-            ch = self.channel(sn)
+        ch = self.channel(sn) if sn is not None and self.sn_ready else None
+        if ch is not None:
             self.deliver(conn, ch, totals)
             self.push_priority(conn, ch, totals)
             self.sync(conn, ch, totals)
             self.close(conn, ch, totals)
+        self.transfer(conn, ch, totals)  # kanal devri (A1.4): ServiceNow kaydı olmayan görev bağlantısız da taşınır
         self.heartbeat(conn, failed_now=totals["failed"] > 0)
         if self.config.health_file:
             Path(self.config.health_file).touch()
@@ -229,6 +230,7 @@ class GovernanceWorker:
                  LEFT JOIN ref.sys_user u ON u.sys_id = t.assignee_user
                  LEFT JOIN ref.sys_user_group g ON g.sys_id = t.assignee_group
                 WHERE t.state = 'open' AND t.delivery_status IN ('pending', 'failed') AND t.delivery_attempts < %s
+                  AND t.transfer_to IS NULL
                 ORDER BY t.created_at LIMIT %s""", (self.config.max_attempts, self.config.batch)).fetchall()
         for sys_id, number, title, desc, due, attempts, prio, user, group, ci in rows:
             link = f"{self.config.public_url}/#/gorevler/{sys_id}" if self.config.public_url else None
@@ -312,10 +314,55 @@ class GovernanceWorker:
                 totals["failed"] += 1
                 continue
             conn.execute("""UPDATE gov.task SET delivery_status = 'closed_sent', external_state = %s,
-                                   external_closed = true, last_synced_at = now() WHERE sys_id = %s""",
+                                   external_closed = true, last_synced_at = now(), transfer_to = NULL
+                             WHERE sys_id = %s""",
                          (rec.state, sys_id))
             self._event(conn, sys_id, "closed_sent", {"number": rec.number, "state": rec.state})
             totals["closed"] += 1
+
+    # ------------------------------------------------------------------ kanal devri (A1.4, ADR-0060)
+    def transfer(self, conn: psycopg.Connection[Any], ch: ServiceNowTaskChannel | None, totals: dict[str, int]) -> None:
+        """Taşınması istenen açık görevler: ServiceNow kaydı varsa taşıma durumuna kapatılır, sonra görevin kanalı
+        değişir. Her görev ayrı işlemde: yarıda kesilen taşıma sonraki turda kaldığı yerden sürer; kaydı kapatılmış
+        ama kanalı değişmemiş görevde kapatma yeniden denenir (zararsız). Evren'de kapanan görevin taşıması düşer."""
+        conn.execute("UPDATE gov.task SET transfer_to = NULL WHERE transfer_to IS NOT NULL AND state <> 'open' "
+                     "AND delivery_status <> 'delivered'")
+        rows = conn.execute(
+            """SELECT sys_id, number, channel, transfer_to, delivery_status, external_ref, external_number, external_closed,
+                      transfer_attempts
+                 FROM gov.task
+                WHERE state = 'open' AND transfer_to IS NOT NULL AND transfer_attempts < %s
+                ORDER BY created_at LIMIT %s""", (self.config.max_attempts, self.config.batch)).fetchall()
+        for sys_id, number, source, target, status, ref, ext_number, ext_closed, attempts in rows:
+            state = None
+            if ref and status == "delivered" and not ext_closed:
+                if ch is None:
+                    conn.execute("UPDATE gov.task SET transfer_note = %s WHERE sys_id = %s",
+                                 ("ServiceNow bağlantısı ayarlı değil; kayıt kapatılamıyor", sys_id))
+                    continue
+                link = f"{self.config.public_url}/#/gorevler/{sys_id}" if self.config.public_url else None
+                note = f"Görev Evren'e taşındı ({number}); karar Evren'de verilir." + (f" {link}" if link else "")
+                try:
+                    state = ch.transfer(ref, note=note).state
+                except HttpError as exc:
+                    conn.execute("""UPDATE gov.task SET transfer_attempts = transfer_attempts + 1, transfer_note = %s
+                                     WHERE sys_id = %s""", (str(exc)[:300], sys_id))
+                    self._event(conn, sys_id, "transfer_failed", {"error": str(exc)[:300], "attempt": attempts + 1})
+                    totals["transfer_failed"] = totals.get("transfer_failed", 0) + 1
+                    self.failed += 1
+                    continue
+            with conn.transaction():
+                done = conn.execute(
+                    """UPDATE gov.task SET channel = transfer_to, transfer_to = NULL, transfer_note = NULL,
+                              delivery_status = 'not_needed', delivery_note = NULL,
+                              external_closed = (external_ref IS NOT NULL),
+                              external_state = coalesce(%s, external_state), last_synced_at = now()
+                        WHERE sys_id = %s AND state = 'open' AND transfer_to = %s""", (state, sys_id, target)).rowcount
+                if done:
+                    self._event(conn, sys_id, "transferred", {"from": source, "to": target, "number": ext_number,
+                                                              "state": state})
+            totals["transferred"] = totals.get("transferred", 0) + done
+            self.processed += done
 
     # ------------------------------------------------------------------ kampanyalar (U8.5, ADR-0036)
     @property

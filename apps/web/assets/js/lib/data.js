@@ -581,6 +581,16 @@ export function campaignRun(id, reason) {
 export function taskChannelUpdate(name, body) {
   return api(`/api/v1/task-channels/${encodeURIComponent(name)}`, { method: 'PATCH', body: JSON.stringify(body) });
 }
+// Kanal devri (A1.4, ADR-0060) ve toplu karar
+export function taskChannelHandover(name, reason) {
+  return api(`/api/v1/task-channels/${encodeURIComponent(name)}/handover`, { method: 'POST', body: JSON.stringify({ reason }) });
+}
+export function taskChannelTransfer(name, reason) {
+  return api(`/api/v1/task-channels/${encodeURIComponent(name)}/transfer`, { method: 'POST', body: JSON.stringify({ reason }) });
+}
+export function tasksBulkComplete(ids, note) {
+  return api('/api/v1/tasks/bulk-complete', { method: 'POST', body: JSON.stringify({ ids, note }) });
+}
 
 // ---------------------------------------------------------------------------------------------- denetim izi (U8.8)
 function auditQuery(filters) {

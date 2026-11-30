@@ -9,6 +9,11 @@ Görevin doğruluk kaynağı Evren'dir (``gov.task``). Kanal yalnızca teslim ve
 
 Karar Evren'de verilir; ServiceNow kaydı Evren'de kapanınca kapatılır. ServiceNow'da kararsız kapatılan kayıt Evren'de
 "kanalda kapatıldı" diye işaretlenir, görev açık kalır.
+
+Kanalın devri (A1.4, F2-11, ADR-0060): ServiceNow kanalı ``active`` → ``retiring`` (yeni görev almaz, açık görevleri
+eşitlenir) → açık görevler Evren kanalına taşınır (ServiceNow kaydı standart alanlarla "atlandı" durumuna kapatılır)
+→ ``retired``. Gölgede iki kanala birden gönderim yoktur: karar zaten yalnız Evren'dedir; gölge dönemin sorusu
+"sorumlular Evren'de görevlerini bulup haber alabilecek mi?" olduğu için devir hazırlığı ölçülür.
 """
 from __future__ import annotations
 
@@ -25,8 +30,9 @@ from typing import Any
 from .connectors.http import HttpClient, HttpError, HttpResponse
 
 __all__ = [
-    "ALLOWED_SN_FIELDS", "OUTCOMES", "Assignee", "ChannelSettings", "ExternalRecord", "Party", "ServiceNowTaskChannel",
-    "ServiceNowTaskSimulator", "TaskForChannel", "pick_assignee",
+    "ALLOWED_SN_FIELDS", "CHANNEL_LIFECYCLE_TR", "OUTCOMES", "Assignee", "ChannelSettings", "ExternalRecord",
+    "HandoverStats", "Party", "ServiceNowTaskChannel", "ServiceNowTaskSimulator", "TaskForChannel", "channel_transition",
+    "handover_step", "pick_assignee", "transfer_readiness",
 ]
 
 #: Kararlar (Türkçe etiketleriyle). "cancelled" yalnızca görevi iptal eden Konfigürasyon yöneticisinindir.
@@ -90,6 +96,7 @@ class ChannelSettings:
     cancel_state: str = "4"
     closed_states: Mapping[str, str] = field(default_factory=lambda: {"3": "done", "4": "cancelled", "7": "cancelled"})
     default_group: str | None = None
+    transfer_state: str = "7"   # görev Evren'e taşınınca ServiceNow kaydının kapanış durumu (sc_task: Closed Skipped)
 
     @classmethod
     def from_json(cls, doc: Mapping[str, Any]) -> ChannelSettings:
@@ -97,17 +104,22 @@ class ChannelSettings:
         if not _TABLE.fullmatch(table) or table.startswith(("sys_", "cmdb")):
             raise ValueError("Hedef tablo bir görev tablosu adı olmalı (ör. sc_task); sys_ ve cmdb tabloları olmaz")
         close, cancel = str(doc.get("close_state", "3")), str(doc.get("cancel_state", "4"))
-        closed = {str(k): str(v) for k, v in (doc.get("closed_states") or {"3": "done", "4": "cancelled"}).items()}
+        closed = {str(k): str(v) for k, v in (doc.get("closed_states") or {"3": "done", "4": "cancelled",
+                                                                          "7": "cancelled"}).items()}
         if not all(_STATE.fullmatch(s) for s in (close, cancel, *closed)) or not set(closed.values()) <= {"done", "cancelled"}:
             raise ValueError("Durum değerleri sayı olmalı; kapanış eşlemesi done veya cancelled")
         group = doc.get("default_group")
         if group is not None and not _SYSID.fullmatch(str(group)):
             raise ValueError("Varsayılan atama grubu ServiceNow sys_id'si olmalı")
-        return cls(table, close, cancel, closed, str(group) if group else None)
+        transfer = str(doc.get("transfer_state", "7"))
+        if not _STATE.fullmatch(transfer):
+            raise ValueError("Taşıma kapanış durumu sayı olmalı")
+        return cls(table, close, cancel, closed, str(group) if group else None, transfer)
 
     def to_json(self) -> dict[str, Any]:
         return {"table": self.table, "close_state": self.close_state, "cancel_state": self.cancel_state,
-                "closed_states": dict(self.closed_states), "default_group": self.default_group}
+                "closed_states": dict(self.closed_states), "default_group": self.default_group,
+                "transfer_state": self.transfer_state}
 
 
 @dataclass(frozen=True)
@@ -218,6 +230,13 @@ class ServiceNowTaskChannel:
         res = self.http.request("PATCH", f"{self.path}/{ref}?sysparm_fields=sys_id,number,state,active", body).json()
         return self._record(res.get("result") or {})
 
+    def transfer(self, ref: str, *, note: str) -> ExternalRecord:
+        """Görev Evren'e taşındı: ServiceNow kaydı taşıma durumuna kapatılır (yalnızca ``state`` ve ``close_notes``).
+        Tekrarı zararsızdır (yarıda kesilen taşıma sonraki turda aynı kaydı yeniden kapatabilir)."""
+        body = _standard_only({"state": self.settings.transfer_state, "close_notes": note[:2000]})
+        res = self.http.request("PATCH", f"{self.path}/{ref}?sysparm_fields=sys_id,number,state,active", body).json()
+        return self._record(res.get("result") or {})
+
     def interpret(self, rec: ExternalRecord) -> str:
         """ServiceNow kaydının durumu Evren dilinde: open | done | cancelled."""
         if rec.state in self.settings.closed_states:
@@ -285,6 +304,82 @@ class ServiceNowTaskSimulator:
                 row["active"] = "false"
             return self._json(200, {"result": row})
         return self._json(400, {"error": {"message": "Invalid request"}})
+
+
+# ---------------------------------------------------------------------------------------------- kanal devri (A1.4)
+CHANNEL_LIFECYCLE_TR = {"active": "Etkin", "shadow": "Gölge (görev almaz)", "retiring": "Devrediliyor",
+                        "retired": "Emekli"}
+#: İzinli geçişler: gölge → etkin; etkin → devrediliyor; devrediliyor → etkin (geri alma) veya emekli; emekli → etkin
+_TRANSITIONS = {("shadow", "active"), ("active", "retiring"), ("retiring", "active"), ("retiring", "retired"),
+                ("shadow", "retired"), ("retired", "active")}
+
+
+def channel_transition(kind: str, old: str, new: str, *, is_default: bool, open_tasks: int,
+                       pending_transfers: int) -> str | None:
+    """Kanal yaşam döngüsü değişikliği yapılamıyorsa nedeni (Türkçe), yapılabiliyorsa ``None``. Veritabanı emekliye
+    ayırmayı ayrıca denetler (açık görev); bu işlev kullanıcıya anlamlı ileti ve erken ret içindir."""
+    if old == new:
+        return None
+    if kind == "evren":
+        return "Evren kanalı her zaman etkindir."
+    if (old, new) not in _TRANSITIONS:
+        return f"{CHANNEL_LIFECYCLE_TR.get(old, old)} kanal {CHANNEL_LIFECYCLE_TR.get(new, new).lower()} yapılamaz."
+    if new != "active" and is_default:
+        return "Varsayılan kanal devredilemez; önce başka bir kanalı varsayılan yapın."
+    if old == "retiring" and new == "active" and pending_transfers:
+        return f"{pending_transfers} görevin taşınması sürüyor; taşıma bitmeden kanal geri alınamaz."
+    if new == "retired" and (open_tasks or pending_transfers):
+        return f"Kanalda {open_tasks} açık görev var; önce Evren'e taşıyın veya kapatın."
+    return None
+
+
+def handover_step(lifecycle: str, *, open_tasks: int, pending_transfers: int) -> str:
+    """Devir kartının adımı: ``start`` (yeni görevleri Evren'e aç), ``move`` (açık görevleri taşı), ``moving`` (taşıma
+    sürüyor), ``retire`` (emekliye ayır), ``done``. Gölgedeki kanal görev almadığı için ``retire`` adımındadır."""
+    if lifecycle == "retired":
+        return "done"
+    if lifecycle == "active":
+        return "start"
+    if pending_transfers:
+        return "moving"
+    return "move" if open_tasks else "retire"
+
+
+@dataclass(frozen=True)
+class HandoverStats:
+    """Devir hazırlığı ölçümü (ServiceNow kanalı). ``unreachable``: sorumlusu Evren'de görevi göremez (kişi ve grup
+    üyelerinin hiçbiri Evren kimliğiyle eşlenmemiş); ``no_email``: sorumluya e-posta gidemez (kişi ve grup e-postası
+    yok; bildirim yalnız uygulama içi); ``closed_undecided_30d``: son 30 günde ServiceNow'da kararsız kapatılan
+    (kullanıcılar ServiceNow'da çalışıyor); ``decided_30d``: son 30 günde kararı Evren'de verilen."""
+
+    open_tasks: int
+    unreachable: int = 0
+    no_email: int = 0
+    unassigned: int = 0
+    pending_transfers: int = 0
+    failed_transfers: int = 0
+    decided_30d: int = 0
+    closed_undecided_30d: int = 0
+
+
+def transfer_readiness(s: HandoverStats) -> tuple[str, list[str]]:
+    """(``ok`` | ``warn``, bulgular). Hiçbiri devri engellemez; Konfigürasyon yöneticisi bilerek karar verir."""
+    out: list[str] = []
+    if s.unreachable:
+        out.append(f"{s.unreachable} açık görevin sorumlusu Evren'de görevi göremez (kişi veya grup üyesi Evren "
+                   "kimliğiyle eşlenmemiş). Taşımadan önce kullanıcı eşitlemesini tamamlayın; yoksa görev yalnız "
+                   "Konfigürasyon yöneticisinin listesinde görünür.")
+    if s.no_email:
+        out.append(f"{s.no_email} açık görevin sorumlusuna e-posta gidemez (kişi ve grup e-postası yok); bildirim "
+                   "yalnız uygulama içinde görünür.")
+    if s.closed_undecided_30d:
+        share = s.closed_undecided_30d / max(s.closed_undecided_30d + s.decided_30d, 1)
+        out.append(f"Son 30 günde {s.closed_undecided_30d} görev ServiceNow'da kararsız kapatıldı (%{round(share * 100)})"
+                   "; sorumlular ServiceNow'da çalışıyor. Devirden önce duyurun: kararlar Evren'de verilecek.")
+    if s.failed_transfers:
+        out.append(f"{s.failed_transfers} görevin ServiceNow kaydı kapatılamadı; görev çalışanı yeniden deniyor "
+                   "(Sistem Durumu → Görev çalışanı).")
+    return ("warn" if out else "ok"), out
 
 
 # ---------------------------------------------------------------------------------------------- kampanyalar (U8.5)

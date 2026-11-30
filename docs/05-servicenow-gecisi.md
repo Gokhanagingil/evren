@@ -87,7 +87,7 @@ Evren'in sorumlulara açtığı görevler (veri güncelliği teyidi, erişim gö
 - Görev **standart bir görev tablosuna, standart alanlarla** Table API ile yazılır: kısa açıklama, açıklama, atama grubu, atanan kişi, CI (`cmdb_ci`), son tarih, `correlation_id` (Evren görev kimliği; tekrar denemede ikinci görev açılmaz) ve `correlation_display`. ServiceNow'da iş kuralı, ACL veya alan değişikliği gerekmez (kural 11).
 - **Karar Evren'de verilir.** Görevde Evren'deki ilgili sayfanın adresi bulunur. Karar verilince Evren görevi kapatır. ServiceNow'da kararsız kapatılan görev Evren'de "kanalda kapatıldı, karar yok" olarak görünür ve görev izleme ekranına düşer.
 - Görevin durumu ServiceNow'dan geri okunur; entegrasyon hesabı yalnızca seçilen görev tablosuna yazabilir. Teslim, eşitleme ve kapatmayı ayrı görev çalışanı yapar (`services/governance`, ADR-0035); ServiceNow yazma kimliği yalnızca onda durur.
-- Kanal soyutlaması: aynı görev Evren'in kendi kanalında da tutulur. Kanal ServiceNow'dan Evren'e ürün değişimi deseniyle geçer (gölge → etkin → emekli, ADR-0009; plan F2-11).
+- Kanal soyutlaması: aynı görev Evren'in kendi kanalında da tutulur. Kanal ServiceNow'dan Evren'e ürün değişimi deseniyle geçer (ADR-0060): yeni görevler Evren'de açılır, ServiceNow kanalı devredilir; açık görevler taşınır, ServiceNow kayıtları standart alanlarla "atlandı" durumuna kapatılır; kanal emekliye ayrılır. ServiceNow'da kural veya alan değişikliği gerekmez.
 
 ## Ağ ve güvenlik
 

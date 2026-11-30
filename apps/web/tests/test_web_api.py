@@ -1352,6 +1352,101 @@ def test_tasks_page_opens_decides_and_shows_channels(page, base_url, browser):
             conn.execute("DELETE FROM iam.principal_role WHERE principal_id = 'arayuz-testi'")
 
 
+def test_task_channel_handover_steps_and_bulk_decision_with_keyboard(page, base_url, browser):
+    """A1.4 (ADR-0060): Konfigürasyon yöneticisi Kanallar sekmesindeki devir kartıyla bir ServiceNow kanalını adım adım
+    Evren'e devreder (kısa gerekçe reddedilir): yeni görevler Evren'de → açık görevler taşınır (görev çalışanının işi
+    burada veritabanında taklit edilir) → emekli. Sorumlu "Bana atanan"da iki görevi seçip toplu kapatır. Mobilde taşma
+    yok. Sonunda varsayılan kanal geri yüklenir."""
+    import uuid as _uuid
+
+    import psycopg
+    from psycopg.types.json import Jsonb
+    from scenarios import make_owned_ci
+
+    name = f"sn-arayuz-{_uuid.uuid4().hex[:6]}"
+    _ci, _, user = make_owned_ci("arayuz-testi")
+    with psycopg.connect(autocommit=True) as conn:
+        default = conn.execute("SELECT name FROM gov.task_channel WHERE is_default").fetchone()[0]
+        conn.execute("INSERT INTO gov.task_channel (name, kind, label_tr, settings) VALUES (%s, 'servicenow', %s, %s)",
+                     (name, "ServiceNow (arayüz)", Jsonb({"table": "sc_task"})))
+        ids = [conn.execute(
+            """INSERT INTO gov.task (kind, title, ci_sys_id, assignee_user, assignee_basis, due_at, source, channel,
+                                     delivery_status, created_by)
+               VALUES ('attestation', %s, %s, %s, 'owned_by', now() + interval '7 days', 'campaign', %s, 'pending', 'test')
+               RETURNING sys_id""", (f"Veri teyidi {i}", _ci, user, name)).fetchone()[0] for i in range(2)]
+        conn.execute("""INSERT INTO iam.principal_role (principal_type, principal_id, role, granted_by, expires_at,
+                                                        justification)
+                        VALUES ('user', 'arayuz-testi', 'evren_config_manager', 'test-kurulum', now() + interval '1 hour',
+                                'Arayüz testi') ON CONFLICT DO NOTHING""")
+    card = page.locator(f'section.handover[data-channel="{name}"]')
+    try:
+        page.goto(base_url + "/#/gorevler/kanallar")
+        expect(card).to_contain_text("2 açık görev")
+        expect(card.locator(".handover-ready")).to_contain_text("e-posta gidemez")
+        expect(card.locator('li[aria-current="step"]')).to_contain_text("Yeni görevleri Evren'de açın")
+        card.locator('button[data-step="start"]').focus()
+        page.keyboard.press("Enter")
+        expect(page.locator("#handWhy")).to_be_focused()
+        page.keyboard.type("kısa")
+        page.keyboard.press("Enter")
+        expect(page.locator("#handError")).to_contain_text("en az 10")
+        page.fill("#handWhy", "Süreç sahibi kararı DK-12, duyuru yapıldı")
+        page.keyboard.press("Enter")
+        expect(page.locator("#toast")).to_contain_text("Yeni görevler artık Evren'de")
+        expect(card.locator('li[aria-current="step"]')).to_contain_text("Açık görevleri Evren'e taşıyın")
+        shot(page, "web_api_task_handover")
+        card.locator('button[data-step="move"]').click()
+        page.fill("#handWhy", "Devir takvimi ikinci hafta")
+        page.click("#handSend")
+        expect(page.locator("#toast")).to_contain_text("2 açık görev Evren'e taşınacak")
+        expect(card).to_contain_text("Taşınıyor: 2 görev kaldı")
+        with psycopg.connect(autocommit=True) as conn:   # görev çalışanının taşıması
+            conn.execute("UPDATE gov.task SET channel = transfer_to, transfer_to = NULL, delivery_status = 'not_needed' "
+                         "WHERE channel = %s", (name,))
+        card.locator('button[data-step="refresh"]').click()
+        expect(card.locator('li[aria-current="step"]')).to_contain_text("Kanalı emekliye ayırın")
+        card.locator('button[data-step="retire"]').click()
+        page.fill("#handWhy", "Devir tamamlandı, DK-12")
+        page.click("#handSend")
+        expect(page.locator("#toast")).to_contain_text("Kanal ayarı kaydedildi")
+        expect(card).to_have_count(0)
+        expect(page.locator(f'#channelList [data-name="{name}"]')).to_contain_text("Emekli")
+        # Toplu karar: sorumlu iki görevi seçip kapatır
+        page.click("#tab-mine")
+        expect(page.locator("#taskList")).to_contain_text("Evren'de")    # taşınan görev (bayat liste değil)
+        for i in ids:
+            box = page.locator(f'#taskList input[data-pick="{i}"]')
+            box.focus()
+            page.keyboard.press("Space")
+        expect(page.locator("#taskBulkCount")).to_have_text("2 görev seçildi")
+        page.click("#taskBulkDecide")
+        expect(page.locator("#bulkTaskSend")).to_be_focused()
+        page.fill("#bulkTaskNote", "Kayıtlar güncel")
+        shot(page, "web_api_tasks_bulk")
+        page.click("#bulkTaskSend")
+        expect(page.locator("#toast")).to_contain_text("2 görev kapatıldı")
+        for i in ids:
+            expect(page.locator(f'#taskList input[data-pick="{i}"]')).to_have_count(0)
+        # Kanallar sekmesinden dönünce liste yeniden alınır (bayat ilk liste gösterilmez)
+        page.click("#tab-channels")
+        expect(page.locator("#channelList")).to_be_visible()
+        page.click("#tab-mine")
+        expect(page.locator("#taskList")).not_to_contain_text("Veri teyidi 0")
+        context = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True)
+        pg = context.new_page()
+        pg.goto(base_url + "/#/gorevler/kanallar")
+        pg.wait_for_selector("section.handover")
+        pg.wait_for_timeout(200)
+        assert pg.evaluate("document.scrollingElement.scrollWidth - window.innerWidth") <= 1
+        context.close()
+    finally:
+        with psycopg.connect(autocommit=True) as conn:
+            conn.execute("DELETE FROM iam.principal_role WHERE principal_id = 'arayuz-testi' AND granted_by = 'test-kurulum'")
+            conn.execute("UPDATE gov.task SET transfer_to = NULL WHERE channel = %s", (name,))
+            conn.execute("UPDATE gov.task_channel SET is_default = false WHERE is_default")
+            conn.execute("UPDATE gov.task_channel SET is_default = true WHERE name = %s", (default,))
+
+
 def test_campaign_defined_previewed_activated_run_and_tasks_listed(page, base_url, browser):
     """U8.5 (ADR-0036): Konfigürasyon yöneticisi panelden kampanya tanımlar; geçersiz koşul alanda gösterilir,
     önizleme kapsamı ve sorumluları sayar; etkinleştirir, gerekçeyle "şimdi çalıştır" ister; görev çalışanı turunda

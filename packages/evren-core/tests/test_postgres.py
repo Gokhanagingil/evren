@@ -598,6 +598,13 @@ def test_segregation_of_duties_enforced():
         ("evren_app_mcp", "SELECT count(*) FROM events.webhook_subscription"),
         ("evren_app_reconciler", "SELECT count(*) FROM events.webhook_subscription"),
         ("evren_app_ingest", "SELECT count(*) FROM events.webhook_delivery"),
+        # 0059 (ADR-0060): kanal devri — API yalnız taşımayı ister, kanalı değiştiremez; görev çalışanı kanal
+        # yaşam döngüsünü ve kararı değiştiremez
+        ("evren_app_api", "UPDATE gov.task SET channel = 'evren' WHERE false"),
+        ("evren_app_api", "UPDATE gov.task SET transfer_note = 'x' WHERE false"),
+        ("evren_app_governance", "UPDATE gov.task_channel SET lifecycle = 'retired' WHERE false"),
+        ("evren_app_governance", "UPDATE gov.task SET state = 'done', outcome = 'confirmed' WHERE false"),
+        ("evren_readonly", "UPDATE gov.task SET transfer_to = 'evren' WHERE false"),
     ],
 )
 def test_least_privilege_boundaries(role, statement):
@@ -786,6 +793,11 @@ def test_least_privilege_boundaries(role, statement):
         ("evren_app_governance", "SELECT role, resource, operation, max_sensitivity, effect FROM iam.permission LIMIT 1"),
         ("evren_auditor_ro", "SELECT name, url, status FROM events.webhook_subscription LIMIT 1"),
         ("evren_auditor_ro", "SELECT count(*) FROM events.webhook_delivery"),
+        # 0059 (ADR-0060)
+        ("evren_app_api", "UPDATE gov.task SET transfer_to = 'evren', transfer_attempts = 0 WHERE false"),
+        ("evren_app_governance", "UPDATE gov.task SET channel = 'evren', transfer_to = NULL, transfer_attempts = 1, "
+                                 "transfer_note = 'x' WHERE false"),
+        ("evren_auditor_ro", "SELECT transfer_to, transfer_attempts FROM gov.task LIMIT 1"),
     ],
 )
 def test_allowed_paths_work(role, statement):

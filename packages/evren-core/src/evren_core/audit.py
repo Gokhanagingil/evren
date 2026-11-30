@@ -60,6 +60,8 @@ ACTIONS: dict[str, tuple[str, str]] = {
     "ingest_run_open": ("Alım çalışması açıldı", "integration"), "ingest_run_close": ("Alım çalışması kapandı", "integration"),
     "campaign_create": ("Kampanya oluşturuldu", "governance"), "campaign_update": ("Kampanya değişti", "governance"),
     "campaign_run": ("Kampanya çalıştırıldı", "governance"), "task_channel_update": ("Görev kanalı ayarı", "governance"),
+    "task_channel_handover": ("Görev kanalı devri başladı", "governance"),
+    "task_transfer_request": ("Görevlerin Evren'e taşınması istendi", "governance"),
     "quality_rule_create": ("Kalite kuralı oluşturuldu", "governance"),
     "quality_rule_update": ("Kalite kuralı değişti", "governance"),
     "quality_rule_run": ("Kalite kuralı çalıştırıldı", "governance"),

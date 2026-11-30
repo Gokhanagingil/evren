@@ -29,6 +29,7 @@ KINDS: dict[str, tuple[str, str]] = {
     "task_overdue": ("Görevin süresi geçti", "warning"),
     "task_escalated": ("Süresi geçen görev (tırmanma)", "warning"),
     "task_unassigned": ("Sorumlusu olmayan görev", "warning"),
+    "task_transferred": ("Görev Evren'e taşındı", "info"),
     "alert_firing": ("Platform uyarısı", "warning"),
     "alert_resolved": ("Uyarı çözüldü", "info"),
     "exception_pending": ("Onay bekleyen kural istisnası", "info"),
@@ -94,7 +95,8 @@ def _assignee(task: TaskInfo) -> tuple[str, str] | None:
 
 
 def task_drafts(event_id: int, action: str, task: TaskInfo, *, due_text: str = "") -> list[Draft]:
-    """Görev olayından bildirimler. ``created``/``reassigned`` → atanana; ``reminded`` → atanana; ``overdue`` →
+    """Görev olayından bildirimler. ``created``/``reassigned`` → atanana; ``transferred`` (kanal devri) ve
+    ``reminded`` → atanana; ``overdue`` →
     atanana ve tırmanma: grubun yöneticisine, yoksa Konfigürasyon yöneticisi rolüne. Sorumlusu olmayan görev
     Konfigürasyon yöneticisine gider. Diğer olaylar bildirim üretmez."""
     link = f"#/gorevler/{task.sys_id}"
@@ -115,6 +117,9 @@ def task_drafts(event_id: int, action: str, task: TaskInfo, *, due_text: str = "
         else:
             add("task_unassigned", ("role", ESCALATION_ROLE), f"Sorumlusu olmayan görev: {head}",
                 f"CI'ın sahibi, yöneteni ve destek grubu yok; görevi bir kişiye veya gruba atayın.{ci}")
+    elif action == "transferred" and who:  # kanal devri (A1.4): görevi ServiceNow'da görmüş olan sorumluya
+        add("task_transferred", who, f"Göreviniz Evren'e taşındı: {head}",
+            f"ServiceNow kaydı kapatıldı; kararınızı Evren'de verin.{ci}{due}")
     elif action == "reminded" and who:
         add("task_reminder", who, f"Son tarih yaklaşıyor: {head}", f"Görevi süresi dolmadan sonuçlandırın.{ci}{due}")
     elif action == "overdue":

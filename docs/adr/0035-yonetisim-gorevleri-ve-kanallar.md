@@ -64,7 +64,7 @@ Teslim kuralları:
 - `correlation_id`, Evren görevinin kimliğidir. Çalışan önce bu kimlikle arar; yanıtı kaybolmuş bir denemenin ardından ikinci kayıt açılmaz.
 - ServiceNow'a ancak orada karşılığı olan kişi ve grup atanır, yani ServiceNow'dan gelen `ref.sys_user` veya `ref.sys_user_group` kaydı. Karşılık yoksa kanalın varsayılan atama grubu kullanılır. O da yoksa görev Evren'de kalır (`kept_in_evren`) ve bu, gerekçesiyle gösterilir.
 
-Varsayılan kanal panelden değiştirilir. Değişiklik yeni görevleri etkiler; açık görevler kendi kanallarında kalır. Kanalın ServiceNow'dan Evren'e devri, ürün değişimi deseniyle yapılacak (ADR-0009; F2-11).
+Varsayılan kanal panelden değiştirilir. Değişiklik yeni görevleri etkiler; açık görevler kendi kanallarında kalır. Kanalın ServiceNow'dan Evren'e devri ürün değişimi deseniyle yapılır (ADR-0009; F2-11): ADR-0060.
 
 ### 4. Görev çalışanı (`services/governance`, rol `evren_app_governance`)
 
