@@ -386,7 +386,11 @@ def smoke_connector_run(token: str) -> None:
               "ilişkiler yazıldı: VM örneği ve misafir sunucu → ESXi (nitelikli anahtar)")
 
         step("Bağlayıcı çalıştırıcı: BMC Helix Discovery simülatörü (data/search) → Keşif rolü")
-        _connector_run("bmc_discovery", bmc_token, 3)
+        _connector_run("bmc_discovery", bmc_token, 11)  # 3 sunucu + 4 çalışan yazılım + 4 yerel dosya sistemi (F1-23)
+        _s, app = http("GET", f"{API}/api/v1/ci/{SN_APP_SYS_ID}")
+        deps = {(d["class"], d["name"]) for d in app.get("dependents") or []}
+        check({("cmdb_ci_app_server_tomcat", "Apache Tomcat Application Server"), ("cmdb_ci_file_system", "/data")} <= deps,
+              "bağımlı CI: keşifin çalışan yazılımı ve dosya sistemleri sunucunun altında (ADR-0050)")
 
         step("Bağlayıcı çalıştırıcı: Defender simülatörü (Entra istemci kimliği + /api/machines) → Uç nokta güvenliği")
         _connector_run("defender", df_token, 2)
