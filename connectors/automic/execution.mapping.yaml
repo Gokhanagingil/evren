@@ -1,4 +1,4 @@
-# Automic (UC4) otomasyon işi → onaylı değişiklik kanıtı (Hazırlama rolü; F1-31, S1.5b, ADR-0053)
+# Automic (UC4) otomasyon işi → onaylı değişiklik kanıtı (Otomasyon rolü; F1-31, S1.5b, ADR-0053)
 # API: AE REST /executions + /executions/{run_id}/variables (istemci değişken adlarını sadeleştirir: &HOSTNAME# → HOSTNAME).
 #
 # İş CI özniteliği yazmaz ve CI açmaz; ref.change_evidence'a "automation" kanıtı olur. Gerçekleşen pencere işin

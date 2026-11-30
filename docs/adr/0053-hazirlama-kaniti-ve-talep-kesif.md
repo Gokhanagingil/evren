@@ -26,11 +26,11 @@ Kural 2 (bağlayıcı yalnızca okur), kural 8 (kurallar role yazılır) ve kura
    - İki tür kanıt vardır: `request` (talep) ve `automation` (otomasyon işi).
    - Satırın kimliği veri kaynağı ile kaynak anahtarından türetilir. Kaynak anahtarı sys_id olmayabilir: talep numarası, iş numarası.
    - Hedef makine FQDN'iyle tutulur. CI, FQDN tek bir emekli olmayan CI'a uyuyorsa bağlanır; ad tek başına kimlik değildir (kural 7). Bağlanamayan kanıt değerlendirmede yine FQDN ile aranır.
-   - Kanıt silinmez (tetikleyici). Yalnızca değişiklik kaynağı rolü yazar. Hazırlama rolüne bu yetenek verildi (`change_source`); keşif rolü yazamaz.
+   - Kanıt silinmez (tetikleyici). Yalnızca değişiklik kaynağı rolü yazar. Hazırlama ve Otomasyon rollerine bu yetenek verildi (`change_source`); keşif rolü yazamaz.
 2. **Self-service'in kaynak artırma ve emekliye ayırma talebi `request` kanıtıdır** (`change_request.mapping.yaml`). Onay talepte durur.
    - Gerçekleşen pencere onaylandığı andan tamamlandığı ana uzanır; hazırlanıyorsa bugüne.
    - Onaylanmış ama başlamamış talep pencere vermez.
-3. **Automic işi `automation` kanıtıdır** (yeni veri kaynağı `Automic`, Hazırlama rolü, bağlayıcı `automic`).
+3. **Automic işi `automation` kanıtıdır.** Yeni veri kaynağı `Automic`, bağlayıcı `automic`. Rolü ayrı: **Otomasyon** (`Automation`). Türü hazırlamadır ama CI özniteliği yazmaz, yalnızca değişiklik kanıtı verir; ServiceNow değişiklik kayıtlarındaki desenin aynısıdır. Böylece Automic'in sağlığı talep–keşif kurallarını "sonuçsuz" bırakmaz (önizlemede bulundu).
    - Gerçekleşen pencere işin başlangıç ve bitişidir. Durum kodu kaba sınıfa çevrilir: biten iş "kapandı", süren "uygulamada", yarıda kalan "iptal".
    - **Onay işin kendisinde değil, bağlı olduğu talepte aranır** (işin `REQUEST_NO` değişkeni). Talep aynı makine (FQDN) için olmalıdır.
    - Talebi olmayan veya başka makinenin talebine bağlanan iş "onay istenmedi" sayılır ve tek başına yetki vermez. Değerlendirmede "bakılan kayıtlar" arasında nedeniyle görünür.
@@ -50,12 +50,12 @@ Kural 2 (bağlayıcı yalnızca okur), kural 8 (kurallar role yazılır) ve kura
    - **Görülüyor ama talebi yok:** belirli tarihten (self-service'in devreye alındığı gün) sonra keşfedilen ve gözlemcinin gördüğü CI'ın talebi yok. Eski makineler kapsam dışıdır.
    - **İstenen boyuttan sapma:** gözlenen CPU veya bellek, istenenden yüzdelik payı aşan ölçüde farklı. Açıklama yalnız payı aşan değeri yazar.
    - **Talebi kalmayan kurulum bekliyor CI'ı:** CI kurulum bekliyor, talebi kaynakta artık bildirilmiyor. CI kendiliğinden emekliye ayrılmaz; görev insana gider (kural 10).
-7. **Kural rol türüne yazılır.** Hazırlama rolleri `provisioning` türündekilerdir, gözlemciler keşif, izleme ve güvenlik türlerinden seçilir. Ürün adı yoktur.
+7. **Kural rol türüne yazılır.** Hazırlama rolleri `provisioning` türünde olup CI kaydı verenlerdir (yalnız kanıt veren otomasyon rolü değil). Gözlemciler keşif, izleme ve güvenlik türlerinden seçilir. Ürün adı yoktur.
 8. **Rol sağlığı.** Hazırlama veya seçilen gözlemci rolün kaynağı sağlıklı değilse kural sonuç vermez.
 9. **Talebin tamamlandığı an.** Bu an, Evren'in talep kaydını "tamamlandı" olarak son gördüğü değişim anıdır. Kaynağın serbest metin tarihi SQL'de tarihe çevrilmez; bozuk bir değer kuralı düşürmez.
 10. **En az yetki.**
     - Görev çalışanı kaynak kayıtlarının değerlerini ve bağlamını doğrudan okumaz. Dar bir görünüm okur (`ingest.provisioning_record`): talep numarası ve durumu, istenen CPU ve bellek, bildirilme durumu ve zamanlar.
-    - Görünüm yalnızca hazırlama rolündeki etkin veya devredilen kaynakları içerir.
+    - Görünüm yalnızca CI kaydı veren hazırlama rollerindeki etkin veya devredilen kaynakları içerir.
 
 ## Sonuçlar
 

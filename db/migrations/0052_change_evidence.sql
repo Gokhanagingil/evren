@@ -81,7 +81,8 @@ SELECT sr.data_source, sr.source_key,
   FROM ingest.source_record sr
   JOIN ingest.data_source d ON d.name = sr.data_source
   JOIN meta.source_role r ON r.name = d.role
- WHERE r.kind = 'provisioning' AND d.lifecycle IN ('active', 'retiring') AND sr.class_hint <> 'change_evidence';
+ WHERE r.kind = 'provisioning' AND r.ci_attribute_source AND d.lifecycle IN ('active', 'retiring')
+   AND sr.class_hint <> 'change_evidence';
 COMMENT ON VIEW ingest.provisioning_record IS 'Talep kaydının izdüşümü: talep–keşif karşılaştırması (ADR-0053)';
 REVOKE ALL ON ingest.provisioning_record FROM PUBLIC;
 GRANT SELECT ON ingest.provisioning_record TO evren_app_governance, evren_app_api, evren_auditor_ro;

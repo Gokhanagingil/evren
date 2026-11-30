@@ -59,6 +59,14 @@ source_roles:
       istenen boyut); onaylı ama henüz kurulmamış makine "Kurulum bekliyor" CI'ı olarak doğar ve keşif makineyi
       görünce kimlikle birleşir. Onaylı talep ve otomasyon işi, yetkisiz değişiklik tespitinde onaylı değişiklik
       kanıtıdır. Gözlemci değildir: CI'ı canlı tutmaz, keşif ve izleme değerlerini ezemez.
+  - name: Automation
+    label_tr: Otomasyon (iş geçmişi)
+    kind: provisioning
+    ci_attribute_source: false
+    change_source: true   # otomasyon işi → ref.change_evidence; onayı bağlı talepten (ADR-0053)
+    description_tr: >-
+      Talepleri karşılayan otomasyon işlerinin geçmişi. CI özniteliği yazmaz; işin gerçekleşen penceresi, bağlı olduğu
+      onaylı talep ile yetkisiz değişiklik tespitinde onaylı değişiklik kanıtıdır.
   - name: Manual
     label_tr: Elle giriş
     kind: manual
@@ -157,8 +165,8 @@ data_sources:
     open_question: Talepler nerede tutuluyor ve okunabilir bir API var mı? Talep türleri ve form alanlarının listesi (F1-31, U10).
   - name: Automic
     label_tr: Automic (UC4) otomasyon işleri
-    role: Provisioning
-    role_rank: 2
+    role: Automation
+    role_rank: 1
     lifecycle: active
     product: {vendor: Broadcom, name: Automic Automation (eski adıyla UC4; kurumda "Atomic"), interface: "AE REST API: GET /ae/api/v1/{client}/executions (salt okuma)"}
     connector: automic

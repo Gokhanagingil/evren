@@ -445,7 +445,8 @@ def _provisioning_plan(md: Any, scope_sql: str, scope_params: list[Any], params:
     adı yok). Talebin tamamlandığı an, Evren'in kaydı tamamlandı olarak son gördüğü değişim anıdır (``last_changed``);
     kaynağın serbest metin tarih alanı SQL'de tarihe çevrilmez."""
     roles = md.sources.roles
-    prov = sorted(r.name for r in roles.values() if r.kind == "provisioning")
+    # CI kaydı veren hazırlama rolleri; yalnız değişiklik kanıtı veren rol (otomasyon işi) kuralın sağlığına girmez
+    prov = sorted(r.name for r in roles.values() if r.kind == "provisioning" and r.ci_attribute_source)
     if not prov:
         raise ValueError("Hazırlama türünde kaynak rolü yok.")
     check = params.get("check")

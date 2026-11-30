@@ -1,8 +1,8 @@
 """Automic Automation (eski adıyla UC4; kurumda "Atomic") istemcisi (F1-31, S1.5b): otomasyon işlerinin geçmişi.
 
-Hazırlama rolündedir. İş geçmişi CI özniteliği değildir; onaylı değişiklik kanıtıdır (ADR-0053): kaynak artırma gibi
-bir işin gerçekleşen penceresi, bağlı olduğu onaylı talep (self-service) ile birlikte yetkisiz değişiklik tespitine
-girer.
+Otomasyon rolündedir (hazırlama türü, CI özniteliği yazmaz). İş geçmişi onaylı değişiklik kanıtıdır (ADR-0053):
+kaynak artırma gibi bir işin gerçekleşen penceresi, bağlı olduğu onaylı talep (self-service) ile birlikte yetkisiz
+değişiklik tespitine girer.
 
 * **Uç:** AE REST API, ``GET {temel}/executions`` (temel adres istemci numarasını içerir:
   ``https://awi.kurum.local:8088/ae/api/v1/100``). Süzgeçler: ``name`` (iş akışı adı kalıbı, ör. ``VM_*``),

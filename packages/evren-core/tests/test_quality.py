@@ -283,7 +283,8 @@ def test_provisioning_rule_validation(md, params, needle):
 def test_provisioning_rule_plans_depend_on_role_health_and_read_no_free_text_dates(md):
     plan = compile_rule(md, "cmdb_ci_server", "", "provisioning_gap",
                         {"check": "not_seen", "after_days": 3, "observed_by": ["Discovery"], "fresh_days": 7})
-    assert plan.depends_on_roles == ("Provisioning", "Discovery")
+    # Yalnız kanıt veren otomasyon rolü (CI özniteliği yazmaz) kuralın sağlığına girmez: Automic çalışmasa da sonuç var
+    assert plan.depends_on_roles == ("Provisioning", "Discovery") and "Automation" in md.sources.roles
     assert "last_changed" in plan.match_sql and "completed_on" not in plan.match_sql  # serbest metin tarihe çevrilmez
     assert plan.summary == "Talep tamamlandı (3 günden önce), ama Keşif (sunucu envanteri) son 7 günde görmüyor"
     orphan = compile_rule(md, "cmdb_ci_server", "", "provisioning_gap", {"check": "orphan_pending"})

@@ -15,7 +15,8 @@ Kaynak sistemler değişebilir ve bu listeyle sınırlı değildir. Bu yüzden u
 | `EndpointSecurity` | Koruma durumu, cihaz kimliği, kısıtlı güvenlik duruşu | Microsoft Defender for Endpoint |
 | `ITSM` | Geçiş dönemindeki eski CMDB; yönetişim alanları | ServiceNow CMDB |
 | `ChangeManagement` | Onaylı değişiklik pencereleri (CI özniteliği yazmaz) | ServiceNow Change |
-| `Provisioning` | Talepteki niyet: sahip, maliyet merkezi, ortam, uygulama hizmeti, istenen boyut; "kurulum bekliyor" CI'ı (gözlemci değil); onaylı talep ve otomasyon işi değişiklik kanıtı | Kurum içi self-service uygulaması; Automic (UC4) |
+| `Provisioning` | Talepteki niyet: sahip, maliyet merkezi, ortam, uygulama hizmeti, istenen boyut; "kurulum bekliyor" CI'ı (gözlemci değil); onaylı talep değişiklik kanıtı | Kurum içi self-service uygulaması |
+| `Automation` | Otomasyon işlerinin geçmişi: onaylı değişiklik kanıtı (CI özniteliği yazmaz; onay bağlı talepten) | Automic (UC4) |
 | `Manual`, `Platform` | Elle giriş; eskime önerileri | Evren |
 
 **Yaşam döngüsü:** `active` (yazar, CI açar) · `shadow` (yalnızca karşılaştırır) · `retiring` (yazar, CI açmaz) · `retired` (yok sayılır). Aynı rolde yazan iki kaynağın sırası `role_rank` ile belirlenir.
@@ -211,7 +212,7 @@ Gözlemci rolündeki kaynak (Keşif, Sanallaştırma, Ağ keşfi, Uç nokta güv
 - **Kaynak artırma ve emekliye ayırma talebi (ADR-0053):** `change_request.mapping.yaml` bunları CI kaydı değil, onaylı değişiklik kanıtı yapar (`ref.change_evidence`, tür `request`). Onay talepte; gerçekleşen pencere onaylandığı andan (`approved_on`) tamamlandığı ana, hazırlanıyorsa bugüne. Sözleşmeye `approved_on` alanı eklendi.
 - **Talep ile keşif karşılaştırması:** kalite kural türü `provisioning_gap` (CMDB Sağlığı → Kurallar; şablonlar "Hazırlandı ama keşifte görülmüyor", "Görülüyor ama talebi yok", "İstenen boyuttan sapma", "Talebi kalmayan kurulum bekliyor CI'ı").
 
-## Automic (UC4) — Hazırlama rolü, onaylı değişiklik kanıtı (S1.5b, ADR-0053)
+## Automic (UC4) — Otomasyon rolü, onaylı değişiklik kanıtı (S1.5b, ADR-0053)
 
 - **Ürün:** Broadcom Automic Automation (eski adıyla UC4; kurumda "Atomic" diye anılıyor). Self-service taleplerini karşılayan iş akışları burada çalışır. Evren iş geçmişini okur; iş tetiklemez (F4-11 ayrı karar ister).
 - **Çekme:** AE REST API, `GET {temel}/executions` (temel adres istemci numarasını içerir: `https://awi.kurum.local:8088/ae/api/v1/100`).
