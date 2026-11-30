@@ -149,7 +149,8 @@ export async function renderCis(view, param) {
       label: 'Konfigürasyon öğeleri', rows, idOf: (c) => c.sys_id, selectedId: () => selected,
       onOpen: (c, tr) => open(c.sys_id, tr), sort: mode === 'api' ? undefined : { key: 'name', dir: 1 },
       columns: [
-        { key: 'name', label: 'Ad', render: (c) => h('span', {}, h('span', { class: 'cell-primary' }, c.name), c.fqdn ? h('span', { class: 'cell-sub' }, c.fqdn) : null) },
+        { key: 'name', label: 'Ad', render: (c) => h('span', {}, h('span', { class: 'cell-primary' }, c.name),
+          c.fqdn ? h('span', { class: 'cell-sub' }, c.fqdn) : c.parent_name ? h('span', { class: 'cell-sub' }, `${c.parent_name} üzerinde`) : null) },
         { key: 'class_label', label: 'Sınıf', render: (c) => pill(c.class_label, 'neutral') },
         { key: 'ip_address', label: 'IP adresi', render: (c) => c.ip_address || '—' },
         { key: 'os', label: 'İşletim sistemi', render: (c) => c.os || '—' },

@@ -69,6 +69,10 @@ def test_ci_filters_use_roles_not_products(client):
     assert all(not i["coverage"]["monitoring"] for i in unmon["items"])
     hit = client.get("/api/v1/ci", params={"q": "ist-db-01"}).json()
     assert hit["count"] >= 1 and all("ist-db-01" in (i["name"] or "").lower() for i in hit["items"])
+    # Bağımlı CI ana CI'ıyla tanınır (keşifin dosya sistemi; ADR-0050); bağımsız CI'da ana CI yok
+    fs = client.get("/api/v1/ci", params={"q": "/u01", "limit": 50}).json()["items"]
+    assert fs and {i["parent_name"] for i in fs} >= {"ist-db-01"} and all(i["parent_name"] for i in fs)
+    assert all(i["parent_name"] is None for i in hit["items"])
     assert client.get("/api/v1/ci", params={"scope": "bilinmeyen"}).status_code == 400
     assert client.get("/api/v1/ci", params={"class": "yok_sinif"}).status_code == 400
     servers = client.get("/api/v1/ci", params={"class": "cmdb_ci_server", "limit": 1000}).json()

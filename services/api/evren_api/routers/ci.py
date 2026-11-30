@@ -159,7 +159,9 @@ def list_cis(ctx: Ctx = Depends(context), q: str | None = Query(None, max_length
                              WHERE l.ci_sys_id = ci.sys_id AND l.active ORDER BY 1),
                       ARRAY(SELECT DISTINCT CASE {cov} END FROM ingest.identity_link l
                              JOIN ingest.data_source d ON d.name = l.data_source
-                            WHERE l.ci_sys_id = ci.sys_id AND l.active)
+                            WHERE l.ci_sys_id = ci.sys_id AND l.active),
+                      (SELECT p.name FROM ingest.dependent_key k JOIN cmdb.cmdb_ci p ON p.sys_id = k.parent_ci_sys_id
+                        WHERE k.ci_sys_id = ci.sys_id ORDER BY k.created_at DESC LIMIT 1)
                  FROM {source}
                 ORDER BY lower(coalesce(ci.name, '')), ci.sys_id LIMIT %s""").format(cov=_COVERAGE_CASE, source=source_sql),
             (*page_params, limit + 1))
@@ -169,11 +171,12 @@ def list_cis(ctx: Ctx = Depends(context), q: str | None = Query(None, max_length
         total = cur.fetchone()[0]  # type: ignore[index]
     pres = ctx.state.presenter
     items = []
-    for sys_id, name, cls_name, ip, fqdn, os_, used_for, _sort, sources, cov in rows[:limit]:
+    for sys_id, name, cls_name, ip, fqdn, os_, used_for, _sort, sources, cov, parent_name in rows[:limit]:
+        # Bağımlı CI (yazılım, dosya sistemi…) listede ana CI'ıyla tanınır: aynı adlı "/u01"lar ayırt edilir (ADR-0050)
         items.append({"sys_id": sys_id, "name": name or "(adsız)", "class": cls_name,
                       "class_label": pres.class_label(cls_name), "ip_address": ip, "fqdn": fqdn, "os": os_,
                       "used_for": used_for, "used_for_label": pres.choice("used_for", used_for) if used_for else None,
-                      "sources": sources, "coverage": {f: f in cov for f in COVERAGE_ROLES}})
+                      "sources": sources, "coverage": {f: f in cov for f in COVERAGE_ROLES}, "parent_name": parent_name})
     nxt = _cursor_encode(rows[limit - 1][7], rows[limit - 1][0]) if len(rows) > limit else None
     return {"items": items, "count": total if total <= 10000 else "10000+", "next_cursor": nxt, "limit": limit}
 
