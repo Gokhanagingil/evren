@@ -235,7 +235,8 @@ export async function renderCis(view, param) {
     const verb = (r) => (r.direction === 'parent' ? r.type.split('::')[0] : r.type.split('::')[1]);
     return section('İlişkiler',
       c.relations.length ? h('ul', { class: 'mini', id: 'ciRelations' }, c.relations.map((r) => h('li', {},
-        h('span', { class: 'muted' }, `${verb(r)} · `), h('a', { href: `#/ci/${r.target}` }, r.target_name), ' ',
+        h('span', { class: 'muted' }, `${verb(r)} · `),
+        r.hidden ? h('span', { class: 'muted' }, r.target_name) : h('a', { href: `#/ci/${r.target}` }, r.target_name), ' ',
         r.source ? srcChip(r.source, roleOf[r.source] || (r.source === 'Manual' ? 'Manual' : null)) : null,
         r.manual && r.source !== 'Manual' ? pill('elle de girildi', 'neutral') : null,
         mode === 'api' && c.can_unrelate && r.manual ? h('button', { class: 'btn ghost small', type: 'button',

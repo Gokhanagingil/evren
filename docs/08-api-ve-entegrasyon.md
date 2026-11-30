@@ -51,6 +51,7 @@ Hepsi aynı yetki modelinden (docs/07) ve aynı golden record'dan geçer.
 - Alanlar sözlükten çözülür; `GET /api/v1/ci/{sys_id}` yanıtındaki `editable[]` düzenlenebilir alanları, tiplerini, seçimleri, referans tablosunu, `governed` (Manual en öncelikli mi) ve `authority` (rol öncelik sırası) bilgisini verir. `null` elle değeri kaldırır.
 - Yanıt `202` + istek kimliği; olay `evren.ci.edit.requested.v1`. Uygulanınca `edits[].result` alan başına `applied` / `overridden` (+ kazanan kaynak) / `cleared`.
 - `422 gecersiz_alan` (`details`: alan + Türkçe neden; geçersiz alan adı yansıtılmaz), `403 yetki_yok`, `403 alan_yetkisi_yok`.
+- Koşullu yazma izninde (ABAC, ADR-0054) CI koşulu değişiklikten önce ve sonra sağlamalıdır; sağlamazsa `403 yetki_yok` ("Bu CI, yetkinizin koşulunu sağlamıyor." veya "Değişiklikten sonra CI, yetkinizin koşulunun dışında kalır."). İznin alan listesi dışındaki alan `403 alan_yetkisi_yok`.
 - Referans seçenekleri: `GET /api/v1/ref/{tablo}?q=&limit=` (yalnızca `sys_user`, `sys_user_group`, `cmn_location`, `core_company`, `cmn_department`).
 
 ### Gölge mod raporu ve kanıt

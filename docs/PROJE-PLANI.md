@@ -2,7 +2,7 @@
 
 > Bu dosya `apps/web/content/roadmap.json` dosyasından üretilir (`python tools/build_plan.py`); elle düzenlemeyin. Aynı plan uygulamadaki **Yol Haritası** sayfasında, mimari ise **Büyük Resim** ve **Mimari Harita** sayfalarındadır.
 
-**Son güncelleme:** 30.11.2026 · **Etkin faz:** F0 — Temel ve gölge mod · **İlerleme:** 33/85 adım tamamlandı
+**Son güncelleme:** 30.11.2026 · **Etkin faz:** F0 — Temel ve gölge mod · **İlerleme:** 34/85 adım tamamlandı
 
 ## Nasıl izlenir
 
@@ -27,7 +27,7 @@
 - [x] **U9** ServiceNow replika ve MCP yapısı: yazma yönü (IRE) ve Evren MCP sunucusu, kaydedilmiş örneklerle — _Tamamlandı_ (ilgili: F2-01, F2-02, F2-03, F2-05, F2-07)
 - [x] **K1** Kural merkezi: akıl katmanının bütün kurallarını tek yerden görmek, panelden değiştirmek ve istisna kaydı açmak — değişiklik setiyle (taslak → onay → yayın), yayın öncesi etki provasıyla, istisnalar gerekçeli ve süreli — _Tamamlandı_ (ilgili: F1-32, F1-05)
 - [x] **P1** Pilot senaryosu — kapalı döngü kapsam güvencesi: üretimde çalışan ama izlenmeyen veya uç nokta koruması olmayan sunucuyu bul, taşıdığı uygulama/hizmeti, kaynak başına son görülmeyi ve sorumluyu tek ekranda göster, sorumluya görev aç, giderildiğini sonraki kaynak çalışmasında doğrulayıp kanıtla kapat — _Tamamlandı_ (ilgili: F1-30)
-- [ ] **S1** Temel sağlamlaştırma (F1 kalanları): ölçek ve yük testi (40.000 sunucu + 100.000 ağ cihazı, sentetik); eşleştirme kuyruğunda toplu karar ve atama; ilişki tipi ve izinli ilişki kuralının değişiklik setiyle yönetimi; bağımlı CI kapsamının genişletilmesi (yazılım, dosya sistemi); ServiceNow'da elle yapılan değişikliklerin çekilmesi (simülatörle); hazırlama rolü ve self-service bağlayıcısı (simülatörle); yetkide ABAC koşulları; sağlık panosunun kalan ölçümleri (mükerrer adayı, kopuk referans, sahiplik onayı oranı); çalışma kapanışında ilişki yazımının toplu yapılması — _Devam ediyor_ (ilgili: F1-20, F1-29, F1-22, F1-23, F1-12, F1-31, F1-10, F1-09, F1-33) — tahmin: 9 adım · ~17–21 saat (S1.1–S1.5b bitti; kalan 3 adım · ~5–7 saat: ABAC, sağlık ölçümleri, ilişki yazımı)
+- [ ] **S1** Temel sağlamlaştırma (F1 kalanları): ölçek ve yük testi (40.000 sunucu + 100.000 ağ cihazı, sentetik); eşleştirme kuyruğunda toplu karar ve atama; ilişki tipi ve izinli ilişki kuralının değişiklik setiyle yönetimi; bağımlı CI kapsamının genişletilmesi (yazılım, dosya sistemi); ServiceNow'da elle yapılan değişikliklerin çekilmesi (simülatörle); hazırlama rolü ve self-service bağlayıcısı (simülatörle); yetkide ABAC koşulları; sağlık panosunun kalan ölçümleri (mükerrer adayı, kopuk referans, sahiplik onayı oranı); çalışma kapanışında ilişki yazımının toplu yapılması — _Devam ediyor_ (ilgili: F1-20, F1-29, F1-22, F1-23, F1-12, F1-31, F1-10, F1-09, F1-33) — tahmin: 9 adım · ~17–21 saat (S1.1–S1.6 bitti; kalan 2 adım · ~3–5 saat: sağlık ölçümleri, ilişki yazımı)
 - [ ] **A1** Evren ana kaynak (F2): yedekleme, felaket kurtarma ve yüksek erişilebilirlik (PostgreSQL PITR, Kafka, OpenSearch; geri yükleme tatbikatı); değişim geçmişi bölüm yönetimi; olay akışı ve imzalı webhook; görev kanalının Evren'e devri; GRC Platformu entegrasyonu (CMDB modülünün Evren'den beslenmesi, kanıt aktarımı); maruziyet yönetimi (zafiyet × kritiklik × hizmet); öznitelik güven puanı; self-service'in Evren'den okuması — _Planlandı_ (ilgili: F2-09, F2-10, F2-06, F2-11, F2-08, F2-12, F2-13, F2-14) — tahmin: 8 adım · ~16–20 saat
 - [ ] **Z1** Zekâ (F3): değişiklik zekâsı (risk puanı, planlanan ↔ gözlenen); yaşam sonu, lisans ve maliyet radarı; "ya şöyle olursa?" simülasyonu; eşleşme açıklama asistanı; anomali açıklamaları; doğal dille CI sorgulama; operasyon yardımcısı (MCP); yapay zekâ etki değerlendirmesi ve ISO/IEC 42001 eşlemesi. Model bağımsız ve simülatörle; onaylı model seçimi şirket ortamında — _Planlandı_ (ilgili: F3-06, F3-07, F3-08, F3-03, F3-04, F3-02, F3-09, F3-05) — tahmin: 8 adım · ~16–20 saat
 - [ ] **E1** ESM omurgası (F4): task veri modeli (ServiceNow task deseni); metadata ile süreç uygulaması kurma (kayıt türü, form, onay, SLA; üç adım); süreç olaylarının ortak denetim izi; ESM süreç kataloğu ve ISO/IEC 20000-1 eşlemesi; olay → CI bağlama; alarm korelasyonu ve hizmet sağlığı; Teams ve e-postadan etkileşimli onay; kapalı döngü self servis; deneyim göstergeleri (XLA); otomasyon kataloğu; Incident/Change pilot kapsamı ve lisans çıkış planı — _Planlandı_ (ilgili: F4-02, F4-06, F4-04, F4-05, F4-01, F4-07, F4-08, F4-09, F4-10, F4-11, F4-03) — tahmin: 13 adım · ~26–32 saat
@@ -61,7 +61,6 @@
 | F1-02 | Entra uygulama izni Machine.Read.All (yalnızca okuma); vekil sunucu çıkış izni | Devam ediyor |
 | F1-03 | NNMi web servis kullanıcısı ve NNMi sürümü | Devam ediyor |
 | F1-04 | ServiceNow change_request ve task_ci okuma izni | Devam ediyor |
-| F1-10 | Süreç sahipleri ve iç denetimin rol–yetki matrisi onayı | Devam ediyor |
 | F1-24 | ServiceNow'da görevin açılacağı tablo ve atama grubu kararı; o tabloya yazma izni olan entegrasyon hesabı (canlı kabul U10) | Devam ediyor |
 | F1-25 | Konfigürasyon yöneticisi rolünün sahibi ve kampanya takvimi (süreç sahipleri) | Devam ediyor |
 | F2-01 | ServiceNow tarafında Evren veri kaynağı için platform ekibi onayı | Devam ediyor |
@@ -134,7 +133,7 @@ Güvenli temel, ServiceNow CMDB'nin aynı sys_id'lerle yüklenmesi ve ilk iki ka
 
 ## F1 · Tüm kaynaklar ve uzlaştırma
 
-_Ay 3–6 · Mar – May 2027 (öneri)_ · 20/33 adım
+_Ay 3–6 · Mar – May 2027 (öneri)_ · 21/33 adım
 
 Beş kaynağın tamamı canlı. Öznitelik düzeyinde uzlaştırma, devre kesici, eskime, kaynak bilgisi ve sağlık ölçümü çalışır.
 
@@ -160,9 +159,8 @@ Beş kaynağın tamamı canlı. Öznitelik düzeyinde uzlaştırma, devre kesici
   - Not: Arama tamam (U3, ADR-0018); CI 360° ekranı (ilişkiler, etki) U7'de.
 - [ ] **F1-09** CMDB sağlık panosu: tamlık, doğruluk, uyum, kapsam — _Devam ediyor_
   - Not: 27.11.2026 (ADR-0037, U8.6, göç 0033): CMDB Sağlığı sayfası: genel puan ve derece, dört boyut (tamlık: health_rules alanları; doğruluk: eskime; uyum: üretim sunucusunda yönetişim alanları; kapsam: rol bazında görülme) ve her etkin kuralın ölçümü; görev çalışanı saatte bir (ve kural çalışınca) ölçer, insight.health_snapshot; 30 günlük eğilim (klavye, tablo görünümü). Kalan: doğrulukta mükerrer adayı ve kopuk referans, uyumda sahiplik onayı oranı ve GRC kontrol sonuçları.
-- [ ] **F1-10** Rol–yetki matrisi ekranı (RBAC + ABAC) — _Devam ediyor_
-  - Not: 27.11.2026 (ADR-0034, U8.3, göç 0030): rol–yetki matrisi ekranı, kişiler ve gruplar, panelden rol verme ve geri alma (gerekçe zorunlu, yetkili rol süreli, makine rolü kişiye verilmez, kendine rol yok, görevler ayrılığı önceden), Evren'de kişi açma, Entra kimliği bağlama, yetki geçmişi; veritabanı rolleri her istekte okunur. Kalan: ABAC koşul değerlendirmesi (koşullu izinler) ve süreç sahiplerinin matris onayı.
-  - Sizden gereken: Süreç sahipleri ve iç denetimin rol–yetki matrisi onayı
+- [x] **F1-10** Rol–yetki matrisi ekranı (RBAC + ABAC)
+  - Not: 27.11.2026 (ADR-0034, U8.3, göç 0030): rol–yetki matrisi ekranı, kişiler ve gruplar, panelden rol verme ve geri alma (gerekçe zorunlu, yetkili rol süreli, makine rolü kişiye verilmez, kendine rol yok, görevler ayrılığı önceden), Evren'de kişi açma, Entra kimliği bağlama, yetki geçmişi; veritabanı rolleri her istekte okunur. 30.11.2026 (ADR-0054, S1.6, göç 0053): ABAC koşulları — koşullu izin yalnızca koşulu sağlayan CI'da (alan sözlükten, değer parametre; kişinin grupları/kendisi/departmanı), liste, ayrıntı, arama, Table API ve MCP aynı koşulu uygular, yazmada koşul değişiklikten sonra da sağlanmalı, izin alan listesi; panelden koşul düzenleme ve kişiye göre prova (gerekçe zorunlu, koşul kaldırılamaz, kendi rolünün koşulu değişmez, denetim izinde). Kalan: süreç sahiplerinin matris ve koşul onayı (U10).
 - [x] **F1-11** Şema tasarımcısı ve değişiklik setleri
   - Not: Şema ve Değişiklikler sayfası: 7 işlem (sınıf/alan ekle, alan değiştir, kullanımdan kaldır, seçim değeri, veri kaynağı ekle (gölge), yaşam döngüsü); taslak → onaya gönderme (doğrulama + etki analizi) → onay (hazırlayan onaylayamaz: API + kısıt + tetikleyici) → yayın = metadata/changes/ dosyası (ADR-0015). Alan silme ve fiziksel kolona taşıma sonraki sürümde.
 - [x] **F1-12** ServiceNow'da elle yapılan değişikliklerin çekilmesi

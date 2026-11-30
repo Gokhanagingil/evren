@@ -11,7 +11,7 @@ F0-09 ile Evren'in ilk dış arayüzü (REST API + arayüz sunucusu) açıldı. 
 
 1. **Oturum:** Entra ID OIDC yetkilendirme kodu + PKCE, MFA kimlik doğrulama bağlamı zorunlu. Belirteçler sunucudan çıkmaz. Oturum, Fernet ile şifreli ve imzalı, süreli bir `__Host-` çerezidir (sunucuda oturum tablosu yok). `dev` modu yalnızca geri döngü adresinde açılır.
 2. **Roller:** Entra uygulama rolleri (`Evren.*`) IAM rollerine eşlenir; buna `iam.principal_role` içindeki kullanıcı ve grup atamaları eklenir. Bileşik rol kümesi girişte görevler ayrılığı kurallarıyla denetlenir; çatışmada giriş reddedilir.
-3. **Yetki:** `iam.permission` + rol kalıtımı + sınıf kalıtımı; `deny` kazanır; izin verilen en yüksek hassasiyetin üstündeki alanlar yanıta konmaz. Koşullu (ABAC) izinler koşul değerlendirmesi gelene kadar verilmez (güvenli varsayılan). Girdi doğrulaması yetki denetiminden önce yapılır.
+3. **Yetki:** `iam.permission` + rol kalıtımı + sınıf kalıtımı; `deny` kazanır; izin verilen en yüksek hassasiyetin üstündeki alanlar yanıta konmaz. Koşullu (ABAC) izinler koşul değerlendirmesi gelene kadar verilmez (güvenli varsayılan; değerlendirme S1.6'da geldi: yalnızca koşulu sağlayan kayıtta geçerli, ADR-0054). Girdi doğrulaması yetki denetiminden önce yapılır.
 4. **Yazma:** API golden record'a ve kimlik bağına yazamaz (veritabanı yetkisiyle zorlanır). Kuyruk kararı `match_candidate` karar sütunlarına + `events.outbox`'a yazılır; uzlaştırıcı `apply_decisions` ile uygular. Yazma istekleri `idempotency_key` ister.
 5. **CSRF:** Özel başlık (`X-Evren-Request: 1`) + aynı köken + `SameSite=Strict`; CORS yok.
 6. **Arayüz modları:** Arayüz `content/backend.json` ile API modunu (FastAPI) veya demo modunu (statik sunucu) seçer; ekranlar aynı veri biçimini kullanır.

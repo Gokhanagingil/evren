@@ -282,6 +282,16 @@ Yeni iç arayüz, dış değil: `GET /api/v1/rules/impact` (yalnızca sayı) ve 
 | E | Atamayla karar yetkisi kazanmak ya da başkasının kaydını gizlemek | Atama karar yetkisi vermez; yalnız `review_match` yetkilisi atar. Atanan kişi ve grup etkin olmalı; "bana ata" oturumun kişi kaydına (Entra'da değişmez nesne kimliği). API yalnız atama ve karar sütunlarını yazabilir; atama denetim izinde (`match_assign`) | api `queue.assign`, göç 0048, `test_postgres.py` |
 | T | İlişki kuralını kaldırarak veya etki yönünü çevirerek etki analizini ve görev önceliğini saptırmak | Değişiklik seti: hazırlayan onaylayamaz, var olan ilişkilerde etki sayımı (izinli/izinsiz olacak, yönü değişecek ilişki), ≥50'de onay gerekçesi, dosya ile yayın, geri alma taslağı. Ters yönlü kural (kalıtımla da) reddedilir; tip adı (ServiceNow anahtarı) değişmez; ilişkiler silinmez | `changeset._apply_relation`, api `schema._relation_impact` |
 
+**Yetkide nitelik koşulları (S1.6, ADR-0054).** Yeni iç arayüzler: `GET /api/v1/iam/permissions/{id}/condition` (Yetki yöneticisi, Denetçi), `POST …/condition/preview` ve `PUT …/condition` (Yetki yöneticisi; CSRF, tekrar güvenli). Koşul liste, ayrıntı, arama, Table API ve MCP'de uygulanır.
+
+| Tehdit | Senaryo | Denetim | Nerede |
+| --- | --- | --- | --- |
+| E | Koşullu yetkisi olan kişinin CI'ı koşulun dışına (ör. başka destek grubuna) taşıyarak ya da izin dışındaki alanı yazarak yetkisini genişletmesi | Koşul değişiklikten önce ve sonra sağlanmalı (`condition_after`); iznin alan listesi dışındaki alan 403; ret denetim izinde nedeniyle (testli) | `deps.require_record`, `editing.EditPolicy` |
+| I | Koşul dışındaki CI'ın listede, aramada, Table API'de, MCP'de veya ilişki/bağımlı listesindeki komşu adında görünmesi | Tek satır süzgeci (`read_filter`; sınıf + koşul, reddedilen alt sınıf hariç), tekil okumada kayıt kararı, ilişkide iki uç, komşu adı yalnız okunabiliyorsa; koşula duyarlı olmayan uç koşullu izni ret sayar (testli) | `deps.read_filter`, `deps.readable_cis`, `routers/sn_table.py`, `routers/search.py` |
+| T/I | Koşuldan SQL enjeksiyonu; koşulla yan kanal (iznin göremediği alana dayanarak gizli değeri sezmek) | Sabit işlem kataloğu, alanlar yalnız sözlükten (`metadata_field_resolver`), değerler parametre; iznin hassasiyetinin üstündeki alan koşulda reddedilir; Python kararı ile SQL süzgeci aynı CI'ları seçer (PostgreSQL'de testli) | `evren_core.abac`, `routers/iam.py` |
+| E | Yetki yöneticisinin kendi rolünün koşulunu genişletmesi veya koşulu kaldırarak izni koşulsuz yapması | Kendi rolünün (kalıtılan dahil) koşulu değişmez (403, ret olayı); koşul kaldırılamaz, koşulsuz izne eklenemez (API ve veritabanı tetikleyicisi); API yalnız `condition` sütununu güncelleyebilir; değişiklik eski/yeni koşul ve gerekçeyle denetim izinde (testli) | göç 0053, `routers/iam.py`, `test_postgres.py` |
+| S | Kişi kaydı olmayan oturumun koşullu izni geçmesi (bilinmeyen nitelik) | Kişinin Evren'de kaydı yoksa veya nitelik boşsa karşılaştırma sağlanmaz; Entra'da kişi yalnız değişmez nesne kimliğiyle eşlenir (testli) | `evren_core.abac`, `deps.user_attributes_for` |
+
 ## Uygulanan denetimler (bu depoda, testli)
 
 - `0003_security.sql`: 7 grup rolü, şema ve tablo düzeyinde yetkiler, salt ekleme denetim izi, rol atama denetimi, kısıtlı güvenlik tablosu.

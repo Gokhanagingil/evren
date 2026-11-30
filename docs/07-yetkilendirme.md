@@ -1,6 +1,6 @@
 # 07 · Rol ve yetki matrisi
 
-Model: **RBAC + ABAC + alan hassasiyeti + görevler ayrılığı**. Tohum: `db/migrations/0002_iam_seed.sql`. Düzenleme F1'de arayüzdeki "Şema ve yetkiler" ekranından yapılır (F1-10).
+Model: **RBAC + ABAC + alan hassasiyeti + görevler ayrılığı**. Tohum: `db/migrations/0002_iam_seed.sql`. Rol atamaları ve koşullu izinlerin koşulları arayüzde "Yönetim → Kullanıcılar ve Roller" ekranından yönetilir (F1-10; ADR-0034, ADR-0054).
 
 ## Boyutlar
 
@@ -12,7 +12,7 @@ Bir izin şu boyutlardan oluşur:
 - **Alanlar:** liste; NULL tüm alanlar demektir.
 - **En yüksek hassasiyet:** `public` < `internal` < `confidential` < `restricted`. Alanın `sys_dictionary.sensitivity` değeriyle karşılaştırılır.
   Kısıtlı güvenlik duruşu (`cmdb.ci_security_posture`, ADR-0023) CI ayrıntısında yalnızca sınıf için `read` yetkisi `restricted` olan rollere (Güvenlik okuyucu, Denetçi, break-glass) döner; her gösterim `audit.security_event`'e `restricted_read` olarak yazılır.
-- **Koşul (ABAC):** satır düzeyi. Örnek: `{"field": "support_group", "op": "in", "value": "$user.groups"}`.
+- **Koşul (ABAC):** satır düzeyi; izin yalnızca koşulu sağlayan CI'da geçerlidir. Örnek: `{"field": "support_group", "op": "in", "value": "$user.groups"}`. Ayrıntı aşağıda ("Koşullu izinler", ADR-0054).
 - **Etki:** `allow` / `deny`. Çakışmada `deny` kazanır.
 
 ## Matris (tohum)
@@ -34,6 +34,38 @@ Bir izin şu boyutlardan oluşur:
 | Platform yöneticisi (break-glass) | ✓ | ✓ | ✓ | — | — | — | — | — | ✓ | — | ✓ |
 | Entegrasyon hesabı (makine) | ✓ | — | — | — | — | — | — | — | — | — | — |
 | sn-sync (makine, ServiceNow replikası) | ✓ | — (yalnızca eşleme ve çalışma kaydı; ServiceNow'a IRE ile yazar) | okuma | — | — | — | — | — | — | — | — |
+
+## Koşullu izinler (ABAC; S1.6, ADR-0054)
+
+Koşullu izin kaynağın geneline değil, koşulu sağlayan kayda verilir. Dil `evren_core.abac` modülündedir:
+
+- **Karşılaştırma:** `{"field": alan, "op": işlem, "value": değer}`. Alan yalnızca sözlükten çözülür (`metadata_field_resolver`); SQL'e ham girmez, değerler parametredir.
+- **İşlemler:** `eq` (eşittir), `ne` (eşit değildir), `in` (şunlardan biridir), `not_in` (şunlardan biri değildir), `empty` (boştur), `not_empty` (doludur).
+- **Değer:** sabit (metin, sayı, mantıksal), en çok 50 sabitlik liste veya kişinin niteliği: `$user.sys_id` (kişinin kendisi), `$user.groups` (grupları; yalnızca `in`/`not_in` ile), `$user.department` (departmanı).
+- **Birleşim:** `{"all": [...]}` (hepsi) ve `{"any": [...]}` (en az biri); en çok 3 düzey ve 10 karşılaştırma.
+- **Kişinin grupları:** ServiceNow grup üyelikleri (`ref.sys_user_grmember`, etkin gruplar) ile oturumdaki Entra gruplarının eşlendiği gruplar (`ref.sys_user_group.entra_group_id`).
+- **Güvenli varsayılan:** kişinin Evren'de kaydı yoksa veya nitelik bilinmiyorsa karşılaştırma sağlanmaz. Bozuk koşul izin vermez. Boş alan "eşittir" ile eşleşmez; "eşit değildir" ve "şunlardan biri değildir" boş alanda sağlanır.
+
+Uygulama:
+
+| Yer | Davranış |
+| --- | --- |
+| CI listesi (`/api/v1/ci`), arama, Table API (tablo, tekil kayıt) | Koşul SQL satır süzgecidir. Koşulsuz okunan alt sınıflar olduğu gibi, reddedilen alt sınıflar hiç görünmez. Alanlar koşullu izinlerin en dar hassasiyetiyle gösterilir. |
+| CI ayrıntısı, MCP `get_ci` | Kayda göre karar; koşulu sağlamayan CI 403 (denetim izinde `reason: condition`). İlişki, bağımlı ve başvuru listelerinde okunamayan komşunun adı gösterilmez. |
+| Table API `cmdb_rel_ci` | İlişkinin iki ucu da okunabilmelidir. |
+| Elle düzenleme | Koşul değişiklikten önce **ve sonra** sağlanmalıdır: kişi CI'ı yetkisinin dışına taşıyamaz (`reason: condition_after`). İznin `fields` listesi varsa yalnızca o alanlar yazılır. |
+| Koşula duyarlı olmayan uçlar (ör. ilişki haritası, zaman çizelgesi, etki analizi) | Koşullu izni ret sayar (güvenli varsayılan); koşulsuz okuma izni gerekir. |
+
+Python kararı (`evaluate`) ile SQL süzgeci (`compile_sql`) aynı anlamı taşır; PostgreSQL'de aynı CI'ları seçtikleri sınanır.
+
+**Panelden yönetim.** "Roller ve yetkiler" sekmesindeki "Koşullu izinler" bölümü her koşulu Türkçe cümlesiyle gösterir. Yetki yöneticisi CI sınıflarındaki okuma ve düzenleme izinlerinin koşulunu düzenleyicide değiştirir. Kurallar:
+
+- Kaydetmeden önce kişiye göre prova edilebilir: koşulu sağlayan CI sayısı ve örnekler.
+- Gerekçe zorunludur.
+- Koşul kaldırılamaz ve koşulsuz izne koşul eklenemez. Veritabanı tetikleyicisi de zorlar; izin tanımının kendisi göçle değişir.
+- Alanlar sözlükten gelir; iznin göremediği hassasiyetteki alana dayanan koşul reddedilir (yan kanal). Seçim listesi alanlarında yalnızca listedeki değerler kullanılır.
+- **Görevler ayrılığı:** kimse sahip olduğu rolün (kalıtılanlar dahil) koşulunu değiştiremez.
+- Değişiklik eski ve yeni koşulla, gerekçesiyle `audit.security_event`'e `permission_condition_update` olarak yazılır ve yetki geçmişinde görünür. İzin önbelleği o API örneğinde hemen, diğerlerinde en geç 60 saniyede yenilenir.
 
 ## Görevler ayrılığı (veritabanında zorlanır)
 

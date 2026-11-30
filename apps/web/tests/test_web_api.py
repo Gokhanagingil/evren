@@ -1216,6 +1216,66 @@ def test_users_and_roles_page_grants_revokes_and_explains_with_keyboard(page, ba
             conn.execute("DELETE FROM iam.principal_role WHERE principal_id = 'arayuz-testi'")
 
 
+def test_conditional_permission_is_explained_previewed_and_edited_with_keyboard(page, base_url):
+    """S1.6 (ADR-0054): matris koşullu izni işaretler; koşullu izinler cümlesiyle listelenir; kendi rolünün koşulu
+    düzenlenemez (görevler ayrılığı, nedeni yazılı); başka rolün koşulu düzenleyicide değişir (alan, işlem, seçim
+    listesi, kişi niteliği, birleşim), kişiye göre prova edilir, gerekçesiz kaydedilmez; yetki geçmişine düşer."""
+    import uuid as _uuid
+
+    import psycopg
+    from psycopg.types.json import Jsonb
+
+    tag = _uuid.uuid4().hex[:6]
+    role = f"abac_web_{tag}"
+    with psycopg.connect(autocommit=True) as conn:
+        conn.execute("INSERT INTO iam.role (name, label_tr) VALUES (%s, %s)", (role, f"Üretim dışı düzenleyici {tag}"))
+        sid = conn.execute(
+            """INSERT INTO iam.permission (role, resource, operation, fields, max_sensitivity, condition)
+               VALUES (%s, 'cmdb_ci_server', 'write', ARRAY['used_for', 'short_description'], 'internal', %s)
+               RETURNING sys_id""", (role, Jsonb({"field": "used_for", "op": "ne", "value": "Production"}))).fetchone()[0]
+        conn.execute("""INSERT INTO iam.principal_role (principal_type, principal_id, role, granted_by, expires_at,
+                                                        justification)
+                        VALUES ('user', 'arayuz-testi', 'evren_iam_admin', 'test-kurulum', now() + interval '1 hour',
+                                'Arayüz testi') ON CONFLICT DO NOTHING""")
+    try:
+        page.goto(base_url + "/#/kullanicilar/roller")
+        expect(page.locator("#roleMatrix .mx-cond").first).to_be_visible()
+        own = page.locator("#condList li", has_text="CI sahibi")
+        expect(own).to_contain_text("Destek grubu şunlardan biridir: kişinin gruplarından biri")
+        expect(own).to_contain_text("Sahip olduğunuz rolün koşulunu değiştiremezsiniz")
+        expect(own).to_contain_text("Yalnızca şu alanlar: Destek grubu")
+        page.locator(f"#condList button[data-perm='{sid}']").click()
+        expect(page.locator("#condField0")).to_be_focused()
+        expect(page.locator(".dialog")).to_contain_text("Kullanım amacı eşit değildir: Üretim")
+        expect(page.locator(".dialog")).to_contain_text("Kullanım amacı, Kısa açıklama")
+        page.select_option("#condOp0", "in")
+        page.select_option("#condValue0", ["Test", "Development"])
+        page.click("#condAdd")
+        expect(page.locator("#condField1")).to_be_focused()
+        page.select_option("#condField1", "support_group")
+        page.select_option("#condOp1", "in")
+        page.select_option("#condKind1", "$user.groups")
+        expect(page.locator("#condValue1")).to_have_count(0)
+        page.select_option("#condJoin", "any")
+        page.click("#condTry")
+        expect(page.locator("#condPreview")).to_contain_text(
+            "Kullanım amacı şunlardan biridir: Test, Geliştirme veya Destek grubu şunlardan biridir: kişinin gruplarından biri")
+        expect(page.locator("#condPreview")).to_contain_text("CI koşulu sağlar")
+        shot(page, "web_api_users_condition")
+        page.locator("#condWhy").press("Enter")
+        expect(page.locator("#condWhy")).to_have_attribute("aria-invalid", "true")
+        page.fill("#condWhy", f"TALEP-{tag}: test ve geliştirme sunucuları")
+        page.locator("#condWhy").press("Enter")
+        expect(page.locator("#toast")).to_contain_text("koşul değişti")
+        expect(page.locator(f"#condList li:has(button[data-perm='{sid}'])")).to_contain_text("Test, Geliştirme veya")
+        page.click("#tab-gecmis")
+        expect(page.locator("#iamBody")).to_contain_text("Yetki koşulu değişti")
+        expect(page.locator("#iamBody")).to_contain_text(f"TALEP-{tag}")
+    finally:
+        with psycopg.connect(autocommit=True) as conn:
+            conn.execute("DELETE FROM iam.principal_role WHERE principal_id = 'arayuz-testi'")
+
+
 def test_tasks_page_opens_decides_and_shows_channels(page, base_url, browser):
     """U8.4 (ADR-0035): Konfigürasyon yöneticisi tek seferlik görev açar (CI seçilir, sorumlu CI'ın sahibi), sorumlu
     kararı gerekçeyle verir; kanallar sekmesi varsayılanı ve ServiceNow ayarını gösterir; mobilde taşma yok."""

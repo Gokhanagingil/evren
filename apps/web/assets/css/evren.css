@@ -706,6 +706,12 @@ label.check input { width: 16px; height: 16px; min-height: 16px; accent-color: v
 .matrix thead th:first-child { position: sticky; left: 0; z-index: 2; text-align: left; }
 .matrix td.mx-yes { color: var(--good); font-weight: 700; }
 .matrix td.mx-inh { opacity: .55; }
+.matrix td.mx-cond { color: var(--warn); }
+.cond-rows { display: grid; gap: 8px; margin: 8px 0; }
+.cond-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.cond-row select, .cond-row input { min-width: 0; max-width: 100%; flex: 1 1 140px; }
+.cond-head, .cond-try { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0 4px; }
+.cond-head .field, .cond-try .field { margin: 0; }
 .matrix td.mx-no { color: #c9ccd3; }
 .check { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 13px; }
 #personRoles li .btn, #groupRoles li .btn { margin-top: 6px; }

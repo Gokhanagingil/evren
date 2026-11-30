@@ -409,6 +409,14 @@ def test_segregation_of_duties_enforced():
         ("evren_app_reconciler", "UPDATE ref.sys_user_group SET entra_group_id = NULL WHERE false"),
         ("evren_auditor_ro", "INSERT INTO iam.principal_role (principal_type, principal_id, role, granted_by, justification) "
                              "VALUES ('user', 'x', 'evren_reader', 'y', 'z')"),
+        # 0053 (ADR-0054): API yalnızca koşulu yazar; izni ekleyemez, silemez, etkisini/alanlarını/hassasiyetini değiştiremez
+        ("evren_app_api", "UPDATE iam.permission SET effect = 'allow' WHERE false"),
+        ("evren_app_api", "UPDATE iam.permission SET fields = NULL WHERE false"),
+        ("evren_app_api", "UPDATE iam.permission SET max_sensitivity = 'restricted' WHERE false"),
+        ("evren_app_api", "DELETE FROM iam.permission WHERE false"),
+        ("evren_app_api", "INSERT INTO iam.permission (role, resource, operation) SELECT role, resource, operation "
+                          "FROM iam.permission WHERE false"),
+        ("evren_app_mcp", "UPDATE iam.permission SET condition = condition WHERE false"),
         # 0034 (ADR-0039): mühürleri yalnızca görev çalışanı ekler; kimse mühür, doğrulama veya inceleme
         # değiştiremez/silemez; API mühür yazamaz; çalışan inceleme göremez; salt okur (kendi rolü) denetim izini göremez
         ("evren_app_api", "INSERT INTO audit.seal (stream, period_start, period_end, row_count, digest, prev_chain, "

@@ -7,7 +7,7 @@ Evren'e kurum hesabınızla (Entra ID) girersiniz. Ne yapabileceğinizi rollerin
 | Rol | Ne yapar |
 | --- | --- |
 | Okuyucu | CI'ları ve ilişkileri okur. |
-| CI sahibi | Sorumlu olduğu CI'ları düzenli aralıklarla onaylar. |
+| CI sahibi | Sorumlu olduğu CI'ları onaylar; destek grubunda olduğu CI'ların yönetişim alanlarını düzenler. |
 | Konfigürasyon analisti | CI ekler, düzeltir, ilişki kurar. |
 | Eşleştirme analisti | Eşleştirme kuyruğunu karara bağlar. |
 | Veri sorumlusu | Kaynakları ve kuralları yönetir, eskime kararlarını verir. |
@@ -18,7 +18,15 @@ Evren'e kurum hesabınızla (Entra ID) girersiniz. Ne yapabileceğinizi rollerin
 
 ## Yetki nasıl verilir?
 
-Roller bugün Entra uygulama rolleri ve grup atamalarıyla verilir. Yönetim Paneli'nden kullanıcı ekleme ve rol verme ekranı hazırlanıyor; geldiğinde bu sayfa güncellenecek.
+Yetki yöneticisi **Yönetim → Kullanıcılar ve Roller** ekranında kişiye veya Entra grubuna rol verir. Gerekçe zorunludur; yetkili roller süreli verilir. Rol hemen geçerli olur, geri alınan rol bir sonraki işlemde düşer.
+
+## Koşullu izinler
+
+Bazı izinler yalnızca koşulu sağlayan CI'larda geçerlidir. Örneğin CI sahibi yalnızca destek grubunda olduğu CI'ları düzenler. Koşul listede, aramada, API'de ve MCP'de aynı uygulanır. Koşul dışındaki CI listede görünmez, açılmaz.
+
+- Düzenlerken CI'ı koşulun dışına taşıyamazsınız; örneğin destek grubunu başka gruba çeviremezsiniz.
+- Koşullar **Roller ve yetkiler** sekmesinde, "Koşullu izinler" bölümünde Türkçe cümleyle yazılıdır.
+- Yetki yöneticisi koşulu düzenleyicide değiştirir. Kaydetmeden önce **Prova** ile bir kişinin hangi CI'larda yetkili olacağını görür. Gerekçe zorunludur, koşul kaldırılamaz, kimse kendi rolünün koşulunu değiştiremez.
 
 ## Görevler ayrılığı
 

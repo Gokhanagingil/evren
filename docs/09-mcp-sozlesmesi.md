@@ -18,6 +18,7 @@ Evren iki yoldan bağlanır:
 - **Taşıma:** Streamable HTTP. TLS zorunlu.
 - **Kimlik:** Entra OAuth.
   - Kullanıcı adına çalışan ajanlarda kullanıcının belirteci; yetki o kullanıcının rolleriyle sınırlıdır.
+  - Koşullu izinler (ABAC, ADR-0054) araçlarda da geçerlidir: `search_ci` yalnızca koşulu sağlayan CI'ları döner, `get_ci` koşul dışındaki CI'da hata verir.
   - Arka plan orkestrasyonunda ayrı makine kimliği (`evren_integration` rolü).
 - Her çağrı `audit.security_event`'e yazılır: çağıran, araç, parametre özeti, sonuç sayısı.
 - **Hız ve boyut sınırı:** araç başına sonuç limiti; etki analizi derinliği en fazla 4.

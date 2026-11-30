@@ -1,11 +1,12 @@
 // Kullanıcılar ve roller (U8.3, ADR-0034, F1-10): kişiler, gruplar, rol–yetki matrisi ve yetki geçmişi tek sayfada.
+// Koşullu izinler (ABAC; S1.6, ADR-0054): koşul cümlesi, düzenleyici ve kişiye göre prova; kaydetme gerekçelidir.
 // Rol verme ve geri alma gerekçelidir; yetkili roller süreli verilir; kimse kendine rol veremez; görevler ayrılığı
 // API'de denetlenir, arayüz çatışmayı önceden söyler. Atamalar her istekte okunur: verilen rol hemen geçerli olur.
 import { h, append, clear, dataTable, formatDate, formatDateTime, fromIstanbulInput, kv, pill, section, tabs } from '../lib/dom.js';
 import { closeDetail, closeOverlay, dialog, openDetail, setHeader, toast } from '../lib/shell.js';
 import {
-  backend, iamBindGroup, iamCreatePerson, iamEvents, iamGrant, iamGroups, iamPeople, iamPerson, iamRevoke, iamRoles,
-  iamUpdatePerson,
+  backend, iamBindGroup, iamCondition, iamConditionPreview, iamConditionSave, iamCreatePerson, iamEvents, iamGrant,
+  iamGroups, iamPeople, iamPerson, iamRevoke, iamRoles, iamUpdatePerson,
 } from '../lib/data.js';
 
 const SOURCE_TR = { servicenow: 'ServiceNow', entra: 'Entra', evren: 'Evren' };
@@ -290,6 +291,207 @@ function openBindDialog(meta, group, onDone) {
   });
 }
 
+// Koşullu izin düzenleyicisi (ABAC; S1.6, ADR-0054) ------------------------------------------------------------
+const VALUE_KINDS = { in: [['const', 'Sabit değerler'], ['$user.groups', 'Kişinin grupları']],
+  eq: [['const', 'Sabit değer'], ['$user.sys_id', 'Kişinin kendisi'], ['$user.department', 'Kişinin departmanı']] };
+VALUE_KINDS.not_in = VALUE_KINDS.in;
+VALUE_KINDS.ne = VALUE_KINDS.eq;
+const NO_VALUE = new Set(['empty', 'not_empty']);
+const MAX_LEAVES = 10;
+
+/** Düz koşul (tek karşılaştırma veya tek düzey hepsi/biri) düzenlenir; iç içe koşul yalnızca gösterilir. */
+function flatten(cond) {
+  const leaf = (c) => c && typeof c.field === 'string';
+  if (leaf(cond)) return { join: 'all', rows: [cond] };
+  const join = Array.isArray(cond.all) ? 'all' : Array.isArray(cond.any) ? 'any' : null;
+  if (!join || !cond[join].every(leaf)) return null;
+  return { join, rows: cond[join] };
+}
+
+function rowState(c) {
+  const v = c.value;
+  const kind = typeof v === 'string' && v.startsWith('$user.') ? v : 'const';
+  return { field: c.field, op: c.op, kind, value: kind === 'const' ? v : undefined };
+}
+
+async function openConditionDialog(perm, onDone) {
+  let ed;
+  try { ed = await iamCondition(perm.sys_id); } catch (err) { toast(err.message); return; }
+  const fields = new Map(ed.fields.map((f) => [f.name, f]));
+  const flat = flatten(ed.condition);
+  const editable = ed.editable && flat !== null;
+  const state = flat ? { join: flat.join, rows: flat.rows.map(rowState) } : null;
+  let groups = null;
+  const error = h('div', { id: 'condError' });
+  const rowsBox = h('div', { id: 'condRows', class: 'cond-rows' });
+  const result = h('div', { id: 'condPreview', 'aria-live': 'polite' });
+
+  const needsGroups = () => state.rows.some((r) => r.kind === 'const' && fields.get(r.field)?.reference === 'sys_user_group');
+  async function ensureGroups() {
+    if (groups || !needsGroups()) return;
+    groups = (await iamGroups()).items.filter((g) => g.active);
+  }
+
+  function valueControl(r, i) {
+    const f = fields.get(r.field) || { type: 'string' };
+    const multi = r.op === 'in' || r.op === 'not_in';
+    const label = `${i + 1}. koşulun değeri`;
+    const options = f.choices ? f.choices : f.reference === 'sys_user_group' && groups ? groups.map((g) => ({ value: g.sys_id, label: g.name })) : null;
+    if (options) {
+      const chosen = new Set((Array.isArray(r.value) ? r.value : [r.value]).map(String));
+      const sel = h('select', { id: `condValue${i}`, 'aria-label': label, ...(multi ? { multiple: 'multiple', size: '4' } : {}) },
+        multi ? null : h('option', { value: '' }, '— seçin —'),
+        options.map((o) => h('option', { value: o.value, ...(chosen.has(String(o.value)) ? { selected: 'selected' } : {}) }, o.label)));
+      sel.addEventListener('change', () => {
+        r.value = multi ? [...sel.selectedOptions].map((o) => o.value) : sel.value;
+        clear(error);
+      });
+      return sel;
+    }
+    if (f.type === 'boolean') {
+      const sel = h('select', { id: `condValue${i}`, 'aria-label': label },
+        [['true', 'Evet'], ['false', 'Hayır']].map(([v, t]) => h('option', { value: v, ...(String(r.value) === v ? { selected: 'selected' } : {}) }, t)));
+      if (r.value === undefined) r.value = true;
+      sel.addEventListener('change', () => { r.value = sel.value === 'true'; });
+      return sel;
+    }
+    const shown = Array.isArray(r.value) ? r.value.join(', ') : r.value ?? '';
+    const input = h('input', { type: 'text', id: `condValue${i}`, 'aria-label': label, maxlength: '2000', value: String(shown),
+      placeholder: multi ? 'Virgülle ayırın' : 'Değer' });
+    input.addEventListener('input', () => {
+      const parts = input.value.split(',').map((x) => x.trim()).filter(Boolean);
+      const num = (x) => (f.type === 'integer' || f.type === 'decimal') && x !== '' && !Number.isNaN(Number(x)) ? Number(x) : x;
+      r.value = multi ? parts.map(num) : num(input.value.trim());
+      clear(error);
+    });
+    return input;
+  }
+
+  function paint() {
+    clear(rowsBox);
+    state.rows.forEach((r, i) => {
+      const field = h('select', { id: `condField${i}`, 'aria-label': `${i + 1}. koşulun alanı` },
+        ed.fields.map((f) => h('option', { value: f.name, ...(f.name === r.field ? { selected: 'selected' } : {}) }, f.label)));
+      field.addEventListener('change', async () => { r.field = field.value; r.value = undefined; await ensureGroups(); paint(); });
+      const op = h('select', { id: `condOp${i}`, 'aria-label': `${i + 1}. koşulun işlemi` },
+        ed.ops.map((o) => h('option', { value: o.id, ...(o.id === r.op ? { selected: 'selected' } : {}) }, o.label)));
+      op.addEventListener('change', () => {
+        const wasMulti = r.op === 'in' || r.op === 'not_in';
+        r.op = op.value;
+        const isMulti = r.op === 'in' || r.op === 'not_in';
+        if (wasMulti !== isMulti) { r.kind = 'const'; r.value = undefined; }
+        paint();
+      });
+      const parts = [field, op];
+      if (!NO_VALUE.has(r.op)) {
+        const kinds = VALUE_KINDS[r.op];
+        if (!kinds.some(([k]) => k === r.kind)) r.kind = 'const';
+        const kind = h('select', { id: `condKind${i}`, 'aria-label': `${i + 1}. koşulun değer türü` },
+          kinds.map(([k, t]) => h('option', { value: k, ...(k === r.kind ? { selected: 'selected' } : {}) }, t)));
+        kind.addEventListener('change', async () => { r.kind = kind.value; r.value = undefined; await ensureGroups(); paint(); });
+        parts.push(kind);
+        if (r.kind === 'const') parts.push(valueControl(r, i));
+      }
+      const remove = h('button', { class: 'btn ghost small', type: 'button', 'aria-label': `${i + 1}. koşulu kaldır`,
+        ...(state.rows.length === 1 ? { disabled: 'disabled' } : {}) }, 'Kaldır');
+      remove.addEventListener('click', () => { state.rows.splice(i, 1); paint(); document.getElementById(`condField${Math.max(0, i - 1)}`)?.focus(); });
+      rowsBox.append(h('div', { class: 'cond-row' }, parts, remove));
+    });
+  }
+
+  function current() {
+    const leaf = (r) => {
+      const o = { field: r.field, op: r.op };
+      if (!NO_VALUE.has(r.op)) o.value = r.kind === 'const' ? r.value : r.kind;
+      return o;
+    };
+    const missing = state.rows.findIndex((r) => !NO_VALUE.has(r.op) && r.kind === 'const'
+      && (r.value === undefined || r.value === '' || (Array.isArray(r.value) && !r.value.length)));
+    if (missing >= 0) {
+      fieldError(error, `${missing + 1}. koşulun değerini girin.`);
+      document.getElementById(`condValue${missing}`)?.focus();
+      return null;
+    }
+    return state.rows.length === 1 ? leaf(state.rows[0]) : { [state.join]: state.rows.map(leaf) };
+  }
+
+  const info = [
+    h('p', {}, h('strong', {}, `${ed.role_tr} · ${ed.resource_tr} · ${ed.operation_tr}`)),
+    kv([['Bugünkü koşul', ed.condition_tr],
+      ...(ed.operation === 'write' ? [['Yazılabilen alanlar', ed.write_fields_tr ? ed.write_fields_tr.join(', ') : 'İznin bütün alanları']] : []),
+      ['Görebildiği alanlar', `${ed.max_sensitivity_tr} hassasiyetine kadar`]]),
+  ];
+  if (!editable) {
+    dialog({ title: 'Koşullu izin', body: [...info,
+      h('div', { class: 'notice', role: 'note', id: 'condBlocked' },
+        ed.blocked || (flat === null ? 'İç içe koşul burada düzenlenmez; yetki yöneticisi API ile düzenler.' : 'Salt okunur.'))],
+    footer: [h('button', { class: 'btn secondary', type: 'button', onclick: closeOverlay }, 'Kapat')] });
+    return;
+  }
+  await ensureGroups();
+  const join = h('select', { id: 'condJoin', 'aria-label': 'Koşullar nasıl birleşir' },
+    h('option', { value: 'all', ...(state.join === 'all' ? { selected: 'selected' } : {}) }, 'Hepsi sağlanmalı (ve)'),
+    h('option', { value: 'any', ...(state.join === 'any' ? { selected: 'selected' } : {}) }, 'En az biri sağlanmalı (veya)'));
+  join.addEventListener('change', () => { state.join = join.value; });
+  const add = h('button', { class: 'btn secondary small', type: 'button', id: 'condAdd' }, 'Karşılaştırma ekle');
+  add.addEventListener('click', () => {
+    if (state.rows.length >= MAX_LEAVES) { fieldError(error, `En çok ${MAX_LEAVES} karşılaştırma.`); return; }
+    state.rows.push({ field: ed.fields[0].name, op: 'eq', kind: 'const', value: undefined });
+    paint();
+    document.getElementById(`condField${state.rows.length - 1}`)?.focus();
+  });
+  let people = [];
+  try { people = (await iamPeople({ limit: 200 })).items; } catch { people = []; }
+  const person = h('select', { id: 'condPerson', 'aria-label': 'Prova için kişi' },
+    h('option', { value: '' }, '— kişi seçin —'), people.map((p) => h('option', { value: p.sys_id }, p.name)));
+  const tryBtn = h('button', { class: 'btn secondary', type: 'button', id: 'condTry' }, 'Prova');
+  tryBtn.addEventListener('click', async () => {
+    const cond = current();
+    if (!cond) return;
+    tryBtn.disabled = true;
+    try {
+      const pv = await iamConditionPreview(perm.sys_id, { condition: cond, person: person.value || null });
+      const who = pv.person ? pv.person.name : 'kişi seçilmeden (kişi nitelikleri boş)';
+      clear(result).append(h('div', { class: 'notice success', role: 'status' },
+        h('div', {}, h('strong', {}, 'Yeni koşul: '), pv.condition_tr),
+        h('div', {}, `${who}: ${pv.matched} / ${pv.total} CI koşulu sağlar.`),
+        pv.sample.length ? h('div', { class: 'cell-sub' }, `Örnek: ${pv.sample.join(', ')}`) : null));
+    } catch (err) {
+      fieldError(error, err.message);
+    } finally {
+      tryBtn.disabled = false;
+    }
+  });
+  const why = h('input', { type: 'text', id: 'condWhy', maxlength: '500', placeholder: 'Ör. TALEP-5678: yalnızca üretim dışı' });
+  const save = h('button', { class: 'btn', type: 'button', id: 'condSave' }, 'Kaydet');
+  save.addEventListener('click', async () => {
+    const cond = current();
+    if (!cond || !requireText(why, ed.min_text, error, `Gerekçe en az ${ed.min_text} karakter olmalı.`)) return;
+    save.disabled = true;
+    try {
+      const res = await iamConditionSave(perm.sys_id, { condition: cond, reason: why.value.trim() });
+      closeOverlay();
+      toast(res.message);
+      onDone();
+    } catch (err) {
+      save.disabled = false;
+      fieldError(error, err.message);
+    }
+  });
+  enterSubmits([why], save, error);
+  paint();
+  dialog({
+    title: 'Koşulu düzenle', wide: true,
+    body: [...info,
+      h('p', { class: 'muted small' }, 'İzin yalnızca koşulu sağlayan CI\'larda geçerlidir. Kişinin grupları ServiceNow grup üyeliklerinden ve Entra gruplarından gelir; kişi kaydı yoksa koşul sağlanmaz. Koşul kaldırılamaz.'),
+      h('div', { class: 'cond-head' }, h('label', { class: 'field', for: 'condJoin' }, 'Birleşim'), join), rowsBox, add,
+      h('div', { class: 'cond-try' }, h('label', { class: 'field', for: 'condPerson' }, 'Prova: bu kişi hangi CI\'larda?'), person, tryBtn), result,
+      h('label', { class: 'field', for: 'condWhy' }, 'Gerekçe'), why, error],
+    footer: [h('button', { class: 'btn secondary', type: 'button', onclick: closeOverlay }, 'Vazgeç'), save],
+    focus: rowsBox.querySelector('select') || join,
+  });
+}
+
 function eventList(items) {
   if (!items.length) return h('p', { class: 'muted small' }, 'Kayıt yok.');
   return h('ul', { class: 'mini' }, items.map((e) => h('li', {},
@@ -460,6 +662,24 @@ export async function renderUsers(view, param) {
     });
   }
 
+  // Koşullu izinler (ABAC; ADR-0054): rolün kendi koşullu izinleri, cümlesiyle; düzenlenebiliyorsa düğme
+  function conditionsSection() {
+    const rows = [];
+    for (const r of meta.roles) {
+      for (const p of r.permissions) if (p.conditional && p.from === r.name && p.effect === 'allow') rows.push({ ...p, role_tr: r.label_tr });
+    }
+    if (!rows.length) return null;
+    const reload = async () => { Object.assign(meta, await iamRoles()); rolesTab(); };
+    return section('Koşullu izinler', h('p', { class: 'muted small' }, 'Koşullu izin yalnızca koşulu sağlayan CI\'larda geçerlidir; liste, ayrıntı, arama, Table API ve MCP aynı koşulu uygular. Kimse sahip olduğu rolün koşulunu değiştiremez.'),
+      h('ul', { class: 'mini', id: 'condList' }, rows.map((p) => h('li', {},
+        h('strong', {}, `${p.role_tr} · ${p.resource_tr} · ${p.operation_tr}`),
+        h('div', {}, p.condition_tr),
+        p.fields_tr ? h('div', { class: 'cell-sub' }, `Yalnızca şu alanlar: ${p.fields_tr.join(', ')}`) : null,
+        admin && !p.condition_editable && p.condition_blocked ? h('div', { class: 'cell-sub' }, p.condition_blocked) : null,
+        h('button', { class: 'btn secondary small', type: 'button', 'data-perm': p.sys_id,
+          onclick: () => openConditionDialog(p, reload) }, p.condition_editable ? 'Koşulu düzenle' : 'Ayrıntı')))));
+  }
+
   // Roller ve yetkiler (matris) -----------------------------------------------------------------------------------
   function rolesTab() {
     const human = meta.roles.filter((r) => !r.machine);
@@ -470,8 +690,11 @@ export async function renderUsers(view, param) {
       if (!ps.length) return h('td', { class: 'mx-no' }, h('span', { class: 'sr-only' }, 'yok'), '·');
       const what = [...new Set(ps.map((p) => p.resource_tr))].join(', ');
       const inherited = ps.every((p) => p.from !== r.name);
-      return h('td', { class: `mx-yes${inherited ? ' mx-inh' : ''}`, title: `${o.label}: ${what}${inherited ? ' (kalıtılan)' : ''}` },
-        h('span', { 'aria-hidden': 'true' }, '✓'), h('span', { class: 'sr-only' }, `${what}${inherited ? ', kalıtılan' : ''}`));
+      const cond = ps.every((p) => p.conditional);
+      const note = `${inherited ? ', kalıtılan' : ''}${cond ? ', koşullu' : ''}`;
+      return h('td', { class: `mx-yes${inherited ? ' mx-inh' : ''}${cond ? ' mx-cond' : ''}`,
+        title: `${o.label}: ${what}${note ? ` (${note.slice(2)})` : ''}${cond ? ` — ${ps.map((p) => p.condition_tr).join('; ')}` : ''}` },
+      h('span', { 'aria-hidden': 'true' }, cond ? '◐' : '✓'), h('span', { class: 'sr-only' }, `${what}${note}`));
     };
     const row = (r) => h('tr', {},
       h('th', { scope: 'row' }, h('button', { class: 'linklike role-link', type: 'button', onclick: (ev) => openRole(r, ev.currentTarget) }, r.label_tr),
@@ -491,8 +714,9 @@ export async function renderUsers(view, param) {
       }
     }
     clear(body).append(
-      h('p', { class: 'muted small' }, 'Her satır bir rol, her sütun bir işlem. ✓ izin var (soluk ✓: alt rolden kalıtılan). Hücrenin üstüne gelince hangi kayıtlarda geçerli olduğu görünür. Rol adına tıklayın: ayrıntı ve rolü taşıyanlar.'),
+      h('p', { class: 'muted small' }, 'Her satır bir rol, her sütun bir işlem. ✓ izin var (soluk ✓: alt rolden kalıtılan), ◐ koşullu izin (yalnızca koşulu sağlayan CI\'larda). Hücrenin üstüne gelince hangi kayıtlarda geçerli olduğu görünür. Rol adına tıklayın: ayrıntı ve rolü taşıyanlar.'),
       matrix,
+      conditionsSection(),
       section('Görevler ayrılığı: birleşemeyen roller', h('ul', { class: 'mini', id: 'sodList' }, pairs.map(([a, b, d]) => h('li', {},
         h('strong', {}, `${a} ↔ ${b}`), h('div', { class: 'cell-sub' }, d))))),
       section('Makine hesabı rolleri', h('p', { class: 'muted small' }, `${machine.map((r) => r.label_tr).join(', ')}: kişiye veya gruba verilmez; bağlayıcı ve eşleme hesapları içindir.`)),
@@ -515,6 +739,9 @@ export async function renderUsers(view, param) {
         h('div', { class: 'pills' }, r.elevated ? pill('Yetkili: süreli verilir', 'warn') : pill('Süresiz verilebilir', 'neutral'),
           r.machine ? pill('Makine hesabı', 'neutral') : null),
         section('Yapabildikleri', h('ul', { class: 'mini' }, [...byRes].map(([res, ops]) => h('li', {}, h('strong', {}, res), h('div', { class: 'cell-sub' }, [...ops].join(', ')))))),
+        r.permissions.some((p) => p.conditional) ? section('Koşullar', h('ul', { class: 'mini', id: 'roleConditions' },
+          r.permissions.filter((p) => p.conditional).map((p) => h('li', {}, h('strong', {}, `${p.resource_tr} · ${p.operation_tr}`),
+            h('div', { class: 'cell-sub' }, p.condition_tr))))) : null,
         r.contains.length ? section('İçerdiği roller', h('p', { class: 'small' }, r.contains.map((c) => c.label_tr).join(', '))) : null,
         r.sod.length ? section('Birleşemediği roller', h('ul', { class: 'mini' }, r.sod.map((s) => h('li', {}, h('strong', {}, s.label_tr), h('div', { class: 'cell-sub' }, s.description))))) : null,
         section('Atamalar', h('p', { class: 'small' }, `${r.holders.user} kişi, ${r.holders.group} grup.`)),

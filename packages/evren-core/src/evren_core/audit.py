@@ -42,6 +42,7 @@ ACTIONS: dict[str, tuple[str, str]] = {
     "role_insert": ("Rol verildi", "iam"), "role_update": ("Rol yenilendi", "iam"), "role_delete": ("Rol geri alındı", "iam"),
     "user_create": ("Kişi açıldı", "iam"), "user_update": ("Kişi güncellendi", "iam"),
     "group_bind": ("Gruba Entra grubu bağlandı", "iam"),
+    "permission_condition_update": ("Yetki koşulu değişti", "iam"),
     "ci_create": ("CI oluşturma isteği", "cmdb"), "ci_edit": ("CI elle düzenleme", "cmdb"),
     "ci_relation": ("İlişki ekleme/kaldırma", "cmdb"), "ci_import": ("Toplu içe aktarma", "cmdb"),
     "ci_split": ("Birleştirme ayırma", "cmdb"), "ci_retire_decision": ("Emekliye ayırma / koruma kararı", "cmdb"),

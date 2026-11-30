@@ -12,11 +12,16 @@ import psycopg
 from fastapi import Request
 from psycopg.types.json import Jsonb
 
-from .authz import Grant
+from evren_core.abac import ConditionError, UserAttributes, compile_sql, evaluate, merged, normalize, values_from_row
+from evren_core.encoded_query import QueryError
+from evren_core.metadata import metadata_field_resolver
+
+from .authz import SENSITIVITY_RANK, Conditional, Grant
 from .errors import ApiError
 from .security import Principal
 
-__all__ = ["Ctx", "context", "context_for", "effective_roles", "require_csrf", "user_principal_id"]
+__all__ = ["Ctx", "context", "context_for", "effective_roles", "require_csrf", "user_attributes_for",
+           "user_principal_id"]
 
 _GUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
@@ -28,6 +33,7 @@ class Ctx:
     principal: Principal
     perms: list[dict[str, Any]]
     _user: tuple[bool, dict[str, str] | None] = field(default=(False, None), repr=False)
+    _attrs: UserAttributes | None = field(default=None, repr=False)
 
     @property
     def state(self) -> Any:
@@ -42,6 +48,148 @@ class Ctx:
             self.security_event(f"{operation}:{resource}", "deny", resource)
             raise ApiError(403, "yetki_yok", "Bu işlem için yetkiniz yok.", [{"resource": resource, "operation": operation}])
         return g
+
+    # ------------------------------------------------------------------ nitelik koşulları (ABAC; ADR-0054)
+    def user_attributes(self) -> UserAttributes:
+        """Koşuldaki ``$user.*``: Evren kişi kaydı, departmanı, ServiceNow grup üyelikleri ve oturumdaki Entra
+        gruplarının eşlendiği gruplar. Kişi kaydı yoksa nitelikler boştur (koşullu izin verilmez)."""
+        if self._attrs is None:
+            user = self.sys_user()
+            self._attrs = user_attributes_for(self.conn, user["sys_id"] if user else None,
+                                              [g for g in self.principal.groups if _GUID.match(str(g).lower())])
+        return self._attrs
+
+    def _ci_values(self, sys_id: str) -> tuple[str, dict[str, Any]] | None:
+        row = self.conn.execute("SELECT sys_class_name, to_jsonb(ci) FROM cmdb.cmdb_ci ci WHERE sys_id = %s",
+                                (sys_id,)).fetchone()
+        return (row[0], values_from_row(row[1])) if row else None
+
+    def _types(self, cls: str) -> dict[str, str]:
+        return {n: str(f.get("type", "string")) for n, f in self.state.metadata.fields_of(cls).items()}
+
+    def _matched(self, g: Grant, cls: str, values: dict[str, Any],
+                 after: dict[str, Any] | None = None) -> list[Conditional]:
+        """Kaydın (ve verilirse değişiklikten sonraki hâlinin) sağladığı koşullu izinler. Bozuk koşul izin vermez."""
+        types, user, out = self._types(cls), self.user_attributes(), []
+        for c in g.conditions:
+            try:
+                cond = normalize(c.condition)
+            except ConditionError:
+                continue
+            if evaluate(cond, values, types, user) and (after is None or evaluate(cond, after, types, user)):
+                out.append(c)
+        return out
+
+    def record_grant(self, resource: str, operation: str, sys_id: str, *,
+                     changes: dict[str, Any] | None = None) -> Grant:
+        """Kayda göre yetki: koşulsuz izin varsa o; yoksa koşullu izinlerden CI'ın sağladıkları. Yazmada
+        ``changes`` verilirse koşul değişiklikten sonraki hâlde de sağlanmalıdır (kişi CI'ı yetkisinin dışına
+        taşıyamaz). Sağlanan izinlerin en yüksek hassasiyeti ve alanları (biri sınırsızsa sınırsız) döner."""
+        g = self.grant(resource, operation)
+        if g.allowed or not g.conditional:
+            return g
+        found = self._ci_values(sys_id)
+        if found is None:
+            return Grant(False)
+        cls, values = found
+        matched = self._matched(g, cls, values, merged(values, changes) if changes else None)
+        if not matched:
+            return Grant(False, conditions=g.conditions)
+        top = max((c.max_sensitivity for c in matched), key=lambda s: SENSITIVITY_RANK[s])
+        fields = None if any(c.fields is None for c in matched) else frozenset().union(*(c.fields or set()
+                                                                                          for c in matched))
+        return Grant(True, top, fields=fields)
+
+    def require_record(self, resource: str, operation: str, sys_id: str, *,
+                       changes: dict[str, Any] | None = None) -> Grant:
+        g = self.record_grant(resource, operation, sys_id, changes=changes)
+        if not g.allowed:
+            why = "condition_after" if changes and self.record_grant(resource, operation, sys_id).allowed else (
+                "condition" if g.conditions else "role")
+            self.security_event(f"{operation}:{resource}", "deny", f"cmdb_ci:{sys_id}", {"reason": why})
+            msg = {"condition_after": "Değişiklikten sonra CI, yetkinizin koşulunun dışında kalır.",
+                   "condition": "Bu CI, yetkinizin koşulunu sağlamıyor."}.get(why, "Bu işlem için yetkiniz yok.")
+            raise ApiError(403, "yetki_yok", msg, [{"resource": resource, "operation": operation}])
+        return g
+
+    def readable_cis(self, ids: Any) -> set[str]:
+        """Verilen CI'lardan okunabilenler (sınıf izni ya da koşulu sağlayan kayıt). İlişki, bağımlı ve başvuru
+        adlarını göstermeden önce kullanılır: koşullu okuyan kişi koşul dışındaki komşunun adını görmez."""
+        wanted = sorted({i for i in ids if isinstance(i, str) and i})
+        if not wanted:
+            return set()
+        if not self.grant("cmdb_ci", "read").conditional and not any(
+                self.grant(c, "read").conditional for c in self.state.metadata.hierarchy.descendants("cmdb_ci")):
+            rows = self.conn.execute("SELECT sys_id, sys_class_name FROM cmdb.cmdb_ci WHERE sys_id = ANY(%s::bpchar[])",
+                                     (wanted,)).fetchall()
+            return {sid for sid, c in rows if self.grant(c, "read").allowed}
+        out: set[str] = set()
+        rows = self.conn.execute(
+            "SELECT sys_id, sys_class_name, to_jsonb(ci) FROM cmdb.cmdb_ci ci WHERE sys_id = ANY(%s::bpchar[])",
+            (wanted,)).fetchall()
+        for sid, cls, doc in rows:
+            g = self.grant(cls, "read")
+            if g.allowed or (g.conditional and self._matched(g, cls, values_from_row(doc))):
+                out.add(sid)
+        return out
+
+    def read_filter(self, resource: str, alias: str = "ci") -> tuple[str, list[Any]] | None:
+        """Liste ve sorgular için okuma süzgeci (sınıf ve koşul birlikte): kaynağın koşulsuz okuması varsa ``None``.
+        Yoksa: koşulsuz okunan alt sınıflar olduğu gibi, koşullu okunan sınıflar koşulların VEYA'sıyla, reddedilen
+        alt sınıflar hiç (parametreli SQL; alanlar sözlükten, ``metadata_field_resolver``). Hiç okuma yoksa 403."""
+        g = self.grant(resource, "read")
+        if g.allowed:
+            return None
+        if not g.conditional:
+            self.require(resource, "read")
+        md = self.state.metadata
+        user = self.user_attributes()
+        classes = sorted(md.hierarchy.descendants(resource) | {resource}) if resource in md.hierarchy else [resource]
+        plain: list[str] = []
+        groups: dict[tuple[int, ...], list[str]] = {}
+        conds: list[Conditional] = []
+        for cls in classes:
+            cg = self.grant(cls, "read")
+            if cg.allowed:
+                plain.append(cls)
+            elif cg.conditional:
+                key = []
+                for c in cg.conditions:
+                    if c not in conds:
+                        conds.append(c)
+                    key.append(conds.index(c))
+                groups.setdefault(tuple(sorted(key)), []).append(cls)
+        compiled: dict[int, tuple[str, list[Any]]] = {}
+        for i, c in enumerate(conds):
+            base = c.resource if c.resource in md.hierarchy else "cmdb_ci"
+            try:
+                compiled[i] = compile_sql(normalize(c.condition), metadata_field_resolver(md, base, alias), user)
+            except (ConditionError, QueryError):
+                continue  # bozuk koşul izin vermez
+        parts: list[str] = []
+        params: list[Any] = []
+        if plain:
+            parts.append(f"{alias}.sys_class_name = ANY(%s)")
+            params.append(plain)
+        for key, members in groups.items():
+            usable = [compiled[i] for i in key if i in compiled]
+            if not usable:
+                continue
+            parts.append(f"({alias}.sys_class_name = ANY(%s) AND (" + " OR ".join(u[0] for u in usable) + "))")
+            params.append(members)
+            for u in usable:
+                params += u[1]
+        return ("(" + " OR ".join(parts) + ")" if parts else "false"), params
+
+    def listing_grant(self, resource: str, alias: str = "ci") -> tuple[Grant, tuple[str, list[Any]] | None]:
+        """Liste/sorgu için alan görünürlüğü ve satır süzgeci. Koşullu okumada görünür alanlar koşullu izinlerin en
+        düşük hassasiyetiyle sınırlanır (her satır en dar izinle gösterilir)."""
+        g = self.grant(resource, "read")
+        if g.allowed:
+            return g, None
+        filt = self.read_filter(resource, alias)
+        low = min((c.max_sensitivity for c in g.conditions), key=lambda s: SENSITIVITY_RANK[s])
+        return Grant(True, low), filt
 
     def sys_user(self) -> dict[str, str] | None:
         """Oturumdaki kişinin etkin ``ref.sys_user`` kaydı (sahiplik onayı, ADR-0027). Entra oturumunda yalnızca
@@ -75,6 +223,25 @@ class Ctx:
             return
         with self.state.pool.connection() as other:
             other.execute(query, params)
+
+
+def user_attributes_for(conn: psycopg.Connection[Any], user_sys_id: str | None,
+                        entra_groups: list[str] | tuple[str, ...] = ()) -> UserAttributes:
+    """Kişinin koşul nitelikleri: departman, etkin grup üyelikleri (ServiceNow) ve Entra gruplarının eşlendiği gruplar.
+    Panelde koşul provası da bunu kullanır (aynı anlam)."""
+    groups: set[str] = set()
+    dept = None
+    if user_sys_id:
+        row = conn.execute("SELECT department FROM ref.sys_user WHERE sys_id = %s", (user_sys_id,)).fetchone()
+        dept = row[0] if row else None
+        groups |= {r[0] for r in conn.execute(
+            """SELECT m."group" FROM ref.sys_user_grmember m JOIN ref.sys_user_group g ON g.sys_id = m."group"
+                WHERE m."user" = %s AND g.active""", (user_sys_id,)).fetchall()}
+    if entra_groups:
+        groups |= {r[0] for r in conn.execute(
+            "SELECT sys_id FROM ref.sys_user_group WHERE active AND entra_group_id = ANY(%s::uuid[])",
+            (list(entra_groups),)).fetchall()}
+    return UserAttributes(user_sys_id, tuple(sorted(groups)), dept)
 
 
 def principal_from_request(request: Request) -> Principal:

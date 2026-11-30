@@ -7,6 +7,10 @@
   rol veremez, kendi rolünü geri alamaz; görevler ayrılığı (kişinin bilinen grup rolleriyle birlikte) denetlenir.
   Her değişiklik ``audit.security_event``'e gerekçesiyle düşer. Atamalar her istekte okunduğu için geri alınan rol
   hemen düşer (deps.effective_roles).
+* Koşullu izin (ABAC; S1.6, ADR-0054): CI sınıfındaki okuma/düzenleme izninin koşulu panelden değişir. Gerekçe
+  zorunlu; koşul kaldırılamaz (veritabanı tetikleyicisi de zorlar); kimse sahip olduğu rolün (kalıtılanlar dahil)
+  koşulunu değiştiremez (görevler ayrılığı). Koşul alanları sözlükten çözülür ve iznin göremediği hassasiyette alana
+  dayanamaz. Değişiklik eski ve yeni koşulla denetim izine düşer; izin önbelleği hemen boşaltılır.
 * Okuma: Yetki yöneticisi (``iam_admin``) ve Denetçi (``audit_read``). Yazma: yalnızca Yetki yöneticisi.
 """
 from __future__ import annotations
@@ -22,7 +26,12 @@ from fastapi.responses import JSONResponse
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
-from ..deps import Ctx, context, require_csrf, user_principal_id
+from evren_core.abac import OPS, USER_VARS, ConditionError, compile_sql, describe, fields_of, normalize
+from evren_core.encoded_query import QueryError
+from evren_core.metadata import metadata_field_resolver
+
+from ..authz import SENSITIVITY_RANK
+from ..deps import Ctx, context, require_csrf, user_attributes_for, user_principal_id
 from ..errors import ApiError
 from ..idempotency import remember, replay, request_hash
 
@@ -54,7 +63,11 @@ RESOURCES = {
     "governance": "Yönetişim görevleri",
 }
 EVENTS = {"role_insert": "Rol verildi", "role_update": "Rol yenilendi", "role_delete": "Rol geri alındı",
-          "user_create": "Kişi eklendi", "user_update": "Kişi güncellendi"}
+          "user_create": "Kişi eklendi", "user_update": "Kişi güncellendi",
+          "permission_condition_update": "Yetki koşulu değişti"}
+#: Koşulu panelden düzenlenebilen izinler: CI sınıflarında okuma ve düzenleme (ADR-0054)
+CONDITION_OPERATIONS = ("read", "write")
+CONDITION_TYPES = frozenset({"string", "integer", "decimal", "boolean", "reference"})
 
 
 def _can_read(ctx: Ctx) -> None:
@@ -154,13 +167,22 @@ def list_roles(ctx: Ctx = Depends(context)) -> dict[str, Any]:
         roles = _roles(cur)
         cur.execute("SELECT role, contains FROM iam.role_contains")
         contains = cur.fetchall()
-        cur.execute("""SELECT role, resource, operation, max_sensitivity, effect, condition IS NOT NULL, description
+        cur.execute("""SELECT sys_id, role, resource, operation, max_sensitivity, effect, condition, fields, description
                          FROM iam.permission ORDER BY role, resource, operation""")
         perms: dict[str, list[dict[str, Any]]] = {}
-        for role, res, op, sens, eff, cond, desc in cur.fetchall():
-            perms.setdefault(role, []).append({"resource": res, "resource_tr": RESOURCES.get(res, res), "operation": op,
-                                               "operation_tr": OPERATIONS.get(op, op), "max_sensitivity": sens,
-                                               "effect": eff, "conditional": cond, "description": desc, "from": role})
+        mine = _my_roles(ctx)
+        admin = ctx.grant("iam", "iam_admin").allowed
+        for sid, role, res, op, sens, eff, cond, flds, desc in cur.fetchall():
+            row = {"sys_id": sid, "role": role, "resource": res, "operation": op, "effect": eff, "condition": cond}
+            blocked = _not_editable(ctx, row, mine)
+            perms.setdefault(role, []).append({
+                "sys_id": sid, "resource": res, "resource_tr": _resource_label(ctx, res), "operation": op,
+                "operation_tr": OPERATIONS.get(op, op), "max_sensitivity": sens, "effect": eff,
+                "conditional": cond is not None, "condition": cond,
+                "condition_tr": _sentence(ctx, cur, res, cond) if cond is not None else None,
+                "fields": list(flds) if flds else None, "fields_tr": _field_labels(ctx, res, flds) if flds else None,
+                "description": desc, "from": role,
+                "condition_editable": admin and blocked is None, "condition_blocked": blocked if cond else None})
         cur.execute("SELECT role_a, role_b, description FROM iam.sod_constraint ORDER BY role_a, role_b")
         sod = cur.fetchall()
         cur.execute("""SELECT role, principal_type, count(*) FROM iam.principal_role
@@ -633,3 +655,242 @@ def revoke_role(body: RevokeBody, ctx: Ctx = Depends(context)) -> dict[str, Any]
         label_tr = _roles(cur).get(body.role, {}).get("label_tr", body.role)
     return {"principal_type": body.principal_type, "role": body.role,
             "message": f"{label}: {label_tr} rolü geri alındı. Bir sonraki işleminde geçerli olur."}
+
+
+# ---------------------------------------------------------------- koşullu izin (ABAC; S1.6, ADR-0054)
+def _my_roles(ctx: Ctx) -> set[str]:
+    """Oturumdaki kişinin rolleri (kalıtılanlar dahil): izinlerin geldiği roller ve doğrudan roller."""
+    return set(ctx.principal.roles) | {p["role"] for p in ctx.perms}
+
+
+def _is_ci_class(ctx: Ctx, resource: str) -> bool:
+    h = ctx.state.metadata.hierarchy
+    return resource in h and (resource == "cmdb_ci" or "cmdb_ci" in h.ancestors(resource))
+
+
+def _resource_label(ctx: Ctx, resource: str) -> str:
+    if resource in RESOURCES:
+        return RESOURCES[resource]
+    return ctx.state.presenter.class_label(resource) if _is_ci_class(ctx, resource) else resource
+
+
+SENSITIVITY_TR = {"public": "Herkese açık", "internal": "İç kullanım", "confidential": "Gizli", "restricted": "Kısıtlı"}
+
+
+def _field_labels(ctx: Ctx, resource: str, names: list[str]) -> list[str]:
+    fields = ctx.state.metadata.fields_of(resource) if _is_ci_class(ctx, resource) else {}
+    return [(fields.get(n) or {}).get("label_tr", n) for n in names]
+
+
+def _not_editable(ctx: Ctx, perm: dict[str, Any], mine: set[str]) -> str | None:
+    """Koşulu düzenlenemiyorsa nedeni (Türkçe); düzenlenebiliyorsa ``None``."""
+    if perm["condition"] is None:
+        return "Koşulsuz izin; koşul eklenmez (izin tanımı göçle değişir)."
+    if perm["effect"] != "allow" or perm["operation"] not in CONDITION_OPERATIONS or not _is_ci_class(ctx, perm["resource"]):
+        return "Yalnızca CI sınıflarındaki okuma ve düzenleme izinlerinin koşulu panelden değişir."
+    if perm["role"] in mine:
+        return "Sahip olduğunuz rolün koşulunu değiştiremezsiniz (görevler ayrılığı); başka bir yetki yöneticisi yapmalı."
+    return None
+
+
+def _condition_fields(ctx: Ctx, cls: str, max_sensitivity: str) -> dict[str, dict[str, Any]]:
+    """Koşulda kullanılabilecek alanlar: sözlükte, desteklenen türde ve iznin görebildiği hassasiyette."""
+    md, choices = ctx.state.metadata, ctx.state.edit_policy.choices
+    out: dict[str, dict[str, Any]] = {}
+    for name, f in md.fields_of(cls).items():
+        ftype = f.get("type", "string")
+        if ftype not in CONDITION_TYPES or name.startswith("sys_") or f.get("deprecated"):
+            continue
+        if SENSITIVITY_RANK.get(f.get("sensitivity", "internal"), 3) > SENSITIVITY_RANK[max_sensitivity]:
+            continue
+        ch = (choices.get((f.get("_table", "cmdb_ci"), name)) or choices.get(("cmdb_ci", name))) if f.get("choice") else None
+        out[name] = {"name": name, "label": f.get("label_tr", name), "type": ftype,
+                     "reference": f.get("reference") if ftype == "reference" else None,
+                     "choices": [{"value": v, "label": lbl} for v, lbl in ch.items()] if ch else None}
+    return out
+
+
+def _sentence(ctx: Ctx, cur: psycopg.Cursor[Any], cls: str, cond: dict[str, Any]) -> str:
+    """Koşulun Türkçe cümlesi; seçim değerleri ve grup/kişi başvuruları adıyla."""
+    md = ctx.state.metadata
+    fields = md.fields_of(cls) if cls in md.hierarchy else {}
+    labels = {n: f.get("label_tr", n) for n, f in fields.items()}
+    refs: list[str] = []
+
+    def collect(node: dict[str, Any]) -> None:
+        for k in ("all", "any"):
+            for x in node.get(k) or []:
+                collect(x)
+        v = node.get("value")
+        for item in (v if isinstance(v, list) else [v]):
+            if isinstance(item, str) and _SYSID.fullmatch(item):
+                refs.append(item)
+
+    try:
+        cond = normalize(cond)
+    except ConditionError:
+        return "Koşul geçersiz; izin verilmez."
+    collect(cond)
+    names = ctx.state.presenter.resolve_refs(ctx.conn, refs) if refs else {}
+    pres = ctx.state.presenter
+
+    def value_label(field: str, value: Any) -> Any:
+        if isinstance(value, str) and value in names:
+            return names[value]
+        return pres.choice(field, value) or value if isinstance(value, str) else value
+
+    return describe(cond, labels, value_label)
+
+
+class ConditionBody(BaseModel):
+    condition: dict[str, Any]
+    reason: str = Field(min_length=1, max_length=500)
+    idempotency_key: str = Field(pattern=_KEY)
+
+
+class ConditionPreview(BaseModel):
+    condition: dict[str, Any]
+    person: str | None = Field(default=None, max_length=32)
+
+
+def _permission(cur: psycopg.Cursor[Any], sys_id: str) -> dict[str, Any]:
+    cur.execute("""SELECT sys_id, role, resource, operation, max_sensitivity, effect, condition, fields
+                     FROM iam.permission WHERE sys_id = %s""", (_sysid(sys_id),))
+    row = cur.fetchone()
+    if row is None:
+        raise ApiError(404, "bulunamadi", "İzin bulunamadı.")
+    keys = ("sys_id", "role", "resource", "operation", "max_sensitivity", "effect", "condition", "fields")
+    return dict(zip(keys, row, strict=True))
+
+
+def _validated(ctx: Ctx, perm: dict[str, Any], doc: dict[str, Any]) -> dict[str, Any]:
+    """Koşulu doğrular: yapı (``abac.normalize``), alanlar sözlükten ve iznin görebildiği hassasiyette, değerler
+    alanın türüne uygun (SQL derlemesi denenir)."""
+    try:
+        cond = normalize(doc)
+    except ConditionError as exc:
+        raise ApiError(422, "kosul_gecersiz", str(exc)) from None
+    usable = _condition_fields(ctx, perm["resource"], perm["max_sensitivity"])
+    bad = [f for f in fields_of(cond) if f not in usable]
+    if bad:
+        raise ApiError(422, "kosul_alani", "Koşul yalnızca sınıfın sözlükteki ve bu iznin görebildiği alanlarına dayanır.",
+                       [{"alan": f} for f in bad])
+    for leaf in _leaves(cond):
+        spec = usable[leaf["field"]]
+        if spec["choices"] and leaf["op"] in ("eq", "ne", "in", "not_in") and not str(leaf.get("value", "")).startswith("$"):
+            allowed = {c["value"] for c in spec["choices"]}
+            given = leaf["value"] if isinstance(leaf["value"], list) else [leaf["value"]]
+            if any(str(v) not in allowed for v in given):
+                raise ApiError(422, "kosul_degeri", f"{spec['label']} için seçim listesindeki değerler kullanılır.",
+                               [{"alan": leaf["field"]}])
+    try:
+        compile_sql(cond, metadata_field_resolver(ctx.state.metadata, perm["resource"], "ci"), user_attributes_for(
+            ctx.conn, None))
+    except QueryError as exc:
+        raise ApiError(422, "kosul_alani", str(exc)) from None
+    return cond
+
+
+def _leaves(cond: dict[str, Any]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for k in ("all", "any"):
+        for x in cond.get(k) or []:
+            out += _leaves(x)
+    return out + ([cond] if "field" in cond else [])
+
+
+@router.get("/permissions/{sys_id}/condition")
+def condition_editor(sys_id: str, ctx: Ctx = Depends(context)) -> dict[str, Any]:
+    """Koşul düzenleyicisinin verisi: izin, bugünkü koşul ve cümlesi, kullanılabilir alanlar, işlemler, kişi nitelikleri."""
+    _can_read(ctx)
+    with ctx.conn.cursor() as cur:
+        perm = _permission(cur, sys_id)
+        if perm["condition"] is None:
+            raise ApiError(404, "kosul_yok", "Bu izin koşulsuzdur.")
+        roles = _roles(cur)
+        blocked = _not_editable(ctx, perm, _my_roles(ctx))
+        fields = (_condition_fields(ctx, perm["resource"], perm["max_sensitivity"])
+                  if _is_ci_class(ctx, perm["resource"]) else {})
+        return {"sys_id": perm["sys_id"], "role": perm["role"],
+                "role_tr": roles.get(perm["role"], {}).get("label_tr", perm["role"]),
+                "resource": perm["resource"], "resource_tr": _resource_label(ctx, perm["resource"]),
+                "operation": perm["operation"], "operation_tr": OPERATIONS.get(perm["operation"], perm["operation"]),
+                "max_sensitivity": perm["max_sensitivity"],
+                "max_sensitivity_tr": SENSITIVITY_TR.get(perm["max_sensitivity"], perm["max_sensitivity"]),
+                "write_fields": perm["fields"],
+                "write_fields_tr": _field_labels(ctx, perm["resource"], perm["fields"]) if perm["fields"] else None,
+                "condition": perm["condition"], "condition_tr": _sentence(ctx, cur, perm["resource"], perm["condition"]),
+                "fields": sorted(fields.values(), key=lambda f: f["label"].lower()),
+                "ops": [{"id": k, "label": v} for k, v in OPS.items()],
+                "user_vars": [{"id": k, "label": v} for k, v in USER_VARS.items()],
+                "editable": ctx.grant("iam", "iam_admin").allowed and blocked is None, "blocked": blocked,
+                "min_text": MIN_TEXT}
+
+
+@router.post("/permissions/{sys_id}/condition/preview", dependencies=[Depends(require_csrf)])
+def preview_condition(sys_id: str, body: ConditionPreview, ctx: Ctx = Depends(context)) -> dict[str, Any]:
+    """Koşul provası: cümlesi ve seçilen kişi için koşulu sağlayan CI sayısı (kaydetmeden; aynı SQL derleyicisi)."""
+    ctx.require("iam", "iam_admin")
+    with ctx.conn.cursor() as cur:
+        perm = _permission(cur, sys_id)
+        if (blocked := _not_editable(ctx, perm, set())) is not None:  # prova kendi rolü için de yapılabilir (salt okur)
+            raise ApiError(422, "kosul_degismez", blocked)
+        cond = _validated(ctx, perm, body.condition)
+        person = None
+        if body.person:
+            cur.execute("SELECT sys_id, name, user_name FROM ref.sys_user WHERE sys_id = %s", (_sysid(body.person),))
+            row = cur.fetchone()
+            if row is None:
+                raise ApiError(404, "bulunamadi", "Kişi bulunamadı.")
+            person = {"sys_id": row[0], "name": row[1] or row[2]}
+        user = user_attributes_for(ctx.conn, person["sys_id"] if person else None)
+        md = ctx.state.metadata
+        where, params = compile_sql(cond, metadata_field_resolver(md, perm["resource"], "ci"), user)
+        classes = sorted(md.hierarchy.descendants(perm["resource"]) | {perm["resource"]})
+        cur.execute(f"""SELECT count(*) FROM cmdb.cmdb_ci ci
+                         WHERE ci.sys_class_name = ANY(%s) AND {where}""", (classes, *params))  # noqa: S608
+        matched = cur.fetchone()[0]  # type: ignore[index]
+        cur.execute(f"""SELECT ci.name FROM cmdb.cmdb_ci ci WHERE ci.sys_class_name = ANY(%s) AND {where}
+                         ORDER BY lower(coalesce(ci.name, '')) LIMIT 5""", (classes, *params))  # noqa: S608
+        sample = [r[0] or "(adsız)" for r in cur.fetchall()]
+        cur.execute("SELECT count(*) FROM cmdb.cmdb_ci WHERE sys_class_name = ANY(%s)", (classes,))
+        total = cur.fetchone()[0]  # type: ignore[index]
+        sentence = _sentence(ctx, cur, perm["resource"], cond)
+    return {"condition": cond, "condition_tr": sentence, "person": person, "matched": matched, "total": total,
+            "sample": sample, "user_known": bool(user.sys_id)}
+
+
+@router.put("/permissions/{sys_id}/condition", dependencies=[Depends(require_csrf)])
+def update_condition(sys_id: str, body: ConditionBody, ctx: Ctx = Depends(context)) -> JSONResponse:
+    """Koşullu iznin koşulunu değiştir. Gerekçe zorunlu; koşul kaldırılamaz; kendi rolünün koşulu değişmez."""
+    ctx.require("iam", "iam_admin")
+    reason = body.reason.strip()
+    if len(reason) < MIN_TEXT:
+        raise ApiError(422, "gerekce_gerekli", f"Gerekçe en az {MIN_TEXT} karakter olmalı (ör. talep numarası ve neden).")
+    p = ctx.principal
+    digest = request_hash("condition", {"sys_id": sys_id, **body.model_dump(mode="json", exclude={"idempotency_key"})})
+    with ctx.conn.transaction(), ctx.conn.cursor() as cur:
+        if (prior := replay(cur, p.audit_id, body.idempotency_key, digest)) is not None:
+            return prior
+        perm = _permission(cur, sys_id)
+        blocked = _not_editable(ctx, perm, _my_roles(ctx))
+        if blocked is not None:
+            code = "gorevler_ayriligi" if perm["role"] in _my_roles(ctx) and perm["condition"] is not None else "kosul_degismez"
+            ctx.security_event("permission_condition_update", "deny", f"permission:{perm['sys_id']}",
+                               {"reason": code, "role": perm["role"]})
+            raise ApiError(403 if code == "gorevler_ayriligi" else 422, code, blocked)
+        cond = _validated(ctx, perm, body.condition)
+        if cond == perm["condition"]:
+            raise ApiError(422, "degisiklik_yok", "Koşul bugünküyle aynı.")
+        roles = _roles(cur)
+        role_tr = roles.get(perm["role"], {}).get("label_tr", perm["role"])
+        _actor(cur, ctx, reason=reason, subject=f"{role_tr} · {_resource_label(ctx, perm['resource'])} · "
+                                               f"{OPERATIONS.get(perm['operation'], perm['operation'])}")
+        cur.execute("UPDATE iam.permission SET condition = %s WHERE sys_id = %s", (Jsonb(cond), perm["sys_id"]))
+        sentence = _sentence(ctx, cur, perm["resource"], cond)
+        response = {"sys_id": perm["sys_id"], "role": perm["role"], "condition": cond, "condition_tr": sentence,
+                    "message": f"{role_tr}: koşul değişti. Hemen geçerli olur."}
+        remember(cur, p.audit_id, body.idempotency_key, f"/api/v1/iam/permissions/{perm['sys_id']}/condition", digest,
+                 200, response)
+    ctx.state.authorizer.invalidate()
+    return JSONResponse({**response, "replayed": False})

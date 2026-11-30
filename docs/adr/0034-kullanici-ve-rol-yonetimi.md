@@ -92,7 +92,7 @@ Yönetim panelinden "Kişi ekle", "Rol ver veya geri al", "Rol–yetki matrisi" 
 - **Yeni grup ataması yeniden girişte görülür.** Çereze yalnızca girişte rol verilmiş gruplar yazılır. Grup tokenı çok sayıda grup içerebilir ve çerez sınırı 4 KB'tır. Grup rolünün geri alınması ise hemen etkilidir.
 - **Her istekte bir rol sorgusu.** Birincil anahtar dizinli ve küçük bir tablo üzerinde çalışır.
 - **Görev ataması için dayanak hazır:** kişi, grup, Entra kimliği ve Konfigürasyon yöneticisi rolü.
-- **ABAC koşul değerlendirmesi hâlâ yok.** Koşullu izin verilmez; örneğin CI sahibinin "yalnızca kendi destek grubu" kuralı. F1-10'un bu parçası açık kalır.
+- ~~**ABAC koşul değerlendirmesi hâlâ yok.**~~ S1.6'da geldi (ADR-0054): koşullu izin yalnızca koşulu sağlayan CI'da geçerlidir; koşul panelden düzenlenir.
 - **Entra'dan kişi ve grup eşitlemesi (Graph) yok.** Hedef ortam ve Entra kaydıyla gelecek (U10). O zamana kadar Entra kimliği elle bağlanır.
 - **Kendi hesabını güvenceye alma.** Yetki yöneticisi kendi yetkisini değiştiremez. Bu yüzden kurulumda en az iki yetki yöneticisi olmalıdır.
 

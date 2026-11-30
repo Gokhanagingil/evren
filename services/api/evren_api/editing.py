@@ -93,7 +93,8 @@ class EditPolicy:
     def fields(self, cls: str, grant: Grant) -> dict[str, EditableField]:
         if not grant.allowed:
             return {}
-        return {n: f for n, f in self._all(cls).items() if grant.can_see(f.sensitivity)}
+        return {n: f for n, f in self._all(cls).items() if grant.can_see(f.sensitivity)
+                and (grant.fields is None or n in grant.fields)}
 
     def validate(self, conn: psycopg.Connection[Any], cls: str, grant: Grant,
                  attributes: dict[str, Any]) -> dict[str, Any]:
@@ -115,7 +116,7 @@ class EditPolicy:
             if spec is None:
                 errors.append({"alan": shown, "hata": "Elle yazılamaz (sistem alanı veya Manual bu alana yetkili değil)"})
                 continue
-            if not grant.can_see(spec.sensitivity):
+            if not grant.can_see(spec.sensitivity) or (grant.fields is not None and name not in grant.fields):
                 raise ApiError(403, "alan_yetkisi_yok", "Bu alanı düzenleme yetkiniz yok.", [{"alan": name}])
             try:
                 out[name] = self._coerce(conn, spec, value)

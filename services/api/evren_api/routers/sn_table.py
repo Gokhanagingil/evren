@@ -115,10 +115,17 @@ class _Plan:
                 return
             readable = self._readable(ctx, "cmdb_ci")
             self.fields, self.source, self.key = dict(_REL_FIELDS), "cmdb.cmdb_rel_ci r", "r.sys_id"
-            self.base_sql = ("EXISTS (SELECT 1 FROM cmdb.cmdb_ci p WHERE p.sys_id = r.parent AND p.sys_class_name = "
-                             "ANY(%s)) AND EXISTS (SELECT 1 FROM cmdb.cmdb_ci q WHERE q.sys_id = r.child AND "
-                             "q.sys_class_name = ANY(%s))")
-            self.base_params = [readable, readable]
+            # İki uç da okunabilmeli: sınıf izni ve koşullu okumada koşul (ADR-0054)
+            ends: list[str] = []
+            self.base_params = []
+            for alias, col in (("p", "parent"), ("q", "child")):
+                extra = ctx.read_filter("cmdb_ci", alias) if ctx.grant("cmdb_ci", "read").conditional else None
+                cond = f"{alias}.sys_id = r.{col} AND {alias}.sys_class_name = ANY(%s)"
+                if extra:
+                    cond += " AND " + extra[0]  # alanlar sözlükten, değerler parametre
+                ends.append(f"EXISTS (SELECT 1 FROM cmdb.cmdb_ci {alias} WHERE {cond})")  # noqa: S608
+                self.base_params += [readable, *(extra[1] if extra else [])]
+            self.base_sql = " AND ".join(ends)
             return
         if table in REFERENCE_TABLES:
             ref = REFERENCE_TABLES[table]
@@ -135,7 +142,12 @@ class _Plan:
         if table not in md.hierarchy or "cmdb_ci" not in md.hierarchy.ancestors(table):
             raise _err(400, f"Invalid table {table}",
                           "Okunabilen tablolar: CMDB sınıfları, cmdb_rel_ci, cmdb_rel_type ve referans tabloları.")
-        grant = self._need(ctx, table)
+        # Koşullu okumada satırlar koşulla süzülür, alanlar koşullu izinlerin en dar hassasiyetiyle (ADR-0054)
+        row_filter = None
+        if ctx.grant(table, "read").conditional:
+            grant, row_filter = ctx.listing_grant(table, "c")
+        else:
+            grant = self._need(ctx, table)
         resolve = metadata_field_resolver(md, table, "c")
         self.fields = {}
         for name in _CI_SYSTEM:
@@ -148,6 +160,9 @@ class _Plan:
                 self.fields[name] = (ref_.sql, ref_.type, target)
         self.source, self.key = "cmdb.cmdb_ci c", "c.sys_id"
         self.base_sql, self.base_params = "c.sys_class_name = ANY(%s)", [self._readable(ctx, table)]
+        if row_filter is not None:
+            self.base_sql += " AND " + row_filter[0]
+            self.base_params += row_filter[1]
 
     @staticmethod
     def _need(ctx: Ctx, resource: str) -> Any:
@@ -159,7 +174,8 @@ class _Plan:
 
     def _readable(self, ctx: Ctx, table: str) -> list[str]:
         """Tablo ve alt sınıfları; okuması reddedilen alt sınıf (``deny``) çıkarılır."""
-        return sorted(c for c in self.md.hierarchy.descendants(table) | {table} if ctx.grant(c, "read").allowed)
+        return sorted(c for c in self.md.hierarchy.descendants(table) | {table}
+                      if ctx.grant(c, "read").allowed or ctx.grant(c, "read").conditional)
 
     def resolver(self, name: str) -> FieldRef:
         if "." in name:

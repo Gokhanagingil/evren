@@ -494,6 +494,15 @@ export function iamGrant(body) {
 export function iamRevoke(body) {
   return api('/api/v1/iam/grants/revoke', { method: 'POST', body: JSON.stringify(body) });
 }
+// Koşullu izin (ABAC; S1.6, ADR-0054): düzenleyici verisi, prova (kaydetmeden) ve kaydetme
+export const iamCondition = (id) => api(`/api/v1/iam/permissions/${encodeURIComponent(id)}/condition`);
+export function iamConditionPreview(id, body) {
+  return api(`/api/v1/iam/permissions/${encodeURIComponent(id)}/condition/preview`, { method: 'POST', body: JSON.stringify(body) });
+}
+export function iamConditionSave(id, body) {
+  return api(`/api/v1/iam/permissions/${encodeURIComponent(id)}/condition`, {
+    method: 'PUT', body: JSON.stringify({ ...body, idempotency_key: `ui-${crypto.randomUUID()}` }) });
+}
 
 // Yönetişim görevleri (U8.4, ADR-0035): yalnızca API modu
 export function tasksList({ view = 'mine', state = 'open', q = '', campaign = null } = {}) {

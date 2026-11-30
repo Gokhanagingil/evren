@@ -32,30 +32,40 @@ def _sensitivity(md: Any, cls: str, field: str) -> str:
 @router.get("/search")
 def search(ctx: Ctx = Depends(context), q: str = Query(..., min_length=1, max_length=200),
            limit: int = Query(20, ge=1, le=50)) -> dict[str, Any]:
-    root = ctx.require("cmdb_ci", "read")
     md = ctx.state.metadata
+    # Koşullu okuma (ADR-0054): satırlar koşulla süzülür, alanlar koşullu izinlerin en dar hassasiyetiyle görünür
+    root, row_filter = ctx.listing_grant("cmdb_ci", "ci")
     grants = {c: ctx.grant(c, "read") for c in md.hierarchy.parents}
-    classes = sorted(c for c, g in grants.items() if g.allowed)
+    classes = sorted(c for c, g in grants.items() if g.allowed or g.conditional)
     fields = [f for f in SEARCH_FIELDS if root.can_see(_sensitivity(md, "cmdb_ci", f))]
     client = ctx.state.search
     engine, degraded, hits = "postgresql", False, None
+    # Dizin koşulu bilmez: koşullu okumada fazlası istenir, sonra kayıt kayıt süzülür (sonuç sayısı azalabilir)
+    fetch = min(limit * 5, 250) if row_filter is not None else limit
     if client is not None:
         try:
-            res = client.search(ALIAS, build_query(q, classes=classes, fields=fields, limit=limit))
+            res = client.search(ALIAS, build_query(q, classes=classes, fields=fields, limit=fetch))
             hits = [h["_source"] for h in res.get("hits", {}).get("hits", [])]
             engine = "opensearch"
         except OpenSearchError as exc:
             log.warning("OpenSearch kullanılamıyor (%s); PostgreSQL yedeğine düşüldü", exc)
             degraded = True
     if hits is None:
-        hits = _postgres(ctx, q, classes, fields, limit)
+        hits = _postgres(ctx, q, classes, fields, limit, row_filter)
+    visible = ctx.readable_cis([h["sys_id"] for h in hits]) if row_filter is not None else None
     pres = ctx.state.presenter
     items = []
     for h in hits:
         cls = h["sys_class_name"]
         grant = grants.get(cls)
-        if grant is None or not grant.allowed:
+        if grant is None or not (grant.allowed or grant.conditional):
             continue  # savunma: motor süzgeci atlanmış olsa bile yanıta girmez
+        if visible is not None:
+            if h["sys_id"] not in visible:
+                continue
+            grant = root  # koşullu okuma: en dar hassasiyet
+        if len(items) >= limit:
+            break
         item = {"sys_id": h["sys_id"], "class": cls, "class_label": pres.class_label(cls),
                 "sources": h.get("sources") or []}
         for f in _RESULT_FIELDS:
@@ -65,7 +75,8 @@ def search(ctx: Ctx = Depends(context), q: str = Query(..., min_length=1, max_le
     return {"engine": engine, "degraded": degraded, "items": items}
 
 
-def _postgres(ctx: Ctx, q: str, classes: list[str], fields: list[str], limit: int) -> list[dict[str, Any]]:
+def _postgres(ctx: Ctx, q: str, classes: list[str], fields: list[str], limit: int,
+              row_filter: tuple[str, list[Any]] | None = None) -> list[dict[str, Any]]:
     """Yedek: alt dize araması, yalnızca görülebilir alanlarda. Sorgu ``ascii_fold`` ile, sütunlar aynı Türkçe
     katlamayla (``_FOLD``) karşılaştırılır: "İST-DB", "ist-db" ve "ıst-db" aynı sonucu verir."""
     folded = ascii_fold(q.strip())
@@ -75,14 +86,16 @@ def _postgres(ctx: Ctx, q: str, classes: list[str], fields: list[str], limit: in
     usable = [cols[f] for f in fields if f in cols]
     if not usable or not classes:
         return []
-    match = " OR ".join(_FOLD.format(c) + " LIKE %(like)s" for c in usable)  # sütunlar sabit listeden
+    match = " OR ".join(_FOLD.format(c) + " LIKE %s" for c in usable)  # sütunlar sabit listeden
+    exact = q.strip().lower()
+    extra, extra_params = (f" AND {row_filter[0]}", row_filter[1]) if row_filter else ("", [])
     with ctx.conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             f"""SELECT ci.sys_id, ci.name, ci.sys_class_name, ci.ip_address, ci.fqdn, ci.class_attributes->>'os' AS os,
                        ARRAY(SELECT DISTINCT l.data_source FROM ingest.identity_link l
                               WHERE l.ci_sys_id = ci.sys_id AND l.active ORDER BY 1) AS sources
                   FROM cmdb.cmdb_ci ci
-                 WHERE ci.sys_class_name = ANY(%(classes)s) AND (ci.sys_id = %(exact)s OR {match})
-                 ORDER BY (ci.sys_id = %(exact)s) DESC, lower(coalesce(ci.name, '')) LIMIT %(limit)s""",  # nosec B608  # noqa: S608
-            {"like": like, "exact": q.strip().lower(), "classes": classes, "limit": limit})
+                 WHERE ci.sys_class_name = ANY(%s) AND (ci.sys_id = %s OR {match}){extra}
+                 ORDER BY (ci.sys_id = %s) DESC, lower(coalesce(ci.name, '')) LIMIT %s""",  # nosec B608  # noqa: S608
+            [classes, exact, *([like] * len(usable)), *extra_params, exact, limit])
         return cur.fetchall()

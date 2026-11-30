@@ -117,9 +117,13 @@ def list_cis(ctx: Ctx = Depends(context), q: str | None = Query(None, max_length
     md = ctx.state.metadata
     if cls and cls not in md.hierarchy:  # girdi doğrulaması yetki denetiminden önce: yazım hatası "ret" kaydı üretmez
         raise ApiError(400, "gecersiz_sinif", "Sınıf sözlükte yok.")
-    ctx.require(cls or "cmdb_ci", "read")
     where: list[sql.Composable] = [sql.SQL("true")]
     params: list[Any] = []
+    # Koşullu okumada satır süzgeci (ABAC, ADR-0054): koşul sözlükten derlenir, değerler parametre
+    _g, row_filter = ctx.listing_grant(cls or "cmdb_ci", "ci")
+    if row_filter is not None:
+        where.append(sql.SQL(row_filter[0]))
+        params += row_filter[1]
     if cls:
         where.append(sql.SQL("ci.sys_class_name IN (SELECT descendant FROM meta.class_closure WHERE ancestor = %s)"))
         params.append(cls)
@@ -242,7 +246,7 @@ def get_ci(sys_id: str, ctx: Ctx = Depends(context)) -> dict[str, Any]:
             raise ApiError(404, "bulunamadi", "CI bulunamadı.")
         doc = row[0]
         cls = doc["sys_class_name"]
-        grant = ctx.require(cls, "read")
+        grant = ctx.require_record(cls, "read", sys_id)  # koşullu okuma kayda göre (ADR-0054)
         cur.execute("SELECT winners, conflicts FROM cmdb.ci_reconciliation_state WHERE ci_sys_id = %s", (sys_id,))
         st = cur.fetchone() or ({}, {})
         winners, conflicts = st
@@ -313,6 +317,12 @@ def get_ci(sys_id: str, ctx: Ctx = Depends(context)) -> dict[str, Any]:
         cur.execute("""SELECT DISTINCT k.parent_ci_sys_id, c.name, c.sys_class_name FROM ingest.dependent_key k
                          JOIN cmdb.cmdb_ci c ON c.sys_id = k.parent_ci_sys_id WHERE k.ci_sys_id = %s""", (sys_id,))
         parent_rows = cur.fetchall()
+    # Komşu CI'ların adı yalnızca okunabiliyorsa gösterilir (sınıf izni veya koşulu sağlayan kayıt; ADR-0054)
+    visible = ctx.readable_cis([r["target"] for r in relations] + [r["target"] for r in pending_relations]
+                               + [r[0] for r in dep_rows] + [r[0] for r in parent_rows])
+    for rel in relations + pending_relations:
+        if rel["target"] not in visible:
+            rel["target_name"], rel["hidden"] = "(görme yetkiniz olmayan CI)", True
     fields = md.fields_of(cls)
     values: dict[str, Any] = {}
     for name in fields:
@@ -329,7 +339,9 @@ def get_ci(sys_id: str, ctx: Ctx = Depends(context)) -> dict[str, Any]:
         with ctx.conn.cursor() as cur:
             cur.execute("SELECT sys_id, name, sys_class_name FROM cmdb.cmdb_ci WHERE sys_id = ANY(%s::bpchar[])",
                         (ci_refs,))
-            refs.update({sid: name or "(adsız)" for sid, name, c in cur.fetchall() if ctx.grant(c, "read").allowed})
+            found = cur.fetchall()
+        shown = ctx.readable_cis([r[0] for r in found])
+        refs.update({sid: name or "(adsız)" for sid, name, _c in found if sid in shown})
     attrs = []
     derived = {"discovery_source": "İlk keşfeden kaynak", "first_discovered": "Bağlı kaynakların ilk görülme zamanı",
                "last_discovered": "Keşif rollerindeki kaynakların son gözlem zamanı"}
@@ -353,7 +365,7 @@ def get_ci(sys_id: str, ctx: Ctx = Depends(context)) -> dict[str, Any]:
                     fields.get(a, {}).get("sensitivity", "internal"))]
     roles = {r[0]: r[9] for r in links}
     reg = md.sources
-    write = ctx.grant(cls, "write")
+    write = ctx.record_grant(cls, "write", sys_id)  # koşullu yazma: CI koşulu sağlıyorsa, izinli alanlar (ADR-0054)
     editable = ctx.state.edit_policy.fields(cls, write)
     manual_values = manual_row[0] if manual_row else {}
     edit_fields = []
@@ -403,9 +415,9 @@ def get_ci(sys_id: str, ctx: Ctx = Depends(context)) -> dict[str, Any]:
         "attestation": ci_attestation(ctx, sys_id, cls, doc),
         "exceptions": exceptions_for_ci(ctx, sys_id), "can_except": ctx.grant("rules", "rules_admin").allowed,
         "dependents": [{"sys_id": d, "name": n or "(adsız)", "class": c, "class_label": pres.class_label(c), "key": k}
-                       for d, n, c, k in dep_rows if ctx.grant(c, "read").allowed],
+                       for d, n, c, k in dep_rows if d in visible],
         "depends_on": [{"sys_id": d, "name": n or "(adsız)", "class": c, "class_label": pres.class_label(c)}
-                       for d, n, c in parent_rows if ctx.grant(c, "read").allowed],
+                       for d, n, c in parent_rows if d in visible],
         "staleness": ci_staleness(ctx, sys_id, cls),
         "findings": ci_findings(ctx, sys_id),
         "sn_edits": _sn_edits(ctx, sys_id),
@@ -510,8 +522,10 @@ def edit_ci(sys_id: str, body: ManualEditRequest, ctx: Ctx = Depends(context)) -
     row = ctx.conn.execute("SELECT sys_class_name FROM cmdb.cmdb_ci WHERE sys_id = %s", (sys_id,)).fetchone()
     if row is None:
         raise ApiError(404, "bulunamadi", "CI bulunamadı.")
-    grant = ctx.require(row[0], "write")
+    grant = ctx.require_record(row[0], "write", sys_id)
     values = ctx.state.edit_policy.validate(ctx.conn, row[0], grant, body.attributes)
+    # Koşullu yazma değişiklikten sonraki hâlde de sağlanmalı: kişi CI'ı yetkisinin dışına taşıyamaz (ADR-0054)
+    ctx.require_record(row[0], "write", sys_id, changes=values)
     digest = request_hash(sys_id, "edit", values, body.note)
     with ctx.conn.transaction(), ctx.conn.cursor() as cur:
         if (prior := replay(cur, p.audit_id, body.idempotency_key, digest)) is not None:
