@@ -149,7 +149,8 @@ function handoverCard(c, canAdmin, onDone) {
     ['Yeni görevleri Evren\'de açın', `Evren varsayılan kanal olur; ${c.label_tr} yeni görev almaz. Açık görevler orada eşitlenmeye devam eder; adım geri alınabilir.`],
     ['Açık görevleri Evren\'e taşıyın', ho.step === 'moving'
       ? `Taşınıyor: ${st.pending_transfers} görev kaldı. Görev çalışanı ServiceNow kayıtlarını "atlandı" diye kapatıyor.`
-      : `${st.open_tasks} açık görev taşınır; ServiceNow kaydı Evren bağlantılı notla kapanır, görevin numarası ve geçmişi aynı kalır. Sorumlulara "göreviniz Evren'e taşındı" bildirimi gider.`],
+      : st.open_tasks ? `${st.open_tasks} açık görev taşınır; ServiceNow kaydı Evren bağlantılı notla kapanır, görevin numarası ve geçmişi aynı kalır. Sorumlulara "göreviniz Evren'e taşındı" bildirimi gider.`
+        : 'Taşınacak açık görev yok.'],
     ['Kanalı emekliye ayırın', 'Açık görev kalmayınca kanal emekliye ayrılır; geçmiş görevlerin ServiceNow numaraları tarihçe olarak durur.'],
   ];
   const actions = {
@@ -177,7 +178,9 @@ function handoverCard(c, canAdmin, onDone) {
     ? h('div', { class: 'notice warn handover-ready', role: 'status' }, h('strong', {}, 'Devirden önce bakın: '),
       h('ul', { class: 'handover-findings' }, ho.findings.map((f) => h('li', {}, f))))
     : h('p', { class: 'notice success handover-ready', role: 'status' },
-      ho.step === 'done' ? 'Devir tamamlandı: görevler Evren\'de.' : 'Hazırlık sorunu yok: açık görevlerin sorumluları Evren\'de görevlerini görebilir ve e-posta alabilir.');
+      ho.step === 'done' ? 'Devir tamamlandı: görevler Evren\'de.'
+        : st.open_tasks ? 'Hazırlık sorunu yok: açık görevlerin sorumluları Evren\'de görevlerini görebilir ve e-posta alabilir.'
+          : 'Bu kanalda açık görev yok; yeni görevleri Evren\'e açtıktan sonra kanal hemen emekliye ayrılabilir.');
   const moving = ho.step === 'moving'
     ? h('div', { class: 'task-actions' }, h('button', { class: 'btn small secondary', type: 'button', dataset: { step: 'refresh' }, onclick: onDone }, 'Yenile'),
       st.failed_transfers && canAdmin ? h('button', { class: 'btn small', type: 'button', dataset: { step: 'retry' }, onclick: actions.move }, 'Yeniden dene…') : null)
