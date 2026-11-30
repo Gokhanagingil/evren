@@ -162,3 +162,65 @@ def test_relation_stays_while_another_source_or_a_manual_entry_reports_it(as_rec
                                        WHERE ci_sys_id = %s AND attribute = 'relation' AND reason = 'manual'
                                        ORDER BY changed_at, id""", a)
     assert effects == [("none", True), (None, False)]
+
+
+# --------------------------------------------------------------- S1.8 (F1-33, ADR-0056): küme tabanlı ilişki yazımı
+def _record(ds, key, run, tag, n, rels):
+    return IngestRecord(data_source=ds, run_id=run, source_key=key, class_hint="cmdb_ci_linux_server",
+                        attributes={"name": f"rel-{tag}-{n}", "serial_number": f"RB{tag}{n}"}, relations=rels,
+                        observed_at=NOW)
+
+
+def test_batch_write_skips_unknown_type_unlinked_target_self_and_repeated_entries(as_reconciler, metadata):
+    store = ReconcilerStore(as_reconciler, metadata, clock=lambda: NOW)
+    tag = uuid.uuid4().hex[:6].upper()
+    run = store.start_run(uuid.uuid4(), "BMC", started_at=NOW)
+    b = store.apply(_record("BMC", f"k-{tag}-b", run, tag, "b", [])).ci_sys_id
+    c = store.apply(_record("BMC", f"k-{tag}-c", run, tag, "c", [])).ci_sys_id
+    rels = [RelationRef(type=DEPENDS, direction="parent", target_source_key=f"k-{tag}-b"),
+            RelationRef(type=DEPENDS, direction="parent", target_source_key=f"k-{tag}-b"),   # aynı ilişki iki kez
+            RelationRef(type=DEPENDS, direction="child", target_source_key=f"k-{tag}-c"),    # ters yön: c → a
+            RelationRef(type="Uydurma::Tip", direction="parent", target_source_key=f"k-{tag}-c"),  # bilinmeyen tip
+            RelationRef(type=DEPENDS, direction="parent", target_source_key=f"k-{tag}-yok"),  # hedef bağlanmamış
+            RelationRef(type=DEPENDS, direction="parent", target_source_key=f"k-{tag}-a")]    # kendine ilişki
+    a = store.apply(_record("BMC", f"k-{tag}-a", run, tag, "a", rels)).ci_sys_id
+    store.finish_run(run)
+    assert len(rel_rows(as_reconciler, a, b)) == 1 and reporters(as_reconciler, a, b) == [("BMC", f"k-{tag}-a")]
+    assert len(rel_rows(as_reconciler, c, a)) == 1 and rel_rows(as_reconciler, a, c) == []
+    assert fetch(as_reconciler, "SELECT count(*) FROM cmdb.cmdb_rel_ci WHERE parent = %s OR child = %s", a, a)[0][0] == 2
+    # Her yeni ilişki iki ucun geçmişine bir kez yazılır
+    assert [e[0] for e in relation_events(as_reconciler, a)] == [True, True]
+    assert [e[0] for e in relation_events(as_reconciler, b)] == [True]
+
+
+def test_unchanged_rerun_does_not_rewrite_relations_or_emit_events(as_reconciler, metadata):
+    store = ReconcilerStore(as_reconciler, metadata, clock=lambda: NOW)
+    tag = uuid.uuid4().hex[:6].upper()
+    cis, _, _ = run_bmc(store, tag, warmup=True)
+    a, b = cis["a"], cis["b"]
+    (before,), = fetch_owner(as_reconciler, """SELECT r.xmin::text FROM cmdb.cmdb_rel_ci r
+                                                 JOIN cmdb.cmdb_rel_type t ON t.sys_id = r.type
+                                                WHERE r.parent = %s AND r.child = %s AND t.name = %s""", a, b, DEPENDS)
+    run_bmc(store, tag)  # aynı gözlem zamanı: ilişki satırı değişmez; bildiren yeni çalışmayla işaretlenir
+    (after,), = fetch_owner(as_reconciler, """SELECT r.xmin::text FROM cmdb.cmdb_rel_ci r
+                                                JOIN cmdb.cmdb_rel_type t ON t.sys_id = r.type
+                                               WHERE r.parent = %s AND r.child = %s AND t.name = %s""", a, b, DEPENDS)
+    assert before == after and len(relation_events(as_reconciler, a)) == 1
+
+
+def test_many_relations_of_one_record_are_written_with_one_event_per_end(as_reconciler, metadata):
+    """Bağımlı CI hacmi: bir sunucuya 25 kayıt bağlanır; her ilişki iki uca birer değişim kaydı ve olay üretir."""
+    store = ReconcilerStore(as_reconciler, metadata, clock=lambda: NOW)
+    tag = uuid.uuid4().hex[:6].upper()
+    run = store.start_run(uuid.uuid4(), "BMC", started_at=NOW)
+    host = store.apply(_record("BMC", f"h-{tag}", run, tag, "h", [])).ci_sys_id
+    apps = [store.apply(_record("BMC", f"h-{tag}-{i}", run, tag, f"s{i}",
+                                [RelationRef(type=DEPENDS, direction="parent", target_source_key=f"h-{tag}")])).ci_sys_id
+            for i in range(25)]
+    store.finish_run(run)
+    assert fetch(as_reconciler, "SELECT count(*) FROM cmdb.cmdb_rel_ci WHERE child = %s", host)[0][0] == 25
+    assert len(relation_events(as_reconciler, host)) == 25
+    assert all(len(relation_events(as_reconciler, x)) == 1 for x in apps)
+    outbox = fetch_owner(as_reconciler, """SELECT count(*) FROM events.outbox WHERE aggregate_id = %s
+                                             AND payload->'changes'->0->>'attribute' = 'relation'""", host)[0][0]
+    assert outbox == 25

@@ -22,7 +22,7 @@ import hashlib
 import json
 import logging
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -1345,61 +1345,112 @@ class ReconcilerStore:
     def _write_relations(self, cur: psycopg.Cursor[Any], data_source: str, where: sql.Composable, value: Any) -> None:
         """Kaynak kayıtlarının ilişkilerini yazar ve her ilişkiye bildireni işler (ADR-0031).
 
-        Yeni açılan ilişki iki ucun değişim geçmişine ``relation`` kaydı olarak düşer (zaman içinde sorgu, F1-19)."""
+        Küme tabanlıdır (F1-33, ADR-0056): ilişki hedefleri tek sorguda çözülür; ilişkiler, bildirenler ve yeni
+        ilişkilerin değişim kaydı ile olayı dizi parametreli birkaç sorguda yazılır (ilişki başına sorgu yok).
+        Değişmeyen ilişki ve bildiren satırı güncellenmez. Sonuç ilişki başına yazımla aynıdır: yeni açılan ilişki
+        iki ucun değişim geçmişine ``relation`` kaydı olarak düşer (zaman içinde sorgu, F1-19) ve CI olayı üretir."""
         cur.execute(sql.SQL(
-            """SELECT sr.source_key, sr.relations, l.ci_sys_id, sr.last_seen, sr.last_run
+            """SELECT sr.source_key, sr.last_seen, sr.last_run, t.sys_id, t.name,
+                      CASE WHEN x.e->>'direction' = 'parent' THEN l.ci_sys_id ELSE tl.ci_sys_id END,
+                      CASE WHEN x.e->>'direction' = 'parent' THEN tl.ci_sys_id ELSE l.ci_sys_id END
                  FROM ingest.source_record sr
                  JOIN ingest.identity_link l ON l.data_source = sr.data_source AND l.source_key = sr.source_key AND l.active
-                WHERE sr.data_source = %s AND {} AND jsonb_array_length(sr.relations) > 0""").format(where),
+                CROSS JOIN LATERAL jsonb_array_elements(sr.relations) AS x(e)
+                 JOIN ingest.identity_link tl ON tl.data_source = coalesce(x.e->>'target_data_source', sr.data_source)
+                                              AND tl.source_key = x.e->>'target_source_key' AND tl.active
+                 JOIN cmdb.cmdb_rel_type t ON t.name = x.e->>'type'
+                WHERE sr.data_source = %s AND {} AND jsonb_typeof(sr.relations) = 'array'
+                  AND jsonb_array_length(sr.relations) > 0 AND tl.ci_sys_id <> l.ci_sys_id""").format(where),
             (data_source, value))
-        for key, relations, ci, seen, run in cur.fetchall():
-            for rel in relations:
-                target = PostgresLinkStore(cur).get(rel.get("target_data_source") or data_source,
-                                                    rel["target_source_key"])
-                if not target or target == ci:
-                    continue
-                parent, child = (ci, target) if rel["direction"] == "parent" else (target, ci)
-                # xmax = 0: satır bu komutla eklendi (çakışmada güncellenen satırda xmax dolu)
-                cur.execute(
-                    """INSERT INTO cmdb.cmdb_rel_ci (parent, child, type, discovery_source, first_discovered,
-                                                    last_discovered)
-                       SELECT %s, %s, t.sys_id, %s, %s, %s FROM cmdb.cmdb_rel_type t WHERE t.name = %s
-                       ON CONFLICT (parent, child, type) DO UPDATE
-                         SET last_discovered = GREATEST(cmdb_rel_ci.last_discovered, EXCLUDED.last_discovered)
-                       RETURNING sys_id, (xmax = 0)""",
-                    (parent, child, data_source, seen, seen, rel["type"]))
-                row = cur.fetchone()
-                if row is None:
-                    continue  # bilinmeyen ilişki tipi
-                rel_id, inserted = row
-                cur.execute(
-                    """INSERT INTO cmdb.cmdb_rel_ci_source (rel_sys_id, data_source, source_key, first_reported,
-                                                           last_reported, last_run)
-                       VALUES (%s, %s, %s, %s, %s, %s)
-                       ON CONFLICT (rel_sys_id, data_source, source_key) DO UPDATE
-                         SET last_reported = GREATEST(cmdb_rel_ci_source.last_reported, EXCLUDED.last_reported),
-                             last_run = EXCLUDED.last_run""",
-                    (rel_id, data_source, key, seen, seen, run))
-                if inserted:
-                    self._relation_event(cur, rel["type"], parent, child, data_source, added=True,
-                                         correlation={"run_id": str(run) if run else None})
+        rows = cur.fetchall()
+        if not rows:
+            return
+        # İlişki başına ilk ve son görülme; kayıt başına bildiren (aynı ilişkiyi iki kez listeleyen kayıt tek satır)
+        triples: dict[tuple[str, str, str], list[Any]] = {}
+        reports: dict[tuple[str, str, str, str], list[Any]] = {}
+        for key, seen, run, type_id, type_name, parent, child in rows:
+            t = triples.setdefault((parent, child, type_id), [seen, seen, type_name])
+            if seen is not None:
+                t[0] = seen if t[0] is None else min(t[0], seen)
+                t[1] = seen if t[1] is None else max(t[1], seen)
+            r = reports.setdefault((key, parent, child, type_id), [seen, run])
+            if seen is not None and (r[0] is None or seen > r[0]):
+                r[0] = seen
+        names = {k: v[2] for k, v in triples.items()}
+        keys = list(triples)
+        # Yeni ilişki eklenir; var olanın son görülmesi yalnızca ilerlediğinde güncellenir (gereksiz yazım yok).
+        # xmax = 0: satır bu komutla eklendi
+        cur.execute(
+            """INSERT INTO cmdb.cmdb_rel_ci (parent, child, type, discovery_source, first_discovered, last_discovered)
+               SELECT u.parent, u.child, u.type, %s, u.first_seen, u.last_seen
+                 FROM unnest(%s::text[], %s::text[], %s::text[], %s::timestamptz[], %s::timestamptz[])
+                      AS u(parent, child, type, first_seen, last_seen)
+               ON CONFLICT (parent, child, type) DO UPDATE
+                 SET last_discovered = GREATEST(cmdb_rel_ci.last_discovered, EXCLUDED.last_discovered)
+                WHERE EXCLUDED.last_discovered > cmdb_rel_ci.last_discovered
+                   OR (cmdb_rel_ci.last_discovered IS NULL AND EXCLUDED.last_discovered IS NOT NULL)
+               RETURNING parent, child, type, (xmax = 0)""",
+            (data_source, [k[0] for k in keys], [k[1] for k in keys], [k[2] for k in keys],
+             [triples[k][0] for k in keys], [triples[k][1] for k in keys]))
+        added = [(names[(p_, c_, t_)], p_, c_) for p_, c_, t_, inserted in cur.fetchall() if inserted]
+        rk = list(reports)
+        cur.execute(
+            """INSERT INTO cmdb.cmdb_rel_ci_source (rel_sys_id, data_source, source_key, first_reported, last_reported,
+                                                   last_run)
+               SELECT r.sys_id, %s, u.source_key, u.seen, u.seen, u.run
+                 FROM unnest(%s::text[], %s::text[], %s::text[], %s::text[], %s::timestamptz[], %s::uuid[])
+                      AS u(source_key, parent, child, type, seen, run)
+                 JOIN cmdb.cmdb_rel_ci r ON r.parent = u.parent AND r.child = u.child AND r.type = u.type
+               ON CONFLICT (rel_sys_id, data_source, source_key) DO UPDATE
+                 SET last_reported = GREATEST(cmdb_rel_ci_source.last_reported, EXCLUDED.last_reported),
+                     last_run = EXCLUDED.last_run
+                WHERE cmdb_rel_ci_source.last_run IS DISTINCT FROM EXCLUDED.last_run
+                   OR EXCLUDED.last_reported > cmdb_rel_ci_source.last_reported""",
+            (data_source, [k[0] for k in rk], [k[1] for k in rk], [k[2] for k in rk], [k[3] for k in rk],
+             [reports[k][0] for k in rk], [reports[k][1] for k in rk]))
+        if added:
+            run = next((r for _, _, r, *_ in rows if r is not None), None)
+            self._relation_events(cur, added, data_source, added=True,
+                                  correlation={"run_id": str(run) if run else None})
 
-    def _relation_event(self, cur: psycopg.Cursor[Any], rel_type: str, parent: str, child: str, data_source: str,
-                        *, added: bool, correlation: dict[str, Any], reason: str = "reconciliation") -> None:
-        """İlişki açılması veya kalkması: iki ucun değişim geçmişine ``relation`` kaydı ve CI olayı."""
-        value = {"type": rel_type, "parent": parent, "child": child}
-        old, new = (None, value) if added else (value, None)
-        cur.execute("SELECT sys_id, sys_class_name FROM cmdb.cmdb_ci WHERE sys_id = ANY(%s::bpchar[])",
-                    ([parent, child],))
-        for end, cls in cur.fetchall():
-            cur.execute(
-                """INSERT INTO audit.ci_change (ci_sys_id, sys_class_name, attribute, old_value, new_value, data_source,
-                                               actor, reason, correlation)
-                   VALUES (%s, %s, 'relation', %s, %s, %s, %s, %s, %s)""",
-                (end, cls, Jsonb(old), Jsonb(new), data_source, self.actor, reason, Jsonb(correlation)))
-            self._outbox(cur, end, "cmdb.ci.changed.v1", {
-                "sys_id": end, "class": cls, "run_id": correlation.get("run_id"),
-                "changes": [{"attribute": "relation", "old": old, "new": new, "source": data_source}]})
+    def _relation_events(self, cur: psycopg.Cursor[Any], relations: Sequence[tuple[str, str, str]], data_source: str,
+                         *, added: bool, correlation: dict[str, Any], reason: str = "reconciliation") -> None:
+        """İlişkilerin açılması veya kalkması, toplu: her ilişkinin iki ucuna ``relation`` değişim kaydı ve CI olayı
+        (ilişki başına yazımla aynı satırlar; tek sorguda uçların sınıfı, iki toplu ekleme)."""
+        if not relations:
+            return
+        ends = sorted({e for _, p_, c_ in relations for e in (p_, c_)})
+        cur.execute("SELECT sys_id, sys_class_name FROM cmdb.cmdb_ci WHERE sys_id = ANY(%s::bpchar[])", (ends,))
+        classes = dict(cur.fetchall())
+        cis, clss, olds, news, payloads = [], [], [], [], []
+        for rel_type, parent, child in relations:
+            value = {"type": rel_type, "parent": parent, "child": child}
+            old, new = (None, value) if added else (value, None)
+            for end in (parent, child):
+                cls = classes.get(end)
+                if cls is None:
+                    continue
+                cis.append(end)
+                clss.append(cls)
+                olds.append(Jsonb(old))
+                news.append(Jsonb(new))
+                payloads.append(Jsonb({"sys_id": end, "class": cls, "run_id": correlation.get("run_id"),
+                                       "changes": [{"attribute": "relation", "old": old, "new": new,
+                                                    "source": data_source}]}))
+        if not cis:
+            return
+        cur.execute(
+            """INSERT INTO audit.ci_change (ci_sys_id, sys_class_name, attribute, old_value, new_value, data_source, actor,
+                                           reason, correlation)
+               SELECT u.ci, u.cls, 'relation', u.old, u.new, %s, %s, %s, %s
+                 FROM unnest(%s::text[], %s::text[], %s::jsonb[], %s::jsonb[]) WITH ORDINALITY AS u(ci, cls, old, new, n)
+                ORDER BY u.n""",
+            (data_source, self.actor, reason, Jsonb(correlation), cis, clss, olds, news))
+        cur.execute(
+            """INSERT INTO events.outbox (aggregate_type, aggregate_id, event_type, payload)
+               SELECT 'cmdb_ci', u.ci, 'cmdb.ci.changed.v1', u.payload
+                 FROM unnest(%s::text[], %s::jsonb[]) WITH ORDINALITY AS u(ci, payload, n) ORDER BY u.n""",
+            (cis, payloads))
 
     def _end_unreported_relations(self, cur: psycopg.Cursor[Any], run_id: UUID, data_source: str) -> int:
         """Kaynağın artık bildirmediği ilişkileri bitirir (ADR-0031). Yalnızca tam ve sağlıklı çalışmada çağrılır.
@@ -1422,9 +1473,8 @@ class ReconcilerStore:
                   AND NOT EXISTS (SELECT 1 FROM cmdb.cmdb_rel_ci_source p WHERE p.rel_sys_id = r.sys_id)
             RETURNING t.name, r.parent, r.child""", (dropped,))
         ended = cur.fetchall()
-        for rel_type, parent, child in ended:
-            self._relation_event(cur, rel_type, parent, child, data_source, added=False,
-                                 correlation={"run_id": str(run_id), "ended": "not_reported"})
+        self._relation_events(cur, [(t, p_, c_) for t, p_, c_ in ended], data_source, added=False,
+                              correlation={"run_id": str(run_id), "ended": "not_reported"})
         return len(ended)
 
     # ------------------------------------------------------------------ insan istekleri: ortak döngü

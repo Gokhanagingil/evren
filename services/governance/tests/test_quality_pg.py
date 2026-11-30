@@ -830,13 +830,16 @@ def test_attestation_rate_counts_valid_attestations_of_current_owners_only(worke
                    VALUES ('cmdb_ci_linux_server', %s, 'Production', %s, %s, now() - make_interval(days => %s), %s, %s)
                    RETURNING sys_id""",
                 (f"{tag}-{name}", owner_id, status, days_ago, by, extra.get("install_status", 1))).fetchone()[0]
-        make("gecerli", "Attested", 10, owner_id)
-        make("suresi-dolmus", "Attested", 400, owner_id)            # üretim politikası 180 gün
-        make("baskasi-onaylamis", "Attested", 10, other)            # onaylayan bugün sorumlu değil
-        make("reddedilmis", "Rejected", 10, owner_id)
+        # geçerli; süresi dolmuş (üretim politikası 180 gün); onaylayan bugün sorumlu değil; reddedilmiş
+        made = [make("gecerli", "Attested", 10, owner_id), make("suresi-dolmus", "Attested", 400, owner_id),
+                make("baskasi-onaylamis", "Attested", 10, other), make("reddedilmis", "Rejected", 10, owner_id)]
         make("emekli", "Attested", 400, owner_id, install_status=7)  # kapsam dışı
-    m = _metric(_health(worker), "compliance", "attestation")
-    assert m["total"] == before["total"] + 4 and m["good"] == before["good"] + 1 and m["scope"] == "onay-gecersiz"
+    try:
+        m = _metric(_health(worker), "compliance", "attestation")
+        assert m["total"] == before["total"] + 4 and m["good"] == before["good"] + 1 and m["scope"] == "onay-gecersiz"
+    finally:  # paylaşılan veritabanında başka sınamaların onay süresi işini etkilemesin: test CI'ları emekliye
+        with owner() as c:
+            c.execute("UPDATE cmdb.cmdb_ci SET install_status = 7 WHERE sys_id = ANY(%s)", (made,))
 
 
 def test_health_ignores_empty_inputs_without_failing(worker):
