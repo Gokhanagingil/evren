@@ -1,4 +1,4 @@
-# ADR-0048: Alımda paralellik — kısa toplu işlem ve kimlik kilidi
+# ADR-0048: Alımda paralellik ve ölçek — kısa toplu işlem, kimlik kilidi, ölçek dizinleri
 
 - Durum: Kabul edildi
 - Tarih: 30.11.2026
@@ -38,6 +38,15 @@ Ayrıca bulanık eşleştirme aday başına ayrı profil sorgusu yapıyordu: yen
 | 20 | 420 kayıt/sn | 2.369 kayıt/sn |
 | 200 | 105 kayıt/sn | 2.743 kayıt/sn |
 
+### Tam ölçekte bulunan tam taramalar
+
+İlk tam ölçek koşusunda (40.000 sunucu + 100.000 ağ cihazı) bütünlük temiz çıktı. Dört nokta tablo büyüdükçe yavaşladı:
+
+4. **Ad öneki adayları sınırlı.** Önek (ayırıcısız adın ilk dört karakteri) 1 puanlık zayıf ipucudur ve kurumda ortaktır ("srv-", "ist-"). Tek önek 100.000 satır taşıyınca aday sorgusu yeni kayıt başına 87 ms sürdü ve sıralama diske taştı; birinci gün yüklemesi 420'den 221 kayıt/sn'ye düştü. Karar: önek başına en çok 50 aday, dizin sırasıyla (0,35 ms). Ortak önekte hangi adayın alındığı zaten anlamsızdı: eski sorgu da eşit puanlıları sys_id sırasıyla kesiyordu. Kesin anahtarlar sınırsızdır. Bellek içi dizin aynı kuralı uygular.
+5. **Kapsam kuralının mükerrer ipucu dizinli** (göç 0047). "Aynı kısa ada sahip başka CI" karşılaştırması `lower(split_part(name, '.', 1))` üzerindeydi ve dizini yoktu; her bulgu adayında 140.000 CI tarandı (28.000 sunucuda kural 611 sn). İfade dizini sorgudaki ifadenin aynısıdır; IP koşuluyla BitmapOr (27 sn).
+6. **CI listesi ad sırası dizinli** (göç 0047). `ORDER BY lower(coalesce(name, '')), sys_id` için dizin yoktu; her sayfa bütün CI'ları sıraladı (p50 134 → 12 ms).
+7. **Süzülmüş liste önce süzer.** Sınıf veya kaynak süzgecinde planlayıcı eşleşmelerin ad sırasına eşit dağıldığını varsayıp dizinden yürüdü. Eşleşmeler adla kümelenince (bütün ağ cihazları sunuculardan önce) 100.000 satır gezdi: kaynak süzgecinde 640 ms. Süzgeç varken alt sorgu çitiyle (`OFFSET 0`) önce süzülür, sonra yalnız sonuç sıralanır (~120 ms). Süzgeçsiz liste dizinden yürümeye devam eder.
+
 ## Sonuçlar
 
 - Paralel tüketicilerde mükerrer CI açılmaz. Yük testi her ölçekte bütünlüğü denetler (her sentetik nesne tek CI, kuyrukta bekleyen kayıt yok) ve tam ölçekte de temiz çıktı.
@@ -46,3 +55,5 @@ Ayrıca bulanık eşleştirme aday başına ayrı profil sorgusu yapıyordu: yen
 - Kimlik kilidi bağsız kayıt başına bir sorgu ekler; bağlı kayıtta ek maliyet yoktur.
 - Kilitlenme olasılığı yalnız toplu işlemler arasındadır. Tüketici bunu geçici hata olarak yeniden dener; yük testinde 20'lik işlemle kilitlenme görülmedi.
 - Sınır: kilitler aynı veritabanında çalışan tüketiciler içindir. Bölümleri birden çok veritabanına dağıtmak (sharding) gündemde değildir.
+- Ad öneki adayı ölçekte bulanık eşleştirme sağlamaz; önek ancak küçük kümelerde anlamlı aday getirir. Bulanık ad eşleştirmesi gerekirse arama dizininden (ADR-0018) beslenmelidir; bugün kimlik çözümleme kesin anahtarlara ve kurallara dayanır.
+- Ölçümler ve sınırları: docs/12 "Yük testi".
