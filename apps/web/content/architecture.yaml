@@ -293,14 +293,14 @@ details:
     security: [Değişiklik yalnızca onaylı şema setiyle]
   provenance:
     phase: F1
-    text: Arayüzdeki "bu değer nereden geldi?" sorusunun cevabı burada. Kazanan kaynak, gözlem zamanı, uygulanan kural ve ezilen değerler saklanır. CI'ın geçmiş bir andaki hâli (öznitelikler ve ilişkiler) ikinci bir kopya tutulmadan değişim geçmişi bugünden geri sarılarak çıkarılır; zaman çizelgesi aynı çalışmanın değişikliklerini tek an olarak gösterir (ADR-0031).
-    tech: [cmdb.ci_reconciliation_state, audit.ci_change, evren_core/timeline.py]
+    text: Arayüzdeki "bu değer nereden geldi?" sorusunun cevabı burada. Kazanan kaynak, gözlem zamanı, uygulanan kural ve ezilen değerler saklanır. CI'ın geçmiş bir andaki hâli (öznitelikler ve ilişkiler) ikinci bir kopya tutulmadan değişim geçmişi bugünden geri sarılarak çıkarılır; zaman çizelgesi aynı çalışmanın değişikliklerini tek an olarak gösterir (ADR-0031). Değişim geçmişi aylık bölümlüdür; bölümler görev çalışanınca önceden açılır, çevrimiçi süre dolunca arşive alınır ve sorgu ufku açıkça söylenir (ADR-0058).
+    tech: [cmdb.ci_reconciliation_state, audit.ci_change, evren_core/timeline.py, evren_core/retention.py]
     security: []
   audit_trail:
     phase: F0
-    text: Her öznitelik değişikliği kim, ne zaman, hangi kaynak ve hangi gerekçeyle bilgisiyle yazılır. UPDATE, DELETE ve TRUNCATE tetikleyiciyle engellenir. Güvenlik ve yönetim olayları, CI değişiklikleri ve görev olayları tek görünümdedir (audit.trail); her olayda istek kimliği ve kaynak IP vardır. Görev çalışanı her akışı saatlik zincirli mühürle kapatır ve günde bir doğrular; Denetçi Denetim İzi sayfasında süzer, iz sürer, dışa aktarır, mühürleri doğrular ve dönem incelemesini kanıt olarak kaydeder. Süreç uygulamasının olayları aynı görünüme yeni akış olarak eklenir (ADR-0039).
-    tech: [audit.trail, audit.seal, audit.seal_check, audit.review, evren_core/audit.py, evren_governance/audit_seal.py]
-    security: [Salt ekleme, Zincirli mühür, SIEM'e aktarım]
+    text: Her öznitelik değişikliği kim, ne zaman, hangi kaynak ve hangi gerekçeyle bilgisiyle yazılır. UPDATE, DELETE ve TRUNCATE tetikleyiciyle engellenir. Güvenlik ve yönetim olayları, CI değişiklikleri ve görev olayları tek görünümdedir (audit.trail); her olayda istek kimliği ve kaynak IP vardır. Görev çalışanı her akışı saatlik zincirli mühürle kapatır ve günde bir doğrular; Denetçi Denetim İzi sayfasında süzer, iz sürer, dışa aktarır, mühürleri doğrular ve dönem incelemesini kanıt olarak kaydeder. Süreç uygulamasının olayları aynı görünüme yeni akış olarak eklenir (ADR-0039). Saklama süresi tablo başına amaç ve hukuki dayanakla tanımlıdır; süresi dolan ay şifreli arşive alınır, mühürlerle doğrulanır ve yalnız denetimli işlevle kaldırılır; arşivlenmiş dönemin zinciri doğrulanmaya devam eder, arşiv süresi dolunca imha kaydı tutulur (ADR-0058).
+    tech: [audit.trail, audit.seal, audit.seal_check, audit.review, evren_core/audit.py, evren_governance/audit_seal.py, metadata/retention.yaml, audit.history_purge]
+    security: [Salt ekleme, Zincirli mühür, SIEM'e aktarım, Denetimli kaldırma ve şifreli arşiv]
   sn_views:
     phase: F0
     text: Her sınıf için ServiceNow tablo adıyla bir görünüm üretilir (ör. sn.cmdb_ci_linux_server). Raporlama ve SQL kullanıcıları alışık oldukları adlarla sorgular.

@@ -48,6 +48,7 @@ from evren_core.ops import AlertRule, load_rules
 from .audit_seal import seal_streams, verify_recent
 from .config import GovernanceConfig
 from .delivery import EmailChannel, MemoryEmail, MemoryTeams, SmtpEmail, TeamsChannel, WebhookTeams
+from .history import HistoryKeeper
 from .notifier import Notifier
 from .ops_watch import watch
 from .quality import RuleEvaluator, snapshot_health
@@ -87,6 +88,7 @@ class GovernanceWorker:
                                  teams=teams if teams is not None else self._teams_channel(config),
                                  base_url=config.public_url, batch=max(config.batch, 50))
         self.leader = LeaderLock(GOVERNANCE_LOCK)  # tek etkin örnek: teslimler iki kez gitmez (ADR-0057)
+        self.history = HistoryKeeper()              # bölümler ve olay kaydı temizliği (ADR-0058)
 
     @staticmethod
     def _email_channel(config: GovernanceConfig) -> EmailChannel | None:
@@ -163,6 +165,7 @@ class GovernanceWorker:
         evaluated = RuleEvaluator(self.metadata, self._event).cycle(conn, totals)
         self.due_events(conn, totals)
         totals["health_measured"] = int(snapshot_health(conn, self.metadata, force=evaluated > 0))
+        self.history.run(conn, totals)  # mühürlemeden önce: yeni ayın bölümü hazır olsun
         totals["audit_sealed"] = seal_streams(conn)
         totals["audit_verified"], totals["audit_seal_failed"] = verify_recent(conn)
         self.alerts_and_notifications(conn, totals)

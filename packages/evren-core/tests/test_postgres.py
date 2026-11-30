@@ -144,6 +144,15 @@ def test_audit_trail_is_append_only():
         with pytest.raises(SqlError, match="değiştirilemez"):
             psql(row + stmt)
     assert psql("SELECT count(*) FROM ops.backup_event WHERE actor = 'test:salt-ekleme'") == "0"
+    # 0057 (ADR-0058): kaldırma ayarı yalnızca katalogdaki geçmiş tablolarında geçer; başka salt ekleme tablosunda
+    # (ör. yedek kaydı) işe yaramaz. Arşiv ve kaldırma kayıtları da salt ekleme.
+    with pytest.raises(SqlError, match="değiştirilemez"):
+        psql("SET evren.history_purge = 'on'; " + row + "DELETE FROM ops.backup_event")
+    for stmt in ("UPDATE ops.history_archive SET status = 'ok'", "DELETE FROM ops.history_archive",
+                 "TRUNCATE audit.history_purge", "TRUNCATE ops.history_archive CASCADE"):
+        with pytest.raises(SqlError, match="değiştirilemez"):
+            psql("INSERT INTO ops.history_archive (kind, status, tbl, period_start, period_end, actor) VALUES "
+                 "('verify', 'failed', 'audit.ci_change', now(), now() + interval '1 day', 'test:salt-ekleme'); " + stmt)
 
 def test_api_writes_only_people_it_created():
     """0030 (ADR-0034): API rolü ServiceNow/Entra kaynaklı kişi açamaz, adını/durumunu değiştiremez; yalnızca Entra
@@ -551,6 +560,24 @@ def test_segregation_of_duties_enforced():
         ("evren_app_backup", "UPDATE events.outbox SET payload = '{}' WHERE false"),
         ("evren_app_backup", "SELECT count(*) FROM cmdb.ci_security_posture"),
         ("evren_readonly", "SELECT count(*) FROM ops.backup_event"),
+        # 0057 (ADR-0058): saklama ve arşiv — yalnız arşiv rolü arşiv kaydı ekler ve kaldırır; görev çalışanı yalnız
+        # bölüm açar ve olay kaydını temizler; arşiv rolü golden record'u ve kısıtlı veriyi okuyamaz
+        ("evren_app_api", "INSERT INTO ops.history_archive (kind, status, tbl, period_start, period_end, actor) "
+                          "SELECT 'archive', 'ok', 'audit.ci_change', now(), now() + interval '1 day', 'x' WHERE false"),
+        ("evren_app_api", "SELECT audit.history_purge('audit.ci_change', now(), now(), 1)"),
+        ("evren_app_api", "SELECT * FROM audit.history_ensure_partitions()"),
+        ("evren_app_api", "UPDATE meta.retention_policy SET online_months = 13 WHERE false"),
+        ("evren_app_governance", "SELECT audit.history_purge('audit.ci_change', now(), now(), 1)"),
+        ("evren_app_governance", "INSERT INTO audit.history_purge (tbl, period_start, period_end, row_count, archive, "
+                                 "method) SELECT 'x', now(), now(), 0, 1, 'delete' WHERE false"),
+        ("evren_app_archive", "SELECT name FROM cmdb.cmdb_ci LIMIT 1"),
+        ("evren_app_archive", "SELECT count(*) FROM cmdb.ci_security_posture"),
+        ("evren_app_archive", "SELECT count(*) FROM ingest.identity_link"),
+        ("evren_app_archive", "SELECT * FROM audit.history_ensure_partitions()"),
+        ("evren_app_archive", "DELETE FROM audit.ci_change WHERE false"),
+        ("evren_app_archive", "UPDATE meta.retention_policy SET online_months = 1 WHERE false"),
+        ("evren_app_reconciler", "SELECT events.outbox_prune()"),
+        ("evren_readonly", "SELECT count(*) FROM ops.history_archive"),
     ],
 )
 def test_least_privilege_boundaries(role, statement):
@@ -706,6 +733,19 @@ def test_least_privilege_boundaries(role, statement):
         ("evren_app_governance", "SELECT max(finished_at) FROM ops.backup_event"),
         ("evren_auditor_ro", "SELECT count(*) FROM ops.backup_event"),
         ("evren_app_governance", "SELECT last_archived_time, last_failed_time FROM pg_stat_archiver"),
+        # 0057 (ADR-0058)
+        ("evren_app_api", "SELECT * FROM audit.history_overview()"),
+        ("evren_app_api", "SELECT max(period_end) FROM audit.history_purge WHERE tbl = 'audit.ci_change'"),
+        ("evren_app_api", "SELECT tbl, online_months FROM meta.retention_policy"),
+        ("evren_auditor_ro", "SELECT count(*) FROM ops.history_archive"),
+        ("evren_auditor_ro", "SELECT count(*) FROM audit.history_purge"),
+        ("evren_app_governance", "SELECT * FROM audit.history_ensure_partitions()"),
+        ("evren_app_governance", "SELECT tbl FROM audit.history_overview()"),
+        ("evren_app_archive", "SELECT count(*) FROM audit.ci_change"),
+        ("evren_app_archive", "SELECT count(*) FROM gov.task_event"),
+        ("evren_app_archive", "SELECT count(*) FROM audit.seal"),
+        ("evren_app_archive", "INSERT INTO ops.history_archive (kind, status, tbl, period_start, period_end, actor) "
+                              "SELECT 'verify', 'ok', 'audit.ci_change', now(), now() + interval '1 day', 'x' WHERE false"),
     ],
 )
 def test_allowed_paths_work(role, statement):

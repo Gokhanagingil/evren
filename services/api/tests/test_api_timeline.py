@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 from .conftest import make_client
-from .scenarios import make_history_ci
+from .scenarios import ensure_archive_horizon, make_history_ci
 
 
 def _names(items):
@@ -107,3 +107,19 @@ def test_validation_and_permissions(reader):
     with make_client(("evren_iam_admin",), "yetki-yoneticisi") as admin:  # CMDB okuma izni yok
         for path in ("as-of?at=2026-11-01T00:00:00Z", "timeline", "graph"):
             assert admin.get(f"/api/v1/ci/{web}/{path}").status_code == 403
+
+
+def test_moment_before_the_archive_horizon_is_refused_with_a_clear_message(reader):
+    """A1.2 (ADR-0058): saklama süresi dolup arşive alınmış an sorulursa yanlış (eksik geri sarılmış) hâl gösterilmez;
+    zaman çizelgesi ufku söyler, harita da aynı kuralı uygular."""
+    ids = make_history_ci()
+    horizon = ensure_archive_horizon()
+    for path in (f"/api/v1/ci/{ids['web']}/as-of", f"/api/v1/ci/{ids['web']}/graph"):
+        r = reader.get(path, params={"at": (horizon - timedelta(days=30)).isoformat()})
+        assert r.status_code == 422, (path, r.text)
+        err = r.json()["error"]
+        assert err["code"] == "arsivde" and "01.01.2001 öncesi" in err["message"]
+    assert reader.get(f"/api/v1/ci/{ids['web']}/as-of", params={"at": ids["between"].isoformat()}).status_code == 200
+    doc = reader.get(f"/api/v1/ci/{ids['web']}/timeline", params={"limit": 1000}).json()
+    assert doc["horizon"].startswith("2001-01-01") and doc["next_cursor"] is None
+    assert doc["horizon_note"] == "01.01.2001 öncesindeki değişiklikler saklama süresi dolduğu için arşivde."

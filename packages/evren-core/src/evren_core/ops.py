@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 __all__ = ["SERVICE_TR", "SEVERITIES", "SIGNALS", "AlertRule", "Beat", "Condition", "OpsSnapshot", "evaluate",
@@ -42,6 +42,8 @@ SIGNALS: dict[str, tuple[str, str | None]] = {
     "wal_archive_lag": ("WAL arşivi gecikiyor veya başarısız (RPO)", "dakika"),
     "restore_drill_overdue": ("Başarılı geri yükleme tatbikatı gecikti", "gün"),
     "restore_drill_failed": ("Son geri yükleme tatbikatı başarısız", None),
+    # Değişim geçmişi (A1.2, ADR-0058): önümüzdeki ayların bölümleri açık mı
+    "history_partition_missing": ("Değişim geçmişinin gelecek bölümleri açık değil", "ay"),
 }
 _ROLE = re.compile(r"^evren_[a-z_]{2,40}$")
 _ID = re.compile(r"^[a-z][a-z0-9_]{2,60}$")
@@ -95,6 +97,7 @@ class OpsSnapshot:
     wal_failed: bool = False                    # son arşivleme denemesi başarısız (pg_stat_archiver)
     drill_last_ok_at: datetime | None = None
     drill_last_failed: bool = False             # en son tatbikat başarısız
+    history_ahead_until: datetime | None = None # değişim geçmişinin son bölümünün bitişi
 
 
 @dataclass(frozen=True)
@@ -248,6 +251,14 @@ def evaluate(snap: OpsSnapshot, rules: Sequence[AlertRule]) -> list[Condition]:
                 out.append(Condition(rule, "", None, "Başarılı geri yükleme tatbikatı hiç yapılmadı."))
             elif (days := (now - snap.drill_last_ok_at).days) > rule.threshold:
                 out.append(Condition(rule, "", days, f"Son başarılı tatbikat {days} gün önce."))
+        elif rule.signal == "history_partition_missing" and snap.history_ahead_until is not None:
+            start = now.astimezone(UTC).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+            months = ((snap.history_ahead_until.year - start.year) * 12 + snap.history_ahead_until.month - start.month
+                      - 1)
+            if months < rule.threshold:
+                out.append(Condition(rule, "", max(months, 0),
+                                     "Gelecek ayın bölümü yok: yeni kayıtlar varsayılan bölüme düşer." if months < 1
+                                     else f"Yalnızca {months} ay ileriye bölüm açık."))
         elif rule.signal == "restore_drill_failed" and snap.drill_last_failed:
             out.append(Condition(rule, "", None, "Tatbikat ayrıntısı Sistem Durumu sayfasında."))
     return out

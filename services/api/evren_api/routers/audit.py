@@ -28,6 +28,7 @@ from pydantic import BaseModel, Field
 
 from evren_core.audit import (
     ACTIONS,
+    ARCHIVED_UNTIL_SQL,
     CATEGORIES,
     SEAL_SQL,
     STREAMS,
@@ -411,6 +412,7 @@ def _verify(ctx: Ctx, start: datetime, end: datetime, streams: Sequence[str]) ->
     def rows_for(seal: SealRecord) -> Iterator[Sequence[Any]]:
         yield from ctx.conn.cursor().stream(SEAL_SQL[seal.stream], (seal.period_start, seal.period_end))
 
+    archived = dict(ctx.conn.execute(ARCHIVED_UNTIL_SQL).fetchall())  # arşivlenmiş dönem: yalnız zincir (ADR-0058)
     for stream in streams:
         items = [SealRecord.from_row(r) for r in ctx.conn.execute(
             f"SELECT {SealRecord.SQL_COLUMNS} FROM audit.seal WHERE stream = %s AND period_end > %s "  # noqa: S608
@@ -421,7 +423,7 @@ def _verify(ctx: Ctx, start: datetime, end: datetime, streams: Sequence[str]) ->
                                     "AND period_start < %s ORDER BY period_start DESC LIMIT 1",
                                     (stream, items[0].period_start)).fetchone()
         previous = SealRecord.from_row(prev_row) if prev_row else None  # yoksa zincirin başı (GENESIS beklenir)
-        for seal, problem in verify_chain(items, previous, rows_for):
+        for seal, problem in verify_chain(items, previous, rows_for, archived.get(stream)):
             ctx.conn.execute("INSERT INTO audit.seal_check (seal, checked_by, ok, problem) VALUES (%s, %s, %s, %s)",
                              (seal.id, actor, problem is None, problem))
             results.append((seal, problem))

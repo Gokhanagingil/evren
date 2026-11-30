@@ -16,6 +16,7 @@
 - **Dizin geride:** arama eski sonuç gösterebilir. Dizinleyiciyi denetleyin; gerekirse tam yeniden dizinleme yapın.
 - **Devre kesici açık:** bir kaynağın son çalışması eksik veya şüpheli. O çalışmada yıkıcı işlem yapılmadı; [kaynağı](#/kaynaklar) inceleyin.
 - **Yedek eskidi veya tatbikat başarısız:** "Yedekleme ve kurtarma" kutusu son yedeği, WAL arşivini ve son geri yükleme tatbikatını gösterir. Başarısız tatbikatta hangi denetimin geçmediği yazar. Veritabanı yöneticisiyle yedek aracının günlüğüne bakın.
+- **Gelecek ayın bölümü yok:** "Değişim geçmişi ve saklama" kutusu bölümleri, çevrimiçi geçmişin başladığı tarihi ve saklama sürelerini gösterir. Bölümleri görev çalışanı saatte bir açar; çalışmıyorsa başlatın.
 - **Etkin örnek yok:** görev çalışanı ve ServiceNow replikası aynı anda tek örnekle çalışır, diğerleri bekler. Hepsi bekliyorsa eski bir bağlantı kilidi tutuyordur.
 
 Bu durumlar için Evren kendiliğinden **uyarı** açar ve ilgili rollere bildirir: [Bildirimler ve uyarılar](kilavuz:bildirimler).
@@ -25,3 +26,4 @@ Bu durumlar için Evren kendiliğinden **uyarı** açar ve ilgili rollere bildir
 - [Operasyon ve ölçek](belge:12-operasyon-ve-olcek)
 - [Sistem durumu (karar kaydı)](belge:adr/0032-sistem-durumu)
 - [Yedekleme ve kurtarma (karar kaydı)](belge:adr/0057-yedekleme-kurtarma-ve-yuksek-erisilebilirlik)
+- [Değişim geçmişinin saklanması (karar kaydı)](belge:adr/0058-degisim-gecmisi-saklama-ve-arsiv)

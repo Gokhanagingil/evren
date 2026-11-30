@@ -14,6 +14,8 @@ yüklediği kopyada ``check`` çalıştırılır. Bu araç, kurumda standart ara
     python tools/backup.py check --restored-dsn-file DOSYA               # başka araçla geri yüklenmiş kopyayı denetle
     python tools/backup.py outbox-replay --since ZAMAN                   # Kafka kaybından sonra olayları yeniden yayımla
     python tools/backup.py prune --keep 7                                # eski yedekleri ve WAL'ları sil
+    python tools/backup.py history-archive [--purge]                     # süresi dolan geçmiş: arşivle, doğrula, kaldır
+    python tools/backup.py history-verify | history-prune [--dry-run]    # arşivi mühürlerle doğrula; süresi dolanı imha et
 
 Ortam: ``EVREN_BACKUP_DIR`` (yedek deposu), ``EVREN_BACKUP_KEY_FILE`` (anahtar dosyası), ``EVREN_BACKUP_DSN_FILE``
 (libpq bağlantı dizgesi dosyası; pg_basebackup için REPLICATION özniteliği ve ``evren_app_backup`` üyeliği). Sırlar
@@ -389,7 +391,7 @@ def checks(conn: Any, manifest: dict[str, Any] | None, *, archived_last: str | N
     """Geri yüklenmiş kopyada Evren denetimleri (hangi araçla geri yüklenmiş olursa olsun). ``archived_last``
     verilirse (hedef zaman yokken) kurtarmanın arşivin sonuna kadar ilerlediği de denetlenir: arşivde boşluk veya
     ``restore_command``'ın okuyamadığı dosya, PostgreSQL için "arşivin sonu"dur ve sessizce eksik geri yükleme olur."""
-    from evren_core.audit import STREAMS, SealRecord, verify_chain
+    from evren_core.audit import ARCHIVED_UNTIL_SQL, STREAMS, SealRecord, verify_chain
     from evren_governance.audit_seal import rows_for
 
     out: list[dict[str, Any]] = []
@@ -430,11 +432,13 @@ def checks(conn: Any, manifest: dict[str, Any] | None, *, archived_last: str | N
     add("restore_point", "Geri dönülen an", True,
         f"son değişiklik {last.isoformat()}" if last else "değişim geçmişi boş")
     problems, total = [], 0
+    archived = dict(conn.execute(ARCHIVED_UNTIL_SQL).fetchall()) if conn.execute(
+        "SELECT to_regclass('audit.history_purge') IS NOT NULL").fetchone()[0] else {}
     for stream in STREAMS:
         seals = [SealRecord.from_row(r) for r in conn.execute(
             f"SELECT {SealRecord.SQL_COLUMNS} FROM audit.seal WHERE stream = %s ORDER BY period_start",  # noqa: S608  # nosec B608 (sabit sütun listesi)
             (stream,)).fetchall()]
-        for seal, problem in verify_chain(seals, None, lambda s: rows_for(conn, s)):
+        for seal, problem in verify_chain(seals, None, lambda s: rows_for(conn, s), archived.get(stream)):
             total += 1
             if problem:
                 problems.append(f"{stream} {seal.period_start.isoformat()}: {problem}")
@@ -616,6 +620,238 @@ def cmd_prune(args: argparse.Namespace) -> int:
     return 0
 
 
+# ---------------------------------------------------------------------------------------------- değişim geçmişi arşivi
+HISTORY_FORMAT = 1
+
+
+def _history_policy(conn: Any) -> dict[str, Any]:
+    from evren_core.retention import TablePolicy
+
+    rows = conn.execute("SELECT tbl, online_months, online_days, archive_years, personal_data, purpose, legal_basis "
+                        "FROM meta.retention_policy").fetchall()
+    return {r[0]: TablePolicy(*r) for r in rows}
+
+
+def _history_seals(conn: Any, stream: str, start: datetime, end: datetime) -> list[Any]:
+    from evren_core.audit import SealRecord
+
+    return [SealRecord.from_row(r) for r in conn.execute(
+        f"SELECT {SealRecord.SQL_COLUMNS} FROM audit.seal WHERE stream = %s AND period_end > %s "  # noqa: S608  # nosec B608
+        "AND period_start < %s ORDER BY period_start", (stream, start, end)).fetchall()]
+
+
+def _history_record(conn: Any, kind: str, status: str, tbl: str, start: datetime, end: datetime, *,
+                    rows: int | None = None, location: str | None = None, sha: str | None = None,
+                    key_id: str | None = None, details: dict[str, Any] | None = None) -> int:
+    from psycopg.types.json import Jsonb
+
+    return int(conn.execute(
+        """INSERT INTO ops.history_archive (kind, status, tbl, period_start, period_end, row_count, location, sha256,
+                                            key_id, actor, details)
+           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
+        (kind, status, tbl, start, end, rows, location, sha, key_id, f"tool:{socket.gethostname()}"[:120],
+         Jsonb(details or {}))).fetchone()[0])
+
+
+def _export_month(conn: Any, stream: str, start: datetime, end: datetime, out: Path) -> int:
+    """Dönemin kayıtlarını mühürdeki biçimle (``canonical_line``, kimlik sırasıyla) düz dosyaya yazar."""
+    from evren_core.audit import SEAL_SQL, canonical_line
+
+    n = 0
+    with open(out, "wb") as f, conn.cursor() as cur:
+        for row in cur.stream(SEAL_SQL[stream], (start, end)):
+            f.write(canonical_line(row) + b"\n")
+            n += 1
+    return n
+
+
+def _lines(path: Path) -> Any:
+    with open(path, "rb") as f:
+        for line in f:
+            yield line.rstrip(b"\n")
+
+
+def cmd_history_archive(args: argparse.Namespace) -> int:
+    """Çevrimiçi süresi dolmuş ayları en eskiden başlayarak şifreli arşive alır, mühürlerle doğrular; ``--purge``
+    ile doğrulanmış ayı çevrimiçi tablodan kaldırır (``audit.history_purge``: süre, mühür ve arşiv denetimi)."""
+    from evren_core.retention import CATALOG, due_months, month_label
+
+    repo, keyring, info = _repo(args), bk.load_keyring(args.key_file), _conninfo(args.dsn_file)
+    tables = args.table or [t for t, s in CATALOG.items() if not s.derived]
+    worst = 0
+    with _connect(info) as conn:
+        policy = _history_policy(conn)
+        now = conn.execute("SELECT now()").fetchone()[0]
+        for tbl in tables:
+            spec, pol = CATALOG.get(tbl), policy.get(tbl)
+            if spec is None or spec.derived or pol is None or spec.stream is None:
+                _say(f"{tbl}: arşivlenen bir geçmiş tablosu değil veya politikası yok")
+                worst = 2
+                continue
+            oldest = conn.execute(f"SELECT min({spec.time_column}) FROM {spec.table}").fetchone()[0]  # noqa: S608  # nosec B608
+            months = due_months(pol, oldest, now)[:args.max_months]
+            if not months:
+                _say(f"{spec.label}: saklama süresi dolan ay yok")
+            for start, end in months:
+                ok, archive_id = _archive_month(conn, repo, keyring, spec, start, end, month_label(start))
+                if not ok:
+                    worst = 2
+                    break  # en eskiden başlanır: bozuk ay geçilmez
+                if args.purge:
+                    try:
+                        n = conn.execute("SELECT audit.history_purge(%s, %s, %s, %s)",
+                                         (tbl, start, end, archive_id)).fetchone()[0]
+                    except Exception as exc:
+                        _say(f"✗ {spec.label} {month_label(start)}: kaldırılamadı ({_db_message(exc)})")
+                        worst = 2
+                        break
+                    _say(f"✓ {spec.label} {month_label(start)}: {n} kayıt çevrimiçi tablodan kaldırıldı")
+    return worst
+
+
+def _db_message(exc: Exception) -> str:
+    diag = getattr(exc, "diag", None)
+    return (getattr(diag, "message_primary", None) or type(exc).__name__)[:300]
+
+
+def _archive_month(conn: Any, repo: Path, keyring: bk.Keyring, spec: Any, start: datetime, end: datetime,
+                   label: str) -> tuple[bool, int | None]:
+    from evren_core.retention import archive_problems
+
+    count = conn.execute(f"SELECT count(*) FROM {spec.table} WHERE {spec.time_column} >= %s "  # noqa: S608  # nosec B608
+                         f"AND {spec.time_column} < %s", (start, end)).fetchone()[0]
+    prior = conn.execute("""SELECT id, location FROM ops.history_archive WHERE kind = 'archive' AND status = 'ok'
+                             AND tbl = %s AND period_start = %s AND period_end = %s AND row_count = %s
+                           ORDER BY id DESC LIMIT 1""", (spec.table, start, end, count)).fetchone()
+    if prior and (repo / prior[1] / "data.evb").exists():
+        _say(f"= {spec.label} {label}: önceki doğrulanmış arşiv kullanılıyor ({prior[1]})")
+        return True, int(prior[0])
+    location = f"history/{spec.table}/{label}-{uuid.uuid4().hex[:6]}"
+    target = repo / location
+    work = Path(tempfile.mkdtemp(prefix="evren-history-"))
+    try:
+        plain = work / "rows"
+        rows = _export_month(conn, spec.stream, start, end, plain)
+        seals = _history_seals(conn, spec.stream, start, end)
+        problems, windows = archive_problems(_lines(plain), seals, start, end)
+        if rows != count:
+            problems.append(f"Dışa aktarımda {rows} kayıt, tabloda {count} kayıt (dışa aktarım sırasında değişti)")
+        target.mkdir(parents=True, mode=0o700)
+        size, sha = bk.encrypt_file(plain, target / "data.evb", keyring)
+        manifest = {"format": HISTORY_FORMAT, "table": spec.table, "stream": spec.stream,
+                    "period_start": start.isoformat(), "period_end": end.isoformat(), "rows": rows,
+                    "file": "data.evb", "size": size, "sha256": sha, "key_id": keyring.key_id,
+                    "created_at": _now().isoformat(), "windows": windows, "problems": problems}
+        tmp = target / f".{bk.MANIFEST}.tmp"
+        tmp.write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
+        os.replace(tmp, target / bk.MANIFEST)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    status = "failed" if problems else "ok"
+    archive_id = _history_record(conn, "archive", status, spec.table, start, end, rows=rows, location=location,
+                                 sha=sha, key_id=keyring.key_id,
+                                 details={"windows": len(windows), "problems": problems[:10]})
+    if problems:
+        for p in problems[:10]:
+            _say(f"✗ {spec.label} {label}: {p}")
+        return False, archive_id
+    _say(f"✓ {spec.label} {label}: {rows} kayıt arşivlendi ve {len(windows)} mühür dönemiyle doğrulandı ({location})")
+    return True, archive_id
+
+
+def _read_history(repo: Path, location: str, keyring: bk.Keyring, work: Path) -> tuple[dict[str, Any], Path]:
+    directory = repo / location
+    manifest = json.loads((directory / bk.MANIFEST).read_text(encoding="utf-8"))
+    if manifest.get("format") != HISTORY_FORMAT:
+        raise bk.BackupError("Arşiv manifestosu tanınmadı")
+    data = directory / str(manifest.get("file", "data.evb"))
+    if bk.sha256_file(data) != manifest.get("sha256"):
+        raise bk.BackupError("Arşiv dosyası manifestodaki özetle tutmuyor (bozulmuş veya değiştirilmiş)")
+    plain = work / "rows"
+    bk.decrypt_file(data, plain, keyring)
+    return manifest, plain
+
+
+def cmd_history_verify(args: argparse.Namespace) -> int:
+    """Arşiv dosyalarını çözer ve veritabanındaki mühürlerle yeniden karşılaştırır (mühürler kalıcıdır)."""
+    from evren_core.retention import CATALOG, archive_problems
+
+    repo, keyring, info = _repo(args), bk.load_keyring(args.key_file), _conninfo(args.dsn_file)
+    worst = 0
+    with _connect(info) as conn:
+        rows = conn.execute("""SELECT DISTINCT ON (location) tbl, period_start, period_end, row_count, location
+                                 FROM ops.history_archive
+                                WHERE kind = 'archive' AND status = 'ok' AND location IS NOT NULL
+                                  AND (%s::text IS NULL OR tbl = %s)
+                                  AND location NOT IN (SELECT location FROM ops.history_archive
+                                                        WHERE kind = 'destroy' AND location IS NOT NULL)
+                                ORDER BY location, id DESC""", (args.table, args.table)).fetchall()
+        for tbl, start, end, count, location in rows:
+            spec = CATALOG[tbl]
+            work = Path(tempfile.mkdtemp(prefix="evren-history-"))
+            try:
+                manifest, plain = _read_history(repo, location, keyring, work)
+                problems, windows = archive_problems(_lines(plain), _history_seals(conn, spec.stream, start, end),
+                                                     start, end)
+                total = sum(w["rows"] for w in windows)
+                if total != count:
+                    problems.append(f"Arşivde {total} kayıt, arşiv kaydında {count}")
+            except (bk.BackupError, OSError, ValueError) as exc:
+                problems, manifest = [str(exc) if isinstance(exc, bk.BackupError) else type(exc).__name__], {}
+            finally:
+                shutil.rmtree(work, ignore_errors=True)
+            _history_record(conn, "verify", "failed" if problems else "ok", tbl, start, end, rows=count,
+                            location=location, sha=manifest.get("sha256"), key_id=manifest.get("key_id"),
+                            details={"problems": problems[:10]})
+            if problems:
+                worst = 2
+                for p in problems[:5]:
+                    _say(f"✗ {spec.label} {location}: {p}")
+            else:
+                _say(f"✓ {spec.label} {location}: {count} kayıt mühürlerle tutuyor")
+    if not rows:
+        _say("doğrulanacak arşiv yok")
+    return worst
+
+
+def cmd_history_prune(args: argparse.Namespace) -> int:
+    """Arşiv süresi dolan (ve çevrimiçi tablodan kaldırılmış) dönemlerin arşivini imha eder; imha kaydı tutulur."""
+    from evren_core.retention import CATALOG, destroy_due
+
+    repo, info = _repo(args), _conninfo(args.dsn_file)
+    with _connect(info) as conn:
+        policy = _history_policy(conn)
+        now = conn.execute("SELECT now()").fetchone()[0]
+        rows = conn.execute("""SELECT DISTINCT ON (a.location) a.tbl, a.period_start, a.period_end, a.location,
+                                      EXISTS (SELECT 1 FROM audit.history_purge h WHERE h.tbl = a.tbl
+                                               AND h.period_start = a.period_start AND h.period_end = a.period_end)
+                                 FROM ops.history_archive a
+                                WHERE a.kind = 'archive' AND a.status = 'ok' AND a.location IS NOT NULL
+                                  AND a.location NOT IN (SELECT location FROM ops.history_archive
+                                                          WHERE kind = 'destroy' AND location IS NOT NULL)
+                                ORDER BY a.location, a.id DESC""").fetchall()
+        destroyed = kept = 0
+        for tbl, start, end, location, purged in rows:
+            pol = policy.get(tbl)
+            if pol is None or not destroy_due(pol, end, now):
+                kept += 1
+                continue
+            if not purged:
+                _say(f"! {CATALOG[tbl].label} {location}: arşiv süresi doldu ama dönem hâlâ çevrimiçi; önce kaldırın")
+                kept += 1
+                continue
+            if args.dry_run:
+                _say(f"(prova) imha edilecek: {location}")
+                continue
+            shutil.rmtree(repo / location, ignore_errors=True)
+            _history_record(conn, "destroy", "ok", tbl, start, end, location=location,
+                            details={"archive_years": pol.archive_years})
+            destroyed += 1
+            _say(f"✓ imha edildi: {location}")
+    _say(f"imha edilen arşiv {destroyed}, kalan {kept}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--repo", default=os.environ.get("EVREN_BACKUP_DIR"))
@@ -653,10 +889,20 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--since", required=True)
     p = sub.add_parser("prune")
     p.add_argument("--keep", type=int, default=7)
+    p = sub.add_parser("history-archive", help="süresi dolan geçmişi arşivle (ve --purge ile kaldır)")
+    p.add_argument("--table", action="append", help="yalnızca bu tablo (tekrarlanabilir)")
+    p.add_argument("--purge", action="store_true", help="doğrulanan ayı çevrimiçi tablodan kaldır")
+    p.add_argument("--max-months", type=int, default=12, help="bir çalışmada en çok kaç ay")
+    p = sub.add_parser("history-verify", help="arşivleri mühürlerle yeniden doğrula")
+    p.add_argument("--table")
+    p = sub.add_parser("history-prune", help="arşiv süresi dolan arşivleri imha et")
+    p.add_argument("--dry-run", action="store_true")
     args = ap.parse_args(argv)
     handlers = {"keygen": cmd_keygen, "base": cmd_base, "wal-push": cmd_wal_push, "wal-fetch": cmd_wal_fetch,
                 "list": cmd_list, "verify": cmd_verify, "restore": cmd_restore, "drill": cmd_drill,
-                "check": cmd_check, "outbox-replay": cmd_outbox_replay, "prune": cmd_prune}
+                "check": cmd_check, "outbox-replay": cmd_outbox_replay, "prune": cmd_prune,
+                "history-archive": cmd_history_archive, "history-verify": cmd_history_verify,
+                "history-prune": cmd_history_prune}
     try:
         return handlers[args.cmd](args)
     except bk.BackupError as exc:

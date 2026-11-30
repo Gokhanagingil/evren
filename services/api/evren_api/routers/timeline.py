@@ -15,6 +15,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Query
 
 from evren_core.metadata import CORE_COLUMNS
+from evren_core.retention import horizon_text
 from evren_core.timeline import Change, RelationRow, attributes_at, group_moments, relations_at
 
 from ..deps import Ctx, context
@@ -132,6 +133,21 @@ def _current_values(md: Any, doc: dict[str, Any], cls: str) -> dict[str, Any]:
     return values
 
 
+def online_horizon(ctx: Ctx) -> datetime | None:
+    """Çevrimiçi değişim geçmişinin ufku: bu andan önceki değişiklikler arşivde (ADR-0058)."""
+    return ctx.conn.execute("SELECT max(period_end) FROM audit.history_purge WHERE tbl = 'audit.ci_change'"
+                            ).fetchone()[0]
+
+
+def require_online(ctx: Ctx, at: datetime) -> None:
+    """Arşivlenmiş an sorulursa açık ileti (geri sarmak için gereken değişiklikler çevrimiçi değil)."""
+    horizon = online_horizon(ctx)
+    if horizon is not None and at < horizon:
+        raise ApiError(422, "arsivde", f"Bu an çevrimiçi değişim geçmişinin dışında: {horizon_text(horizon)} öncesi "
+                       "saklama süresi dolduğu için arşivde. Daha yakın bir an seçin; arşivden geri yükleme için "
+                       "Platform operatörüne başvurun.")
+
+
 def _created_on(doc: dict[str, Any]) -> datetime:
     return datetime.fromisoformat(str(doc["sys_created_on"]))
 
@@ -147,6 +163,7 @@ def ci_as_of(sys_id: str, at: datetime = Query(..., description="Sorgulanan an (
     cls_now = doc["sys_class_name"]
     grant = ctx.require(cls_now, "read")
     created = _created_on(doc)
+    require_online(ctx, at)
     with ctx.conn.cursor() as cur:
         cur.execute(_CHANGES_AFTER_SQL, (sys_id, at, MAX_CHANGES + 1))
         rows = cur.fetchall()
@@ -275,4 +292,8 @@ def ci_timeline(sys_id: str, ctx: Ctx = Depends(context), before: str | None = Q
         out.append({"at": m.at.isoformat(), "source": m.source, "actor": m.actor, "reason": m.reason,
                     "reason_label": m.reason_label, "changes": attrs, "relations": rels})
     next_cursor = _cursor_encode(last.at, last.seq) if more and last else None
-    return {"sys_id": sys_id, "created_on": _created_on(doc).isoformat(), "moments": out, "next_cursor": next_cursor}
+    horizon = online_horizon(ctx)
+    return {"sys_id": sys_id, "created_on": _created_on(doc).isoformat(), "moments": out, "next_cursor": next_cursor,
+            "horizon": horizon.isoformat() if horizon else None,
+            "horizon_note": (f"{horizon_text(horizon)} öncesindeki değişiklikler saklama süresi dolduğu için arşivde."
+                             if horizon and next_cursor is None else None)}

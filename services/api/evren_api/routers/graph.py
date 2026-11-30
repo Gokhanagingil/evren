@@ -18,7 +18,7 @@ from evren_core.timeline import RelationKey, relations_at
 from ..deps import Ctx, context
 from ..errors import ApiError
 from .impact import SERVICE_ROOTS
-from .timeline import moment, relation_changes_after, relation_labels, relation_rows, valid_sysid
+from .timeline import moment, relation_changes_after, relation_labels, relation_rows, require_online, valid_sysid
 
 router = APIRouter(prefix="/api/v1", tags=["graph"])
 
@@ -39,6 +39,7 @@ def ci_graph(sys_id: str, ctx: Ctx = Depends(context), depth: int = Query(2, ge=
     valid_sysid(sys_id)
     if at is not None:
         at = moment(at)
+        require_online(ctx, at)
     md, pres = ctx.state.metadata, ctx.state.presenter
     with ctx.conn.cursor() as cur:
         cur.execute("SELECT name, sys_class_name, sys_created_on FROM cmdb.cmdb_ci WHERE sys_id = %s", (sys_id,))

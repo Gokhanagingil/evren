@@ -75,8 +75,10 @@ def page(browser):
     problems: list[str] = []
     pg.on("console", lambda m: problems.append(m.text) if m.type in ("error", "warning") else None)
     pg.on("pageerror", lambda e: problems.append(str(e)))
+    pg.expected_console = []  # test, beklediği HTTP hatasının tarayıcı iletisini burada açıkça belirtir
     yield pg
     context.close()
+    problems = [m for m in problems if not any(e in m for e in pg.expected_console)]
     assert not problems, f"Konsol hatası/CSP ihlali: {problems}"
 
 
@@ -983,6 +985,15 @@ def test_ci_panel_past_moment_and_timeline(page, base_url):
     page.fill("#ciAsOfAt", _local_input(page, ids["between"] - timedelta(days=30)))
     page.click("#ciAsOfShow")
     expect(page.locator("#ciAsOfNone")).to_contain_text("henüz yoktu")
+    # Saklama süresi dolup arşive alınmış an (A1.2, ADR-0058): eksik geri sarılmış hâl yerine açık ileti
+    from scenarios import ensure_archive_horizon
+
+    horizon = ensure_archive_horizon()
+    page.expected_console.append("status of 422")  # API "arşivde" yanıtı (beklenen)
+    page.fill("#ciAsOfAt", _local_input(page, horizon - timedelta(days=30)))
+    page.locator("#ciAsOfAt").press("Enter")
+    expect(page.locator("#ciAsOfArchived")).to_contain_text("01.01.2001 öncesi saklama süresi dolduğu için arşivde")
+    expect(page.locator("#ciAsOfArchived")).to_have_attribute("role", "note")
 
 
 def test_system_status_page_groups_states_and_refreshes_with_keyboard(page, base_url):
@@ -998,6 +1009,8 @@ def test_system_status_page_groups_states_and_refreshes_with_keyboard(page, base
     assert {"svc_governance", "svc_sn_sync", "backup"} <= set(ids)
     expect(page.locator("#sys-backup")).to_contain_text("Yedekleme ve kurtarma")
     expect(page.locator("#sys-backup")).to_contain_text("RPO 15 dakika · RTO 4 saat")
+    expect(page.locator("#sys-history")).to_contain_text("Değişim geçmişi ve saklama")
+    expect(page.locator("#sys-history")).to_contain_text("Açık bölümler")
     expect(page.locator("#sys-database")).to_contain_text("PostgreSQL")
     expect(page.locator("#sys-database .pill")).to_have_text("Çalışıyor")
     expect(page.locator("#sys-opensearch")).to_contain_text("Bu kurulumda yok")  # testte OpenSearch yok: yedek

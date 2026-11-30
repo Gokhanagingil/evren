@@ -107,6 +107,33 @@ Arşivde boşluk varsa PostgreSQL hata vermeden erken yükselir. Tatbikat bunu "
 2. **Uygulamayı başlatmadan önce:** geri yüklenen kopyada `check` çalıştırılır. Sonra Kafka konuları kurulur ve kesinti anından itibaren `outbox-replay` yapılır. Son olarak dizinleyici `--reindex` ile çalıştırılır.
 3. **Kaynaklar yeniden çalıştırılır.** Geri dönülen andan sonra kaynaklarda olan değişiklikler, kaynakların bir sonraki çalışmasıyla gelir (uzlaştırma aynı girdide aynı sonucu verir). Elle yapılmış ve kaybolmuş değişiklikler ancak denetim izi dışa aktarımından (SIEM) izlenebilir.
 
+### Değişim geçmişinin saklanması ve arşivi (ADR-0058)
+
+Büyüyen geçmiş tabloları ve saklama süreleri `metadata/retention.yaml`'dadır (yükleyici `meta.retention_policy`'ye yazar):
+
+| Tablo | Çevrimiçi | Arşiv | Not |
+| --- | --- | --- | --- |
+| `audit.ci_change` (CI değişim geçmişi) | 24 ay | 10 yıl | Aylık bölümlü; bölümler 3 ay önceden açılır |
+| `audit.security_event` (güvenlik ve yönetim olayları) | 24 ay | 5 yıl | Kişi ve IP: kişisel veri |
+| `gov.task_event` (görev olayları) | 36 ay | 10 yıl | |
+| `events.outbox` (olay kaydı) | 30 gün | — | Türetilmiş; yalnızca yayımlanmış olay silinir |
+
+Süreler başlangıç önerisidir; kurumun saklama ve imha politikasıyla (KVKK) kesinleşir.
+
+- **Görev çalışanı** saatte bir bölümleri önceden açar ve süresi dolmuş yayımlanmış olayları siler. Bir ayın kayıtları bölüm açılmadan varsayılan bölüme düşmüşse, bölüm yine açılır ve kayıtlar aynı kimlikle taşınır. Gelecek ayın bölümü yoksa `gecmis_bolumu_yok` uyarısı açılır.
+- **Arşiv aracı** ayda bir zamanlanır. Arşiv hesabı `evren_app_archive` üyesidir: geçmişi okur, golden record'u okuyamaz.
+
+  ```bash
+  python tools/backup.py history-archive --purge
+  python tools/backup.py history-verify
+  python tools/backup.py history-prune --dry-run
+  ```
+
+  - `history-archive`: Çevrimiçi süresi dolan ayı en eskiden başlayarak şifreli arşive alır (yedek anahtarı ve deposu). Arşivi o ayın mühürleriyle karşılaştırır. Ancak doğrulanmışsa `audit.history_purge` ile kaldırır. Veritabanı süreyi, mühür hizasını, en eskiden başlamayı ve arşiv kaydını kendisi denetler.
+  - `history-verify`: Arşivleri yeniden doğrular.
+  - `history-prune`: Arşiv süresi dolanı imha eder ve imha kaydı tutar (KVKK periyodik imha). Önce `--dry-run` ile bakılır.
+- **Zaman içinde sorgu** çevrimiçi ufka kadar çalışır. Daha eski bir an sorulursa API ve arayüz "arşivde" der; arşivlenmiş dönemin mühür zinciri yine doğrulanır.
+
 ### Yüksek erişilebilirlik
 
 - **PostgreSQL:** kurum standardı (Patroni veya eşdeğeri) ile bir birincil ve bir senkron yedek; uzak sitede asenkron yedek veya WAL arşivinden geri yükleme. Servisler sanal adrese veya çok sunuculu bağlantı dizgesine bağlanır (`host=pg1,pg2 target_session_attrs=read-write`). Yük devrinde servisler geri çekilmeli yeniden bağlanır.

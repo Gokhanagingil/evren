@@ -17,6 +17,7 @@ from typing import Any
 import psycopg
 
 from evren_core.audit import (
+    ARCHIVED_UNTIL_SQL,
     FIRST_SQL,
     GENESIS,
     SEAL_SQL,
@@ -88,6 +89,7 @@ def verify_recent(conn: psycopg.Connection[Any], *, now: datetime | None = None,
             return 0, 0
     since = now - timedelta(days=days)
     checked = failed = 0
+    archived = dict(conn.execute(ARCHIVED_UNTIL_SQL).fetchall())  # arşivlenmiş dönem: yalnız zincir (ADR-0058)
     for stream in STREAMS:
         seals = [SealRecord.from_row(r) for r in conn.execute(
             f"SELECT {SealRecord.SQL_COLUMNS} FROM audit.seal WHERE stream = %s AND period_end > %s "  # noqa: S608
@@ -95,7 +97,7 @@ def verify_recent(conn: psycopg.Connection[Any], *, now: datetime | None = None,
         if not seals:
             continue
         previous = _last_seal(conn, stream, before=seals[0].period_start)
-        for seal, problem in verify_chain(seals, previous, lambda s: rows_for(conn, s)):
+        for seal, problem in verify_chain(seals, previous, lambda s: rows_for(conn, s), archived.get(stream)):
             conn.execute("INSERT INTO audit.seal_check (seal, checked_by, ok, problem) VALUES (%s, %s, %s, %s)",
                          (seal.id, VERIFY_ACTOR, problem is None, problem))
             checked += 1

@@ -25,7 +25,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-__all__ = ["ACTIONS", "CATEGORIES", "FIRST_SQL", "GENESIS", "GRACE", "SEAL_SQL", "STREAMS", "WINDOW", "SealRecord",
+__all__ = ["ACTIONS", "ARCHIVED_UNTIL_SQL", "CATEGORIES", "FIRST_SQL", "GENESIS", "GRACE", "SEAL_SQL", "STREAMS", "WINDOW", "SealRecord",
            "action_info", "canonical_line", "category_actions", "chain_of", "check_seal", "digest_of", "floor_hour",
            "safe_cell", "seal_windows", "verify_chain"]
 
@@ -69,6 +69,7 @@ ACTIONS: dict[str, tuple[str, str]] = {
     "rule_exception_revoke": ("Kural istisnası geri alındı", "governance"),
     "audit_export": ("Denetim izi dışa aktarıldı", "audit"), "audit_verify": ("Mühürler doğrulandı", "audit"),
     "audit_review": ("Denetim izi incelemesi", "audit"),
+    "history_purge": ("Süresi dolan geçmiş arşivden sonra kaldırıldı", "audit"),
     "alert_ack": ("Platform uyarısı onaylandı", "ops"), "notify_route_update": ("Bildirim yönlendirmesi değişti", "ops"),
     "notify_test": ("Sınama bildirimi gönderildi", "ops"),
     "replica_setting": ("ServiceNow replika modu değişti", "integration"),
@@ -230,11 +231,12 @@ class SealRecord:
         return cls(stream, start, end, count, digest, prev, chain, sid, sealed_at)
 
 
-def check_seal(seal: SealRecord, previous: SealRecord | None, rows: Iterable[Sequence[Any]]) -> str | None:
+def check_seal(seal: SealRecord, previous: SealRecord | None, rows: Iterable[Sequence[Any]] | None) -> str | None:
     """Mührü dönemin bugünkü kayıtlarıyla doğrular; sorun yoksa ``None``, varsa Türkçe kısa açıklama.
 
     Yakalananlar: kayıt değişmesi, silinmesi veya döneme sonradan eklenmesi (özet ve sayı), mührün kendisinin
-    değişmesi (zincir), bir mührün veya dönemin kaldırılması (önceki mühürle bağ ve dönem bitişikliği)."""
+    değişmesi (zincir), bir mührün veya dönemin kaldırılması (önceki mühürle bağ ve dönem bitişikliği).
+    ``rows`` ``None`` ise dönem arşivdedir (ADR-0058): yalnızca zincir doğrulanır, kayıtlar arşiv dosyasıyla."""
     if chain_of(seal.prev_chain, seal.digest) != seal.chain:
         return "Mühür kaydı değiştirilmiş: zincir değeri özetle tutmuyor."
     if previous is None:
@@ -245,6 +247,8 @@ def check_seal(seal: SealRecord, previous: SealRecord | None, rows: Iterable[Seq
             return "Önceki mühürle bağ kopuk: aradaki bir mühür kaldırılmış veya değiştirilmiş."
         if previous.period_end != seal.period_start:
             return "Dönemler bitişik değil: arada mühürlenmemiş bir dönem var."
+    if rows is None:
+        return None
     digest, count = digest_of(rows)
     if count != seal.row_count:
         verb = "eklenmiş" if count > seal.row_count else "silinmiş"
@@ -255,12 +259,22 @@ def check_seal(seal: SealRecord, previous: SealRecord | None, rows: Iterable[Seq
 
 
 def verify_chain(seals: Sequence[SealRecord], previous: SealRecord | None,
-                 rows_for: Callable[[SealRecord], Iterable[Sequence[Any]]]) -> list[tuple[SealRecord, str | None]]:
+                 rows_for: Callable[[SealRecord], Iterable[Sequence[Any]]],
+                 archived_until: datetime | None = None) -> list[tuple[SealRecord, str | None]]:
     """Bir akışın ardışık mühürlerini sırayla doğrular. ``previous`` aralıktan önceki mühürdür (yoksa zincirin başı);
-    ``rows_for`` mührün döneminin bugünkü kayıtlarını ``SEAL_SQL`` ile getirir (G/Ç çağırana aittir)."""
+    ``rows_for`` mührün döneminin bugünkü kayıtlarını ``SEAL_SQL`` ile getirir (G/Ç çağırana aittir).
+    ``archived_until``'den önce biten dönemler arşivdedir: kayıtları çevrimiçi aranmaz, zincir yine doğrulanır."""
     out: list[tuple[SealRecord, str | None]] = []
     prev = previous
     for seal in seals:
-        out.append((seal, check_seal(seal, prev, rows_for(seal))))
+        archived = archived_until is not None and seal.period_end <= archived_until
+        out.append((seal, check_seal(seal, prev, None if archived else rows_for(seal))))
         prev = seal
     return out
+
+
+#: Akışın arşivlenmiş ufku: bu andan önceki kayıtlar çevrimiçi tablodan kaldırılmış, arşivdedir (ADR-0058)
+ARCHIVED_UNTIL_SQL = """SELECT p.stream, max(h.period_end) FROM audit.history_purge h
+                          JOIN (VALUES ('audit.ci_change', 'ci'), ('audit.security_event', 'security'),
+                                       ('gov.task_event', 'task')) AS p(tbl, stream) ON p.tbl = h.tbl
+                         GROUP BY p.stream"""

@@ -64,11 +64,13 @@ def snapshot(conn: psycopg.Connection[Any], now: datetime | None = None) -> OpsS
     archive_on = conn.execute("SELECT current_setting('archive_mode') <> 'off'").fetchone()[0]
     wal_last, wal_failed_at = conn.execute(
         "SELECT last_archived_time, last_failed_time FROM pg_stat_archiver").fetchone()
+    ahead = conn.execute("SELECT ahead_until FROM audit.history_overview() WHERE tbl = 'audit.ci_change'").fetchone()
     return OpsSnapshot(now=now, beats=beats, outbox_backlog=backlog, outbox_oldest=oldest, requests_waiting=waiting,
                        breakers_open=breakers, seal_last_end=seal_end, seal_failed_24h=seal_failed,
                        backup_configured=bool(any_base or archive_on), backup_last_ok=base_ok, archive_on=archive_on,
                        wal_last=wal_last, wal_failed=bool(wal_failed_at and (wal_last is None or wal_failed_at > wal_last)),
-                       drill_last_ok_at=drill_ok_at, drill_last_failed=drill_last == "failed")
+                       drill_last_ok_at=drill_ok_at, drill_last_failed=drill_last == "failed",
+                       history_ahead_until=ahead[0] if ahead else None)
 
 
 def watch(conn: psycopg.Connection[Any], rules: list[AlertRule], *, now: datetime | None = None) -> list[Transition]:

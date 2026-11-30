@@ -28,6 +28,7 @@ from .ops import validate_alerts
 from .priority import PriorityPolicy, validate_priority
 from .relations import ENFORCEMENT_MODES, RelationRules
 from .replica import validate_sn_sync
+from .retention import RetentionPolicy, load_retention, validate_retention
 from .schedule import CronError, CronSchedule
 from .sources import SourceRegistry, SourceRegistryError
 from .staleness import StalenessPolicy, validate_staleness
@@ -111,6 +112,8 @@ class Metadata:
     sn_sync: dict[str, Any] = field(default_factory=dict)
     #: Görev önceliği (P1.4, ADR-0046): ``metadata/priority.yaml``
     priority: dict[str, Any] = field(default_factory=dict)
+    #: Değişim geçmişinin saklanması ve arşivi (A1.2, ADR-0058): ``metadata/retention.yaml``
+    retention: dict[str, Any] = field(default_factory=dict)
     #: ``load_metadata`` ile uygulanan değişiklik dosyaları (ad sırasıyla; K1.5 dağıtım sonrası uygulama)
     applied_changes: tuple[str, ...] = ()
     hierarchy: ClassHierarchy = field(init=False)
@@ -132,6 +135,11 @@ class Metadata:
     def attestation_policy(self) -> AttestationPolicy:
         """Sahiplik onayı politikası (ADR-0027); dosya yoksa onay kapalı."""
         return AttestationPolicy.from_document(self.attestation or None)
+
+    @property
+    def retention_policy(self) -> RetentionPolicy:
+        """Saklama ve arşiv (A1.2, ADR-0058); dosya zorunludur (doğrulama eksikliği hata sayar)."""
+        return load_retention(self.retention)
 
     @property
     def priority_policy(self) -> PriorityPolicy:
@@ -217,6 +225,7 @@ def _load_base(d: Path) -> Metadata:
         alerts=_read(d / "alerts.yaml") if (d / "alerts.yaml").exists() else {},
         sn_sync=_read(d / "sn_sync.yaml") if (d / "sn_sync.yaml").exists() else {},
         priority=_read(d / "priority.yaml") if (d / "priority.yaml").exists() else {},
+        retention=_read(d / "retention.yaml") if (d / "retention.yaml").exists() else {},
     )
 
 
@@ -500,6 +509,7 @@ def validate(md: Metadata) -> ValidationReport:
     r.errors.extend(validate_attestation(md.attestation, hierarchy=md.hierarchy, fields_of=md.fields_of,
                                          choice_values=_choice_values, products=sorted(_product_words(md))))
     r.errors.extend(validate_alerts(md.alerts, products=sorted(_product_words(md))))
+    r.errors.extend(validate_retention(md.retention))
     r.errors.extend(validate_priority(md.priority, hierarchy=md.hierarchy, fields_of=md.fields_of,
                                       products=sorted(_product_words(md))))
     r.errors.extend(validate_sn_sync(md.sn_sync, classes=set(md.class_map),
@@ -835,6 +845,20 @@ def generate_seed_sql(md: Metadata) -> str:
             f"WHERE c.sys_class_name = ANY ({_arr(classes)});"
         )
         out.append(f'COMMENT ON VIEW sn."{name}" IS {_q(c["label_tr"] + " — " + c["label"])};')
+
+    out.append("\n-- Saklama ve arşiv politikası (A1.2, ADR-0058; göç 0057 uygulanmışsa)")
+    pol = md.retention_policy
+    rows = []
+    for t in pol.tables.values():
+        rows.append(f"INSERT INTO meta.retention_policy (tbl, online_months, online_days, archive_years, personal_data, "
+                    f"purpose, legal_basis, months_ahead) VALUES ({_q(t.table)}, {t.online_months}, {t.online_days}, "
+                    f"{t.archive_years}, {_q(t.personal_data)}, {_q(t.purpose)}, {_q(t.legal_basis)}, {pol.months_ahead}) "
+                    "ON CONFLICT (tbl) DO UPDATE SET online_months = EXCLUDED.online_months, online_days = "
+                    "EXCLUDED.online_days, archive_years = EXCLUDED.archive_years, personal_data = EXCLUDED.personal_data, "
+                    "purpose = EXCLUDED.purpose, legal_basis = EXCLUDED.legal_basis, months_ahead = EXCLUDED.months_ahead, "
+                    "updated_at = now();")
+    out.append("DO $$ BEGIN IF to_regclass('meta.retention_policy') IS NOT NULL THEN\n" + "\n".join(rows)
+               + "\nEND IF; END $$;")
 
     out.append("\n-- Yeni görünümlere okuma yetkisi (0003_security.sql rolleri varsa)")
     out.append("DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'evren_readonly') THEN "

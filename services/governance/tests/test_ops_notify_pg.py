@@ -290,3 +290,26 @@ def test_backup_alerts_from_backup_events(tx):
                                         "Son geri yükleme tatbikatı başarısız"}
     with pytest.raises(psycopg.errors.InsufficientPrivilege):
         tx.execute("INSERT INTO ops.backup_event (kind, status, actor) VALUES ('base', 'ok', 'sahte')")
+
+
+def test_history_keeper_opens_partitions_and_prunes_hourly_with_the_worker_role(tx):
+    """A1.2 (ADR-0058): görev çalışanı bölümleri önceden açar ve süresi dolmuş yayımlanmış olayları temizler;
+    yalnızca denetimli işlevlerle (DDL veya silme yetkisi yok) ve saatte bir."""
+    from evren_governance.history import HistoryKeeper
+
+    old = tx.execute("""INSERT INTO events.outbox (aggregate_type, aggregate_id, event_type, payload, created_at,
+                                                   published_at)
+                        VALUES ('cmdb_ci', 'gecmis-test', 'cmdb.ci.changed.v1', '{}', now() - interval '60 days', now())
+                        RETURNING id""").fetchone()[0]
+    as_worker(tx)
+    keeper = HistoryKeeper()
+    totals: dict = {}
+    keeper.run(tx, totals)
+    assert totals["partitions_created"] == 0 and totals["outbox_pruned"] >= 1     # bölümler zaten 3 ay ileride
+    assert tx.execute("SELECT count(*) FROM events.outbox WHERE id = %s", (old,)).fetchone()[0] == 0
+    again: dict = {}
+    keeper.run(tx, again)
+    assert again == {}                                                            # saatte bir
+    ahead = tx.execute("SELECT ahead_until FROM audit.history_overview() WHERE tbl = 'audit.ci_change'").fetchone()[0]
+    rule = next(r for r in load_rules(load_metadata(REPO / "metadata").alerts) if r.signal == "history_partition_missing")
+    assert ahead is not None and watch(tx, [rule]) == []                         # uyarı koşulu yok

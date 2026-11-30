@@ -294,3 +294,25 @@ def make_history_ci(gap: float = 0.0) -> dict:
         run("RHEL 9", ["db", "cache"])
         manual("remove", ids["web"], ids["lb"])
     return {**ids, "between": between}
+
+
+#: Sentetik arşiv ufku (ADR-0058): bu andan önceki CI değişiklikleri "arşivde" sayılır
+ARCHIVE_HORIZON = datetime(2001, 1, 1, tzinfo=UTC)
+
+
+def ensure_archive_horizon() -> datetime:
+    """Paylaşılan test veritabanında sentetik arşiv ufku: arşiv ve kaldırma kayıtları salt eklemedir, bu yüzden bir
+    kez yazılır; sonraki testlerin anları (hepsi 2001 sonrası) etkilenmez."""
+    start = datetime(2000, 12, 1, tzinfo=UTC)
+    with psycopg.connect(autocommit=True) as c:
+        if c.execute("SELECT 1 FROM audit.history_purge WHERE tbl = 'audit.ci_change' AND period_end = %s",
+                     (ARCHIVE_HORIZON,)).fetchone():
+            return ARCHIVE_HORIZON
+        (aid,), = c.execute("""INSERT INTO ops.history_archive (kind, status, tbl, period_start, period_end, row_count,
+                                                                 actor, details)
+                               VALUES ('archive', 'ok', 'audit.ci_change', %s, %s, 0, 'test:ufuk', %s) RETURNING id""",
+                            (start, ARCHIVE_HORIZON, Jsonb({"synthetic": True}))).fetchall()
+        c.execute("""INSERT INTO audit.history_purge (tbl, period_start, period_end, row_count, archive, method,
+                                                      purged_by)
+                     VALUES ('audit.ci_change', %s, %s, 0, %s, 'delete', 'test:ufuk')""", (start, ARCHIVE_HORIZON, aid))
+    return ARCHIVE_HORIZON

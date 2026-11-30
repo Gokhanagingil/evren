@@ -350,6 +350,8 @@ export async function renderCis(view, param) {
       if (doc.next_cursor) {
         box.append(h('button', { class: 'btn ghost small', type: 'button', id: 'ciHistoryMore',
           onclick: () => loadTimeline(id, box, doc.next_cursor) }, 'Daha eski değişiklikler'));
+      } else if (doc.horizon_note) {
+        box.append(h('p', { class: 'muted small', id: 'ciHistoryHorizon' }, doc.horizon_note));
       }
       if (before && items.length) items[0].focus({ preventScroll: false });
     }).catch(() => { if (box.isConnected) box.append(h('p', { class: 'muted small' }, 'Zaman çizelgesi yüklenemedi.')); });
@@ -402,7 +404,10 @@ export async function renderCis(view, param) {
         const d = await ciAsOf(c.sys_id, fromIstanbulInput(input.value));
         if (box.isConnected) clear(box).append(...asOfView(c, d));
       } catch (err) {
-        clear(box).append(h('p', { class: 'muted small' }, `Yüklenemedi: ${err.message}`));
+        // Saklama süresi dolmuş an (ADR-0058) veya çok eski an: API'nin açıklaması olduğu gibi gösterilir
+        clear(box).append(err.status === 422
+          ? h('p', { class: 'notice', role: 'note', id: 'ciAsOfArchived' }, err.message)
+          : h('p', { class: 'muted small' }, `Yüklenemedi: ${err.message}`));
       }
     };
     input.addEventListener('input', sync);

@@ -15,6 +15,7 @@ from typing import Any
 from fastapi import APIRouter, Depends
 
 from evren_core import backup as bk
+from evren_core import retention as rt
 from evren_core.opensearch_client import OpenSearchError
 from evren_core.search import ALIAS
 
@@ -365,6 +366,58 @@ def _backup(cur: Any, now: datetime) -> dict[str, Any]:
     return _component("backup", label, state, summary, items, " ".join(findings[1:]) or None)
 
 
+_MONTHS_TR = ("Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım",
+              "Aralık")
+
+
+def _history(cur: Any, now: datetime) -> dict[str, Any]:
+    """Değişim geçmişi (ADR-0058): bölümler, çevrimiçi ufuk, arşiv ve saklama süreleri."""
+    cur.execute("SELECT tbl, rows_estimate, oldest, purged_until, ahead_until, partitions, default_rows, expired_rows "
+                "FROM audit.history_overview()")
+    rows = {r[0]: r for r in cur.fetchall()}
+    cur.execute("SELECT tbl, online_months, online_days, archive_years, personal_data, purpose, legal_basis, "
+                "months_ahead FROM meta.retention_policy")
+    pol_rows = cur.fetchall()
+    cur.execute("""SELECT max(created_at) FILTER (WHERE kind = 'archive' AND status = 'ok'),
+                          count(*) FILTER (WHERE status = 'failed' AND created_at > now() - interval '30 days')
+                     FROM ops.history_archive""")
+    last_archive, failed = cur.fetchone()
+    label = "Değişim geçmişi ve saklama"
+    if not pol_rows:
+        return _component("history", label, "warn", "Saklama politikası yüklenmemiş",
+                          note="metadata/retention.yaml yükleyiciyle (tools/load_metadata.py) yayımlanmalı.")
+    policy = rt.RetentionPolicy({r[0]: rt.TablePolicy(*r[:7]) for r in pol_rows},
+                                months_ahead=next((r[7] for r in pol_rows if r[0] == "audit.ci_change"), 3))
+    statuses = [rt.TableStatus(table=t, oldest=r[2], rows_estimate=int(r[1] or 0), purged_until=r[3],
+                               ahead_until=r[4], default_rows=int(r[6] or 0), expired_rows=int(r[7] or 0))
+                for t, r in rows.items() if t in rt.CATALOG]
+    state, findings = rt.status_findings(statuses, policy, now)
+    if failed:
+        state = "bad" if state == "bad" else "warn"
+        findings.append(f"Son 30 günde {failed} arşivleme veya doğrulama başarısız.")
+    ci = rows.get("audit.ci_change")
+    items: list[tuple[str, Any]] = []
+    if ci and ci[4]:
+        last_open = ci[4] - timedelta(days=1)
+        items.append(("Açık bölümler", f"{_MONTHS_TR[last_open.month - 1]} {last_open.year} sonuna kadar "
+                                       f"({ci[5]} aylık bölüm)"))
+    if ci:
+        since = ci[3] or ci[2]
+        items.append(("Çevrimiçi CI geçmişi", f"{since.strftime('%d.%m.%Y')} tarihinden beri · {_num(ci[1])} kayıt"
+                      if since else "henüz kayıt yok"))
+        if ci[3]:
+            items.append(("Arşiv ufku", f"{rt.horizon_text(ci[3])} öncesi arşivde"))
+    held = [f"{rt.CATALOG[t.table].label} {t.online_months} ay" for t in policy.tables.values()
+            if not rt.CATALOG[t.table].derived]
+    items.append(("Çevrimiçi saklama", ", ".join(held)))
+    outbox = policy.get("events.outbox")
+    if outbox:
+        items.append(("Olay kaydı", f"yayımlanmış olaylar {outbox.online_days} gün tutulur"))
+    items.append(("Son arşivleme", _ago(last_archive, now) or "henüz yok"))
+    summary = findings[0] if findings else "Gelecek ayların bölümleri açık; saklama süresi dolan dönem yok"
+    return _component("history", label, state, summary, items, " ".join(findings[1:]) or None)
+
+
 @router.get("/system/status")
 def system_status(ctx: Ctx = Depends(context)) -> dict[str, Any]:
     """Platformun bütün parçalarının durumu (yalnızca ``platform`` okuma izniyle)."""
@@ -387,6 +440,7 @@ def system_status(ctx: Ctx = Depends(context)) -> dict[str, Any]:
             _queues(cur, beats),
             _sources(cur, now),
             _backup(cur, now),
+            _history(cur, now),
         ]
     worst = max((c["state"] for c in components), key=lambda s: SEVERITY[s])
     overall = worst if worst != "off" else "ok"

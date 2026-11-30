@@ -122,3 +122,13 @@ rules:
     for_minutes: 1
     audience: [evren_operator]
     advice: Tatbikatın başarısız denetimini Sistem Durumu'nda okuyun; yedek veya WAL arşivi kullanılamaz olabilir.
+
+  # Değişim geçmişi (A1.2, ADR-0058): görev çalışanı bölümleri saatte bir önceden açar
+  - id: gecmis_bolumu_yok
+    signal: history_partition_missing
+    threshold: 1
+    title: "Değişim geçmişinin gelecek ay bölümü açık değil"
+    severity: critical
+    for_minutes: 60
+    audience: [evren_operator]
+    advice: Görev çalışanını denetleyin (bölümleri saatte bir açar); çalışmıyorsa DBA audit.history_ensure_partitions() çağırabilir.

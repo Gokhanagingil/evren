@@ -1,0 +1,54 @@
+# Değişim geçmişinin saklanması ve arşivi (A1.2, F2-10, ADR-0058)
+#
+# Yükleyici bu dosyayı meta.retention_policy'ye tohumlar; veritabanı işlevleri (audit.history_purge,
+# events.outbox_prune) süreyi oradan okur. Tablolar sabit katalogdadır (evren_core.retention.CATALOG).
+#
+# - online_months: bu süre dolmadan kayıt silinemez; "geçmiş bir andaki hâl" bu ufka kadar çalışır (en az 13 ay).
+# - archive_years: süresi dolan ay önce şifreli arşive alınır, mühürlerle doğrulanır, sonra çevrimiçi tablodan
+#   kaldırılır; arşiv bu süre dolunca imha edilir ve imha kaydı tutulur.
+# - Türetilmiş veri (olay kaydı) arşivlenmez; yayımlanmış satır online_days dolunca silinir.
+#
+# Süreler başlangıç önerisidir: kurumun kişisel veri saklama ve imha politikasıyla (KVKK) ve hukuk biriminin
+# görüşüyle kesinleşir (DURUM.md, açık sorular). Değişiklik bu dosyada yapılır ve yükleyiciyle yayımlanır.
+partitions:
+  months_ahead: 3          # değişim geçmişinin bölümleri bu kadar ay önceden açılır (görev çalışanı)
+
+tables:
+  - table: audit.ci_change
+    online_months: 24
+    archive_years: 10
+    personal_data: true    # değişikliği yapanın kimliği, kişi başvuruları (sahip, destek grubu)
+    purpose: >-
+      CI'ın geçmiş bir andaki hâli, değişikliğin kaynağı ve gerekçesi, yetkisiz değişiklik ve denetim kanıtı.
+    legal_basis: >-
+      ISO/IEC 27001:2022 A.8.15 (kayıt tutma) ve A.5.33 (kayıtların korunması); ISO 22301 kanıtı; KVKK md. 5/2-ç
+      (hukuki yükümlülük) ve 5/2-f (meşru menfaat). Arşiv süresi kurumun saklama ve imha politikasıyla teyit edilir.
+
+  - table: audit.security_event
+    online_months: 24
+    archive_years: 5
+    personal_data: true    # kişi, kaynak IP adresi, istek kimliği
+    purpose: >-
+      Oturum, yetki ve yönetim işlemlerinin kim tarafından, ne zaman ve nereden yapıldığının kanıtı.
+    legal_basis: >-
+      KVKK md. 12 (veri güvenliği tedbirleri: erişim kayıtları); ISO/IEC 27001:2022 A.8.15. Arşiv süresi kurumun
+      saklama ve imha politikasıyla teyit edilir.
+
+  - table: gov.task_event
+    online_months: 36
+    archive_years: 10
+    personal_data: true    # görevi alan, karar veren kişi
+    purpose: >-
+      Yönetişim görevlerinin atanması, kararı ve kapanış kanıtı (GRC kontrolleri, sahiplik onayı).
+    legal_basis: >-
+      ISO/IEC 27001:2022 A.5.33; ISO/IEC 20000-1 kayıt yükümlülükleri; KVKK md. 5/2-f (meşru menfaat). Arşiv süresi
+      kurumun saklama ve imha politikasıyla teyit edilir.
+
+  - table: events.outbox
+    online_days: 30
+    personal_data: true    # olay içeriği CI'ın sahip ve grup başvurularını taşıyabilir
+    purpose: >-
+      Olayların Kafka'ya yayımlanması ve Kafka kaybından sonra yeniden yayın penceresi (ADR-0057).
+    legal_basis: >-
+      Türetilmiş veri: kaynağı değişim geçmişidir; amaç (yayın) gerçekleşince ve yeniden yayın penceresi geçince
+      silinir (KVKK md. 7, amaç ortadan kalkınca silme).

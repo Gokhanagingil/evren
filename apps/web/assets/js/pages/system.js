@@ -11,7 +11,7 @@ const GROUPS = [
   ['Servisler', ['svc_requests', 'svc_ingest', 'svc_indexer', 'svc_connector', 'svc_gateway', 'svc_governance',
     'svc_sn_sync']],
   ['Veri akışı ve kuyruklar', ['outbox', 'queues', 'sources']],
-  ['Yedekleme ve kurtarma', ['backup']],
+  ['Yedekleme ve saklama', ['backup', 'history']],
 ];
 const KNOWN = new Set(GROUPS.flatMap(([, ids]) => ids));
 const REFRESH_MS = 30000;

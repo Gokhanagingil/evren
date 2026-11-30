@@ -39,6 +39,17 @@ def test_add_field_is_jsonb_custom_and_inherited(md):
     assert "u_backup_policy" not in md.fields_of("cmdb_ci_server")  # girdi değişmez
 
 
+def test_change_set_keeps_every_other_metadata_document(md):
+    """Değişiklik seti yalnızca dokunduğu belgeyi değiştirir; öncelik ve saklama politikası gibi diğer belgeler taşınır
+    (A1.2'de bulundu: yeniden kurulumda bu alanlar düşüyor, politika sessizce boşalıyordu)."""
+    out = _apply(md, {"op": "add_field", "table": "cmdb_ci_server", "element": "u_backup_policy",
+                      "payload": {"type": "string", "label_tr": "Yedekleme politikası", "max_length": 100}})
+    for name in ("priority", "retention", "alerts", "attestation", "change_control", "sn_sync", "health"):
+        assert getattr(out, name) == getattr(md, name) and getattr(md, name), name
+    assert out.priority_policy == md.priority_policy and out.retention_policy == md.retention_policy
+    assert "u_backup_policy" in out.fields_of("cmdb_ci_linux_server")       # sınıf hiyerarşisi yeniden kuruldu
+
+
 @pytest.mark.parametrize(("item", "fragment"), [
     ({"op": "add_field", "table": "cmdb_ci_server", "element": "backup", "payload": {"type": "string", "label_tr": "x"}},
      "u_ ile başlamalı"),

@@ -34,6 +34,7 @@ Saf modüldür: dosya veya veritabanı erişimi yalnızca ``load_change_files``'
 from __future__ import annotations
 
 import copy
+import dataclasses
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -195,19 +196,12 @@ def apply_changes(md: Any, changes: Iterable[Change]) -> Any:
 
     Hata varsa ``ChangeError`` (tüm iletilerle); başarıda yeni ``Metadata`` döner. Girdi değişmez.
     """
-    from .metadata import Metadata, validate  # döngüsel içe aktarmayı önler
+    from .metadata import validate  # döngüsel içe aktarmayı önler
 
     def rebuild(base: Any, **kw: Any) -> Any:
-        return Metadata(classes=kw.get("classes", base.classes), reference_tables=base.reference_tables,
-                        relationship_types=kw.get("relationship_types", base.relationship_types),
-                        choices=kw.get("choices", base.choices),
-                        data_sources=kw.get("data_sources", base.data_sources),
-                        identification=kw.get("identification", base.identification),
-                        reconciliation=kw.get("reconciliation", base.reconciliation), source_roles=base.source_roles,
-                        health=base.health, relationship_rules=kw.get("relationship_rules", base.relationship_rules),
-                        verification=kw.get("verification", base.verification),
-                        change_control=base.change_control, attestation=base.attestation, alerts=base.alerts,
-                        sn_sync=base.sn_sync)
+        # Bütün alanlar taşınır (yeni bir metadata dosyası eklendiğinde unutulmasın: önce öncelik ve saklama
+        # politikaları değişiklik setinden sonra sessizce boşalıyordu); sınıf hiyerarşisi yeniden kurulur.
+        return dataclasses.replace(base, applied_changes=(), **kw)
 
     cur = rebuild(md, classes=copy.deepcopy(md.classes), choices=copy.deepcopy(md.choices),
                   data_sources=copy.deepcopy(md.data_sources), reconciliation=copy.deepcopy(md.reconciliation),
