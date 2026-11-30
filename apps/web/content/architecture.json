@@ -591,7 +591,7 @@
       "kind_label": "Veri deposu",
       "chapter": "store",
       "phase": "F0",
-      "text": "CI ilişkileri ServiceNow'daki cmdb_rel_ci ve cmdb_rel_type yapısıyla aynıdır. Etki analizi ve ilişki haritası buradan beslenir. Hangi sınıfın hangi tiple hangi sınıfa bağlanabileceği izinli ilişki kurallarıyla denetlenir; kurallar alt sınıflara kalıtılır, ters yön ayrıca tanınır (ADR-0019). Her ilişkiyi bildiren kaynak kaydı ayrıca tutulur; tam ve sağlıklı bir çalışmada kaynak kaydı geldiği hâlde listelenmeyen ilişkinin bildirimi düşer, bildireni kalmayan ilişki kalkar (elle giriş de bir bildirimdir). Açılma ve kalkma iki ucun değişim geçmişine yazılır (ADR-0031).",
+      "text": "CI ilişkileri ServiceNow'daki cmdb_rel_ci ve cmdb_rel_type yapısıyla aynıdır. Etki analizi ve ilişki haritası buradan beslenir. Hangi sınıfın hangi tiple hangi sınıfa bağlanabileceği izinli ilişki kurallarıyla denetlenir; kurallar alt sınıflara kalıtılır, ters yön ayrıca tanınır (ADR-0019). Her ilişkiyi bildiren kaynak kaydı ayrıca tutulur; tam ve sağlıklı bir çalışmada kaynak kaydı geldiği hâlde listelenmeyen ilişkinin bildirimi düşer, bildireni kalmayan ilişki kalkar (elle giriş de bir bildirimdir). Açılma ve kalkma iki ucun değişim geçmişine yazılır (ADR-0031). Çalışma kapanışında ilişkiler, bildirenler ve olaylar toplu yazılır; değişmeyen satır yazılmaz (ADR-0056).",
       "tech": [
         "cmdb.cmdb_rel_ci",
         "cmdb.cmdb_rel_ci_source",

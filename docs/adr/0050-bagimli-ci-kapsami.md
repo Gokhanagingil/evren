@@ -59,7 +59,7 @@ ADR-0029 bağımlı CI kimliğini kurdu: bağımlı CI, ana CI ile yerel anahtar
     - Ana kaydıyla aynı bölüme düşer. Bağlayıcının gönderdiği sırayla işlenir: Keşif önce Host'ları, NNMi önce düğümleri gönderir.
     - Böylece bağımlı kayıt ana kaydından önce işlenip çalışma sonuna bekletilmez. Tüketici, yükseltme sırasında kuyrukta kalmış eski anahtarlı mesajı da kabul eder.
     - Yük testinde (10.000 sunucu × 8 bağımlı) kendi anahtarıyla 40.080 kayıt bekletildi ve çalışma kapanışında tek iş parçacığıyla 408 sn'de çözüldü. Ana kaydın anahtarıyla bekletme 0, birinci günün toplam süresi 542 → 284 sn.
-14. **Çalışma kapanışında ilişki yazımı ilişki başına kalır.** 40.000 ilişkide ilk çalışma 83 sn, tekrar 40 sn sürer; küme tabanlı yazım ayrı plan maddesidir (F1-33).
+14. ~~**Çalışma kapanışında ilişki yazımı ilişki başına kalır.**~~ S1.8'de küme tabanlı oldu (ADR-0056): aynı ortamda ilk gün kapanışı 68,7 → 10,5 sn, tekrar 21,3 → 4,3 sn.
 
 ## Sonuçlar
 

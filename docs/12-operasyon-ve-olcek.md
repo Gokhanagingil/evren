@@ -207,7 +207,14 @@ python tools/load_test.py --servers 10000 --network 0 --dependents 8 --workers 4
   - Düzeltme: bağımlı kayıt Kafka'ya ana kaydının anahtarıyla gönderilir (`partition_key`). Böylece ana kaydıyla aynı bölümde, bağlayıcının sırasıyla (önce ana kayıt) işlenir. Eski anahtarla gelmiş mesaj da kabul edilir.
   - Yük testi artık kaynakları karıştırırken her bağlayıcının kendi sırasını korur.
   - Sonuç: bekletme 0, birinci günün toplam süresi 542 → 284 sn.
-- **Kalan darboğaz (F1-33):** Çalışma kapanışı kaynak ilişkilerini ilişki başına yazar. 40.000 "Runs on" ilişkisi ilk çalışmada 83 sn, değişmeyen tekrarda 40 sn sürüyor. 40.000 sunucu × 10 yazılımda bu dakikalar demektir; küme tabanlı yazım plana alındı.
+- **Kalan darboğaz giderildi (F1-33, S1.8, ADR-0056):** Çalışma kapanışı kaynak ilişkilerini ilişki başına yazıyordu. Artık hedefler tek sorguda çözülüyor; ilişkiler, bildirenler, değişim kayıtları ve olaylar toplu yazılıyor; değişmeyen satır yazılmıyor. Aynı ortamda yeniden ölçüldü:
+
+  | Aşama | Önce | Sonra |
+  |---|---|---|
+  | Birinci gün kapanışı (40.000 ilişki) | 68,7 sn | 10,5 sn |
+  | Tekrar kapanışı (keşif, %5 değişti) | 21,3 sn | 4,3 sn |
+
+  Sonuç birebir aynı: 40.000 ilişki ve bildiren, 80.000 ilişki değişim kaydı ve olay; toplam değişim kaydı iki koşuda eşit (439.500). Yukarıdaki tablonun 83/40 sn değerleri S1.3 koşusuna aittir; ortam yükü farklıydı.
 
 ### Sınırlar (dürüstçe)
 
