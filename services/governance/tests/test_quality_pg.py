@@ -808,6 +808,12 @@ def test_dangling_references_are_not_scored_when_the_reference_source_is_unhealt
     try:
         m = _metric(_health(worker), "correctness", "references")
         assert names and m["pct"] is None and "sağlıklı değil" in m["note"] and m["total"] == 0
+        healthy_runs(*{reg.role_of(n) for n in names})
+        with owner() as c:  # süren (bitmemiş) çalışma kararı değiştirmez
+            for n in names:
+                c.execute("INSERT INTO ingest.source_run (run_id, data_source, mode, started_at, completed) "
+                          "VALUES (gen_random_uuid(), %s, 'snapshot', clock_timestamp(), false)", (n,))
+        assert _metric(_health(worker), "correctness", "references")["pct"] is not None
     finally:
         healthy_runs(*{reg.role_of(n) for n in names})
 

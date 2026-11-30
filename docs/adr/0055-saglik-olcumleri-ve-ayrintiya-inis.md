@@ -29,7 +29,7 @@ Panodaki bir sayı, arkasındaki CI'lara inilemiyorsa iş üretmez. Sayı ile li
    - Hedef ya referans tablosudur (kişi, grup, konum, şirket, maliyet merkezi, model) ya da CI tablosudur (ağ bağdaştırıcısının bağlı olduğu CI, küme…).
    - `duplicate_of` yabancı anahtarla korunduğu için ölçülmez.
    - Ölçüm, kopuk başvurusu olmayan CI oranıdır. Ayrıntıda alan başına sayı verilir.
-   - **Yanlış alarm yerine "ölçülmedi":** Hedef tablosu boş olan alan ölçülmez, çünkü referans verisi henüz gelmemiştir; ölçülmeyen alanlar listelenir. Referans verisini yazan kaynağın son çalışması sağlıklı değilse ölçüm sonuçsuzdur, puana katılmaz ve nedeni yazar.
+   - **Yanlış alarm yerine "ölçülmedi":** Hedef tablosu boş olan alan ölçülmez, çünkü referans verisi henüz gelmemiştir; ölçülmeyen alanlar listelenir. Referans verisini yazan kaynağın son **biten** çalışması sağlıklı değilse (yarıda kaldı veya devre kesicide kaldı) ölçüm sonuçsuzdur, puana katılmaz ve nedeni yazar. Süren çalışma kararı değiştirmez; önizlemede süren bir çalışmanın ölçümü gereksiz yere düşürdüğü görüldü.
 4. **Sahiplik onayı geçerliliği (uyum).** Onay politikası kapsamındaki CI'lardan onayı geçerli olanların oranı ölçülür: süresi içinde ve bugünkü sorumlusunca onaylanmış. Kural `attestation.AttestationPolicy.state` ile aynıdır.
 5. **Onaysız yapılandırma değişikliği (uyum).** Açık veya incelenen yetkisiz değişiklik anomalisi olmayan CI oranı ölçülür. Böylece GRC kontrolleri (CMDB-01…06) panoda da ölçülür.
 6. **Ayrıntıya iniş.** Her ölçüm satırında "… CI'ı göster" bağlantısı vardır; CI listesine yeni kapsamlarla gider: `mukerrer-adayi`, `kopuk-referans`, `onay-gecersiz`, `yetkisiz-degisiklik`.

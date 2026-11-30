@@ -487,14 +487,16 @@ def _measure_duplicates(conn: psycopg.Connection[Any], total: int, add: Callable
 
 
 def _reference_health(conn: psycopg.Connection[Any], md: Metadata) -> str | None:
-    """Referans verisini yazan kaynakların son çalışması sağlıklı mı; değilse Türkçe neden (ölçüm sonuçsuz)."""
+    """Referans verisini yazan kaynakların son **biten** çalışması sağlıklı mı; değilse Türkçe neden (ölçüm sonuçsuz).
+    Süren çalışma karar değiştirmez (henüz veri yazmayı bitirmedi); yarıda kalan veya devre kesicide kalan sağlıksızdır."""
     names = [s.name for s in md.sources.sources.values() if md.sources.writes_references(s.name)]
     if not names:
         return None
     rows = dict(conn.execute(
         """SELECT DISTINCT ON (data_source) data_source, CASE WHEN completed THEN coalesce(breaker_state, 'warn')
                                                           ELSE 'open' END
-             FROM ingest.source_run WHERE data_source = ANY(%s) ORDER BY data_source, started_at DESC""",
+             FROM ingest.source_run WHERE data_source = ANY(%s) AND finished_at IS NOT NULL
+            ORDER BY data_source, started_at DESC""",
         (names,)).fetchall())
     bad = [n for n in names if n in rows and rows[n] != "ok"]
     return (f"Referans verisi kaynağı ({', '.join(bad)}) son çalışmada sağlıklı değil; kopuk referans ölçülmedi."

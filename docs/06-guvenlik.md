@@ -298,7 +298,7 @@ Yeni iç arayüz, dış değil: `GET /api/v1/rules/impact` (yalnızca sayı) ve 
 | --- | --- | --- | --- |
 | I | Ayrıntı listesinden okuma yetkisi olmayan sınıfın CI'ının görülmesi | Liste aynı yetki süzgecinden geçer (sınıf izni, alt sınıf reddi, ABAC koşulu); anlık görüntüde CI adı yok, yalnız sayı. Testte bulunan açık düzeltildi: kök sınıf okunurken alt sınıfta reddedilen CI listede görünüyordu (testli) | `deps.read_filter`, test_api_health_scopes |
 | I | Görev çalışanının kimlik anahtarlarını (seri, MAC…) okuması | Görev çalışanı yalnız dar görünümü okur (CI, neden, anahtar türü; değer yok); salt okur rol, bağlayıcı ve alım geçidi görünümü okuyamaz (testli) | göç 0055, `test_postgres.py` |
-| T | Referans kaynağı arızasında binlerce sahte "kopuk başvuru" | Referans kaynağının son çalışması sağlıklı değilse ölçüm sonuçsuz, puana katılmaz; boş referans tablosu ölçülmez (testli) | `evren_governance.quality._measure_references` |
+| T | Referans kaynağı arızasında binlerce sahte "kopuk başvuru" | Referans kaynağının son biten çalışması sağlıklı değilse ölçüm sonuçsuz (süren çalışma kararı değiştirmez), puana katılmaz; boş referans tablosu ölçülmez (testli) | `evren_governance.quality._measure_references` |
 | T | Ölçüm SQL'inden enjeksiyon | Alanlar sözlükten, tablo adları sabit listeden, değerler parametre; takma ad doğrulanır | `evren_core.health` |
 
 ## Uygulanan denetimler (bu depoda, testli)
