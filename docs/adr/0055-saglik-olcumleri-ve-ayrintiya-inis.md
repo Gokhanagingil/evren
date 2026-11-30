@@ -44,5 +44,6 @@ Panodaki bir sayı, arkasındaki CI'lara inilemiyorsa iş üretmez. Sayı ile li
 - Sınırlar:
   - Mükerrer adayı güçlü anahtar eşitliğine ve kuyruğa dayanır. Yazım farkı olan seri numaraları normalleştirmeden geçer (kimlik motoru); olasılıksal benzerlik (ör. aynı ad ve benzer donanım) sayılmaz.
   - Kopuk başvuru hedefte satır olup olmadığına bakar. Pasif kişi veya emekli CI'a başvuru kopuk sayılmaz.
+  - Pano son ölçümü (saatte bir) gösterir, ayrıntı listesi anlıktır; arada oluşan veya giderilen kayıtlar yüzünden sayı ile liste uzunluğu farklı olabilir (önizlemede görüldü). Kural aynıdır; fark yalnız zamandır.
   - Görünüm her ölçümde baştan hesaplanır. Saatlik ölçüm için yeterlidir; çok büyük kimlik anahtarı tablosunda ayrıntı listesi yavaşlarsa özet tablo gerekir.
   - Mükerrer ve kopuk başvuru için kalite kuralı şablonu (bulgu ve görev üretmesi) yoktur; ölçüm ve liste vardır. GRC kontrollerinin GRC Platformu'na teslimi F2-08'dedir.
