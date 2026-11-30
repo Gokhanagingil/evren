@@ -273,3 +273,20 @@ def test_pinned_tls_delivery_does_not_follow_redirects(https_receiver):
         PinnedHttpsTransport(AddressPolicy(allow_loopback=True), timeout=5).post(
             f"https://localhost:{port}/evren", {}, b"[]")
     assert exc.value.retryable and len(got) == 2
+
+
+def test_pinned_delivery_tries_every_checked_address(https_receiver):
+    """Ad birden çok adrese çözülür ve alıcı yalnız birinde dinlerse sıradaki denetlenmiş adres denenir (ör. önce IPv6
+    döngü adresi, sunucu IPv4'te). İstek yalnız bağlantı kurulunca gider: tek istek ulaşır."""
+    import socket
+
+    port, got, cert = https_receiver
+
+    def resolver(host, prt, **_kw):       # ilk adreste (127.0.0.3) dinleyen yok: bağlantı reddedilir
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.3", prt)),
+                (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", prt))]
+
+    transport = PinnedHttpsTransport(AddressPolicy(allow_loopback=True), ca_file=str(cert), timeout=5,
+                                     resolver=resolver)
+    assert transport.post(f"https://localhost:{port}/evren", {"content-type": "application/json"}, b"[]").status == 204
+    assert len(got) == 1

@@ -260,17 +260,29 @@ class PinnedHttpsTransport:
         host, port, path = check_url(url)
         ips = resolve(host, port, self.policy, self.resolver)
         t0 = time.monotonic()
-        conn = _PinnedConnection(host, ips[0], port, self.context, self.timeout)
-        try:
-            conn.request("POST", path, body=body, headers=dict(headers))
-            resp = conn.getresponse()
-            resp.read(MAX_RESPONSE_BYTES)
-            return WebhookResponse(resp.status, round(time.monotonic() - t0, 3))
-        except (OSError, http.client.HTTPException, ssl.SSLError) as exc:
-            kind = "zaman aşımı" if isinstance(exc, TimeoutError | socket.timeout) else type(exc).__name__
-            raise WebhookError(f"Alıcıya ulaşılamadı ({kind})", retryable=True) from None
-        finally:
-            conn.close()
+        last: BaseException | None = None
+        # Denetlenen adresler sırayla denenir (ör. ad hem IPv6 hem IPv4'e çözülür, alıcı yalnız birinde dinler).
+        # İstek yalnız bağlantı ve TLS el sıkışması kurulunca gönderilir: başka adrese geçmek tekrar teslim üretmez.
+        for ip in ips:
+            conn = _PinnedConnection(host, ip, port, self.context, self.timeout)
+            try:
+                conn.connect()
+            except (OSError, ssl.SSLError) as exc:
+                conn.close()
+                last = exc
+                continue
+            try:
+                conn.request("POST", path, body=body, headers=dict(headers))
+                resp = conn.getresponse()
+                resp.read(MAX_RESPONSE_BYTES)
+                return WebhookResponse(resp.status, round(time.monotonic() - t0, 3))
+            except (OSError, http.client.HTTPException, ssl.SSLError) as exc:
+                last = exc
+                break
+            finally:
+                conn.close()
+        kind = "zaman aşımı" if isinstance(last, TimeoutError | socket.timeout) else type(last).__name__
+        raise WebhookError(f"Alıcıya ulaşılamadı ({kind})", retryable=True)
 
 
 @dataclass

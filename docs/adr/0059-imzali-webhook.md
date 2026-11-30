@@ -70,7 +70,7 @@ Dış sistemlerin beklediği biçim, imzalı bir HTTPS isteğidir (webhook). Bu 
    - Adres yalnız `https` olabilir. Kullanıcı bilgisi ve parça kabul edilmez.
    - Ad çözülür ve **bütün** adresler denetlenir. Döngü, bağlantı yerel (bulut meta-veri), çoklu yayın, belirtilmemiş ve ayrılmış adresler her zaman reddedilir.
    - Özel ağ adresi yalnız ad kurum izin listesindeyse kabul edilir (`EVREN_WEBHOOK_ALLOWED_HOSTS`: tam ad veya `.alan` soneki).
-   - Bağlantı denetlenen adrese sabitlenir; DNS yeniden bağlama ile ad sonradan başka adrese dönemez. Sertifika ve SNI ad üzerinden doğrulanır.
+   - Bağlantı denetlenen adrese sabitlenir; DNS yeniden bağlama ile ad sonradan başka adrese dönemez. Ad birden çok adrese çözülürse denetlenen adresler sırayla denenir; istek yalnız bağlantı kurulunca gider, tekrar teslim olmaz. Sertifika ve SNI ad üzerinden doğrulanır.
    - **Yönlendirme izlenmez:** 3xx başarısızlıktır. Yanıt gövdesi işlenmez; en çok 64 KB okunup atılır. Zaman aşımı 10 saniyedir.
    - API kayıt anında da aynı denetimi yapar ve yasak adresi hemen reddeder. Çözülemeyen ad kabul edilir ve teslimde yeniden denenir.
 
