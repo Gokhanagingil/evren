@@ -1,0 +1,309 @@
+"""CMDB tabanlı kontroller: GRC Platformu'na giden kontrol sonuçları (ADR-0025, ADR-0027, ADR-0061).
+
+Üç sonuç kaynağı aynı biçimde değerlendirilir (``ControlResult``); API'deki GRC Kontrolleri sayfası ile görev
+çalışanındaki GRC teslimi aynı kodu kullanır, sayfada görülen sonuç GRC'ye gidenle aynıdır:
+
+* **Hazır kontroller** (``CMDB-01`` … ``CMDB-06``): kapsam (izleme, uç nokta koruması, mevcut CMDB), sahiplik, onaysız
+  yapılandırma değişikliği ve sahiplik onayı.
+* **Kalite ve uyum kuralları** (``quality:<sys_id>``, ADR-0037): kuralın son çalışması; açık bulgular istisnadır.
+* **Kampanyalar** (``campaign:<sys_id>``, ADR-0036): sonuçlanmış son çalışma (görevlerin hepsi kapandı veya süre
+  doldu); doğrulanmamış her CI istisnadır. Her çalışma GRC'ye bir kez gider (``period``).
+
+Sonuç sözlüğü GRC Platformu'nunkiyle aynıdır: ``pass``, ``fail``, ``inconclusive``, ``not_applicable``. Bağımlı
+kaynak rolünün son çalışması sağlıklı değilse (devre kesici ``OK`` değil veya çalışma tamamlanmadı) toplama
+``partial`` olur ve sonuç ``inconclusive``'dir: eksik veriyle "başarılı" denmez (ADR-0009: kurallar ürüne değil role).
+
+Emekli CI'lar (``install_status = 7``) kapsamdan çıkar. Örnek büyüklüğü (``sample_size``) kontrolün baktığı CI
+sayısı, istisna (``exceptions``) kuraldan sapan CI sayısıdır; GRC Platformu'nun kontrol çalışmasındaki anlamla aynı.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from psycopg import sql
+
+__all__ = ["ATTESTATION", "BUILTIN", "EVIDENCE_LIMIT", "OK_OUTCOMES", "RESULT_TR", "BuiltinControl", "ControlResult",
+           "breaker_states", "evaluate", "evaluate_builtin", "evaluate_campaign", "evaluate_quality_rule",
+           "parse_key"]
+
+EVIDENCE_LIMIT = 500  # kanıt listesi üst sınırı; toplam ayrıca (``evidence_total``)
+RESULT_TR = {"pass": "Başarılı", "fail": "Başarısız", "inconclusive": "Kesin değil", "not_applicable": "Uygulanamaz"}
+OK_OUTCOMES = ("confirmed", "corrected", "not_applicable")  # kampanya görevi kararı: CI doğrulandı
+
+_SERVER = "ci.sys_class_name IN (SELECT descendant FROM meta.class_closure WHERE ancestor = 'cmdb_ci_server')"
+_PROD = "ci.used_for = 'Production'"
+_LIVE = "COALESCE(ci.install_status, 0) <> 7"  # emekli CI kontrol kapsamında değil
+
+
+def _covered(role: str) -> str:
+    """CI'a bu roldeki bir veri kaynağı bağlı mı? (rol adı sabit katalogdan, literal)."""
+    return ("EXISTS (SELECT 1 FROM ingest.identity_link l JOIN ingest.data_source d ON d.name = l.data_source "  # noqa: S608
+            f"WHERE l.ci_sys_id = ci.sys_id AND l.active AND d.role = {_lit(role)})")
+
+
+def _lit(text: str) -> str:
+    if not text.replace("_", "").isalnum():  # pragma: no cover - katalog sabit
+        raise ValueError(text)
+    return f"'{text}'"
+
+
+@dataclass(frozen=True)
+class BuiltinControl:
+    id: str
+    title: str
+    role: str | None          # bağımlı kaynak rolü (toplama tamlığı); None: Evren'in kendi verisi
+    why: str
+    query_reference: str      # ServiceNow encoded query biçiminde açıklama (GRC kanıtında görünür)
+    population: str           # örnek kümesi (SQL koşulu, ``ci`` takma adı)
+    exception: str            # istisna koşulu (örnek kümesi içinde)
+    sampled: bool = True      # False: örnek büyüklüğü anlamlı değil (ör. değişiklik olayları)
+
+
+_UNAUTHORIZED = ("EXISTS (SELECT 1 FROM insight.anomaly a WHERE a.ci_sys_id = ci.sys_id "
+                 "AND a.kind = 'unauthorized_change' AND a.status IN ('open', 'acknowledged'))")
+
+BUILTIN: dict[str, BuiltinControl] = {c.id: c for c in (
+    BuiltinControl("CMDB-01", "İzlenmeyen üretim sunucusu", "Monitoring",
+                   "İzleme rolündeki kaynaklarda kaydı olmayan üretim sunucuları.",
+                   "sys_class_nameINSTANCEOFcmdb_ci_server^used_for=Production^install_status!=7"
+                   "^evren.coverage.monitoring=false",
+                   f"{_SERVER} AND {_PROD} AND {_LIVE}", f"NOT {_covered('Monitoring')}"),
+    BuiltinControl("CMDB-02", "Uç nokta koruması olmayan sunucu", "EndpointSecurity",
+                   "Uç nokta güvenliği rolündeki kaynaklarla eşleşmeyen sunucular.",
+                   "sys_class_nameINSTANCEOFcmdb_ci_server^install_status!=7^evren.coverage.security=false",
+                   f"{_SERVER} AND {_LIVE}", f"NOT {_covered('EndpointSecurity')}"),
+    BuiltinControl("CMDB-03", "Sahibi olmayan üretim CI'ı", None,
+                   "Yönetişim alanı boş; sahip ataması gerekli.",
+                   "sys_class_nameINSTANCEOFcmdb_ci_server^used_for=Production^install_status!=7^owned_byISEMPTY",
+                   f"{_SERVER} AND {_PROD} AND {_LIVE}", "ci.owned_by IS NULL"),
+    BuiltinControl("CMDB-04", "Mevcut CMDB'de kaydı olmayan sunucu (kapsam boşluğu)", "ITSM",
+                   "Keşifte bulunan ama mevcut CMDB'de olmayan sunucular; gölge mod raporu.",
+                   "sys_class_nameINSTANCEOFcmdb_ci_server^install_status!=7^evren.coverage.itsm=false",
+                   f"{_SERVER} AND {_LIVE}", f"NOT {_covered('ITSM')}"),
+    BuiltinControl("CMDB-05", "Onaylı değişiklik kaydı olmadan yapılandırması değişen CI", "ChangeManagement",
+                   "Keşfin gözlediği izlenen öznitelik değişikliği (RAM, CPU, işletim sistemi, seri, firmware) onaylı "
+                   "bir değişiklik penceresine düşmüyor (ADR-0025).",
+                   "evren.anomaly.kind=unauthorized_change^status=open",
+                   "TRUE", _UNAUTHORIZED, sampled=False),
+)}
+ATTESTATION = BuiltinControl(
+    "CMDB-06", "Sahiplik onayı geçersiz kapsamdaki CI", None,
+    "Sorumlusu kaydı onaylamamış, onayın süresi dolmuş veya sorumlu reddetmiş (ADR-0027).",
+    "evren.attestation.state IN (not_reviewed, expired, rejected)", "", "")
+
+
+@dataclass
+class ControlResult:
+    """Tek kontrolün sonucu; ``to_dict`` API'nin ve GRC kanıtının biçimidir."""
+
+    id: str
+    title: str
+    kind: str                                    # builtin | quality | campaign
+    status: str
+    why: str
+    evidence: list[dict[str, Any]]
+    evidence_total: int
+    sample_size: int | None
+    exceptions: int
+    provenance: dict[str, Any]
+    period: str | None = None                    # kampanya çalışması: GRC'ye bir kez gider
+    severity: str | None = None                  # kalite kuralının önemi (GRC bulgu önemi)
+    extra: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def details(self) -> str:
+        """GRC'deki test sonucu metni (başarısızlıkta zorunlu)."""
+        if self.status == "inconclusive":
+            dep = self.provenance.get("depends_on")
+            return (f"Kesin değil: {self.title}. Kaynak verisi eksik toplandı"
+                    + (f" (bağımlı kaynak: {dep})." if dep else ".") + " Sonuç kanıt olarak kullanılmamalı.")
+        if self.status == "fail":
+            base = f"{self.title}: {self.exceptions} istisna"
+            if self.sample_size is not None:
+                base += f" / {self.sample_size} incelenen"
+            names = ", ".join(e.get("name") or e.get("sys_id", "") for e in self.evidence[:10])
+            return f"{base}. {self.why} Örnek: {names}." if names else f"{base}. {self.why}"
+        if self.status == "not_applicable":
+            return f"{self.title}: incelenecek kayıt yok."
+        return f"{self.title}: istisna yok" + (f" ({self.sample_size} incelenen)." if self.sample_size else ".")
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"id": self.id, "title": self.title, "kind": self.kind, "status": self.status, "why": self.why,
+                "details": self.details, "evidence": self.evidence, "evidence_total": self.evidence_total,
+                "sample_size": self.sample_size, "exceptions": self.exceptions, "provenance": self.provenance,
+                "period": self.period, "severity": self.severity, **self.extra}
+
+
+def parse_key(key: str) -> tuple[str, str]:
+    """``CMDB-01`` → (builtin, CMDB-01); ``quality:<sys_id>``; ``campaign:<sys_id>``. Geçersizse ``ValueError``."""
+    if key in BUILTIN or key == ATTESTATION.id:
+        return "builtin", key
+    kind, _, ref = key.partition(":")
+    if kind in ("quality", "campaign") and len(ref) == 32 and all(c in "0123456789abcdef" for c in ref):
+        return kind, ref
+    raise ValueError(f"Bilinmeyen kontrol: {key}")
+
+
+def breaker_states(conn: Any) -> dict[str, str]:
+    """Veri kaynağı → son çalışmanın devre kesici durumu (tamamlanmamış çalışma ``open``)."""
+    rows = conn.execute("""SELECT DISTINCT ON (data_source) data_source, COALESCE(breaker_state, 'warn'), completed
+                             FROM ingest.source_run ORDER BY data_source, started_at DESC""").fetchall()
+    return {ds: (st if comp else "open") for ds, st, comp in rows}
+
+
+def _collection(md: Any, role: str | None, states: dict[str, str]) -> tuple[str, list[str]]:
+    deps = [s.name for s in md.sources.sources_in_role(role)] if role else []
+    return ("complete" if all(states.get(d) == "ok" for d in deps) else "partial"), deps
+
+
+def _status(collection: str, exceptions: int, sample: int | None) -> str:
+    if collection != "complete":
+        return "inconclusive"
+    if exceptions:
+        return "fail"
+    return "not_applicable" if sample == 0 else "pass"
+
+
+def evaluate_builtin(conn: Any, md: Any, cid: str, *, states: dict[str, str] | None = None,
+                     now: datetime | None = None) -> ControlResult:
+    now = now or datetime.now(UTC)
+    if cid == ATTESTATION.id:
+        return _attestation(conn, md, now)
+    c = BUILTIN[cid]
+    states = breaker_states(conn) if states is None else states
+    collection, deps = _collection(md, c.role, states)
+    # koşullar sabit katalogdan (kullanıcı girdisi yok)
+    cur = conn.execute(f"""SELECT count(*), count(*) FILTER (WHERE {c.exception})
+                             FROM cmdb.cmdb_ci ci WHERE {c.population}""").fetchone()  # noqa: S608  # nosec B608
+    sample, exceptions = int(cur[0]), int(cur[1])
+    rows = conn.execute(f"""SELECT ci.sys_id, ci.name FROM cmdb.cmdb_ci ci WHERE {c.population} AND {c.exception}
+                             ORDER BY lower(ci.name), ci.sys_id LIMIT %s""", (EVIDENCE_LIMIT,)).fetchall()  # noqa: S608  # nosec B608
+    evidence = [{"sys_id": a, "name": b} for a, b in rows]
+    status = _status(collection, exceptions, sample if c.sampled else None)
+    return ControlResult(
+        c.id, c.title, "builtin", status, c.why, evidence, exceptions, sample if c.sampled else None, exceptions,
+        {"source_system": "Evren", "query_reference": c.query_reference, "collection_status": collection,
+         "depends_on": ", ".join(deps) or None, "evaluated_at": now.isoformat()})
+
+
+def _attestation(conn: Any, md: Any, now: datetime) -> ControlResult:
+    """CMDB-06: sahiplik onayı kapsamındaki CI'lardan onayı geçersiz olanlar. Toplama hep tamdır."""
+    pol = md.attestation_policy
+    evidence: list[dict[str, Any]] = []
+    sample = exceptions = 0
+    if pol.enabled:
+        period, params = pol.period_sql(md.hierarchy)
+        q = sql.SQL("""SELECT sys_id, name, state, count(*) OVER (),
+                              count(*) FILTER (WHERE state IN ('not_reviewed', 'expired', 'rejected')) OVER ()
+                         FROM (SELECT x.sys_id, x.name, {state} AS state
+                                 FROM (SELECT ci.*, {period} AS period_days FROM cmdb.cmdb_ci ci) x
+                                WHERE x.period_days IS NOT NULL) a
+                        ORDER BY (state IN ('not_reviewed', 'expired', 'rejected')) DESC, lower(name)""").format(
+            state=sql.SQL(pol.state_sql("x")), period=sql.SQL(period))
+        for sid, name, state, total, bad in conn.execute(q, [now, now, *params]).fetchall():
+            sample, exceptions = int(total), int(bad)
+            if state in ("not_reviewed", "expired", "rejected") and len(evidence) < EVIDENCE_LIMIT:
+                evidence.append({"sys_id": sid, "name": name, "state": state})
+    c = ATTESTATION
+    return ControlResult(
+        c.id, c.title, "builtin", _status("complete", exceptions, sample if pol.enabled else 0), c.why, evidence,
+        exceptions, sample if pol.enabled else 0, exceptions,
+        {"source_system": "Evren", "query_reference": c.query_reference, "collection_status": "complete",
+         "depends_on": None, "evaluated_at": now.isoformat()})
+
+
+def evaluate_quality_rule(conn: Any, md: Any, rule: str, *, states: dict[str, str] | None = None,
+                          now: datetime | None = None) -> ControlResult | None:
+    """Kalite/uyum kuralının son tamamlanan çalışması. Çalışmamış kural için sonuç yoktur (``None``)."""
+    now = now or datetime.now(UTC)
+    r = conn.execute("""SELECT name, description, dimension, severity, check_kind, params FROM insight.quality_rule
+                         WHERE sys_id = %s""", (rule,)).fetchone()
+    if r is None:
+        return None
+    name, desc, dimension, severity, check_kind, params = r
+    run = conn.execute("""SELECT id, status, in_scope, finished_at, note FROM insight.quality_rule_run
+                           WHERE rule = %s AND finished_at IS NOT NULL ORDER BY finished_at DESC LIMIT 1""",
+                       (rule,)).fetchone()
+    if run is None:
+        return None
+    run_id, run_status, in_scope, finished, note = run
+    # Kapsam kuralları bağımlı rolün sağlığına bağlıdır; kural çalışması bunu "inconclusive" yazar
+    p = params or {}
+    roles = [p.get("role")] if check_kind == "not_seen_by_role" else list(p.get("roles") or []) \
+        if check_kind == "coverage_gap" else []
+    deps = [s.name for r in roles if isinstance(r, str) for s in md.sources.sources_in_role(r)]
+    collection = {"done": "complete", "inconclusive": "partial"}.get(run_status, "error")
+    counts = conn.execute("""SELECT count(*) FILTER (WHERE state = 'open'), count(*) FILTER (WHERE state = 'excepted')
+                               FROM insight.finding WHERE rule = %s AND state <> 'resolved'""", (rule,)).fetchone()
+    open_n, excepted = int(counts[0]), int(counts[1])
+    rows = conn.execute("""SELECT f.ci_sys_id, ci.name FROM insight.finding f JOIN cmdb.cmdb_ci ci
+                                ON ci.sys_id = f.ci_sys_id
+                            WHERE f.rule = %s AND f.state = 'open' ORDER BY lower(ci.name), ci.sys_id LIMIT %s""",
+                        (rule, EVIDENCE_LIMIT)).fetchall()
+    sample = max(int(in_scope or 0), open_n)  # eski çalışmadan kalan açık bulgu kapsamı aşmasın
+    status = _status(collection, open_n, sample)
+    return ControlResult(
+        f"quality:{rule}", name, "quality", status, desc or "Kalite ve uyum kuralının bulguları.",
+        [{"sys_id": a, "name": b} for a, b in rows], open_n, sample, open_n,
+        {"source_system": "Evren", "query_reference": f"evren.quality_rule={name}^state=open",
+         "collection_status": collection, "depends_on": ", ".join(deps) or None,
+         "evaluated_at": (finished or now).isoformat(), "rule_run": run_id, "dimension": dimension,
+         "excepted": excepted, **({"note": note} if note and collection != "complete" else {})},
+        severity=severity)
+
+
+def evaluate_campaign(conn: Any, campaign: str, *, now: datetime | None = None) -> ControlResult | None:
+    """Kampanyanın sonuçlanmış son çalışması: görevlerin hepsi kapandı veya süre doldu. Henüz sonuçlanmamışsa veya
+    hiç çalışmamışsa ``None`` (gönderilecek sonuç yok). Başarısız çalışma (ör. kapsam sınırı) ``inconclusive``."""
+    now = now or datetime.now(UTC)
+    c = conn.execute("SELECT name, title, due_days FROM gov.campaign WHERE sys_id = %s", (campaign,)).fetchone()
+    if c is None:
+        return None
+    name, title, due_days = c
+    runs = conn.execute("""SELECT id, status, started_at, in_scope, created, already_open, unassigned, note
+                             FROM gov.campaign_run WHERE campaign = %s AND status IN ('done', 'failed')
+                            ORDER BY started_at DESC LIMIT 5""", (campaign,)).fetchall()
+    for run_id, status, started, in_scope, created, already, unassigned, note in runs:
+        tasks = conn.execute("""SELECT t.sys_id, t.state, t.outcome, t.due_at, ci.sys_id, ci.name
+                                  FROM gov.task t LEFT JOIN cmdb.cmdb_ci ci ON ci.sys_id = t.ci_sys_id
+                                 WHERE t.source = 'campaign' AND t.source_ref = %s
+                                   AND EXISTS (SELECT 1 FROM gov.task_event e WHERE e.task = t.sys_id
+                                                AND e.action = 'created' AND e.detail->>'run' = %s)
+                                 ORDER BY lower(ci.name), t.sys_id""", (campaign, str(run_id))).fetchall()
+        deadline = started + timedelta(days=int(due_days))
+        if status == "done" and any(t[1] == "open" for t in tasks) and now < deadline:
+            continue  # sürüyor: önceki sonuçlanmış çalışmaya bak
+        provenance = {"source_system": "Evren", "query_reference": f"evren.campaign={name}^run={run_id}",
+                      "depends_on": None, "evaluated_at": now.isoformat(), "campaign_run": run_id,
+                      "run_started_at": started.isoformat(), "deadline": deadline.isoformat()}
+        if status == "failed":
+            return ControlResult(f"campaign:{campaign}", title, "campaign", "inconclusive",
+                                 f"Kampanya çalışması tamamlanamadı: {note or 'neden kaydedilmedi'}", [], 0, None, 0,
+                                 {**provenance, "collection_status": "error"}, period=f"run:{run_id}")
+        ok = sum(1 for t in tasks if t[1] == "done" and t[2] in OK_OUTCOMES)
+        sample = int(in_scope or 0)
+        exceptions = max(0, sample - ok)
+        evidence = [{"sys_id": t[4], "name": t[5], "task": t[0],
+                     "state": t[2] or ("overdue" if t[3] <= now else "open")}
+                    for t in tasks if not (t[1] == "done" and t[2] in OK_OUTCOMES)][:EVIDENCE_LIMIT]
+        why = (f"Kapsamdaki {sample} CI'ın {ok} tanesi sorumlusunca doğrulandı; doğrulanmayanlar istisnadır "
+               f"(açık kalan, reddedilen, sorumlusu olmayan, önceki çalışmadan açık görevi süren).")
+        return ControlResult(
+            f"campaign:{campaign}", title, "campaign", _status("complete", exceptions, sample), why, evidence,
+            exceptions, sample, exceptions,
+            {**provenance, "collection_status": "complete",
+             "counts": {"created": created, "already_open": already, "unassigned": unassigned, "confirmed": ok}},
+            period=f"run:{run_id}")
+    return None
+
+
+def evaluate(conn: Any, md: Any, key: str, *, states: dict[str, str] | None = None,
+             now: datetime | None = None) -> ControlResult | None:
+    kind, ref = parse_key(key)
+    if kind == "builtin":
+        return evaluate_builtin(conn, md, ref, states=states, now=now)
+    if kind == "quality":
+        return evaluate_quality_rule(conn, md, ref, states=states, now=now)
+    return evaluate_campaign(conn, ref, now=now)

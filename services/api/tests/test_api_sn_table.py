@@ -2,10 +2,12 @@
 
 Biçim (``result``, metin değerler, UTC zaman, referans bağlantısı, ``X-Total-Count``/``Link``), encoded query
 (STARTSWITH, IN, INSTANCEOF, ORDERBY), tablo kalıtımı, alan seçimi, tekil kayıt, ilişki ve referans tabloları;
-olumsuz senaryolar: bilinmeyen tablo, ``javascript:``, dot-walk, desteklenmeyen parametre, sınır aşımı, yetkisiz
-okuma (403 + denetim olayı), hassasiyet sınırının üstündeki alan (yanıtta ve sorguda yok), reddedilen alt sınıf
-(listede, tekil okumada ve ilişkilerde yok), Entra taşıyıcı belirteci. Veriler sentetiktir; ServiceNow istemcisiyle
-canlı kabul sayılmaz."""
+görünen değer (``true``/``all``) ve tek düzey dot-walk (A1.5, ADR-0061); GRC Platformu'nun CMDB senkronunun birebir
+istekleriyle sözleşme testi. Olumsuz senaryolar: bilinmeyen tablo, ``javascript:``, CI'a ve iki düzey dot-walk,
+desteklenmeyen parametre, sınır aşımı, yetkisiz okuma (403 + denetim olayı), hassasiyet sınırının üstündeki alan
+(yanıtta, sorguda ve dot-walk'ta yok), reddedilen alt sınıf (listede, tekil okumada, ilişkilerde ve görünen değerde
+yok), Entra taşıyıcı belirteci. Veriler sentetiktir; ServiceNow istemcisiyle ve GRC Platformu'yla canlı kabul
+sayılmaz (U10)."""
 from __future__ import annotations
 
 import re
@@ -133,14 +135,16 @@ def test_instanceof_single_record_and_relations(reader, world):
 @pytest.mark.parametrize(("path", "params", "status"), [
     ("/api/now/table/sys_db_object", {}, 400),                                   # CMDB dışı tablo
     ("/api/now/table/cmdb_ci", {"sysparm_query": "name=javascript:gs.getUserID()"}, 400),
-    ("/api/now/table/cmdb_ci", {"sysparm_query": "location.name=Ankara"}, 400),  # dot-walk
-    ("/api/now/table/cmdb_ci", {"sysparm_fields": "location.name"}, 400),
+    ("/api/now/table/cmdb_ci", {"sysparm_query": "duplicate_of.name=x"}, 400),   # CI'a dot-walk yok
+    ("/api/now/table/cmdb_ci", {"sysparm_query": "owned_by.department.name=x"}, 400),  # tek düzey
+    ("/api/now/table/cmdb_ci", {"sysparm_query": "name.length=3"}, 400),           # referans olmayan alan
+    ("/api/now/table/cmdb_ci", {"sysparm_query": "location.yok_sutun=x"}, 400),
     ("/api/now/table/cmdb_ci", {"sysparm_query": "yok_alan=1"}, 400),
     ("/api/now/table/cmdb_ci", {"sysparm_query": "sys_class_nameINSTANCEOFyok_sinif"}, 400),
-    ("/api/now/table/cmdb_ci", {"sysparm_display_value": "true"}, 400),
+    ("/api/now/table/cmdb_ci", {"sysparm_display_value": "evet"}, 400),
     ("/api/now/table/cmdb_ci", {"sysparm_limit": "20000"}, 400),
     ("/api/now/table/cmdb_ci", {"sysparm_limit": "0"}, 400),
-    ("/api/now/table/cmdb_ci/" + "0" * 32, {"sysparm_display_value": "all"}, 400),
+    ("/api/now/table/cmdb_ci/" + "0" * 32, {"sysparm_display_value": "hepsi"}, 400),
     ("/api/now/yok/boyle", {}, 404),
 ])
 def test_invalid_requests_fail_in_servicenow_format(reader, path, params, status):
@@ -204,3 +208,149 @@ def test_entra_bearer_token_is_accepted_and_missing_auth_fails_in_servicenow_for
     assert r.json()["result"][0]["manufacturer"]["link"].startswith("https://evren.ornek.test/api/now/table/")
     bad = entra_app.get("/api/now/table/cmdb_ci", headers={"authorization": f"Bearer {access_token(aud='api://baska')}"})
     assert bad.status_code == 401 and bad.json()["error"]["message"]
+
+
+def test_display_values_true_and_all_follow_servicenow_shape(reader, world):
+    tag = world["tag"]
+    params = {"sysparm_query": f"nameSTARTSWITH{tag}^ORDERBYname", "sysparm_display_value": "all",
+              "sysparm_fields": "name,manufacturer,owned_by,operational_status,sys_class_name,sys_updated_on"}
+    r = reader.get("/api/now/table/cmdb_ci_server", params={**params, "sysparm_exclude_reference_link": "true"})
+    assert r.status_code == 200, r.text
+    first = r.json()["result"][0]
+    assert first["name"] == {"display_value": f"{tag}-a", "value": f"{tag}-a"}
+    assert first["manufacturer"] == {"display_value": f"{tag} Üretici", "value": world["company"]}
+    assert first["owned_by"] == {"display_value": "Deneme Kişi", "value": world["user"]}
+    assert first["operational_status"] == {"display_value": "Operational", "value": "1"}
+    assert first["sys_class_name"] == {"display_value": "Linux Server", "value": "cmdb_ci_linux_server"}
+    assert TIME.match(first["sys_updated_on"]["value"]) and first["sys_updated_on"]["display_value"]
+    # Bağlantı istenirse referansta ``link`` da vardır
+    linked = reader.get("/api/now/table/cmdb_ci_server", params=params).json()["result"][0]
+    assert linked["manufacturer"]["link"].endswith(f"/api/now/table/core_company/{world['company']}")
+    # ``true``: yalnız görünen değer; referans {"link", "display_value"}
+    only = reader.get(f"/api/now/table/cmdb_ci/{world['lin1']}",
+                      params={"sysparm_display_value": "true", "sysparm_fields": "operational_status,owned_by"})
+    assert only.json()["result"] == {"operational_status": "Operational", "owned_by": {
+        "display_value": "Deneme Kişi", "link": only.json()["result"]["owned_by"]["link"]}}
+    plain = reader.get(f"/api/now/table/cmdb_ci/{world['lin1']}",
+                       params={"sysparm_display_value": "TRUE", "sysparm_exclude_reference_link": "true",
+                               "sysparm_fields": "owned_by"})
+    assert plain.json()["result"] == {"owned_by": "Deneme Kişi"}
+
+
+def test_single_level_dot_walk_in_query_and_fields(reader, world):
+    tag = world["tag"]
+    r = reader.get("/api/now/table/cmdb_ci_server",
+                   params={"sysparm_query": f"manufacturer.name={tag} Üretici^owned_by.user_name={tag}.kisi"
+                                            "^ORDERBYowned_by.user_name^ORDERBYname",
+                           "sysparm_fields": "name,owned_by.user_name,manufacturer.name"})
+    assert r.status_code == 200, r.text
+    assert [x["name"] for x in r.json()["result"]] == [f"{tag}-a", f"{tag}-b", f"{tag}-c"]
+    assert r.json()["result"][0]["owned_by.user_name"] == f"{tag}.kisi"
+    assert r.json()["result"][0]["manufacturer.name"] == f"{tag} Üretici"
+    rels = reader.get("/api/now/table/cmdb_rel_ci", params={
+        "sysparm_query": f"type.nameINDepends on::Used by,{RUNS_ON}^parent={world['app']}",
+        "sysparm_display_value": "all", "sysparm_exclude_reference_link": "true",
+        "sysparm_fields": "sys_id,parent,child,type,type.parent_descriptor"}).json()["result"]
+    assert len(rels) == 2
+    assert {x["type"]["display_value"] for x in rels} == {RUNS_ON}
+    assert {x["parent"]["display_value"] for x in rels} == {f"{tag}-d"}
+    assert {x["type.parent_descriptor"]["value"] for x in rels} == {"Runs on"}
+    none = reader.get("/api/now/table/cmdb_rel_ci",
+                      params={"sysparm_query": f"type.name=Hosted on::Hosts^parent={world['app']}"})
+    assert none.status_code == 200 and none.json()["result"] == []
+    # Çözülemeyen dot-walk alanı sysparm_fields'ta ServiceNow gibi atlanır
+    skipped = reader.get(f"/api/now/table/cmdb_ci/{world['lin1']}", params={"sysparm_fields": "name,duplicate_of.name"})
+    assert skipped.json()["result"] == {"name": f"{tag}-a"}
+
+
+def test_dot_walk_and_display_do_not_leak_hidden_data(reader, world):
+    tag = world["tag"]
+    # Kişi e-postası gizli düzeyde: dot-walk ile de süzgeçte kullanılamaz, alan listesinde atlanır
+    q = reader.get("/api/now/table/cmdb_ci", params={"sysparm_query": f"owned_by.email={tag}@ornek.test"})
+    assert q.status_code == 400 and "görme yetkiniz yok" in q.json()["error"]["detail"]
+    f = reader.get(f"/api/now/table/cmdb_ci/{world['lin1']}", params={"sysparm_fields": "name,owned_by.email"})
+    assert f.json()["result"] == {"name": f"{tag}-a"}
+    # Okunamayan CI'ın adı görünen değerde de görünmez (Linux reddedilmiş rolde Windows'un mükerrer bağı Linux'a)
+    dup = uuid.uuid4().hex
+    with owner() as o:
+        o.execute("INSERT INTO cmdb.cmdb_ci (sys_id, sys_class_name, name, duplicate_of) VALUES (%s, %s, %s, %s)",
+                  (dup, "cmdb_ci_win_server", f"mukerrer-{tag}", world["lin1"]))
+    role = _role("test_sn_no_linux_dv", [("cmdb_ci", "internal", "allow"),
+                                         ("cmdb_ci_linux_server", "internal", "deny")])
+    with make_client((role,), "sn-linuxsuz-dv") as c:
+        rec = c.get(f"/api/now/table/cmdb_ci/{dup}", params={"sysparm_display_value": "all",
+                                                            "sysparm_fields": "duplicate_of"}).json()["result"]
+        assert rec["duplicate_of"]["display_value"] == "" and rec["duplicate_of"]["value"] == world["lin1"]
+    seen = reader.get(f"/api/now/table/cmdb_ci/{dup}", params={"sysparm_display_value": "all",
+                                                               "sysparm_fields": "duplicate_of"}).json()["result"]
+    assert seen["duplicate_of"]["display_value"] == f"{tag}-a"
+
+
+# --- GRC Platformu sözleşmesi (tedarik/servicenow.py ve tedarik/modules/cmdb.py) --------------------------------
+# GRC'nin CMDB senkronu Evren'i ServiceNow gibi okur; yalnızca adres ve kimlik değişir (ADR-0061). Aşağıdaki
+# yardımcılar GRC istemcisinin isteğini ve okuma kurallarını birebir kopyalar.
+
+def _grc_table(client, table, fields, query="", watermark=None, page_size=500):
+    parts = [query] if query else []
+    if watermark:
+        parts.append(f"sys_updated_on>={watermark}")
+    parts.append("ORDERBYsys_updated_on")
+    offset = 0
+    while True:
+        r = client.get(f"/api/now/table/{table}", params={
+            "sysparm_query": "^".join(parts), "sysparm_fields": ",".join(sorted(set(fields))),
+            "sysparm_display_value": "all", "sysparm_exclude_reference_link": "true",
+            "sysparm_limit": page_size, "sysparm_offset": offset})
+        assert r.status_code == 200, r.text
+        rows = r.json()["result"]
+        yield from rows
+        if len(rows) < page_size:
+            return
+        offset += page_size
+
+
+def _grc_value(record, field):
+    item = record.get(field)
+    if isinstance(item, dict):
+        item = item.get("value")
+    return item if item not in ("", None) else None
+
+
+def _grc_display(record, field):
+    item = record.get(field)
+    if isinstance(item, dict):
+        item = item.get("display_value") or item.get("value")
+    return item if item not in ("", None) else None
+
+
+GRC_FIELDS = {"name": "name", "sn_class": "sys_class_name", "company": "company", "environment": "used_for",
+              "operational_status": "operational_status", "business_criticality": "busines_criticality",
+              "owner": "owned_by", "support_group": "support_group", "os": "os", "vendor": "manufacturer",
+              "os_eos_date": "u_os_end_of_support", "ip_address": "ip_address", "fqdn": "fqdn", "location": "location"}
+
+
+def test_grc_platform_cmdb_sync_reads_evren_like_servicenow(reader, world):
+    tag = world["tag"]
+    with owner() as o:
+        # Filigran: bu dünyanın en eski kaydı (GRC son başarılı senkronun en yeni sys_updated_on'unu kullanır)
+        watermark = o.execute("SELECT to_char(least(min(c.sys_updated_on), min(r.sys_updated_on)) AT TIME ZONE 'UTC', "
+                              "'YYYY-MM-DD HH24:MI:SS') FROM cmdb.cmdb_ci c, cmdb.cmdb_rel_ci r "
+                              "WHERE c.name LIKE %s AND r.parent = %s", (f"{tag}-%", world["app"])).fetchone()[0]
+        o.execute("UPDATE cmdb.cmdb_ci SET used_for = 'Production', install_status = 1 WHERE name LIKE %s",
+                  (f"{tag}-%",))
+    wanted = ["sys_id", "sys_updated_on", *GRC_FIELDS.values()]
+    query = f"install_status!=7^nameSTARTSWITH{tag}"  # GRC: install_status!=7 (kurum süzgeci bu testte ada daraltıldı)
+    records = list(_grc_table(reader, "cmdb_ci_server", wanted, query, watermark, page_size=2))  # sayfalama
+    assert len(records) == 3
+    first = next(r for r in records if _grc_value(r, "sys_id") == world["lin1"])
+    assert _grc_value(first, "operational_status") == "1"              # GRC eşlemesi: "1" → operational
+    assert _grc_value(first, "used_for") == "Production"               # → production
+    assert _grc_display(first, "owned_by") == "Deneme Kişi"            # sahip adı görünen değerden
+    assert _grc_display(first, "manufacturer") == f"{tag} Üretici"
+    assert _grc_value(first, "u_os_end_of_support") is None            # kurumun u_ alanı Evren'de yok: atlanır
+    assert all(_grc_value(r, "sys_updated_on") >= watermark for r in records)
+    rels = list(_grc_table(reader, "cmdb_rel_ci", ["sys_id", "parent", "child", "type", "sys_updated_on"],
+                           "type.nameINDepends on::Used by,Runs on::Runs,Hosted on::Hosts", watermark))
+    mine = [r for r in rels if _grc_value(r, "parent") == world["app"]]
+    assert {(_grc_value(r, "child"), _grc_display(r, "type")) for r in mine} == {
+        (world["lin1"], RUNS_ON), (world["win"], RUNS_ON)}

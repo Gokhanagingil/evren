@@ -27,11 +27,13 @@ from psycopg import sql
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field
 
+from evren_core.controls import breaker_states
+from evren_core.grc import canonical  # kanıt için kararlı JSON (GRC kanıtıyla aynı biçim)
+
 from ..deps import Ctx, context, require_csrf
 from ..errors import ApiError
 from ..idempotency import remember, replay, request_hash
 from ..present import COVERAGE_ROLES
-from .platform import _breaker_states
 
 router = APIRouter(prefix="/api/v1/reports", tags=["rapor"])
 
@@ -262,7 +264,7 @@ def _shadow(ctx: Ctx, classes: list[str]) -> list[dict[str, Any]]:
 def build_report(ctx: Ctx) -> dict[str, Any]:
     md = ctx.state.metadata
     classes = _allowed_classes(ctx)
-    states = _breaker_states(ctx)
+    states = breaker_states(ctx.conn)
     reg = md.sources
     deps = sorted({s.name for role in (*ITSM, *DISCOVERY) for s in reg.sources_in_role(role)
                    if s.lifecycle in ("active", "retiring")})
@@ -280,11 +282,6 @@ def build_report(ctx: Ctx) -> dict[str, Any]:
         "drift": _drift(ctx, classes),
         "shadow_sources": _shadow(ctx, classes),
     }
-
-
-def canonical(doc: dict[str, Any]) -> bytes:
-    """Kanıt için kararlı JSON (sıralı anahtarlar, sabit ayraçlar): aynı içerik → aynı SHA-256."""
-    return json.dumps(doc, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str).encode()
 
 
 @router.get("/shadow")

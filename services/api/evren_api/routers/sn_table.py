@@ -5,8 +5,8 @@ değiştirerek Evren'i okuyabilir:
 
 * ``GET /api/now/table/{tablo}``: ``sysparm_query`` (encoded query; ``evren_core.encoded_query`` ile güvenli SQL),
   ``sysparm_fields``, ``sysparm_limit`` (varsayılan ve en çok 10000), ``sysparm_offset``,
-  ``sysparm_exclude_reference_link``. Sonuçsuz sorgu 200 ve boş dizi döner (ServiceNow v2 davranışı; ``/api/now/v2/``
-  yolu da aynıdır).
+  ``sysparm_display_value`` (``false``/``true``/``all``), ``sysparm_exclude_reference_link``. Sonuçsuz sorgu 200
+  ve boş dizi döner (ServiceNow v2 davranışı; ``/api/now/v2/`` yolu da aynıdır).
   Üst sınıf tablosu alt sınıfların kayıtlarını da döner (ServiceNow tablo kalıtımı); alanlar istenen tablonunkilerdir.
 * ``GET /api/now/table/{tablo}/{sys_id}``.
 * Tablolar: CMDB sınıfları (``cmdb_ci`` soyağacı), ``cmdb_rel_ci``, ``cmdb_rel_type`` ve referans tabloları
@@ -16,12 +16,22 @@ Yanıt ServiceNow biçimindedir: ``{"result": …}``; değerler metin (boş değ
 ``YYYY-MM-DD hh:mm:ss``, referans ``{"link", "value"}``; ``X-Total-Count`` ve ``Link`` (first/prev/next/last)
 başlıkları; hata ``{"error": {"message", "detail"}, "status": "failure"}``.
 
+Görünen değer (A1.5, ADR-0061; GRC Platformu'nun CMDB senkronu ``all`` ister): referansın görünen değeri hedef
+kaydın adıdır (CI, kişi, grup, konum, şirket, ilişki türü), seçim alanınınki etiketi (``label``), sınıfınki sınıf
+etiketidir. Zaman ve sayı değerle aynıdır (UTC). ``true``: yalnız görünen değer (referansta ``{"link",
+"display_value"}``); ``all``: ``{"display_value", "value"}`` (+ ``link``). Okunamayan CI'ın adı görünmez (boş).
+
+Dot-walk (tek düzey): ``sysparm_query`` ve ``sysparm_fields`` içinde referans alanından ilişki türü ve referans
+tablolarının sütunlarına (ör. ``type.name``, ``owned_by.user_name``, ``support_group.manager``). CI'a dot-walk
+yoktur: CI'ın görünürlüğü sınıf ve koşulla süzülür, alt sorgu bu süzgeci taşıyamaz.
+
 Güvenlik:
 
 * Okuma izni tabloya göre; reddedilen alt sınıfın kayıtları üst tablo sorgusunda da yoktur.
 * Hassasiyet sınırını aşan alan yanıtta yoktur ve **sorguda da kullanılamaz** (görünmeyen değer süzgeçle sezdirilemez).
 * İlişki, iki ucu da okunabilen CI'lar arasındaysa görünür. Kişi e-postası yalnızca gizli düzeyi görebilene.
-* ``javascript:`` değerleri reddedilir; dot-walk desteklenmez; alan adları yalnızca sözlükten çözülür.
+* ``javascript:`` değerleri reddedilir; alan adları yalnızca sözlükten çözülür (dot-walk'ta hedef sütun da).
+  Görme yetkisi olmayan alan dot-walk ile de okunamaz ve süzgeçte kullanılamaz (ör. kişi e-postası).
 * Kimlik: oturum veya (Entra'da) taşıyıcı belirteç. Yazma yoktur (IRE uyumlu yazma ayrı adım).
 """
 from __future__ import annotations
@@ -69,6 +79,9 @@ _REF_TARGETS = {("sys_user", "department"): "cmn_department", ("sys_user_group",
 _REF_TYPES = {"text": "string", "bool": "boolean", "datetime": "glide_date_time", "choice": "choice",
               "sysid": "reference"}
 _CONFIDENTIAL = {("sys_user", "email")}  # kişisel veri: yalnızca gizli düzeyi görebilene (KVKK, en az veri)
+# referans tablosunun görünen değer sütunu (ServiceNow sözlüğündeki "display" alanı); verilmeyen tabloda ``name``
+_DISPLAY_COLUMN = {"cmdb_model": "COALESCE(d.display_name, d.name)"}
+DISPLAY_MODES = ("false", "true", "all")
 
 
 def _err(status: int, message: str, detail: str) -> ApiError:
@@ -108,6 +121,8 @@ class _Plan:
         self.md = md = ctx.state.metadata
         self.base_sql, self.base_params = "TRUE", []
         self.fields: dict[str, Field]
+        self.labels: dict[str, dict[str, str]] = {}  # alan → değer → görünen değer (seçim etiketi, sınıf etiketi)
+        self.confidential = False                    # kişi e-postası (dot-walk hedefinde de)
         if table in ("cmdb_rel_ci", "cmdb_rel_type"):
             self._need(ctx, "cmdb_rel_ci")
             if table == "cmdb_rel_type":
@@ -130,6 +145,7 @@ class _Plan:
         if table in REFERENCE_TABLES:
             ref = REFERENCE_TABLES[table]
             grant = self._need(ctx, "cmdb_ci")  # referans araması ile aynı izin (/api/v1/ref)
+            self.confidential = grant.can_see("confidential")
             self.source, self.key = f'ref."{ref.db_table}" x', "x.sys_id"
             self.fields = {"sys_id": ("x.sys_id", "string", None)}
             for col, ctype in ref.columns.items():
@@ -149,15 +165,19 @@ class _Plan:
         else:
             grant = self._need(ctx, table)
         resolve = metadata_field_resolver(md, table, "c")
+        self.confidential = grant.can_see("confidential")
         self.fields = {}
         for name in _CI_SYSTEM:
             ref_ = resolve(name)
             self.fields[name] = (ref_.sql, ref_.type, None)
+        self.labels["sys_class_name"] = {c["name"]: c.get("label") or c["name"] for c in md.classes}
         for name, fdef in md.fields_of(table).items():
             if grant.can_see(fdef.get("sensitivity", "internal")):
                 ref_ = resolve(name)
                 target = fdef.get("reference") if fdef["type"] == "reference" else None
                 self.fields[name] = (ref_.sql, ref_.type, target)
+                if fdef.get("choice") and (ch := md.choice_list(fdef["_table"], name)):
+                    self.labels[name] = {str(v["value"]): v.get("label") or str(v["value"]) for v in ch["values"]}
         self.source, self.key = "cmdb.cmdb_ci c", "c.sys_id"
         self.base_sql, self.base_params = "c.sys_class_name = ANY(%s)", [self._readable(ctx, table)]
         if row_filter is not None:
@@ -178,12 +198,45 @@ class _Plan:
                       if ctx.grant(c, "read").allowed or ctx.grant(c, "read").conditional)
 
     def resolver(self, name: str) -> FieldRef:
-        if "." in name:
-            raise QueryError(f"Dot-walk desteklenmez: {name}")
-        f = self.fields.get(name)
+        f = self.walk(name) if "." in name else self.fields.get(name)
         if f is None:
             raise QueryError(f"'{name}' alanı yok veya görme yetkiniz yok")
         return FieldRef(f[0], f[1])
+
+    def walk(self, name: str) -> Field:
+        """Tek düzey dot-walk: referans alanından ilişki türünün veya referans tablosunun sütununa. Hedef sütun da
+        sabit sözlükten çözülür; görme yetkisi olmayan sütun yok sayılmaz, reddedilir. Sonuç ``self.fields``'a girer
+        (aynı istekte alan listesi ve sıralama da kullanır)."""
+        if name in self.fields:
+            return self.fields[name]
+        head, _, tail = name.partition(".")
+        if "." in tail:
+            raise QueryError(f"Dot-walk yalnızca bir düzey: {name}")
+        f = self.fields.get(head)
+        if f is None or f[1] != "reference" or not f[2]:
+            raise QueryError(f"'{head}' referans alanı yok veya görme yetkiniz yok")
+        target = f[2]
+        if target == "cmdb_rel_type":
+            cols = {k: (v[1], v[2]) for k, v in _REL_TYPE_FIELDS.items()}
+            source = "cmdb.cmdb_rel_type"
+        elif target in REFERENCE_TABLES:
+            ref = REFERENCE_TABLES[target]
+            cols = {"sys_id": ("string", None), "sys_updated_on": ("glide_date_time", None)}
+            for col, ctype in ref.columns.items():
+                if (target, col) in _CONFIDENTIAL and not self.confidential:
+                    continue
+                to = _REF_TARGETS.get((target, col))
+                cols[col] = (_REF_TYPES[ctype] if to or ctype != "sysid" else "string", to)
+            source = f'ref."{ref.db_table}"'
+        else:
+            raise QueryError(f"CI'a dot-walk desteklenmez ({name}); CI'ı kendi tablosundan sorgulayın")
+        if tail not in cols:
+            raise QueryError(f"'{name}' alanı yok veya görme yetkiniz yok")
+        ftype, to = cols[tail]
+        # tablo ve sütun adı sabit sözlükten; kullanıcı girdisi SQL'e yalnız parametreyle girer
+        field: Field = (f'(SELECT w."{tail}" FROM {source} w WHERE w.sys_id = {f[0]})', ftype, to)  # noqa: S608  # nosec B608
+        self.fields[name] = field
+        return field
 
     def descendants(self, cls: str) -> set[str]:
         if cls not in self.md.hierarchy:
@@ -194,13 +247,17 @@ class _Plan:
         if not raw:
             return list(self.fields)
         wanted = [f.strip() for f in raw.split(",") if f.strip()]
-        if any("." in f for f in wanted):
-            raise _err(400, "Dot-walk desteklenmez", "sysparm_fields yalnızca tablonun kendi alanlarını alır.")
+        for f in wanted:
+            if "." in f and f not in self.fields:
+                try:
+                    self.walk(f)
+                except QueryError:
+                    continue  # ServiceNow gibi: çözülemeyen alan atlanır
         chosen = list(dict.fromkeys(f for f in wanted if f in self.fields))  # ServiceNow gibi: bilinmeyen alan atlanır
         return chosen or ["sys_id"]
 
     def select(self, ctx: Ctx, request: Request, *, where: str, params: list[Any], order: str, fields: list[str],
-               limit: int, offset: int, plain: bool) -> tuple[list[dict[str, Any]], int]:
+               limit: int, offset: int, plain: bool, display: str = "false") -> tuple[list[dict[str, Any]], int]:
         cols = ", ".join(f'{self.fields[f][0]} AS "{f}"' for f in fields)
         order_sql = f"{order}, {self.key}" if order else self.key
         # alan ifadeleri ve kaynak sözlükten/sabitten; kullanıcı değerleri yalnızca parametre
@@ -208,18 +265,63 @@ class _Plan:
                  f"AND ({where}) ORDER BY {order_sql} LIMIT %s OFFSET %s")
         rows = ctx.conn.execute(query, (*self.base_params, *params, limit, offset)).fetchall()
         base = str(request.base_url).rstrip("/")
+        names = self._display_names(ctx, fields, rows) if display != "false" else {}
         out = []
         for row in rows:
             rec: dict[str, Any] = {}
             for i, f in enumerate(fields):
                 _sql, ftype, target = self.fields[f]
-                value = row[i]
-                if ftype == "reference" and target and value not in (None, "") and not plain:
-                    rec[f] = {"link": f"{base}/api/now/table/{target}/{value}", "value": str(value)}
-                else:
-                    rec[f] = _text(value)
+                value = _text(row[i])
+                is_ref = ftype == "reference" and bool(target) and value != ""
+                if display == "false":
+                    rec[f] = {"link": f"{base}/api/now/table/{target}/{value}", "value": value} \
+                        if is_ref and not plain else value
+                    continue
+                shown = names.get((target or "", value), "") if is_ref else self.labels.get(f, {}).get(value, value)
+                item: dict[str, Any] = {"display_value": shown, "value": value} if display == "all" else \
+                    {"display_value": shown}
+                if is_ref and not plain:
+                    item["link"] = f"{base}/api/now/table/{target}/{value}"
+                rec[f] = item if display == "all" or (is_ref and not plain) else shown
             out.append(rec)
         return out, int(rows[0][-1]) if rows else 0
+
+    def _display_names(self, ctx: Ctx, fields: list[str], rows: list[Any]) -> dict[tuple[str, str], str]:
+        """Sayfadaki referansların görünen değerleri, hedef tablo başına tek sorguyla. CI adı yalnızca okunabilen
+        CI'da (sınıf ve koşul süzgeci); okunamayanın adı boş kalır (varlığı ve adı sezdirilmez)."""
+        wanted: dict[str, set[str]] = {}
+        for i, f in enumerate(fields):
+            _sql, ftype, target = self.fields[f]
+            if ftype == "reference" and target:
+                wanted.setdefault(target, set()).update(str(r[i]) for r in rows if r[i] not in (None, ""))
+        names: dict[tuple[str, str], str] = {}
+        for target, ids in wanted.items():
+            if not ids:
+                continue
+            ids_list = sorted(ids)
+            if target == "cmdb_rel_type":
+                q, params = "SELECT d.sys_id, d.name FROM cmdb.cmdb_rel_type d WHERE d.sys_id = ANY(%s)", [ids_list]
+            elif target in REFERENCE_TABLES:
+                col = _DISPLAY_COLUMN.get(target, "d.name")
+                q = f'SELECT d.sys_id, {col} FROM ref."{REFERENCE_TABLES[target].db_table}" d WHERE d.sys_id = ANY(%s)'  # noqa: S608  # nosec B608 - sabit sözlük
+                params = [ids_list]
+            elif target in self.md.hierarchy:
+                if not (ctx.grant("cmdb_ci", "read").allowed or ctx.grant("cmdb_ci", "read").conditional):
+                    continue
+                try:
+                    filt = ctx.read_filter("cmdb_ci", "d")
+                except ApiError:
+                    continue
+                q = "SELECT d.sys_id, d.name FROM cmdb.cmdb_ci d WHERE d.sys_id = ANY(%s)"
+                params = [ids_list]
+                if filt is not None:
+                    q += " AND " + filt[0]  # alanlar sözlükten, değerler parametre (ADR-0054)
+                    params += filt[1]
+            else:
+                continue
+            for sid, name in ctx.conn.execute(q, params).fetchall():
+                names[(target, str(sid))] = _text(name)
+        return names
 
 
 def _links(request: Request, *, offset: int, limit: int, total: int) -> str:
@@ -239,10 +341,11 @@ def _links(request: Request, *, offset: int, limit: int, total: int) -> str:
     return ",".join(parts)
 
 
-def _display_value(value: str) -> None:
-    if value.lower() != "false":
-        raise _err(400, "sysparm_display_value desteklenmiyor",
-                   "Yalnızca gerçek değerler döner (sysparm_display_value=false).")
+def _display_value(value: str) -> str:
+    mode = value.lower()
+    if mode not in DISPLAY_MODES:
+        raise _err(400, "sysparm_display_value geçersiz", "Değerler: false, true, all.")
+    return mode
 
 
 @router.get("/table/{table}")
@@ -254,7 +357,7 @@ def table_list(table: str, request: Request, ctx: Ctx = Depends(sn_context),
                sysparm_offset: int = Query(0, ge=0, le=10_000_000),
                sysparm_display_value: str = Query("false", max_length=10),
                sysparm_exclude_reference_link: bool = Query(False)) -> JSONResponse:
-    _display_value(sysparm_display_value)
+    display = _display_value(sysparm_display_value)
     plan = _Plan(ctx, table)
     fields = plan.pick(sysparm_fields)
     try:
@@ -262,7 +365,8 @@ def table_list(table: str, request: Request, ctx: Ctx = Depends(sn_context),
     except QueryError as exc:
         raise _err(400, "Geçersiz sorgu", str(exc)) from None
     rows, total = plan.select(ctx, request, where=where, params=params, order=order, fields=fields,
-                              limit=sysparm_limit, offset=sysparm_offset, plain=sysparm_exclude_reference_link)
+                              limit=sysparm_limit, offset=sysparm_offset, plain=sysparm_exclude_reference_link,
+                              display=display)
     headers = {"X-Total-Count": str(total),
                "Link": _links(request, offset=sysparm_offset, limit=sysparm_limit, total=total)}
     return JSONResponse({"result": rows}, headers=headers)
@@ -274,13 +378,13 @@ def table_get(table: str, sys_id: str, request: Request, ctx: Ctx = Depends(sn_c
               sysparm_fields: str | None = Query(None, max_length=4000),
               sysparm_display_value: str = Query("false", max_length=10),
               sysparm_exclude_reference_link: bool = Query(False)) -> JSONResponse:
-    _display_value(sysparm_display_value)
+    display = _display_value(sysparm_display_value)
     plan = _Plan(ctx, table)
     rows: list[dict[str, Any]] = []
     if len(sys_id) == 32 and set(sys_id) <= _HEX:
         rows, _ = plan.select(ctx, request, where=f"{plan.key} = %s", params=[sys_id], order="",
                               fields=plan.pick(sysparm_fields), limit=1, offset=0,
-                              plain=sysparm_exclude_reference_link)
+                              plain=sysparm_exclude_reference_link, display=display)
     if not rows:
         raise _err(404, "No Record found", "Kayıt yok veya erişim kuralı okumayı kısıtlıyor.")
     return JSONResponse({"result": rows[0]})

@@ -605,6 +605,23 @@ def test_segregation_of_duties_enforced():
         ("evren_app_governance", "UPDATE gov.task_channel SET lifecycle = 'retired' WHERE false"),
         ("evren_app_governance", "UPDATE gov.task SET state = 'done', outcome = 'confirmed' WHERE false"),
         ("evren_readonly", "UPDATE gov.task SET transfer_to = 'evren' WHERE false"),
+        # 0060 (ADR-0061): API GRC'ye göndermez ve kanıt yazmaz (yalnız gölge rapor); görev çalışanı bağı
+        # tanımlayamaz ve değiştiremez; teslim silinmez; okuma rolleri GRC aktarımını görmez
+        ("evren_app_api", "INSERT INTO gov.grc_delivery (link, control, grc_control_id, trigger, snapshot, sha256, "
+                          "status, body) SELECT 'x', 'CMDB-01', 1, 'manual', 'x', 'x', 'pass', '{}' WHERE false"),
+        ("evren_app_api", "UPDATE gov.grc_delivery SET state = 'sent' WHERE false"),
+        ("evren_app_api", "UPDATE gov.grc_link SET last_sent_at = now() WHERE false"),
+        ("evren_app_api", "INSERT INTO gov.grc_control (id, code, name) SELECT 1, 'x', 'x' WHERE false"),
+        ("evren_app_governance", "INSERT INTO gov.grc_link (control, grc_control_id, frequency, note, created_by) "
+                                 "SELECT 'CMDB-01', 1, 'daily', 'xxxxxxxxxx', 'x' WHERE false"),
+        ("evren_app_governance", "UPDATE gov.grc_link SET grc_control_id = 2, state = 'paused' WHERE false"),
+        ("evren_app_governance", "UPDATE gov.grc_delivery SET body = '{}', status = 'pass' WHERE false"),
+        ("evren_app_governance", "DELETE FROM gov.grc_delivery WHERE false"),
+        ("evren_app_governance", "UPDATE insight.evidence_snapshot SET content = '{}' WHERE false"),
+        ("evren_auditor_ro", "UPDATE gov.grc_link SET state = 'paused' WHERE false"),
+        ("evren_readonly", "SELECT count(*) FROM gov.grc_delivery"),
+        ("evren_app_mcp", "SELECT count(*) FROM gov.grc_link"),
+        ("evren_app_reconciler", "SELECT count(*) FROM gov.grc_delivery"),
     ],
 )
 def test_least_privilege_boundaries(role, statement):
@@ -798,6 +815,29 @@ def test_least_privilege_boundaries(role, statement):
         ("evren_app_governance", "UPDATE gov.task SET channel = 'evren', transfer_to = NULL, transfer_attempts = 1, "
                                  "transfer_note = 'x' WHERE false"),
         ("evren_auditor_ro", "SELECT transfer_to, transfer_attempts FROM gov.task LIMIT 1"),
+        # 0060 (ADR-0061): API bağ kurar ve şimdi gönder ister; görev çalışanı değerlendirir, kanıtı sabitler, gönderir
+        ("evren_app_api", "INSERT INTO gov.grc_link (control, grc_control_id, grc_control_label, frequency, note, "
+                          "created_by) SELECT 'CMDB-01', 1, 'x', 'daily', 'xxxxxxxxxx', 'x' WHERE false"),
+        ("evren_app_api", "UPDATE gov.grc_link SET grc_control_id = 2, frequency = 'weekly', state = 'paused', "
+                          "note = 'xxxxxxxxxx', updated_by = 'x', updated_at = now(), send_requested_at = now(), "
+                          "send_requested_by = 'x' WHERE false"),
+        ("evren_app_api", "SELECT count(*) FROM gov.grc_delivery d JOIN gov.grc_control c ON c.id = d.grc_control_id"),
+        ("evren_app_governance", "INSERT INTO gov.grc_control (id, code, name) SELECT 1, 'x', 'x' WHERE false"),
+        ("evren_app_governance", "UPDATE gov.grc_control SET present = false WHERE false"),
+        ("evren_app_governance", "UPDATE gov.grc_link SET last_sent_at = now(), last_period = 'x', "
+                                 "send_requested_at = NULL, send_requested_by = NULL WHERE false"),
+        ("evren_app_governance", "INSERT INTO gov.grc_delivery (link, control, grc_control_id, period, trigger, "
+                                 "requested_by, snapshot, sha256, status, sample_size, exceptions, body) SELECT 'x', "
+                                 "'CMDB-01', 1, NULL, 'manual', 'x', 'x', 'x', 'pass', 1, 0, '{}' WHERE false"),
+        ("evren_app_governance", "UPDATE gov.grc_delivery SET state = 'sent', attempts = 1, next_attempt_at = now(), "
+                                 "last_error = NULL, grc_evidence_id = 1, grc_evidence_sha256 = NULL, "
+                                 "grc_execution_id = 1, grc_finding_id = NULL, replayed = false, sent_at = now() "
+                                 "WHERE false"),
+        ("evren_app_governance", "INSERT INTO insight.evidence_snapshot (kind, generated_by, collection_status, content, "
+                                 "content_sha256, note) SELECT 'grc_control', 'x', 'complete', '{}', 'x', NULL WHERE false"),
+        ("evren_app_governance", "SELECT count(*) FROM insight.anomaly a JOIN meta.class_closure c "
+                                 "ON c.descendant = a.kind WHERE a.status = 'open'"),
+        ("evren_auditor_ro", "SELECT count(*) FROM gov.grc_link l JOIN gov.grc_delivery d ON d.link = l.sys_id"),
     ],
 )
 def test_allowed_paths_work(role, statement):

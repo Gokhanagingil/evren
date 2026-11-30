@@ -48,6 +48,7 @@ from evren_core.ops import AlertRule, load_rules
 from .audit_seal import seal_streams, verify_recent
 from .config import GovernanceConfig
 from .delivery import EmailChannel, MemoryEmail, MemoryTeams, SmtpEmail, TeamsChannel, WebhookTeams
+from .grc import GrcExporter
 from .history import HistoryKeeper
 from .notifier import Notifier
 from .ops_watch import watch
@@ -91,6 +92,7 @@ class GovernanceWorker:
         self.leader = LeaderLock(GOVERNANCE_LOCK)  # tek etkin örnek: teslimler iki kez gitmez (ADR-0057)
         self.history = HistoryKeeper()              # bölümler ve olay kaydı temizliği (ADR-0058)
         self._webhooks: WebhookDispatcher | None = None
+        self._grc: GrcExporter | None = None
 
     @staticmethod
     def _email_channel(config: GovernanceConfig) -> EmailChannel | None:
@@ -172,6 +174,7 @@ class GovernanceWorker:
         totals["audit_verified"], totals["audit_seal_failed"] = verify_recent(conn)
         self.alerts_and_notifications(conn, totals)
         self.webhooks.cycle(conn, totals)
+        self.grc.cycle(conn, totals)  # GRC Platformu'na kontrol sonucu ve kanıt (ADR-0061)
         sn = self._sn_settings(conn)
         ch = self.channel(sn) if sn is not None and self.sn_ready else None
         if ch is not None:
@@ -191,6 +194,13 @@ class GovernanceWorker:
         if self._webhooks is None:
             self._webhooks = WebhookDispatcher.from_config(self.config, self.metadata)
         return self._webhooks
+
+    @property
+    def grc(self) -> GrcExporter:
+        """GRC Platformu teslimi (ADR-0061); ilk kullanımda kurulur."""
+        if self._grc is None:
+            self._grc = GrcExporter.from_config(self.config, self.metadata)
+        return self._grc
 
     def alerts_and_notifications(self, conn: psycopg.Connection[Any], totals: dict[str, int]) -> None:
         """Platform uyarıları, görev ve uyarı bildirimleri, dış kanallara teslim. Bir adımın hatası diğerlerini
@@ -458,7 +468,7 @@ class GovernanceWorker:
                                      count(*) FILTER (WHERE external_closed AND state = 'open')
                                 FROM gov.task WHERE state = 'open'""").fetchone()
         details = {"channel": self.channel_mode, "pending": row[0], "failed": row[1],
-                   "external_closed": row[2], "role": self.leader.role, "webhooks": self.webhooks.mode,
+                   "external_closed": row[2], "role": self.leader.role, "webhooks": self.webhooks.mode, "grc": self.grc.mode,
                    "notify": {"email": self.config.email_mode, "teams": self.config.teams_mode,
                               # Teams hedef adları sır değildir (adres sır dosyasında); yönlendirme seçimi için
                               "teams_targets": sorted(self.config.teams_webhooks),

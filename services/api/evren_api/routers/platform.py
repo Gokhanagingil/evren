@@ -7,6 +7,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Query
 from psycopg import sql
 
+from evren_core import controls as ctl
 from evren_core import rule_center
 
 from ..deps import Ctx, context
@@ -296,89 +297,22 @@ def rules_impact(ctx: Ctx = Depends(context),
     }
 
 
-def _breaker_states(ctx: Ctx) -> dict[str, str]:
-    with ctx.conn.cursor() as cur:
-        cur.execute("""SELECT DISTINCT ON (data_source) data_source, COALESCE(breaker_state, 'warn'), completed
-                         FROM ingest.source_run ORDER BY data_source, started_at DESC""")
-        return {ds: (st if comp else "open") for ds, st, comp in cur.fetchall()}
-
-
-def _control(ctx: Ctx, cid: str, title: str, role: str | None, where: sql.Composable, query_ref: str, why: str,
-             states: dict[str, str]) -> dict[str, Any]:
-    reg = ctx.state.metadata.sources
-    deps = [s.name for s in reg.sources_in_role(role)] if role else []
-    collection = "complete" if all(states.get(d) == "ok" for d in deps) else "partial"
-    with ctx.conn.cursor() as cur:
-        cur.execute(sql.SQL("SELECT ci.sys_id, ci.name FROM cmdb.cmdb_ci ci WHERE {} ORDER BY lower(ci.name) LIMIT 500")
-                    .format(where))
-        evidence = [{"sys_id": a, "name": b} for a, b in cur.fetchall()]
-    status = "inconclusive" if collection != "complete" else ("fail" if evidence else "pass")
-    return {"id": cid, "title": title, "status": status, "why": why, "evidence": evidence,
-            "provenance": {"source_system": "Evren", "query_reference": query_ref, "collection_status": collection,
-                           "depends_on": ", ".join(deps) or None, "evaluated_at": datetime.now(UTC).isoformat()}}
-
-
-_UNAUTHORIZED_CHANGE = sql.SQL(
-    "EXISTS (SELECT 1 FROM insight.anomaly a WHERE a.ci_sys_id = ci.sys_id AND a.kind = 'unauthorized_change' "
-    "AND a.status IN ('open', 'acknowledged'))")
-
-
 @router.get("/controls")
 def controls(ctx: Ctx = Depends(context)) -> list[dict[str, Any]]:
-    """GRC Platformu'na giden CMDB kontrolleri. Bağımlı rolün son çalışması sağlıklı değilse ``inconclusive``."""
+    """GRC Platformu'na giden CMDB kontrolleri (``evren_core.controls``; görev çalışanının GRC'ye gönderdiğiyle aynı
+    hesap, ADR-0061). Hazır kontrollere GRC'ye bağlanmış kalite kuralları ve kampanyalar eklenir. Bağımlı rolün son
+    çalışması sağlıklı değilse ``inconclusive``."""
     ctx.require("cmdb_ci", "read")
-    st = _breaker_states(ctx)
-    prod = _and(_SERVER, _PROD)
-    return [
-        _control(ctx, "CMDB-01", "İzlenmeyen üretim sunucusu", "Monitoring", _and(prod, _not(_coverage_sql("monitoring"))),
-                 "sys_class_nameINSTANCEOFcmdb_ci_server^used_for=Production^evren.coverage.monitoring=false",
-                 "İzleme rolündeki kaynaklarda kaydı olmayan üretim sunucuları.", st),
-        _control(ctx, "CMDB-02", "Uç nokta koruması olmayan sunucu", "EndpointSecurity",
-                 _and(_SERVER, _not(_coverage_sql("security"))),
-                 "sys_class_nameINSTANCEOFcmdb_ci_server^evren.coverage.security=false",
-                 "Uç nokta güvenliği rolündeki kaynaklarla eşleşmeyen sunucular.", st),
-        _control(ctx, "CMDB-03", "Sahibi olmayan üretim CI'ı", None, _and(prod, sql.SQL("ci.owned_by IS NULL")),
-                 "sys_class_nameINSTANCEOFcmdb_ci_server^used_for=Production^owned_byISEMPTY",
-                 "Yönetişim alanı boş; sahip ataması gerekli.", st),
-        _control(ctx, "CMDB-04", "Mevcut CMDB'de kaydı olmayan sunucu (kapsam boşluğu)", "ITSM",
-                 _and(_SERVER, _not(_coverage_sql("itsm"))),
-                 "sys_class_nameINSTANCEOFcmdb_ci_server^evren.coverage.itsm=false",
-                 "Keşifte bulunan ama mevcut CMDB'de olmayan sunucular; gölge mod raporu.", st),
-        _control(ctx, "CMDB-05", "Onaylı değişiklik kaydı olmadan yapılandırması değişen CI", "ChangeManagement",
-                 _UNAUTHORIZED_CHANGE, "evren.anomaly.kind=unauthorized_change^status=open",
-                 "Keşfin gözlediği izlenen öznitelik değişikliği (RAM, CPU, işletim sistemi, seri, firmware) onaylı bir "
-                 "değişiklik penceresine düşmüyor (ADR-0025).", st),
-        _attestation_control(ctx),
-    ]
-
-
-def _attestation_control(ctx: Ctx) -> dict[str, Any]:
-    """CMDB-06 (ADR-0027): sahiplik onayı kapsamındaki CI'lardan onayı geçersiz olanlar (hiç onaylanmamış, süresi
-    dolmuş, reddedilmiş). Kaynak rolüne bağlı değildir; toplama hep tamdır."""
     md = ctx.state.metadata
-    pol = md.attestation_policy
-    period, params = pol.period_sql(md.hierarchy)
-    now = datetime.now(UTC)
-    evidence: list[dict[str, Any]] = []
-    total = 0
-    if pol.enabled:
-        with ctx.conn.cursor() as cur:
-            cur.execute(sql.SQL("""SELECT sys_id, name, state, count(*) OVER () FROM (
-                                       SELECT x.sys_id, x.name, {state} AS state
-                                         FROM (SELECT ci.*, {period} AS period_days FROM cmdb.cmdb_ci ci) x
-                                        WHERE x.period_days IS NOT NULL) a
-                                    WHERE state IN ('not_reviewed', 'expired', 'rejected')
-                                    ORDER BY lower(name) LIMIT 500""").format(
-                state=sql.SQL(pol.state_sql("x")), period=sql.SQL(period)), [now, now, *params])
-            for sid, name, state, n in cur.fetchall():
-                evidence.append({"sys_id": sid, "name": name, "state": state})
-                total = n
-    return {"id": "CMDB-06", "title": "Sahiplik onayı geçersiz kapsamdaki CI", "status": "fail" if evidence else "pass",
-            "why": "Sorumlusu kaydı onaylamamış, onayın süresi dolmuş veya sorumlu reddetmiş (ADR-0027).",
-            "evidence": evidence, "evidence_total": total,
-            "provenance": {"source_system": "Evren", "query_reference": "evren.attestation.state IN "
-                           "(not_reviewed, expired, rejected)", "collection_status": "complete", "depends_on": None,
-                           "evaluated_at": now.isoformat()}}
+    states = ctl.breaker_states(ctx.conn)
+    out = [ctl.evaluate_builtin(ctx.conn, md, cid, states=states).to_dict() for cid in (*ctl.BUILTIN, "CMDB-06")]
+    linked = ctx.conn.execute("SELECT control FROM gov.grc_link WHERE control !~ '^CMDB-' AND state <> 'retired' "
+                              "ORDER BY control").fetchall()
+    for (key,) in linked:
+        result = ctl.evaluate(ctx.conn, md, key, states=states)
+        if result is not None:
+            out.append(result.to_dict())
+    return out
 
 
 @router.get("/summary")

@@ -18,6 +18,13 @@ Bildirim kanalları (ADR-0040; ikisi de isteğe bağlı, yoksa yalnızca uygulam
 * ``EVREN_TEAMS_WEBHOOKS_FILE``    — sır dosyası: her satırda ``ad=https://…`` (Teams iş akışı gelen web kancası).
   Yönlendirmede yalnızca ad geçer; adres veritabanına, günlüğe ve arayüze yazılmaz.
 * ``EVREN_NOTIFY_SIMULATE=1``      — yalnızca geliştirme: e-posta ve Teams bellek içi simülatöre gider
+
+GRC Platformu'na kontrol sonucu ve kanıt teslimi (ADR-0061; isteğe bağlı, yoksa "kapalı"):
+
+* ``EVREN_GRC_URL``                — GRC Platformu adresi (https; düz http yalnızca ``EVREN_GRC_ALLOW_HTTP=1``)
+* ``EVREN_GRC_API_KEY_FILE``       — GRC makine anahtarı (``X-API-Key``; her istekte dosyadan okunur)
+* ``EVREN_GRC_CA_FILE``            — kurum CA dosyası (isteğe bağlı)
+* ``EVREN_GRC_SIMULATE=1``         — yalnızca geliştirme: bellek içi GRC Platformu (kalıcı değil)
 """
 from __future__ import annotations
 
@@ -71,6 +78,12 @@ class GovernanceConfig:
     webhook_allowed_hosts: str | None = None
     webhook_ca_file: str | None = None
     webhook_simulate: bool = False
+    # GRC Platformu (ADR-0061): makine anahtarı yalnızca dosya yolu olarak tutulur, değeri istek anında okunur
+    grc_url: str | None = None
+    grc_key_file: str | None = None
+    grc_ca_file: str | None = None
+    grc_allow_http: bool = False
+    grc_simulate: bool = False
 
     @property
     def email_mode(self) -> str:
@@ -125,6 +138,7 @@ class GovernanceConfig:
         if public and not public.startswith(("https://", "http://")):
             raise ConfigError("EVREN_PUBLIC_URL http(s) adresi olmalı")
         notify = _notify_settings(env)
+        grc = _grc_settings(env)
         values: dict[str, Any] = {
             **notify, "conninfo": conninfo, "role": env.get("EVREN_DB_ROLE", "evren_app_governance"), "poll_seconds": poll,
             "sync_minutes": sync, "public_url": public, "sn_url": url, "sn_user": user, "sn_password": password,
@@ -135,11 +149,27 @@ class GovernanceConfig:
             "webhook_allowed_hosts": env.get("EVREN_WEBHOOK_ALLOWED_HOSTS") or None,
             "webhook_ca_file": env.get("EVREN_WEBHOOK_CA_FILE") or None,
             "webhook_simulate": env.get("EVREN_WEBHOOK_SIMULATE") == "1",
+            **grc,
         }
         if env.get("EVREN_WORKER_NAME"):
             values["worker_id"] = env["EVREN_WORKER_NAME"]
         values.update(overrides)
         return cls(**values)
+
+
+def _grc_settings(env: Mapping[str, str]) -> dict[str, Any]:
+    simulate = env.get("EVREN_GRC_SIMULATE") == "1"
+    url = (env.get("EVREN_GRC_URL") or "").strip().rstrip("/") or None
+    allow_http = env.get("EVREN_GRC_ALLOW_HTTP") == "1"
+    key_file = env.get("EVREN_GRC_API_KEY_FILE") or None
+    if url and not simulate:
+        if not url.startswith("https://") and not (allow_http and url.startswith("http://")):
+            raise ConfigError("EVREN_GRC_URL https olmalı (düz http yalnızca EVREN_GRC_ALLOW_HTTP=1)")
+        if len(_secret(key_file, "GRC Platformu makine anahtarı")) < 32:  # GRC de en az 32 karakter ister
+            raise ConfigError("GRC Platformu makine anahtarı en az 32 karakter olmalı")
+    return {"grc_url": None if simulate else url, "grc_key_file": key_file,
+            "grc_ca_file": env.get("EVREN_GRC_CA_FILE") or None, "grc_allow_http": allow_http,
+            "grc_simulate": simulate}
 
 
 _TEAMS_NAME = re.compile(r"^[a-z][a-z0-9_-]{1,40}$")
