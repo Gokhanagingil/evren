@@ -58,7 +58,8 @@ def render(rm: dict) -> str:
         for i in track["items"]:
             mark = "x" if i["status"] == "done" else " "
             refs = f" (ilgili: {', '.join(i['refs'])})" if i.get("refs") else ""
-            out.append(f"- [{mark}] **{i['id']}** {i['title']} — _{labels[i['status']]}_{refs}")
+            est = f" — tahmin: {i['estimate']}" if i.get("estimate") and i["status"] != "done" else ""
+            out.append(f"- [{mark}] **{i['id']}** {i['title']} — _{labels[i['status']]}_{refs}{est}")
             if i.get("needs"):
                 out.append(f"  - Sizden gereken: {i['needs']}")
         out.append("")

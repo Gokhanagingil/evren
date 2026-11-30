@@ -131,6 +131,7 @@ export async function renderRoadmap(view, param) {
       h('ol', { class: 'track-list' }, rm.track.items.map((i) => h('li', { class: `track-item s-${i.status}` },
         h('b', { class: 'n' }, i.id),
         h('span', {}, i.title, h('span', { class: 'cell-sub' }, labels[i.status],
+          i.status !== 'done' && i.estimate ? ` · tahmin: ${i.estimate}` : '',
           i.refs?.length ? ` · ilgili: ${i.refs.join(', ')}` : '', i.needs ? ` · sizden: ${i.needs}` : '')))))) : null,
     h('nav', { class: 'stepper', 'aria-label': 'Fazlar' }, rm.phases.map((phase) => {
       const p = progress(phase.items);
