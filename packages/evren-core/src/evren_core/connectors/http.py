@@ -116,10 +116,28 @@ def request_fingerprint(method: str, url: str, body: bytes | None) -> str:
     return f"{method.upper()} {parts.path}{'?' + parts.query if parts.query else ''} #{digest}"
 
 
+class OriginRedirect(urllib.request.HTTPRedirectHandler):
+    """Yönlendirme yalnız aynı köken (şema, ad, kapı) içinde izlenir. urllib yönlendirmede kimlik başlıklarını
+    (``Authorization``, ``X-API-Key``) yeni adrese de gönderir; başka bir kökene giden yönlendirme izlenmez ve 3xx
+    yanıtı olarak döner (A1.5'te bulundu). ``follow=False``: hiçbir yönlendirme izlenmez (GRC makine anahtarı)."""
+
+    def __init__(self, follow: bool) -> None:
+        super().__init__()
+        self.follow = follow
+
+    def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> Any:
+        old, new = urllib.parse.urlsplit(req.full_url), urllib.parse.urlsplit(newurl)
+        if not self.follow or (old.scheme, old.hostname, old.port) != (new.scheme, new.hostname, new.port):
+            return None
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 class UrllibTransport:
-    def __init__(self, *, ca_file: str | None = None, allow_http: bool = False) -> None:
+    def __init__(self, *, ca_file: str | None = None, allow_http: bool = False, follow_redirects: bool = True) -> None:
         self.allow_http = allow_http
         self.context = ssl.create_default_context(cafile=ca_file) if ca_file else ssl.create_default_context()
+        self.opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=self.context),
+                                                  OriginRedirect(follow_redirects))
 
     def send(self, method: str, url: str, headers: Mapping[str, str], body: bytes | None,
              timeout: float) -> HttpResponse:
@@ -128,7 +146,7 @@ class UrllibTransport:
             raise HttpError("Yalnızca https adresine bağlanılır (düz http yalnızca açık izinle)")
         req = urllib.request.Request(url, data=body, method=method, headers=dict(headers))  # noqa: S310 - şema denetlendi
         try:
-            with urllib.request.urlopen(req, timeout=timeout, context=self.context) as resp:  # noqa: S310  # nosec B310
+            with self.opener.open(req, timeout=timeout) as resp:  # nosec B310 - şema denetlendi
                 data = resp.read(MAX_BODY + 1)
                 if len(data) > MAX_BODY:
                     raise HttpError("Yanıt boyut sınırını aştı", resp.status)

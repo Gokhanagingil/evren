@@ -159,6 +159,9 @@ def classify(status: int, payload: Any) -> Outcome:
                        int(rid) if isinstance(rid, int) else None,
                        body.get("finding_id") if isinstance(body.get("finding_id"), int) else None,
                        bool(body.get("replayed")), status)
+    if 300 <= status < 400:
+        return Outcome("rejected", f"GRC Platformu başka adrese yönlendiriyor (durum {status}); EVREN_GRC_URL'yi denetleyin. "
+                       "Anahtar yönlendirilen adrese gönderilmez.", http_status=status)
     if status == 401:
         return Outcome("retry", "GRC Platformu makine anahtarını kabul etmedi (anahtar dosyasını denetleyin)",
                        http_status=status)
@@ -176,14 +179,14 @@ class GrcClient:
     """GRC Platformu makine API'si. Anahtar her istekte dosyadan okunur (döndürme yeniden başlatma istemez); günlüğe,
     hata iletisine ve ``repr``'a yazılmaz. Yönlendirme izlenmez (anahtar başka adrese gitmez)."""
 
-    _OK = (200, 201, 400, 401, 403, 404, 409, 413, 422, 429, 500, 502, 503, 504)
+    _OK = (200, 201, 301, 302, 303, 307, 308, 400, 401, 403, 404, 409, 413, 422, 429, 500, 502, 503, 504)
 
     def __init__(self, base_url: str, *, key_file: str | None = None, key: str | None = None,
                  transport: Transport | None = None, ca_file: str | None = None, allow_http: bool = False,
                  timeout: float = 20.0) -> None:
         self._key_file, self._key = key_file, key
-        self.http = HttpClient(base_url, transport=transport or UrllibTransport(ca_file=ca_file, allow_http=allow_http),
-                               timeout=timeout, retries=0)
+        self.http = HttpClient(base_url, transport=transport or UrllibTransport(
+            ca_file=ca_file, allow_http=allow_http, follow_redirects=False), timeout=timeout, retries=0)
 
     def __repr__(self) -> str:
         return f"GrcClient({self.http.base_url!r})"

@@ -105,15 +105,14 @@ chapters:
       - {id: event_stream, kind: engine, col: 4, row: 0, label: Olay akışı, sub: ["CloudEvents,", "imzalı webhook"]}
       - {id: evren_mcp, kind: engine, col: 5, row: 0, label: Evren MCP sunucusu, sub: ["POST /mcp · 8 okuma +", "2 öneri aracı"]}
       - {id: corp_mcp, kind: external, col: 5, row: 1, label: Kurum MCP uygulaması, sub: ["Sizin MCP katmanınız", "(ajan, orkestrasyon)"]}
-      - {id: grc_app, kind: external, col: 3, row: 1, span: 2, label: GRC Platformu, sub: ["Kontrol sonuçları, kanıt;", "ör. kaydı olmayan sunucu"]}
+      - {id: grc_app, kind: external, col: 3, row: 1, span: 2, label: GRC Platformu, sub: ["CMDB'yi SN uyumlu API ile okur;", "kontrol sonucu ve kanıt alır"]}
       - {id: other_apps, kind: external, col: 1, row: 1, span: 2, label: Diğer iç uygulamalar, sub: ["Tedarik portalı, raporlama,", "otomasyon"]}
       - {id: ops_status, kind: engine, col: 0, row: 1, label: Sistem durumu, sub: ["Nabız, uyarılar,", "bildirimler, /metrics"]}
     edges:
       - {from: web_ui, to: rest_api}
       - {from: ops_status, to: web_ui}
       - {from: corp_mcp, to: evren_mcp}
-      - {from: grc_app, to: rest_api}
-      - {from: event_stream, to: grc_app}
+      - {from: grc_app, to: sn_compat_api}
       - {from: other_apps, to: rest_api}
 
   - id: servicenow
@@ -368,9 +367,9 @@ details:
     security: [Makine kimliği, Kapsamlı yetki]
   grc_app:
     phase: F2
-    text: "GRC Platformu (tedarik reposu) CMDB modülünü Evren'den besler; otomatik kontroller Evren verisini kanıt olarak kullanır. Örnekler: CMDB'de kaydı olmayan sunucu, izlenmeyen sunucu, korumasız uç nokta. Kısmi veri inconclusive kabul edilir."
-    tech: [REST API, Olay akışı]
-    security: [Salt okunur makine hesabı]
+    text: "GRC Platformu (tedarik reposu) CMDB modülü Evren'i ServiceNow uyumlu Table API ile okur (görünen değer, tek düzey dot-walk, Entra istemci kimliği ve Evren.Reader; GRC'de kod değişikliği yok). Görev çalışanı bağlı kontrollerin (CMDB-01…06, kalite kuralları, kampanyalar) sonucunu ve kanıt dosyasını GRC'nin makine ucuna gönderir; işlem anahtarı, iki sistemde SHA-256 karşılaştırması, kısmi veride inconclusive (ADR-0061)."
+    tech: [SN uyumlu Table API, gov.grc_link, gov.grc_delivery, insight.evidence_snapshot]
+    security: [Salt okunur makine hesabı (Entra), GRC makine anahtarı yalnız görev çalışanında, Salt eklenir kanıt]
   other_apps:
     phase: F2
     text: Tedarik portalı, raporlama ve otomasyonlar aynı API'yi kullanır. ServiceNow Table API'ye yazılmış eski betikler uyumlu uç noktaya yönlenebilir.

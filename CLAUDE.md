@@ -78,7 +78,7 @@ python tools/connector_run.py --connector zabbix --simulate connectors/zabbix/sa
 python tools/connector_archive.py list      # ham yük arşivi; yeniden işleme: connector_run.py --from-archive <çalışma> (ADR-0024)
 EVREN_TEST_PG=1 python -m pytest services/connector-runner/tests   # çalıştırıcı servisi: istekler, zamanlama (ADR-0021)
 EVREN_TEST_PG=1 python -m pytest services/ingest-gateway/tests services/indexer/tests   # alım geçidi, dizinleyici
-EVREN_TEST_PG=1 python -m pytest services/governance/tests   # görev çalışanı: ServiceNow simülatörüyle (ADR-0035)
+EVREN_TEST_PG=1 python -m pytest services/governance/tests   # görev çalışanı: ServiceNow ve GRC simülatörleriyle (ADR-0035, ADR-0061)
 EVREN_TEST_PG=1 python -m pytest services/sn-sync/tests      # ServiceNow replikası: IRE simülatörüyle (ADR-0042)
 EVREN_TEST_OPENSEARCH_URL=http://127.0.0.1:59200 python -m pytest packages/evren-core/tests/test_search_os.py   # arama alakası
 python tools/load_test.py --servers 40000 --network 100000 --workers 4 --report build/load-test.json   # ölçek ve yük testi (boş veritabanı; docs/12, ADR-0048)
@@ -159,6 +159,10 @@ packages/evren-core/      Saf alan mantığı + testler
   coverage_file.py        kapsam dosyası: rol × kaynak × son görülme, tek cümle özet (P1.5, ADR-0046)
   priority.py             görev önceliği: taşıdığı hizmetin kritikliği × kural önemi (metadata/priority.yaml), hizmet zinciri
                           SQL'i (P1.4, ADR-0046)
+  controls.py             CMDB tabanlı kontroller: hazır kontroller (CMDB-01…06), kalite kuralı ve kampanya sonucu tek biçimde
+                          (örnek, istisna, kısmi veride inconclusive); API sayfası ve GRC gönderimi aynı hesap (ADR-0061)
+  grc.py                  GRC Platformu teslimi: kanıt dosyası ve sonuç gövdesi, işlem anahtarı, yanıt sınıflandırma, istemci
+                          (makine anahtarı dosyadan, her istekte) ve GRC simülatörü (ADR-0061)
   health.py               CMDB sağlık puanlaması (boyut ve genel puan; ölçümü görev çalışanı yapar); ortak ölçüm SQL'leri:
                           mükerrer adayı, kopuk referans, geçersiz sahiplik onayı (pano ve CI listesi aynı; ADR-0055)
   audit.py                denetim izi: olay kataloğu (Türkçe ad, kategori), mühür biçimi, özet ve zincir, dönemler,
@@ -202,14 +206,15 @@ connectors/<kaynak>/      kaynak başına eşleme dosyaları; samples/ sentetik 
 metadata/                 ServiceNow uyumlu sözlük tohumları (doğruluk kaynağı)
   changes/                yayınlanmış değişiklik setleri (şema ve kural işlemleri); yükleyici ad sırasıyla uygular
                           (ADR-0015, ADR-0047); kural setinin tersi yayında saklanır, panelden geri alma taslağı (K1.4)
-db/migrations/            0001 çekirdek · 0002 rol/izin tohumu · 0003 güvenlik · 0004 kaynak rolleri … 0019 çalıştırma istekleri · 0020 referans alımı · 0021 değişiklik denetimi · 0022 elle oluşturma · 0023 elle ilişki · 0024 toplu içe aktarma · 0025 sahiplik onayı · 0026 eskime · 0027 bağımlı kimlik · 0028 ilişki bildirenleri · 0029 sistem durumu · 0030 kullanıcı ve rol yönetimi · 0031 yönetişim görevleri · 0032 kampanyalar · 0033 kalite kuralları · 0034 denetim izi ve mühürler · 0035 uyarılar ve bildirimler · 0036 ServiceNow replikası · 0037 yapay zekâ önerileri · 0038 kapsam boşluğu kuralı · 0039 kapsam/kimlik ayrımı · 0040 kural değişikliği işlemleri · 0041 tanımlama kuralı işlemi · 0042 kural istisnaları · 0043 kural geri alma · 0044 dağıtım sonrası yeniden uzlaştırma · 0045 olay tetikli kural değerlendirme ve kanıtlı kapanış · 0046 görev önceliği · 0047 ölçek dizinleri · 0048 toplu kuyruk kararı, atama ve ilişki işlemleri · 0049 bağımlı kaydın ana kayda göre dizini · 0050 ServiceNow'da elle değişiklikler · 0051 kaynak kaydının bağlamı ve hazırlama rolü · 0052 onaylı değişiklik kanıtı (talep, otomasyon işi) ve talep–keşif görünümü · 0053 yetki koşulunun panelden yönetimi · 0054 makine rolü izni panelden değişmez · 0055 mükerrer adayı görünümü · 0056 yedekleme ve kurtarma kaydı · 0057 saklama, bölüm yönetimi ve arşiv · 0058 olay aboneliği (webhook) ve teslimler · 0059 görev kanalının devri (tools/migrate.py uygular)
+db/migrations/            0001 çekirdek · 0002 rol/izin tohumu · 0003 güvenlik · 0004 kaynak rolleri … 0019 çalıştırma istekleri · 0020 referans alımı · 0021 değişiklik denetimi · 0022 elle oluşturma · 0023 elle ilişki · 0024 toplu içe aktarma · 0025 sahiplik onayı · 0026 eskime · 0027 bağımlı kimlik · 0028 ilişki bildirenleri · 0029 sistem durumu · 0030 kullanıcı ve rol yönetimi · 0031 yönetişim görevleri · 0032 kampanyalar · 0033 kalite kuralları · 0034 denetim izi ve mühürler · 0035 uyarılar ve bildirimler · 0036 ServiceNow replikası · 0037 yapay zekâ önerileri · 0038 kapsam boşluğu kuralı · 0039 kapsam/kimlik ayrımı · 0040 kural değişikliği işlemleri · 0041 tanımlama kuralı işlemi · 0042 kural istisnaları · 0043 kural geri alma · 0044 dağıtım sonrası yeniden uzlaştırma · 0045 olay tetikli kural değerlendirme ve kanıtlı kapanış · 0046 görev önceliği · 0047 ölçek dizinleri · 0048 toplu kuyruk kararı, atama ve ilişki işlemleri · 0049 bağımlı kaydın ana kayda göre dizini · 0050 ServiceNow'da elle değişiklikler · 0051 kaynak kaydının bağlamı ve hazırlama rolü · 0052 onaylı değişiklik kanıtı (talep, otomasyon işi) ve talep–keşif görünümü · 0053 yetki koşulunun panelden yönetimi · 0054 makine rolü izni panelden değişmez · 0055 mükerrer adayı görünümü · 0056 yedekleme ve kurtarma kaydı · 0057 saklama, bölüm yönetimi ve arşiv · 0058 olay aboneliği (webhook) ve teslimler · 0059 görev kanalının devri · 0060 GRC Platformu aktarımı (tools/migrate.py uygular)
 services/                 api, reconciler (çalışan + alım tüketicisi + outbox; dağıtım sonrası yeniden uzlaştırma, ADR-0047;
                           ayırmada bağımlıların taşınması, ADR-0050), ingest-gateway (alım geçidi), indexer (arama),
                           connector-runner (şimdi çalıştır + zamanlama; kaynak sırları yalnızca burada, ADR-0021),
                           governance (görev çalışanı: kampanya ve kural değerlendirme, sağlık ölçümü, ServiceNow'a görev teslimi, eşitleme,
                           kapatma, denetim izi mühürleme ve günlük doğrulama, platform uyarıları, bildirim üretimi ve
                           e-posta/Teams teslimi, olay aboneliği teslimi (imzalı webhook; olay kaydından, tek etkin örnek,
-                          ADR-0059); ADR-0035…0037, ADR-0039, ADR-0040), sn-sync (ServiceNow replikası: gölge → etkin,
+                          ADR-0059), GRC Platformu'na kontrol sonucu ve kanıt teslimi (makine anahtarı yalnızca burada,
+                          ADR-0061); ADR-0035…0037, ADR-0039, ADR-0040), sn-sync (ServiceNow replikası: gölge → etkin,
                           önce doğrula sonra yaz, toplu değişiklik freni; ServiceNow yazma kimliği yalnızca burada, ADR-0042);
                           Evren MCP sunucusu ayrı servis değil, API'de POST /mcp (araçlar çağıranın rolleriyle; öneriler
                           ai.proposal, insan karar verir; ADR-0043)

@@ -23,7 +23,7 @@ Hepsi aynı yetki modelinden (docs/07) ve aynı golden record'dan geçer.
 - **Zaman:** saat dilimli ISO 8601, UTC saklama.
 - **Hata gövdesi:** `{"error": {"code", "message" (Türkçe), "details"}}`.
 - **Sayfalama:** imleç + `limit` (en fazla 1000).
-- **Oturum:** tarayıcı için Entra ID OIDC + PKCE ve şifreli `__Host-` çerezi; durum değiştiren isteklerde `X-Evren-Request: 1` başlığı (ADR-0010). Makine hesapları (GRC Platformu, otomasyon) için kapsamlı istemci kimliği F1'de eklenecek.
+- **Oturum:** tarayıcı için Entra ID OIDC + PKCE ve şifreli `__Host-` çerezi; durum değiştiren isteklerde `X-Evren-Request: 1` başlığı (ADR-0010). Makine hesapları (GRC Platformu, otomasyon) Entra istemci kimliği ve uygulama rolüyle gelir (ADR-0043, ADR-0061).
 - **İstek kimliği:** her yanıtta `X-Request-Id` (32 onaltılık). Aynı istekte yazılan güvenlik olaylarına işlenir; destek ve denetimde olayları bağlar (ADR-0039).
 - **Uygulanan uç noktalar** ve durumları: `services/api/README.md`. Makine tarafından okunur sözleşme: `GET /api/v1/openapi.json`.
 
@@ -298,10 +298,15 @@ Parametreler:
 - `sysparm_query` — encoded query:
   - Mantık: `^`, `^OR`, `^NQ`, `ORDERBY`, `ORDERBYDESC`.
   - Operatörler: `=`, `!=`, `LIKE`, `NOT LIKE`, `STARTSWITH`, `ENDSWITH`, `IN`, `NOT IN`, `ISEMPTY`, `ISNOTEMPTY`, `>`, `>=`, `<`, `<=`, `BETWEEN`, `ANYTHING`, `INSTANCEOF`. Metin karşılaştırması büyük/küçük harf duyarsızdır.
-- `sysparm_fields`: bilinmeyen veya görülmeyen alan atlanır.
+- `sysparm_fields`: bilinmeyen veya görülmeyen alan atlanır. Tek düzey dot-walk alanı da istenebilir (`owned_by.user_name`); yanıtta anahtar aynı adla döner.
 - `sysparm_limit` (varsayılan ve en çok 10000, ServiceNow'daki gibi), `sysparm_offset`. Sıralama `sys_id` ile tamamlanır; sayfalar kararlıdır.
 - `sysparm_exclude_reference_link`.
-- `sysparm_display_value`: yalnızca `false`.
+- `sysparm_display_value` (ADR-0061): `false` (varsayılan), `true` veya `all`.
+  - **Görünen değer:** referansın hedef kaydının adıdır (CI, kişi, grup, konum, şirket, model, ilişki türü). Seçim alanında etiket (`label`), `sys_class_name`'de sınıf etiketidir. Zaman ve sayı değerle aynıdır (UTC).
+  - `true`: yalnız görünen değer döner; referans `{"link", "display_value"}` biçimindedir.
+  - `all`: `{"display_value", "value"}` döner; referansta `link` de vardır.
+  - Okunamayan CI'ın adı görünen değerde de görünmez (boş).
+- **Dot-walk** (ADR-0061): tek düzeydir; sorguda ve alan listesinde kullanılır. Hedef ilişki türü (`type.name`) veya referans tablosunun sütunudur (`owned_by.user_name`, `location.city`). Gizli sütun (kişi e-postası) dot-walk ile de okunamaz ve süzgeçte kullanılamaz.
 
 Yanıt:
 
@@ -313,9 +318,9 @@ Yanıt:
 Bilinçli farklar (güvenlik):
 
 - `javascript:` değerleri reddedilir; sunucu tarafında betik çalışmaz.
-- Dot-walk (`support_group.name`) desteklenmez ve 400 döner.
+- CI'a dot-walk (`parent.name`, `duplicate_of.name`) ve iki düzeyli dot-walk 400 döner: CI'ın görünürlüğü sınıf ve koşulla süzülür, alt sorgu bu süzgeci taşıyamaz.
 - Koşul sayısı 200, IN listesi 1000 ile sınırlıdır.
-- `sysparm_display_value=true|all`, `sysparm_view` ve `sysparm_no_count` yoktur.
+- `sysparm_view` ve `sysparm_no_count` yoktur. Görünen değer kullanıcı profilinin dili ve saat dilimiyle biçimlenmez: etiket ServiceNow'un İngilizce etiketidir, zaman UTC'dir.
 
 Örnek:
 
@@ -459,17 +464,104 @@ def verify(secret: str, headers: dict[str, str], body: bytes) -> list[dict]:
 
 Bu örnek, Evren'in kendi testlerindeki doğrulamayla aynıdır (`evren_core.webhooks.verify`).
 
-## GRC Platformu (tedarik) entegrasyonu (F2-08)
+## GRC Platformu (tedarik) entegrasyonu (F2-08, ADR-0061)
 
-Örnek otomatik kontroller (kurum MCP uygulaması veya GRC Platformu zamanlayıcısı çalıştırır):
+İki yön de GRC Platformu'nun var olan sözleşmesini kullanır; GRC'de kod değişikliği gerekmez.
 
-| Kontrol | Evren sorgusu | Sonuç |
+### 1. CMDB modülü Evren'i okur (Table API)
+
+GRC'nin CMDB senkronu Evren'i ServiceNow gibi okur (`GET /api/now/table/{tablo}`). Yalnızca adres ve kimlik değişir:
+
+- `TEDARIK_SN_INSTANCE=https://evren.kurum.local`
+- `TEDARIK_SN_TOKEN_FILE=/opt/tedarik/secrets/evren_token`
+
+Kimlik Entra istemci kimliğidir: GRC için uygulama kaydı ve Evren API'sinin `Evren.Reader` uygulama rolü.
+
+Erişim belirteci yaklaşık bir saat geçerlidir. GRC belirteç dosyasını her senkronda yeniden okur. Bu yüzden dosyayı yenileyen zamanlanmış bir iş yeter (ör. 30 dakikada bir). Sır komut satırında görünmez, dosyadan okunur:
+
+```bash
+umask 077
+curl -sS --fail https://login.microsoftonline.com/<kiracı>/oauth2/v2.0/token \
+  -d grant_type=client_credentials -d client_id=<GRC uygulama kimliği> \
+  --data-urlencode client_secret@/opt/tedarik/secrets/evren_client_secret \
+  --data-urlencode "scope=api://<Evren uygulama kimliği>/.default" \
+  | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])' > /opt/tedarik/secrets/evren_token.yeni \
+  && mv /opt/tedarik/secrets/evren_token.yeni /opt/tedarik/secrets/evren_token
+```
+
+Evren, GRC'nin isteğini birebir karşılar. Sözleşme testi GRC istemcisinin isteğini ve okuma kurallarını kopyalar:
+
+- `sysparm_display_value=all`: her alan `{"display_value", "value"}` biçimindedir.
+  - Referansın görünen değeri hedef kaydın adıdır: sahip, destek grubu, konum, şirket, ilişki türü.
+  - Seçim alanınınki etikettir (`operational_status` → `Operational`).
+- `sysparm_exclude_reference_link=true`
+- Artımlı sorgu: `install_status!=7^sys_updated_on>=<filigran>^ORDERBYsys_updated_on`. Sayfalama `sysparm_limit` ve `sysparm_offset` ile yapılır.
+- İlişkiler: `cmdb_rel_ci` ve `type.nameINDepends on::Used by,Runs on::Runs,Hosted on::Hosts` (tek düzey dot-walk).
+
+Sınırlar:
+
+- Kurumun ServiceNow'daki `u_` alanları Evren'de yoktur: yaşam sonu, son yama, eksik kritik yama, son açılış. ServiceNow gibi, bilinmeyen alan sessizce atlanır. Bu yüzden GRC'nin yaşam sonu, yama ve açılış süresi kuralları Evren'den beslenmez:
+  - Yaşam sonu Evren'e yaşam sonu radarıyla (Z1) gelecek.
+  - Yama ve maruziyet kısıtlı veridir; maruziyet yönetiminde (A1.6) karara bağlanacak.
+- CI'a dot-walk yoktur (ör. `parent.name`). CI ayrıca okunur.
+
+### 2. Evren kontrol sonucunu ve kanıtını GRC'ye gönderir
+
+Bağlar Kaynaklar → GRC kontrolleri sayfasında kurulur (Platform operatörü). Bir Evren kontrolü, GRC'deki bir **otomatik** kontrole bağlanır; iki yönde de tekildir. Bağlanabilecek Evren kontrolleri:
+
+| Evren kontrolü | Örnek (`sample_size`) | İstisna (`exceptions`) | Ne zaman gider |
+| --- | --- | --- | --- |
+| CMDB-01 İzlenmeyen üretim sunucusu | emekli olmayan üretim sunucuları | izleme rolünde bağı olmayanlar | sıklığa göre |
+| CMDB-02 Uç nokta koruması olmayan sunucu | emekli olmayan sunucular | uç nokta güvenliği rolünde bağı olmayanlar | sıklığa göre |
+| CMDB-03 Sahibi olmayan üretim CI'ı | emekli olmayan üretim sunucuları | `owned_by` boş | sıklığa göre |
+| CMDB-04 Mevcut CMDB'de kaydı olmayan sunucu | emekli olmayan sunucular | ITSM rolünde bağı olmayanlar | sıklığa göre |
+| CMDB-05 Onaysız yapılandırma değişikliği (ADR-0025) | — | açık veya incelenen yetkisiz değişiklik anomalisi olan CI'lar | sıklığa göre |
+| CMDB-06 Sahiplik onayı geçersiz (ADR-0027) | onay kapsamındaki CI'lar | onaylanmamış, süresi dolmuş, reddedilmiş | sıklığa göre |
+| Kalite ve uyum kuralı (ADR-0037) | kuralın son çalışmasındaki kapsam | açık bulgular (istisnalı bulgu sayılmaz, kanıtta ayrıca) | sıklığa göre |
+| Kampanya (ADR-0036) | çalışmanın kapsamı | doğrulanmayan CI'lar (açık, reddedilen, sorumlusu olmayan) | çalışma sonuçlanınca bir kez |
+
+Gönderimi görev çalışanı yapar:
+
+1. **Kanıt sabitlenir:** sonuç değiştirilemez anlık görüntü olarak saklanır (`insight.evidence_snapshot`, tür `grc_control`, SHA-256).
+2. **Kanıt dosyası yüklenir:** `POST /api/tdr/evidence/upload` (`X-API-Key`).
+
+   ```json
+   {"title": "Evren CMDB-03 · 2026-11-30", "file_name": "evren-CMDB-03-1a2b3c4d.json", "content_base64": "…",
+    "controls": [103], "confidentiality": "internal",
+    "reference_url": "https://evren.kurum.local/api/v1/grc/evidence/<kimlik>",
+    "idempotency_key": "evren:ev:42:<özet>"}
+   ```
+
+   GRC'nin döndürdüğü `sha256` Evren'deki özetle aynı olmalıdır. Değilse sonuç gönderilmez.
+3. **Sonuç gönderilir:** `POST /api/tdr/executions`.
+
+   ```json
+   {"control_id": 103, "status": "fail", "details": "Sahibi olmayan üretim CI'ı: 33 istisna / 111 incelenen. …",
+    "executed_at": "2026-11-30T21:00:00+00:00", "sample_size": 111, "exceptions": 33, "evidence_ids": [905],
+    "provenance": {"source_system": "Evren", "control": "CMDB-03", "collection_status": "complete",
+                   "query_reference": "sys_class_nameINSTANCEOFcmdb_ci_server^used_for=Production^install_status!=7^owned_byISEMPTY",
+                   "evaluated_at": "2026-11-30T21:00:00+00:00",
+                   "evidence_snapshot": {"id": "<kimlik>", "sha256": "<özet>", "items": 33,
+                                         "url": "https://evren.kurum.local/api/v1/grc/evidence/<kimlik>"}},
+    "idempotency_key": "evren:ex:42:<özet>"}
+   ```
+
+Kurallar:
+
+- **Kısmi veri:** bağımlı kaynak rolünün son çalışması sağlıklı değilse (devre kesici `OK` değil veya çalışma tamamlanmadı) `collection_status=partial` olur. Sonuç `inconclusive` gider; GRC de başka sonucu kabul etmez. Kesin olmayan sonuç bulgu açmaz. Kalite kuralı ve kampanya hatası `error` olarak gider.
+- **Tekrar:** yanıtı kaybolan istek aynı `idempotency_key` ve aynı içerikle yeniden gönderilir. GRC aynı kaydı `replayed: true` ile döndürür; ikinci kayıt oluşmaz. Geçici hatada (429, 5xx, ağ) üstel geri çekilme uygulanır, en çok 10 deneme yapılır.
+- **Kalıcı ret:** kontrol otomatik değil (403), içerik çakışması (409), geçersiz gövde (400), özet uyuşmazlığı. Kendiliğinden yeniden denenmez; panelde nedeniyle görünür.
+- **Başarısız sonuç** GRC'de bulgu açar. Aynı kontrolde açık bulgu varsa yeni bulgu açılmaz, tekrar sayısı artar (GRC kuralı).
+
+### Evren uçları (`/api/v1/grc`)
+
+| Uç | Yetki | Ne yapar |
 | --- | --- | --- |
-| CMDB'de kaydı olmayan sunucu | Defender/Zabbix'te olup golden record'a bağlanmamış kaynak kayıtları | fail + kanıt listesi |
-| İzlenmeyen üretim sunucusu | `used_for=Production` ve Zabbix bağı yok | fail/pass |
-| Korumasız uç nokta | Sunucu sınıfı ve Defender bağı yok | fail/pass |
-| Yetkisiz değişiklik (CMDB-05, ADR-0025) | açık veya incelenen `insight.anomaly kind=unauthorized_change`; değişiklik kaynağı rolü sağlıklı değilse `inconclusive` | fail + kanıt listesi (CI) |
-| Sahiplik onayı geçersiz (CMDB-06, ADR-0027) | kapsamdaki CI'ın onay durumu `not_reviewed`, `expired` veya `rejected` (`metadata/attestation.yaml`) | fail + kanıt listesi (CI, durum) |
-| Sahipsiz kritik CI | `busines_criticality` yüksek ve `owned_by` boş | fail/pass |
+| `GET /api/v1/grc` | platform veya CMDB okuma | Bağlar, bağlanabilecek kontroller, GRC'deki otomatik kontroller, son gönderimler, aktarımın kipi |
+| `POST /api/v1/grc/links` | `platform/ops_admin` | Bağ kur: `control`, `grc_control_id`, `frequency`, `reason` (en az 10 karakter) |
+| `PATCH /api/v1/grc/links/{sys_id}` | `platform/ops_admin` | GRC kontrolü, sıklık, durum (`active`, `paused`, `retired`); gerekçe |
+| `POST /api/v1/grc/links/{sys_id}/send` | `platform/ops_admin` | Şimdi gönder isteği; görev çalışanı bir sonraki turda gönderir |
+| `GET /api/v1/grc/links/{sys_id}` | platform veya CMDB okuma | Gönderim geçmişi: GRC kayıt ve bulgu numarası, iki sistemdeki kanıt özeti |
+| `GET /api/v1/grc/evidence/{kimlik}` | CMDB okuma | Kanıtın kararlı JSON'u ve `X-Evren-Content-SHA256`. İçerik özetle uyuşmazsa 409 ve güvenlik olayı |
 
-Kaynak çalışması devre kesicide `WARN` veya `OPEN` ise `collection_status=partial` gönderilir ve GRC Platformu sonucu `inconclusive` olur.
+GRC Platformu Evren'i çağırmaz. Denetçi, GRC'deki sonucun `provenance.evidence_snapshot.url` bağlantısını Evren'de açar ve dosya özetini karşılaştırır.

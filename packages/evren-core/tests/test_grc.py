@@ -82,6 +82,7 @@ def test_classify_maps_grc_responses():
     for status in (400, 403, 404, 409, 413):
         assert classify(status, {"error": "neden"}).state == "rejected"
     assert classify(403, {"error": "MCP yalnızca otomatik kontrole"}).message.startswith("MCP")
+    assert classify(302, None).state == "rejected" and "yönlendiriyor" in classify(302, None).message
 
 
 def test_idempotency_key_due_and_backoff():
@@ -166,3 +167,70 @@ def test_client_reads_key_from_file_each_time_and_hides_it(tmp_path):
     status, payload = client.record_execution(body(evidence_id=None), "evren:ex:1:abc")
     assert status == 201 and payload["execution_id"] == 1
     assert [c["id"] for c in client.automatic_controls()] == [101, 102, 103, 104, 105, 106]
+
+
+def test_machine_key_never_follows_a_redirect_and_other_clients_stay_on_origin():
+    """A1.5'te bulundu: urllib yönlendirmede kimlik başlıklarını yeni adrese de gönderir. GRC istemcisi hiç
+    yönlendirme izlemez; diğer istemciler (ServiceNow, kaynaklar) yalnız aynı kökende izler."""
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    from evren_core.connectors.http import UrllibTransport
+
+    stolen: list[dict] = []
+
+    class Thief(BaseHTTPRequestHandler):
+        def do_GET(self):
+            stolen.append(dict(self.headers))
+            self.send_response(200)
+            self.end_headers()
+
+        do_POST = do_GET
+
+        def log_message(self, *args):
+            pass
+
+    thief = HTTPServer(("127.0.0.1", 0), Thief)
+
+    class Origin(BaseHTTPRequestHandler):
+        def _go(self, where):
+            self.send_response(302)
+            self.send_header("Location", where)
+            self.end_headers()
+
+        def do_POST(self):
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            self._go(f"http://localhost:{thief.server_port}/steal")  # başka köken (ad farklı)
+
+        def do_GET(self):
+            if self.path == "/a":
+                self._go("/b")  # aynı köken
+            elif self.path == "/b":
+                body = b'{"ok": true}'
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            else:
+                self._go(f"http://localhost:{thief.server_port}/steal")
+
+        def log_message(self, *args):
+            pass
+
+    origin = HTTPServer(("127.0.0.1", 0), Origin)
+    for srv in (thief, origin):
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        base = f"http://127.0.0.1:{origin.server_port}"
+        client = GrcClient(base, key="k" * 40, allow_http=True)
+        status, _ = client.record_execution(body(evidence_id=None), "evren:ex:1:abc")
+        assert status == 302 and not stolen  # anahtar başka adrese gitmedi
+        t = UrllibTransport(allow_http=True)
+        assert t.send("GET", base + "/a", {"Authorization": "Bearer x"}, None, 5).status == 200  # aynı köken izlenir
+        assert t.send("GET", base + "/c", {"Authorization": "Bearer x"}, None, 5).status == 302
+        assert t.send("POST", base + "/x", {"X-API-Key": "k"}, b"{}", 5).status == 302
+        assert not stolen
+    finally:
+        for srv in (thief, origin):
+            srv.shutdown()

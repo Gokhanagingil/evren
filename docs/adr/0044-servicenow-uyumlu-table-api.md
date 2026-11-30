@@ -32,10 +32,10 @@ Uyumluluk, Evren'in güvenlik ilkelerinden ödün vermeden sağlanmalı:
 | Parametre | Davranış |
 | --- | --- |
 | `sysparm_query` | Encoded query (`evren_core.encoded_query`): `^`, `^OR`, `^NQ`, `ORDERBY`/`ORDERBYDESC`, `=`, `!=`, `LIKE`, `STARTSWITH`, `ENDSWITH`, `IN`, `ISEMPTY`, `BETWEEN`, `INSTANCEOF`… Metin karşılaştırmaları büyük/küçük harf duyarsızdır. |
-| `sysparm_fields` | Virgülle alan listesi. Bilinmeyen veya görülmeyen alan sessizce atlanır (ServiceNow gibi). Dot-walk 400 döner. |
+| `sysparm_fields` | Virgülle alan listesi. Bilinmeyen veya görülmeyen alan sessizce atlanır (ServiceNow gibi). Tek düzey dot-walk ADR-0061 ile eklendi. |
 | `sysparm_limit`, `sysparm_offset` | Varsayılan 100, en çok 1000; aşım 400 döner. Sıralama her zaman `sys_id` ile tamamlanır; böylece sayfalar kararlıdır. |
 | `sysparm_exclude_reference_link` | `true` ise referans düz sys_id olarak döner. |
-| `sysparm_display_value` | Yalnızca `false` kabul edilir; diğer değerler 400 döner. Görünen değer desteği sonraki sürümdedir. |
+| `sysparm_display_value` | Bu kararda yalnızca `false` vardı. `true` ve `all` ADR-0061 ile eklendi (GRC Platformu'nun CMDB senkronu için). |
 
 ### 3. Yanıt biçimi (ServiceNow)
 
@@ -77,8 +77,7 @@ Uyumluluk, Evren'in güvenlik ilkelerinden ödün vermeden sağlanmalı:
 - ServiceNow CMDB'sini Table API ile okuyan betik ve entegrasyonlar adres ve kimlik değiştirerek Evren'i okuyabilir. Dönen biçim ServiceNow'unkiyle aynıdır.
 - REST, MCP ve Table API aynı yetki motorunu kullanır; ikinci bir yetki kuralı yoktur.
 - **Sınırlar:**
-  - `sysparm_display_value=true|all` yok. Görünen değer isteyen tüketici şimdilik referansı ayrıca okumalıdır.
-  - Dot-walk yok.
+  - `sysparm_display_value=true|all` ve dot-walk bu kararda yoktu. İkisi ADR-0061 ile eklendi; CI'a dot-walk hâlâ yoktur.
   - `sysparm_view`, `sysparm_query_category`, `sysparm_no_count` ve `sysparm_suppress_pagination_header` yok sayılır.
   - Temel kimlik doğrulama yok. Parolalı eski betik Entra istemci kimliğine geçmelidir.
   - Değişiklik tabloları (`change_request`, `task_ci`) ve görev tabloları yok.

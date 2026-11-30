@@ -205,6 +205,7 @@ services:
       EVREN_NOTIFY_SIMULATE: "1"           # e-posta ve Teams bellek içi simülatöre (ADR-0040)
       EVREN_WEBHOOK_KEY_FILE: /run/secrets/webhook_key
       EVREN_WEBHOOK_SIMULATE: "1"          # webhook teslimi bellek içi alıcıya (ADR-0059); dışarıya istek gitmez
+      EVREN_GRC_SIMULATE: "1"              # GRC Platformu bellek içi simülatör (ADR-0061); üretimde EVREN_GRC_URL + anahtar dosyası
       EVREN_PUBLIC_URL: http://127.0.0.1:8088
       EVREN_WORKER_POLL_SECONDS: "5"
       EVREN_WORKER_HEALTH_FILE: /tmp/governance.alive

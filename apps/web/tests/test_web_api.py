@@ -2986,3 +2986,108 @@ def test_provisioning_rule_form_and_evidence_in_ci_detail(page, base_url):
             conn.execute("ALTER TABLE ref.change_evidence DISABLE TRIGGER change_evidence_no_delete")
             conn.execute("DELETE FROM ref.change_evidence WHERE source_key = 'web-88001'")
             conn.execute("ALTER TABLE ref.change_evidence ENABLE TRIGGER change_evidence_no_delete")
+
+
+def test_grc_control_link_send_now_history_and_pause_with_keyboard(browser, operator_url):
+    """A1.5 (ADR-0061): Platform operatörü hazır kontrolü GRC'deki otomatik kontrole klavyeyle bağlar (kısa gerekçe
+    reddedilir), şimdi gönder ister (Enter), gönderim geçmişinde GRC kaydı ve iki sistemde aynı kanıt özeti görünür,
+    duraklatılan bağda "Şimdi gönder" kapanır, Esc pencereyi kapatır; kalite kuralı/kampanya ekleme penceresi; mobil
+    görünümde yatay taşma yok."""
+    import hashlib
+    import json
+
+    import psycopg
+    from psycopg.types.json import Jsonb
+
+    with psycopg.connect(autocommit=True) as o:
+        o.execute("UPDATE gov.grc_link SET state = 'retired' WHERE state <> 'retired'")
+        for i, code, name in ((101, "KTL-0101", "CMDB kapsam denetimi"), (103, "KTL-0103", "Üretim CI sahipliği")):
+            o.execute("""INSERT INTO gov.grc_control (id, code, name, frequency, criticality, present)
+                         VALUES (%s, %s, %s, 'monthly', 'high', true) ON CONFLICT (id) DO UPDATE SET present = true""",
+                      (i, code, name))
+    context = browser.new_context(viewport={"width": 1440, "height": 900}, locale="tr-TR")
+    pg = context.new_page()
+    problems: list[str] = []
+    pg.on("console", lambda m: problems.append(m.text) if m.type in ("error", "warning") else None)
+    pg.on("pageerror", lambda e: problems.append(str(e)))
+    pg.goto(operator_url + "/#/kontroller")
+    expect(pg.locator("#grcMode")).to_be_visible()
+    row = pg.locator('#view tbody tr[data-id="CMDB-03"]')
+    expect(row).to_contain_text("Bağlı değil")
+    row.focus()
+    pg.keyboard.press("Enter")
+    expect(pg.locator("#grcUnlinked")).to_be_visible()
+    pg.locator("#grcLinkNew").focus()
+    pg.keyboard.press("Enter")
+    expect(pg.locator("#grcControlId")).to_be_focused()
+    pg.select_option("#grcControlId", "103")
+    pg.select_option("#grcFrequency", "monthly")
+    pg.fill("#grcWhy", "kısa")
+    pg.click("#grcSave")
+    expect(pg.locator("#grcError")).to_contain_text("en az 10")
+    expect(pg.locator("#grcWhy")).to_have_attribute("aria-invalid", "true")
+    pg.fill("#grcWhy", "ISO 27001 A.5.9 denetim planı")
+    pg.click("#grcSave")
+    expect(pg.locator("#toast")).to_contain_text("Bağ kuruldu")
+    expect(pg.locator("#detailContent")).to_contain_text("KTL-0103 Üretim CI sahipliği")
+    expect(pg.locator("#detailContent")).to_contain_text("Aylık")
+    expect(row).to_contain_text("KTL-0103")
+    # Şimdi gönder: gerekçe yazıp Enter
+    pg.locator("#grcSendNow").focus()
+    pg.keyboard.press("Enter")
+    expect(pg.locator("#grcWhy")).to_be_focused()
+    pg.keyboard.type("Denetçi ara kanıt istedi")
+    pg.keyboard.press("Enter")
+    expect(pg.locator("#toast")).to_contain_text("Gönderim istendi")
+    expect(pg.locator("#detailContent")).to_contain_text("operator-arayuz")
+    # Görev çalışanının gönderimi (burada kayıt olarak): GRC kaydı, bulgu ve iki sistemde aynı kanıt özeti
+    content = {"report": "grc_control_result", "control": "CMDB-03", "status": "fail", "title": "Arayüz testi"}
+    sha = hashlib.sha256(json.dumps(content, ensure_ascii=False, sort_keys=True,
+                                    separators=(",", ":")).encode()).hexdigest()
+    with psycopg.connect(autocommit=True) as o:
+        link = o.execute("SELECT sys_id FROM gov.grc_link WHERE control = 'CMDB-03' AND state = 'active'").fetchone()[0]
+        snap = o.execute("""INSERT INTO insight.evidence_snapshot (kind, generated_by, collection_status, content,
+                                                                  content_sha256)
+                            VALUES ('grc_control', 'test', 'complete', %s, %s) RETURNING sys_id""",
+                         (Jsonb(content), sha)).fetchone()[0]
+        o.execute("""INSERT INTO gov.grc_delivery (link, control, grc_control_id, trigger, snapshot, sha256, status,
+                                                   exceptions, body, state, grc_evidence_id, grc_evidence_sha256,
+                                                   grc_execution_id, grc_finding_id, sent_at, attempts)
+                     VALUES (%s, 'CMDB-03', 103, 'manual', %s, %s, 'fail', 2, '{}', 'sent', 901, %s, 77, 5, now(), 1)""",
+                  (link, snap, sha, sha))
+    pg.goto(operator_url + "/#/kontroller")
+    pg.goto(operator_url + "/#/kontroller/CMDB-03")
+    history = pg.locator("#grcHistory")
+    expect(history).to_contain_text("Gönderildi")
+    expect(history).to_contain_text("#77")
+    expect(history).to_contain_text("bulgu #5")
+    expect(history).to_contain_text("Özet iki sistemde aynı")
+    expect(history.locator("a", has_text="İndir")).to_have_attribute("href", f"/api/v1/grc/evidence/{snap}?download=true")
+    # Esc pencereyi kapatır; duraklatınca şimdi gönder kapanır
+    pg.locator("#grcPause").focus()
+    pg.keyboard.press("Enter")
+    expect(pg.locator("#grcWhy")).to_be_focused()
+    pg.keyboard.press("Escape")
+    expect(pg.locator(".overlay")).to_have_count(0)
+    expect(pg.locator("#grcPause")).to_be_focused()
+    pg.keyboard.press("Enter")
+    pg.keyboard.type("GRC bakımı, CAB-881")
+    pg.keyboard.press("Enter")
+    expect(pg.locator("#detailContent")).to_contain_text("Duraklatıldı")
+    expect(pg.locator("#grcSendNow")).to_be_disabled()
+    # Kalite kuralı veya kampanya ekleme
+    pg.locator("#grcAddControl").focus()
+    pg.keyboard.press("Enter")
+    expect(pg.locator("#grcControlKey")).to_be_focused()
+    pg.keyboard.press("Escape")
+    expect(pg.locator(".overlay")).to_have_count(0)
+    assert not [p for p in problems if "favicon" not in p], problems
+    mobile = browser.new_context(viewport={"width": 390, "height": 844}, locale="tr-TR")
+    mp = mobile.new_page()
+    mp.goto(operator_url + "/#/kontroller/CMDB-03")
+    expect(mp.locator("#grcHistory")).to_contain_text("Gönderildi")
+    assert mp.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+    mobile.close()
+    context.close()
+    with psycopg.connect(autocommit=True) as o:
+        o.execute("UPDATE gov.grc_link SET state = 'retired' WHERE state <> 'retired'")

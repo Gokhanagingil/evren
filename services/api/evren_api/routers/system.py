@@ -452,6 +452,40 @@ def _webhooks(cur: Any, now: datetime) -> dict[str, Any]:
     return _component("webhooks", label, state, summary, items, " ".join(findings[1:]) or None)
 
 
+def _grc(cur: Any, now: datetime, beats: dict[str, list[Any]]) -> dict[str, Any]:
+    """GRC Platformu aktarımı (ADR-0061): görev çalışanının kipi, bekleyen ve reddedilen gönderimler."""
+    cur.execute("""SELECT details->>'grc' FROM ingest.worker_heartbeat
+                    WHERE kind = 'governance' AND stopped_at IS NULL ORDER BY seen_at DESC LIMIT 1""")
+    row = cur.fetchone()
+    mode = row[0] if row and row[0] else None
+    cur.execute("""SELECT (SELECT count(*) FROM gov.grc_link WHERE state = 'active'),
+                          count(*) FILTER (WHERE state = 'pending'),
+                          min(created_at) FILTER (WHERE state = 'pending'),
+                          count(*) FILTER (WHERE state = 'rejected' AND created_at > now() - interval '7 days'),
+                          max(sent_at)
+                     FROM gov.grc_delivery""")
+    links, pending, oldest, rejected, last = cur.fetchone()
+    label = "GRC Platformu aktarımı"
+    if not links:
+        return _component("grc", label, "off", "GRC'ye bağlı kontrol yok",
+                          note="Kontroller Kaynaklar → GRC kontrolleri sayfasından GRC Platformu'ndaki otomatik "
+                               "kontrollere bağlanır.")
+    findings = []
+    if mode in (None, "kapalı"):
+        findings.append("Görev çalışanında GRC adresi tanımlı değil; bağlı kontrollerin sonucu gönderilmiyor"
+                        if mode else "Görev çalışanı çalışmıyor; GRC'ye gönderim yapılamıyor")
+    if rejected:
+        findings.append(f"Son 7 günde {rejected} gönderim reddedildi; nedeni GRC kontrolleri sayfasında")
+    if pending and oldest and now - oldest > timedelta(hours=6):
+        findings.append(f"{pending} gönderim 6 saatten uzun süredir bekliyor (GRC'ye ulaşılamıyor olabilir)")
+    state = "warn" if findings else "ok"
+    items = [("Kip", mode or "bilinmiyor"), ("Etkin bağ", _num(links)), ("Gönderilecek", _num(pending)),
+             ("En eski bekleyen", _ago(oldest, now)), ("Son 7 günde reddedilen", _num(rejected) if rejected else None),
+             ("Son gönderim", _ago(last, now))]
+    summary = findings[0] if findings else f"{links} bağlı kontrol; gönderimler zamanında"
+    return _component("grc", label, state, summary, items, " ".join(findings[1:]) or None)
+
+
 @router.get("/system/status")
 def system_status(ctx: Ctx = Depends(context)) -> dict[str, Any]:
     """Platformun bütün parçalarının durumu (yalnızca ``platform`` okuma izniyle)."""
@@ -472,6 +506,7 @@ def system_status(ctx: Ctx = Depends(context)) -> dict[str, Any]:
             *[_service(kind, beats.get(kind, []), now) for kind in SERVICES],
             _outbox(cur, beats, now),
             _webhooks(cur, now),
+            _grc(cur, now, beats),
             _queues(cur, beats),
             _sources(cur, now),
             _backup(cur, now),

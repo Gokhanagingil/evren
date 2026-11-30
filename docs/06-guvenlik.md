@@ -267,6 +267,21 @@ Yeni dış arayüz: Evren (görev çalışanı) → kurumun dış sistemleri, gi
 | I | Aboneye yetkisi olmayan sınıfın, alanın veya kısıtlı verinin gitmesi | Abonelik yalnız makine rolüne bağlı (veritabanı tetikleyicisi); olay yalnız rolün koşulsuz okuma izni olan sınıftan; rolün hassasiyet sınırını aşan alan adıyla birlikte çıkarılır; gizli alan değeri olay kaydında zaten yok; kısıtlı duruş verisi olaya girmez | governance, `evren_core/authz.py` |
 | D/E | Webhook teslimiyle görev çalışanının veya alıcının boğulması; aboneliği değiştirerek veri sızdırma | Tur başına abonelik başına 20, toplam 200 teslim; teslim başına 100 olay; 10 saniye zaman aşımı, yanıt en çok 64 KB okunur; üstel geri çekilme ve askıya alma; abonelik yalnız Platform operatörünce, her değişiklik güvenlik olayı; görev çalışanı aboneliğin adresini, rolünü ve sırrını değiştiremez | governance, api, göç 0058 |
 
+### GRC Platformu aktarımı (ADR-0061)
+
+Yeni dış arayüz: Evren (görev çalışanı) → GRC Platformu, giden HTTPS `POST` (`/api/tdr/evidence/upload`, `/api/tdr/executions`) ve `GET /api/tdr/controls`; kimlik GRC makine anahtarı (`X-API-Key`). Ters yönde GRC, Evren'i Table API ile okur (ADR-0044; Entra istemci kimliği, `Evren.Reader`). Yönetim API'si (`/api/v1/grc`) bağları yönetir; GRC'ye bağlanmaz.
+
+| Tehdit | Senaryo | Denetim | Nerede |
+| --- | --- | --- | --- |
+| I | GRC makine anahtarının sızması (günlük, hata iletisi, veritabanı, ekran) | Anahtar yalnız görev çalışanında, dosyadan ve her istekte okunur (`EVREN_GRC_API_KEY_FILE`); veritabanına, günlüğe ve hata iletisine yazılmaz (testli); API'de yoktur; en az 32 karakter denetlenir; yönlendirme izlenmez (anahtar başka adrese gitmez) | `evren_core/grc.py`, governance |
+| T | Kanıtın gönderimden önce veya sonra değiştirilmesi | Kanıt anlık görüntüsü salt eklenir (tetikleyici sahibi de engeller); gönderimden önce içerik kayıtlı özetle denetlenir, uyuşmazsa gönderilmez; GRC'nin döndürdüğü dosya özeti Evren özetiyle karşılaştırılır; GRC'de sonuç ve dosya özeti değiştirilemez; gönderim geçmişi iki sistemdeki özeti gösterir; kanıt indirme ucu uyuşmazlıkta 409 ve güvenlik olayı | göç 0060, governance, api |
+| T/R | Teslim kaydının değiştirilmesi veya silinmesi; gönderimin inkârı | Teslimin içeriği ve kimliği değişmez, gönderilmiş teslim geri alınamaz, silme ve boşaltma kapalı (tetikleyici); her bağ değişikliği ve şimdi gönder isteği gerekçeli güvenlik olayı; GRC kayıt ve bulgu numarası teslimde saklanır | göç 0060, api |
+| T | Tekrar gönderimle GRC'de çift sonuç veya çift bulgu | Kanıt ve sonuç işlem anahtarıyla gider (teslim + içerik özeti); yeniden deneme aynı anahtar ve aynı içerik; bir GRC kontrolüne tek Evren kontrolü bağlanır (veritabanı tekilliği); kampanya çalışması bir kez | governance, göç 0060 |
+| I | Kısmi veriyle "başarılı" kanıt üretilmesi | Bağımlı rolün son çalışması sağlıklı değilse sonuç yalnız `inconclusive`; GRC de aynı kuralı uygular | `evren_core/controls.py` |
+| E | Yetkisiz kişinin bağı değiştirip başka kontrole sonuç yazdırması; görev çalışanının bağ tanımını değiştirmesi | Bağ yalnız `platform/ops_admin` ile; GRC'deki etkin otomatik kontrol listesiyle doğrulanır; görev çalışanı yalnız gönderim alanlarını yazar, bağın GRC kontrolünü ve durumunu değiştiremez (sütun yetkisi, testli) | api, göç 0060 |
+| I | Dış sistemin (veya araya girenin) yönlendirmesiyle kimlik başlığının (`Authorization`, `X-API-Key`) başka adrese gitmesi | GRC istemcisi yönlendirme izlemez (3xx kalıcı ret, adres denetlensin); diğer giden istemciler (ServiceNow, kaynaklar, OpenSearch) yalnız aynı kökende (şema, ad, kapı) izler; testli (A1.5'te bulundu) | `connectors/http.py`, `opensearch_client.py` |
+| I | Table API'de görünen değer veya dot-walk ile görünmeyen veriye ulaşmak | Okunamayan CI'ın adı görünen değerde yok; CI'a dot-walk yok; gizli sütun dot-walk ile de okunamaz ve süzgeçte kullanılamaz; hedef sütun sabit sözlükten | `sn_table.py` |
+
 ### Kural merkezi ve kural değişikliği (ADR-0047)
 
 Yeni iç arayüz, dış değil: `GET /api/v1/rules/impact` (yalnızca sayı) ve `POST /api/v1/schema/rule-preview` (etki provası, yazmaz).

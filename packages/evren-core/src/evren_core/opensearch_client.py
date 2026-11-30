@@ -20,6 +20,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlsplit
 
+from .connectors.http import OriginRedirect
+
 __all__ = ["OpenSearch", "OpenSearchConfigError", "OpenSearchError", "OpenSearchSettings"]
 
 _INDEX = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,200}$")
@@ -75,6 +77,11 @@ class OpenSearch:
         self._ctx: ssl.SSLContext | None = None
         if settings.url.startswith("https://"):
             self._ctx = ssl.create_default_context(cafile=settings.ca_file)  # ana bilgisayar adı ve zincir doğrulanır
+        # Yönlendirme yalnız aynı kökende: parola başlığı başka adrese gitmez (A1.5'te bulundu)
+        handlers: list[Any] = [OriginRedirect(True)]
+        if self._ctx is not None:
+            handlers.append(urllib.request.HTTPSHandler(context=self._ctx))
+        self._opener = urllib.request.build_opener(*handlers)
         self._auth = None
         if settings.username and settings.password:
             raw = f"{settings.username}:{settings.password}".encode()
@@ -98,7 +105,7 @@ class OpenSearch:
             headers["Authorization"] = self._auth
         req = urllib.request.Request(self.settings.url + path, data=data, method=method, headers=headers)  # noqa: S310
         try:
-            with urllib.request.urlopen(req, timeout=self.settings.timeout, context=self._ctx) as resp:  # nosec B310  # noqa: S310
+            with self._opener.open(req, timeout=self.settings.timeout) as resp:  # nosec B310 - adres ayardan
                 status, raw = resp.status, resp.read()
         except urllib.error.HTTPError as exc:
             status, raw = exc.code, exc.read()

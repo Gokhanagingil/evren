@@ -933,20 +933,24 @@
     "grc_app": {
       "label": "GRC Platformu",
       "sub": [
-        "Kontrol sonuçları, kanıt;",
-        "ör. kaydı olmayan sunucu"
+        "CMDB'yi SN uyumlu API ile okur;",
+        "kontrol sonucu ve kanıt alır"
       ],
       "kind": "external",
       "kind_label": "Dış sistem",
       "chapter": "consume",
       "phase": "F2",
-      "text": "GRC Platformu (tedarik reposu) CMDB modülünü Evren'den besler; otomatik kontroller Evren verisini kanıt olarak kullanır. Örnekler: CMDB'de kaydı olmayan sunucu, izlenmeyen sunucu, korumasız uç nokta. Kısmi veri inconclusive kabul edilir.",
+      "text": "GRC Platformu (tedarik reposu) CMDB modülü Evren'i ServiceNow uyumlu Table API ile okur (görünen değer, tek düzey dot-walk, Entra istemci kimliği ve Evren.Reader; GRC'de kod değişikliği yok). Görev çalışanı bağlı kontrollerin (CMDB-01…06, kalite kuralları, kampanyalar) sonucunu ve kanıt dosyasını GRC'nin makine ucuna gönderir; işlem anahtarı, iki sistemde SHA-256 karşılaştırması, kısmi veride inconclusive (ADR-0061).",
       "tech": [
-        "REST API",
-        "Olay akışı"
+        "SN uyumlu Table API",
+        "gov.grc_link",
+        "gov.grc_delivery",
+        "insight.evidence_snapshot"
       ],
       "security": [
-        "Salt okunur makine hesabı"
+        "Salt okunur makine hesabı (Entra)",
+        "GRC makine anahtarı yalnız görev çalışanında",
+        "Salt eklenir kanıt"
       ]
     },
     "other_apps": {

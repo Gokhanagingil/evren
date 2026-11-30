@@ -13,7 +13,8 @@ export const LIFECYCLE = {
   active: ['Etkin', 'good'], shadow: ['Gölge', 'purple'], retiring: ['Devrediliyor', 'warn'], retired: ['Emekli', 'neutral'],
 };
 export const BREAKER = { ok: ['Sağlıklı', 'good'], warn: ['Uyarı', 'warn'], open: ['Karantina', 'bad'] };
-export const CONTROL = { pass: ['Başarılı', 'good'], fail: ['Başarısız', 'bad'], inconclusive: ['Kesin değil', 'warn'] };
+export const CONTROL = { pass: ['Başarılı', 'good'], fail: ['Başarısız', 'bad'], inconclusive: ['Kesin değil', 'warn'],
+  not_applicable: ['Uygulanamaz', ''] };
 export const OUTCOME = {
   linked: 'Bağlı', rule_match: 'Kuralla eşleşti', score_match: 'Skorla eşleşti', new: 'Yeni CI', review: 'İncelemede',
   insufficient: 'Kimlik yetersiz', import: 'İlk yükleme', manual: 'İnsan kararı', rule: 'Kural', score: 'Skor',
@@ -125,6 +126,17 @@ export async function controlsView() {
   if (!(await isApi())) return (await demo()).controls;
   return api('/api/v1/controls');
 }
+
+// GRC Platformu aktarımı (A1.5, ADR-0061). Demo modunda aktarım yok (null): sayfa yalnız sonuçları gösterir.
+export async function grcView() {
+  if (!(await isApi())) return null;
+  return api('/api/v1/grc');
+}
+const grcPath = (id) => `/api/v1/grc/links/${encodeURIComponent(id)}`;
+export const grcLink = (id) => api(grcPath(id));
+export const grcLinkCreate = (body) => api('/api/v1/grc/links', { method: 'POST', body: JSON.stringify(body) });
+export const grcLinkUpdate = (id, body) => api(grcPath(id), { method: 'PATCH', body: JSON.stringify(body) });
+export const grcSend = (id, reason) => api(`${grcPath(id)}/send`, { method: 'POST', body: JSON.stringify({ reason }) });
 
 const demoDecisions = new Map(); // demo modunda kararlar yalnızca oturumluk
 

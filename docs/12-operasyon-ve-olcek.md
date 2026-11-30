@@ -203,6 +203,21 @@ Süreler başlangıç önerisidir; kurumun saklama ve imha politikasıyla (KVKK)
     (webhook): kapalı (anahtar yok)" gösterir.
   - Anahtar değişirse kayıtlı sırlar açılamaz ve abonelikler askıya alınır. Sırları panelden yenileyin ve alıcılara
     yeniden girin.
+
+- **GRC Platformu aktarımı (ADR-0061).** Görev çalışanı, bağlı kontrollerin sonucunu ve kanıtını GRC Platformu'na
+  gönderir. Ayar yoksa aktarım "kapalı"dır; bağlar kurulabilir, gönderim adres tanımlanınca başlar.
+
+    | Değişken | Nerede | Anlam |
+    | --- | --- | --- |
+    | `EVREN_GRC_URL` | governance | GRC Platformu adresi (https; düz http yalnız `EVREN_GRC_ALLOW_HTTP=1`) |
+    | `EVREN_GRC_API_KEY_FILE` | governance | GRC makine anahtarı (`TEDARIK_API_KEY`, en az 32 karakter); her istekte okunur, döndürmede yeniden başlatma gerekmez |
+    | `EVREN_GRC_CA_FILE` | governance | Kurum iç CA paketi |
+    | `EVREN_GRC_SIMULATE` | governance | Yalnız geliştirme: bellek içi GRC simülatörü |
+
+  - Sistem Durumu'nda "GRC Platformu aktarımı" bileşeni kipi, bekleyen ve reddedilen gönderimleri gösterir.
+  - GRC'deki kontrol listesi saatte bir okunur. Yeni bir otomatik kontrol açıldıysa panelde bir saat içinde görünür.
+  - GRC tarafında (öneri, ADR-0061): Evren'den sonuç alacak kontroller `execution_mode=automatic` olmalı. CMDB
+    senkronu için Entra uygulama kaydı ve belirteç dosyasını yenileyen zamanlanmış iş gerekir (docs/08).
   - Güvenlik duvarında görev çalışanından alıcılara giden 443 açılır. Teslim geçmişi 30 gün tutulur
     (`metadata/retention.yaml`).
   - Sistem Durumu'nda "Olay abonelikleri" bileşeni vardır. Askıya alınan abonelik `webhook_askida` uyarısını açar.

@@ -366,8 +366,7 @@
 <path data-edge="web_ui:rest_api" d="M230.0 1675.0H250.0" stroke="#637b89" stroke-width="2" fill="none" stroke-linejoin="round" marker-end="url(#arrow)"/>
 <path data-edge="ops_status:web_ui" d="M140.0 1764.0V1724.0" stroke="#637b89" stroke-width="2" fill="none" stroke-linejoin="round" marker-end="url(#arrow)"/>
 <path data-edge="corp_mcp:evren_mcp" d="M1140.0 1764.0V1724.0" stroke="#637b89" stroke-width="2" fill="none" stroke-linejoin="round" marker-end="url(#arrow)"/>
-<path data-edge="grc_app:rest_api" d="M666.0 1764.0V1744.0H614.0V1724.0" stroke="#637b89" stroke-width="2" fill="none" stroke-linejoin="round" marker-end="url(#arrow)"/>
-<path data-edge="event_stream:grc_app" d="M940.0 1724.0V1764.0" stroke="#637b89" stroke-width="2" fill="none" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path data-edge="grc_app:sn_compat_api" d="M814.0 1764.0V1724.0" stroke="#637b89" stroke-width="2" fill="none" stroke-linejoin="round" marker-end="url(#arrow)"/>
 <path data-edge="other_apps:rest_api" d="M440.0 1764.0V1724.0" stroke="#637b89" stroke-width="2" fill="none" stroke-linejoin="round" marker-end="url(#arrow)"/>
 <g class="node" id="n-web_ui" data-node="web_ui" data-chapter="consume" tabindex="0" role="button" aria-label="Evren arayüzü: Türkçe, derlemesiz, sıkı CSP">
 <rect x="50.0" y="1626.0" width="180.0" height="98.0" rx="10" fill="#fff6e6" stroke="#b07a1f" stroke-width="1.6"/>
@@ -419,13 +418,13 @@
 <text x="1064.0" y="1827.0" fill="#4d6474" font-size="12" font-weight="400" text-anchor="start">Sizin MCP katmanınız</text>
 <text x="1064.0" y="1843.0" fill="#4d6474" font-size="12" font-weight="400" text-anchor="start">(ajan, orkestrasyon)</text>
 </g>
-<g class="node" id="n-grc_app" data-node="grc_app" data-chapter="consume" tabindex="0" role="button" aria-label="GRC Platformu: Kontrol sonuçları, kanıt; ör. kaydı olmayan sunucu">
+<g class="node" id="n-grc_app" data-node="grc_app" data-chapter="consume" tabindex="0" role="button" aria-label="GRC Platformu: CMDB&#x27;yi SN uyumlu API ile okur; kontrol sonucu ve kanıt alır">
 <rect x="650.0" y="1764.0" width="380.0" height="98.0" rx="10" fill="#ffffff" stroke="#637b89" stroke-width="1.6" stroke-dasharray="5 4"/>
 <rect x="990.0" y="1773.0" width="30" height="18" rx="9" fill="#6a4fa0"/>
 <text x="1005.0" y="1786.0" fill="#ffffff" font-size="11" font-weight="700" text-anchor="middle">F2</text>
 <text x="664.0" y="1790.0" fill="#2b3f4c" font-size="15" font-weight="700" text-anchor="start">GRC Platformu</text>
-<text x="664.0" y="1808.0" fill="#4d6474" font-size="12" font-weight="400" text-anchor="start">Kontrol sonuçları, kanıt;</text>
-<text x="664.0" y="1824.0" fill="#4d6474" font-size="12" font-weight="400" text-anchor="start">ör. kaydı olmayan sunucu</text>
+<text x="664.0" y="1808.0" fill="#4d6474" font-size="12" font-weight="400" text-anchor="start">CMDB&#x27;yi SN uyumlu API ile okur;</text>
+<text x="664.0" y="1824.0" fill="#4d6474" font-size="12" font-weight="400" text-anchor="start">kontrol sonucu ve kanıt alır</text>
 </g>
 <g class="node" id="n-other_apps" data-node="other_apps" data-chapter="consume" tabindex="0" role="button" aria-label="Diğer iç uygulamalar: Tedarik portalı, raporlama, otomasyon">
 <rect x="250.0" y="1764.0" width="380.0" height="98.0" rx="10" fill="#ffffff" stroke="#637b89" stroke-width="1.6" stroke-dasharray="5 4"/>

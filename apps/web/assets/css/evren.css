@@ -863,3 +863,9 @@ ul.hook-classes .chip { padding: 2px 4px 2px 10px; }
 .handover-step.current .handover-mark { background: var(--accent); color: #fff; }
 .handover-step.todo strong { color: var(--text2); }
 ul.handover-findings { margin: 6px 0 0; padding-left: 18px; }
+
+/* GRC Kontrolleri (A1.5, ADR-0061): bağ eylemleri ve gönderim geçmişi */
+.grc-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 4px; }
+.grc-actions.top { margin: 0 0 12px; }
+#grcHistory { margin-top: 6px; }
+@media (max-width: 640px) { .grc-actions .btn { flex: 1 1 auto; text-align: center; } }

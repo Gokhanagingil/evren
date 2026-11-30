@@ -14,13 +14,13 @@ from psycopg.types.json import Jsonb
 
 from evren_api import create_app
 from evren_api.config import Settings
-from evren_api.routers.system import _backup, _webhooks
+from evren_api.routers.system import _backup, _grc, _webhooks
 from evren_core.opensearch_client import OpenSearchError
 
 from .conftest import make_client
 
 COMPONENTS = {"api", "database", "migrations", "kafka", "opensearch", "svc_requests", "svc_ingest", "svc_indexer",
-              "svc_connector", "svc_gateway", "svc_governance", "svc_sn_sync", "outbox", "webhooks", "queues", "sources",
+              "svc_connector", "svc_gateway", "svc_governance", "svc_sn_sync", "outbox", "webhooks", "grc", "queues", "sources",
               "backup", "history"}
 
 
@@ -256,3 +256,33 @@ def test_webhook_component_counts_backlog_and_suspended_subscriptions():
                        VALUES (%s, 'ping', now() - interval '2 hours')""", (active,))
         comp = _webhooks(cur, now)
         assert comp["state"] == "warn" and "Kırık alıcı" in comp["summary"] and "2 teslim bekliyor" in comp["note"]
+
+
+def test_grc_component_shows_mode_backlog_and_rejections():
+    """GRC Platformu aktarımı bileşeni (A1.5, ADR-0061): bağ yoksa kapalı; aktarım kapalıyken veya reddedilen ve uzun
+    süredir bekleyen gönderim varken dikkat ister. Senaryo geri alınan işlemde kurulur."""
+    with psycopg.connect() as conn, conn.transaction(force_rollback=True), conn.cursor() as cur:
+        now = cur.execute("SELECT now()").fetchone()[0]
+        cur.execute("UPDATE gov.grc_link SET state = 'retired'")
+        assert _grc(cur, now, {})["state"] == "off"
+        link = cur.execute("""INSERT INTO gov.grc_link (control, grc_control_id, frequency, note, created_by)
+                              VALUES ('CMDB-03', 103, 'weekly', 'Sistem durumu testi', 'test') RETURNING sys_id""").fetchone()[0]
+        cur.execute("""INSERT INTO ingest.worker_heartbeat (worker_id, started_at, seen_at, poll_seconds, kind, details)
+                       VALUES ('grc-test', now(), now() + interval '1 hour', 30, 'governance', '{"grc": "açık"}')""")
+        comp = _grc(cur, now, {})
+        assert comp["state"] == "ok" and comp["summary"].startswith("1 bağlı kontrol")
+        snap = cur.execute("""INSERT INTO insight.evidence_snapshot (kind, generated_by, collection_status, content,
+                                                                    content_sha256)
+                              VALUES ('grc_control', 'test', 'complete', '{}', %s) RETURNING sys_id""",
+                           ("0" * 64,)).fetchone()[0]
+        for state, age in (("rejected", "1 hour"), ("pending", "8 hours")):
+            cur.execute("""INSERT INTO gov.grc_delivery (link, control, grc_control_id, trigger, snapshot, sha256, status,
+                                                         body, state, created_at)
+                           VALUES (%s, 'CMDB-03', 103, 'schedule', %s, %s, 'pass', '{}', %s, now() - %s::interval)""",
+                        (link, snap, "0" * 64, state, age))
+        comp = _grc(cur, now, {})
+        items = {i["label"]: i["value"] for i in comp["items"]}
+        assert comp["state"] == "warn" and "reddedildi" in comp["summary"] and "6 saatten" in comp["note"]
+        assert items["Kip"] == "açık" and items["Gönderilecek"] == "1" and items["Son 7 günde reddedilen"] == "1"
+        cur.execute("UPDATE ingest.worker_heartbeat SET details = '{\"grc\": \"kapalı\"}' WHERE worker_id = 'grc-test'")
+        assert "GRC adresi tanımlı değil" in _grc(cur, now, {})["summary"]
