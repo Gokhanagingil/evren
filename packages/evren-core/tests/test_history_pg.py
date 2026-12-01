@@ -28,9 +28,20 @@ TOOL = REPO / "tools" / "backup.py"
 sys.path.insert(0, str(REPO / "services" / "governance"))
 pytestmark = pytest.mark.skipif(not os.environ.get("EVREN_TEST_PG"), reason="EVREN_TEST_PG=1 gerekli")
 
-SEP = datetime(2026, 9, 1, tzinfo=UTC)
-OCT = datetime(2026, 10, 1, tzinfo=UTC)
-NOV = datetime(2026, 11, 1, tzinfo=UTC)
+
+
+def _months_back(d: datetime, n: int) -> datetime:
+    y, m = d.year, d.month - n
+    while m < 1:
+        m, y = m + 12, y - 1
+    return d.replace(year=y, month=m)
+
+
+# Aylar bugüne göre (saklama testte 1 ay): SEP süresi dolan ay, OCT dolmamış ay, NOV bu ay. Sabit takvim tarihleri ay
+# dönümünde testi bozuyordu (1 Aralık 2026'da Ekim de süresi dolmuş oldu; A1.5'te bulundu).
+NOV = datetime.now(UTC).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+OCT = _months_back(NOV, 1)
+SEP = _months_back(NOV, 2)
 SYS = "c" * 32
 
 
@@ -139,15 +150,15 @@ def sealed_history(db: Db) -> dict[str, Any]:
 
     with db.connect() as conn:
         conn.execute("UPDATE meta.retention_policy SET online_months = 1 WHERE tbl <> 'events.outbox'")
-        conn.execute("CREATE TABLE audit.ci_change_202609 PARTITION OF audit.ci_change "
-                     "FOR VALUES FROM ('2026-09-01 00:00+00') TO ('2026-10-01 00:00+00')")
-        sep = [change(conn, datetime(2026, 9, 30, 22, 10, tzinfo=UTC)),
-               change(conn, datetime(2026, 9, 30, 22, 40, tzinfo=UTC), "cpu_count")]
-        change(conn, datetime(2026, 10, 1, 0, 30, tzinfo=UTC))
+        conn.execute(f"CREATE TABLE audit.ci_change_{SEP:%Y%m} PARTITION OF audit.ci_change "
+                     f"FOR VALUES FROM ('{SEP:%Y-%m-%d} 00:00+00') TO ('{OCT:%Y-%m-%d} 00:00+00')")
+        sep = [change(conn, OCT - timedelta(minutes=110)),
+               change(conn, OCT - timedelta(minutes=80), "cpu_count")]
+        change(conn, OCT + timedelta(minutes=30))
         change(conn, datetime.now(UTC) - timedelta(hours=2))
         conn.execute("""INSERT INTO audit.security_event (at, principal, action, resource, decision, detail)
-                        VALUES ('2026-09-30 22:20+00', 'test', 'login', NULL, 'allow', '{}')""")
-        assert seal_streams(conn, now=datetime(2026, 9, 30, 23, 30, tzinfo=UTC)) == 3   # başlangıç mühürleri
+                        VALUES (%s, 'test', 'login', NULL, 'allow', '{}')""", (OCT - timedelta(minutes=100),))
+        assert seal_streams(conn, now=OCT - timedelta(minutes=30)) == 3   # başlangıç mühürleri
         while seal_streams(conn):
             pass
     return {"sep_ids": sep}
@@ -158,8 +169,8 @@ def test_purge_is_refused_unless_due_sealed_aligned_oldest_first_and_archived(db
     role = "evren_app_archive"
     refused(db, role, q, ("audit.ci_change", OCT, NOV, 1), "Saklama süresi dolmadı")
     refused(db, role, q, ("cmdb.cmdb_ci", SEP, OCT, 1), "geçmiş tablosu değil")
-    refused(db, role, q, ("audit.ci_change", datetime(2026, 9, 30, 23, tzinfo=UTC), OCT, 1), "Önce daha eski dönem")
-    refused(db, role, q, ("audit.ci_change", SEP, datetime(2026, 9, 30, 22, 30, tzinfo=UTC), 1),
+    refused(db, role, q, ("audit.ci_change", OCT - timedelta(hours=1), OCT, 1), "Önce daha eski dönem")
+    refused(db, role, q, ("audit.ci_change", SEP, OCT - timedelta(minutes=90), 1),
             "mühür dönem sınırını aşıyor")
     refused(db, role, q, ("audit.ci_change", SEP, OCT, 999999), "doğrulanmış arşiv kaydı yok")
     (fake,), = db.sql("""INSERT INTO ops.history_archive (kind, status, tbl, period_start, period_end, row_count, actor)
@@ -181,10 +192,10 @@ def test_archive_tool_archives_verifies_and_purges_the_due_month(db: Db, files, 
     purges = db.sql("SELECT tbl, period_start, period_end, row_count, method FROM audit.history_purge ORDER BY tbl")
     assert purges == [("audit.ci_change", SEP, OCT, 2, "drop_partition"),
                       ("audit.security_event", SEP, OCT, 1, "delete")]
-    assert db.sql("SELECT to_regclass('audit.ci_change_202609')") == [(None,)]
+    assert db.sql(f"SELECT to_regclass('audit.ci_change_{SEP:%Y%m}')") == [(None,)]
     assert db.sql("SELECT count(*) FROM audit.ci_change WHERE id = ANY(%s)", (sealed_history["sep_ids"],)) == [(0,)]
     assert db.sql("SELECT count(*) FROM audit.ci_change WHERE changed_at >= %s AND changed_at < %s",
-                  (OCT, datetime(2027, 1, 1, tzinfo=UTC)))[0][0] == 2                     # Ekim ve bugün duruyor
+                  (OCT, NOV + timedelta(days=70)))[0][0] == 2               # geçen ayınki ve bugünkü duruyor
     assert db.sql("SELECT count(*) FROM audit.security_event WHERE action = 'history_purge'") == [(2,)]
     # Arşiv dosyası şifreli; manifesto mühür dönemlerini ve özetleri taşır
     location = db.sql("SELECT location FROM ops.history_archive WHERE kind = 'archive' AND status = 'ok' "
