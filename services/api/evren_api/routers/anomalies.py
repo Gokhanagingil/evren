@@ -232,11 +232,12 @@ def second_opinion(sys_id: str, ctx: Ctx = Depends(context)) -> dict[str, Any]:
     chosen = next(h for h in hs if h.id == out["hypothesis"])
     summary = {"requested_by": ctx.principal.audit_id, "anomaly_kind": row["kind"], "prompt_sha256": digest,
                "hypotheses": [h.id for h in hs], "rule_top": hs[0].id}
+    request_id = f"an-{sys_id[:12]}-{digest[:24]}"  # aynı olgularla tekrar istek aynı öneriyi döndürür
     res = create_proposal(ctx, kind="anomaly_review", target=sys_id,
                           payload={"status": "acknowledged", "hypothesis": chosen.id, "label": chosen.label},
                           rationale=out["rationale"], model=model.model_id, prompt_version=PROMPT_VERSION,
-                          channel="api", idempotency_key=f"an-{sys_id[:12]}-{digest[:24]}", input_summary=summary,
-                          use=USE, proposer=PROPOSER)
+                          channel="api", input_summary=summary, use=USE, proposer=PROPOSER,
+                          idempotency_key=request_id)
     return {"proposal": _pending(ctx, sys_id), "replayed": res.get("replayed", False),
             "message": f"Yapay zekâ önerisi kaydedildi ({res['number']}). Kabul edilirse anomali \"incelendi\" olur ve "
                        "olası neden notuna yazılır; ret ederseniz anomali açık kalır."}

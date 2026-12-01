@@ -13,3 +13,11 @@ Yalnızca genel anahtar kuralına uygulanır; GitHub, Slack, AWS vb. özel kural
 targetRules = ["generic-api-key"]
 regexTarget = "match"
 regexes = ['''^source_key": "(guest:)?[0-9A-Fa-f-]{16,64}(/Host)?"?$''']
+
+[[allowlists]]
+description = """Çağrı satırında `channel="api", idempotency_key=f"…"` dizilişi: genel kural "api" sözcüğünü anahtar adı,
+`idempotency_key=f` parçasını değer sanıyor (f6c80ad, ADR-0073 ucu). Bulunan "değer" bir parametre adıdır; sır olamaz.
+Yalnız bu tam eşleşme kapsanır: aynı dizilişte gerçek bir değer (ör. idempotency_key="…") yine yakalanır (olumsuz test)."""
+targetRules = ["generic-api-key"]
+regexTarget = "match"
+regexes = ['''^api", idempotency_key=f"$''']

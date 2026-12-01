@@ -44,9 +44,11 @@ jobs:
           gh="ghp""_R8zXqW3mN5pK7vT2yB9cD4fG6hJ1kL0sA8eU"; ak="api""_key"; av="Zx8Qp2Lm9Vt4""Rk7Ws3Yn6Bd1Hf5Jc0Ga"
           printf '{"source_key": "%s"}\n{"%s": "%s"}\n{"source_key": "%s"}\n' "$gh" "$ak" "$av" \
             "d43b885e-b4ef-4858-bae3-bf6554c4a99c" > "$canary/apps/web/content/demo.json"
+          # İşlem anahtarı f-string istisnası gerçek bir değeri gizlememeli (ADR-0073)
+          ik="idempotency""_key"; printf 'x = f(channel="api", %s="%s")\n' "$ik" "$av" > "$canary/apps/web/content/call.py"
           gitleaks dir --no-banner -c "$canary/.gitleaks.toml" -f json -r "$canary/report.json" "$canary" || true
           found=$(python -c "import json,sys; print(len(json.load(open(sys.argv[1]))))" "$canary/report.json")
-          test "$found" = "2" || { echo "Beklenen 2 bulgu (GitHub belirteci, api_key), bulunan: $found"; exit 1; }
+          test "$found" = "3" || { echo "Beklenen 3 bulgu (GitHub belirteci, api_key, idempotency_key), bulunan: $found"; exit 1; }
       - name: Kilitli bağımlılık denetimi
         run: |
           for f in requirements/runtime.txt requirements/dev.txt; do
