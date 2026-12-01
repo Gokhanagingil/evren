@@ -47,6 +47,22 @@ Hepsi aynı yetki modelinden (docs/07) ve aynı golden record'dan geçer.
 - Yanıt: `{"decision", "label", "ci_sys_id", "applied": false, "replayed", "message"}`. Karar `match_candidate`'e ve `evren.match.decided.v1` olayı olarak outbox'a yazılır; kimlik bağını ve CI'ı uzlaştırıcı kurar (`applied` sonradan `true` olur).
 - `409`: kayıt zaten karar almış, aday kuyrukta değil veya aynı anahtar farklı içerikle kullanılmış. `403`: Eşleştirme analisti rolü yok.
 
+### Eşleşme açıklaması ve yapay zekâdan ikinci görüş (ADR-0072)
+
+- `GET /api/v1/match-queue/{id}/explain` (okur): kurallı açıklama, modelsiz.
+  - `paragraph`: neden kuyrukta, tek paragraf.
+  - `suggestion`: `decision`, `ci_sys_id`, `confidence`, `label`, `reasons`.
+  - `candidates[]`: uyuşan, çelişen ve tek taraflı bilgiler.
+  - `ai`: ikinci görüş kullanılabilir mi (`available`, `model`, `reason`, `can_request`) ve bekleyen öneri (`pending`).
+- `POST /api/v1/match-queue/{id}/second-opinion` (Eşleştirme analisti): olgular onaylı modele gider (yapay zekâ kapısı, ADR-0070).
+  - Yanıt adaylardan birini seçmeli; değilse `502 model_yaniti_gecersiz`, model hatasında `502 model_hatasi`.
+  - Karar önerilirse `ai.proposal` kaydı (`proposal`) döner; kayıt başına tek bekleyen öneri olur, tekrar istek aynısını döndürür (`replayed`).
+  - "Emin değilim" yanıtı öneri açmaz (`proposal: null`).
+  - Model yoksa `409 model_yok`; kapı kapalıysa `403 yz_kapisi`.
+- Ayar: `EVREN_AI_MODEL=simulate|openai`.
+  - `openai` için `EVREN_AI_MODEL_URL` ve `EVREN_AI_MODEL_NAME` gerekir; isteğe bağlı `EVREN_AI_MODEL_KEY_FILE` ve `EVREN_AI_MODEL_CA_FILE`.
+  - Yalnız HTTPS; `EVREN_AI_MODEL_ALLOW_HTTP=1` yalnız geliştirme içindir.
+
 ### Elle düzenleme
 
 `PATCH /api/v1/ci/{sys_id}` (ADR-0012), yetki `cmdb_ci/write`:

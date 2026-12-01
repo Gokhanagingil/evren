@@ -4,8 +4,8 @@
 // yakın adaylar, birleştirme yasağı ve sınıf uyumsuzluğu atlanır), kişiye veya gruba atama, "Bana atananlar".
 import { h, clear, dataTable, formatDateTime, kv, pill, section, tabs, fold } from '../lib/dom.js';
 import { closeDetail, closeOverlay, dialog, openDetail, setHeader, toast } from '../lib/shell.js';
-import { backend, decide, queueAssign, queueBulkDecide, queueBulkPreview, queueView, refSearch, srcChip,
-  undoDemoDecision } from '../lib/data.js';
+import { backend, decide, matchExplain, matchSecondOpinion, queueAssign, queueBulkDecide, queueBulkPreview, queueView,
+  refSearch, srcChip, undoDemoDecision } from '../lib/data.js';
 import { openExceptionDialog } from './rule-exceptions.js';
 
 const COMPARE = [['name', 'Ad'], ['fqdn', 'FQDN'], ['serial_number', 'Seri numarası'], ['bios_uuid', 'BIOS UUID'],
@@ -137,6 +137,57 @@ function openBulkDecision(ids, opener, done) {
     footer: [h('button', { class: 'btn ghost', type: 'button', onclick: closeOverlay }, 'Vazgeç'), previewBtn, applyBtn],
     focus: previewBtn, onClose: () => opener?.focus?.(),
   });
+}
+
+const CONF_TONE = { high: 'good', medium: 'info', low: 'warn' };
+
+/** Kurallı açıklama, önerilen karar ve yapay zekâdan ikinci görüş (Z1.7, ADR-0072). Karar her zaman kişinindir. */
+function explainSection(q, onChoose) {
+  const box = h('div', { class: 'section', id: 'queueExplain', 'aria-live': 'polite' }, h('h3', {}, 'Neden kuyrukta?'),
+    h('p', { class: 'muted small' }, 'Açıklama hazırlanıyor…'));
+  const aiBox = h('div', { id: 'queueAi' });
+  function proposalView(p) {
+    return h('div', { class: 'notice', role: 'status', id: 'queueAiProposal' },
+      h('strong', {}, `Yapay zekâ önerisi ${p.number}: ${p.label}`), h('p', { class: 'small' }, p.rationale),
+      h('p', { class: 'muted small' }, `Model ${p.model_id} · öneri kaydı; karar sizin. `,
+        h('a', { href: '#/oneriler' }, 'Öneriler\'de kabul ya da ret edin →')));
+  }
+  matchExplain(q.id).then((d) => {
+    const s = d.suggestion;
+    clear(box).append(h('h3', {}, 'Neden kuyrukta?'), h('p', { id: 'queueExplainText' }, d.paragraph),
+      h('div', { class: 'notice', id: 'queueSuggestion' },
+        h('strong', {}, `Önerilen karar: ${s.label}`), ' ', pill(`Güven: ${s.confidence_tr}`, CONF_TONE[s.confidence]),
+        h('ul', { class: 'mini' }, s.reasons.map((r) => h('li', {}, r))),
+        h('p', { class: 'muted small' }, 'Kurallı öneri: kimlik motorunun normalleştirmesiyle karşılaştırma; model kullanılmaz.')),
+      aiBox);
+    if (s.decision === 'merge' && s.ci_sys_id) onChoose(s.ci_sys_id);
+    const ai = d.ai;
+    if (ai.pending) {
+      aiBox.append(proposalView(ai.pending));
+    } else if (ai.can_request && ai.available) {
+      const btn = h('button', { class: 'btn small secondary', type: 'button', id: 'queueAiAsk' }, 'Yapay zekâdan ikinci görüş');
+      const out = h('div', { 'aria-live': 'polite' });
+      btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        clear(out).append(h('p', { class: 'muted small' }, 'Model yanıtlıyor…'));
+        try {
+          const r = await matchSecondOpinion(q.id);
+          clear(out).append(r.proposal ? proposalView(r.proposal)
+            : h('div', { class: 'notice', role: 'status', id: 'queueAiUnsure' }, h('strong', {}, r.label), h('p', { class: 'small' }, r.rationale)));
+          if (r.proposal) btn.remove();
+          toast(r.message);
+        } catch (err) {
+          btn.disabled = false;
+          clear(out).append(h('div', { class: 'notice bad', role: 'alert' }, err.message));
+        }
+      });
+      aiBox.append(h('div', { class: 'panel-actions' }, btn), h('p', { class: 'muted small' },
+        `Olgular onaylı modele (${ai.model}) gider; yanıt yalnız adaylardan birini seçebilir ve öneri olarak kaydedilir.`), out);
+    } else if (ai.can_request && ai.reason) {
+      aiBox.append(h('p', { class: 'muted small', id: 'queueAiOff' }, ai.reason));
+    }
+  }).catch((err) => { clear(box).append(h('h3', {}, 'Neden kuyrukta?'), h('p', { class: 'muted small' }, err.message)); });
+  return box;
 }
 
 function same(a, b) {
@@ -324,6 +375,11 @@ export async function renderQueue(view, param) {
       body: [
         h('div', { class: `notice ${q.kind === 'review' ? 'bad' : 'warn'}` }, h('strong', {}, q.summary.split(';')[0]),
           q.reasons.length ? h('ul', {}, q.reasons.map((r) => h('li', {}, r))) : null),
+        mode === 'api' && !q.decision ? explainSection(q, (ci) => {
+          choice = ci;
+          const r = document.querySelector(`input[name="cand"][value="${CSS.escape(ci)}"]`);
+          if (r) r.checked = true;
+        }) : null,
         q.decision ? h('p', { class: `notice ${q.decision.error ? 'bad' : 'success'}` }, `Karar: ${q.decision.label}`,
           q.decision.by ? ` · ${q.decision.by}` : '', q.decision.at ? ` · ${formatDateTime(q.decision.at)}` : '',
           q.decision.error ? ` · ${q.decision.error}` : q.decision.applied ? ' · uzlaştırıcı uyguladı'

@@ -12,6 +12,17 @@ Evren gelen bir kaydı mevcut bir CI ile eşleştirmekten emin değilse kendisi 
    - **Ertele:** şimdilik karar verilemiyor.
 3. Karar uzlaştırıcı tarafından uygulanır.
 
+## Neden kuyrukta?
+
+Kaydı açınca en üstte **Neden kuyrukta?** bölümü bulunur. Burada şunlar yazar:
+- uyuşan bilgiler;
+- çelişen bilgiler (kayıttaki ↔ CI'daki);
+- Evren'in önerdiği karar, güveni ve gerekçesi.
+
+Öneri birleştirmeyse aday seçili gelir. Karar yine sizindir.
+
+**Yapay zekâya sor** düğmesi, bu kurulumda onaylı bir model varsa görünür. Model kararı **Öneriler**'e yazar; siz kabul ya da ret edersiniz. Model emin değilse öneri açılmaz.
+
 ## Çok kayıt birden
 
 Aynı nedenle bekleyen birçok kayıt için:
@@ -34,3 +45,4 @@ Aynı nedenle bekleyen birçok kayıt için:
 - [Birleştirmeyi ayırma (karar kaydı)](belge:adr/0011-birlestirmeyi-ayirma)
 - [Bağımlı CI kapsamı ve ayırmada taşınması (karar kaydı)](belge:adr/0050-bagimli-ci-kapsami)
 - [Toplu karar ve atama (karar kaydı)](belge:adr/0049-toplu-kuyruk-karari-ve-iliski-modeli)
+- [Eşleşme açıklama asistanı (karar kaydı)](belge:adr/0072-eslesme-aciklama-asistani)

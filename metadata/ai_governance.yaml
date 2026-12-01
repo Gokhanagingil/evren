@@ -17,9 +17,16 @@ models:                   # onaylı modeller; öneride bildirilen model adı "ma
     max_sensitivity: confidential   # modele gönderilebilecek en yüksek veri hassasiyeti
     supplier: ""                # GRC Platformu tedarikçi kodu (ör. TED-0012)
     source: Örnek satır; kurumun onaylı modeliyle değiştirilir (U10).
+  - id: evren-sablon
+    label: Evren şablon simülatörü (model değil; geliştirme ve önizleme)
+    match: evren-sablon
+    deployment: on_prem
+    max_sensitivity: internal
+    supplier: ""
+    source: Kurallı yanıt üretir, dışarı veri göndermez. Gerçek model bağlanınca üretimde kaldırılabilir (ADR-0072).
 uses:                     # kullanım → durum (enabled | pilot | disabled), modele giden verinin hassasiyeti, model zorunlu mu
   kurum-asistani: {state: enabled, data_sensitivity: internal, require_model: true}
-  eslesme-aciklama: {state: disabled}       # F3-03 (Z1.7)
+  eslesme-aciklama: {state: pilot, data_sensitivity: internal, require_model: true}   # F3-03 (Z1.7, ADR-0072)
   anomali-aciklama: {state: disabled}       # F3-04 (Z1.8)
   dogal-dil-sorgu: {state: disabled}        # F3-02 (Z1.9)
   operasyon-yardimcisi: {state: disabled}   # F3-09 (Z1.10)
@@ -38,3 +45,18 @@ assessments:              # kullanım başına bir etki değerlendirmesi; olası
     residual_likelihood: 1
     residual_severity: 2
     source: İlk değerlendirme Evren ekibince hazırlandı; kurumun yapay zekâ yönetişim sorumlusunca gözden geçirilmeli (U10).
+  - use: eslesme-aciklama
+    assessed_on: 2026-12-01
+    next_review: 2027-06-01
+    affected: Eşleştirme kuyruğuna bakan veri sorumluları ve eşleştirme analistleri; dolaylı olarak CI sahipleri.
+    harms: Yanlış birleştirme önerisi kabul edilirse iki farklı makine tek CI olur; kaynak kaydındaki metinle istem
+      enjeksiyonu; modelin olgularda olmayan bir gerekçe uydurması.
+    likelihood: 2
+    severity: 2
+    mitigations: Modele yalnız karşılaştırma olguları gider (kişinin okuyabildiği adaylar, iç veri); yanıt yalnız
+      adaylardan birini seçebilen yapılandırılmış JSON, dışındaysa reddedilir; öneri kaydı olur, kişi karar verir;
+      kurallı açıklama ve öneri modelsiz olarak her zaman yanında görünür; birleştirme ayrılabilir; her istek denetim izinde.
+    residual_likelihood: 1
+    residual_severity: 2
+    source: İlk değerlendirme Evren ekibince hazırlandı; pilot dönemi sonunda kurumun yapay zekâ yönetişim sorumlusunca
+      gözden geçirilmeli (U10).

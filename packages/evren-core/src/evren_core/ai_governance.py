@@ -62,8 +62,10 @@ USES: dict[str, dict[str, Any]] = {
         "kinds": ("ci_update", "match_decision"), "mcp": True, "plan": None},
     "eslesme-aciklama": {
         "label": "Eşleşme açıklama ve öneri asistanı",
-        "purpose": "Eşleştirme kuyruğundaki kayıt için nedenleri açıklar ve karar önerir.",
-        "kinds": (), "mcp": False, "plan": "F3-03"},
+        "purpose": "Eşleştirme kuyruğundaki kayıt için ikinci görüş: olgulardan karar önerir ve gerekçesini yazar. "
+                   "Yanıt yalnız adaylardan birini seçebilir; öneri kaydı olur, kuyruğa bakan kişi karar verir "
+                   "(ADR-0072).",
+        "kinds": ("match_decision",), "mcp": False, "plan": None},
     "anomali-aciklama": {
         "label": "Anomali açıklamaları",
         "purpose": "Yetkisiz değişiklik ve sağlık eğilimi bulgularına kök neden ipucu yazar.",

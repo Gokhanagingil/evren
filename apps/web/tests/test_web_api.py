@@ -3933,3 +3933,75 @@ def test_license_codes_are_suggested_and_checked_against_grc(browser, license_ma
                 conn.execute("DELETE FROM sam.grc_contract WHERE code IN ('SOZ-0034', 'SOZ-0051')")
                 conn.execute("DELETE FROM sam.grc_supplier WHERE code IN ('TED-0012', 'TED-0027')")
                 conn.execute("UPDATE sam.grc_sync SET synced_at = NULL, suppliers = 0, contracts = 0")
+
+
+@pytest.fixture(scope="module")
+def ai_reviewer_url():
+    """Eşleştirme analisti, dil modeli olarak şablon simülatörüyle (Z1.7, ADR-0072)."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    settings = Settings.from_env({"EVREN_AUTH_MODE": "dev", "EVREN_DEV_ROLES": "evren_match_reviewer,evren_reader",
+                                  "EVREN_DEV_USER": "yz-analist-arayuz", "EVREN_DEV_NAME": "YZ Analist Arayüz",
+                                  "EVREN_DB_POOL_SIZE": "3", "EVREN_AI_MODEL": "simulate"})
+    server = uvicorn.Server(uvicorn.Config(create_app(settings), host="127.0.0.1", port=port, log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    for _ in range(100):
+        if server.started:
+            break
+        time.sleep(0.05)
+    yield f"http://127.0.0.1:{port}"
+    server.should_exit = True
+    thread.join(timeout=5)
+
+
+def test_queue_item_explains_itself_and_asks_ai_for_a_second_opinion(browser, ai_reviewer_url):
+    """Z1.7 (ADR-0072): kuyruk kaydı panelinde kurallı açıklama (uyuşan bilgiler) ve önerilen karar; "Yapay zekâdan
+    ikinci görüş" klavyeyle istenir, yanıt öneri kaydı olur ve Öneriler'e bağlanır; mobilde yatay taşma yok."""
+    import uuid as _uuid
+
+    import psycopg
+    from psycopg.types.json import Jsonb
+
+    tag = _uuid.uuid4().hex[:6]
+    with psycopg.connect(autocommit=True) as conn:
+        ci = conn.execute("INSERT INTO cmdb.cmdb_ci (sys_class_name, name, serial_number) VALUES "
+                          "('cmdb_ci_linux_server', %s, %s) RETURNING sys_id", (f"ea-arayuz-{tag}", f"CZ{tag}ARY")).fetchone()[0]
+        conn.execute("""INSERT INTO ingest.source_record (data_source, source_key, class_hint, attributes, content_hash)
+                        VALUES ('BMC', %s, 'cmdb_ci_linux_server', %s, 'x')""",
+                     (f"ea-arayuz-{tag}", Jsonb({"name": f"ea-arayuz-{tag}", "serial_number": f"cz{tag}ary"})))
+        cid = conn.execute("""INSERT INTO ingest.match_candidate (data_source, source_key, kind, reason, probability,
+                                                                   candidates)
+                              VALUES ('BMC', %s, 'review', 'İnceleme kuyruğuna alındı (arayüz testi)', 0.9, %s)
+                              RETURNING sys_id""", (f"ea-arayuz-{tag}", Jsonb([{"sys_id": ci, "probability": 0.9}]))).fetchone()[0]
+    context = browser.new_context(viewport={"width": 1440, "height": 900}, locale="tr-TR")
+    pg = context.new_page()
+    problems: list[str] = []
+    pg.on("console", lambda m: problems.append(m.text) if m.type in ("error", "warning") else None)
+    pg.on("pageerror", lambda e: problems.append(str(e)))
+    try:
+        pg.goto(ai_reviewer_url + f"/#/kuyruk/{cid}")
+        expect(pg.locator("#queueExplainText")).to_contain_text("Uyuşan: seri numarası ve ad.")
+        expect(pg.locator("#queueSuggestion")).to_contain_text("Önerilen karar: Aynı CI (birleştir)")
+        expect(pg.locator("#queueSuggestion")).to_contain_text("Güven: Yüksek")
+        pg.locator("#queueAiAsk").focus()
+        pg.keyboard.press("Enter")
+        expect(pg.locator("#queueAiProposal")).to_contain_text("Yapay zekâ önerisi")
+        expect(pg.locator("#queueAiProposal")).to_contain_text("evren-sablon")
+        expect(pg.locator("#queueAiAsk")).to_have_count(0)  # kayıt başına bir bekleyen öneri
+        shot(pg, "web_api_match_explain")
+        pg.goto(ai_reviewer_url + "/#/oneriler")
+        expect(pg.locator("#view")).to_contain_text(f"ea-arayuz-{tag}")
+        assert not problems, problems
+    finally:
+        context.close()
+        with psycopg.connect(autocommit=True) as conn:
+            conn.execute("UPDATE ingest.match_candidate SET status = 'rejected', decision = 'new_ci', decided_by = 'x', "
+                         "decided_at = now() WHERE sys_id = %s AND status = 'open'", (cid,))
+    mobile = browser.new_context(viewport={"width": 390, "height": 844}, locale="tr-TR")
+    mp = mobile.new_page()
+    mp.goto(ai_reviewer_url + "/#/kuyruk")
+    mp.wait_for_selector("#view table")
+    assert mp.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+    mobile.close()

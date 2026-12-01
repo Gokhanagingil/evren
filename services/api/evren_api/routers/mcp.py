@@ -125,8 +125,12 @@ def t_impact(ctx: Ctx, a: dict[str, Any]) -> Any:
 
 
 def t_explain_match(ctx: Ctx, a: dict[str, Any]) -> Any:
+    from evren_core.match_explain import explain, facts
+
     from .queue import queue_item
-    return _call(queue_item, _sysid(a, "match_candidate_id"), ctx)
+    item = _call(queue_item, _sysid(a, "match_candidate_id"), ctx)
+    # Kurallı açıklama ve önerilen karar (Z1.7): kurum asistanı da arayüzle aynı olgulardan başlar
+    return {**item, "explanation": explain(facts(item))}
 
 
 def t_cmdb_health(ctx: Ctx, a: dict[str, Any]) -> Any:
@@ -215,8 +219,9 @@ TOOLS: dict[str, Tool] = {t.name: t for t in [
     Tool("impact_analysis", "Etki analizi", "CI'daki bir kesintiden etkilenen hizmetler ve CI'lar, yollarıyla "
          f"(derinlik en çok {MAX_DEPTH}).", _obj({"sys_id": _SYSID_S, "depth": {"type": "integer", "minimum": 1,
                                                    "maximum": MAX_DEPTH}}, ["sys_id"]), t_impact),
-    Tool("explain_match", "Eşleştirme açıklaması", "Eşleştirme kuyruğundaki kaydın kanıtları (Türkçe), skoru ve "
-         "adayları.", _obj({"match_candidate_id": _SYSID_S}, ["match_candidate_id"]), t_explain_match),
+    Tool("explain_match", "Eşleştirme açıklaması", "Eşleştirme kuyruğundaki kaydın kanıtları (Türkçe), skoru, "
+         "adayları ve Evren'in kurallı açıklaması ile önerilen kararı (uyuşan ve çelişen kimlik bilgileri).",
+         _obj({"match_candidate_id": _SYSID_S}, ["match_candidate_id"]), t_explain_match),
     Tool("cmdb_health", "CMDB sağlığı", "Genel puan; tamlık, doğruluk, uyum ve kapsam boyutları.", _obj({}),
          t_cmdb_health),
     Tool("coverage_gaps", "Kapsam boşlukları", "Bir kaynak rolünün görmediği sunucular: izlenmeyen, uç nokta "

@@ -143,6 +143,7 @@ services:
       EVREN_DATABASE_URL_FILE: /run/secrets/api_dsn
       EVREN_SESSION_KEY_FILE: /run/secrets/session_key
       EVREN_WEBHOOK_KEY_FILE: /run/secrets/webhook_key
+      EVREN_AI_MODEL: simulate             # eşleşme ikinci görüşü şablon simülatörüyle (ADR-0072); dışarı veri gitmez
     secrets: [api_dsn, session_key, webhook_key]
     ports: ["127.0.0.1:8088:8088"]
     healthcheck:

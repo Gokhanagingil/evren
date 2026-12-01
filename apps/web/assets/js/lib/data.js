@@ -465,6 +465,12 @@ export const lifecycleRadar = () => api('/api/v1/lifecycle');
 export const costView = () => api('/api/v1/cost');
 export const costTemplateUrl = (scope = 'maliyet-eksik') => `/api/v1/cost/template?${new URLSearchParams({ scope })}`;
 
+/** Eşleşme açıklama (Z1.7, ADR-0072): kurallı açıklama ve önerilen karar; yapay zekâdan ikinci görüş (öneri kaydı). */
+export const matchExplain = (id) => api(`/api/v1/match-queue/${encodeURIComponent(id)}/explain`);
+export function matchSecondOpinion(id) {
+  return api(`/api/v1/match-queue/${encodeURIComponent(id)}/second-opinion`, { method: 'POST' });
+}
+
 /** Lisans yönetimi (Z1.6, ADR-0071): uyum, haklar; hak girişi, değişiklik (gerekçeli), emeklilik ve CSV ile yükleme. */
 export const licenseView = () => api('/api/v1/licenses');
 export const licenseEntitlement = (id) => api(`/api/v1/licenses/entitlements/${encodeURIComponent(id)}`);

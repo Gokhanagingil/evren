@@ -51,6 +51,7 @@ from .routers import (
     licenses,
     lifecycle,
     manual,
+    match_assist,
     mcp,
     name_check,
     notifications,
@@ -146,6 +147,18 @@ class BodyLimit:
             await self._reject(send)
 
 
+def build_model(cfg: Any) -> Any:
+    """Dil modeli istemcisi (ayar yoksa ``None``). Sır dosyadan, her istekte okunur."""
+    from evren_core.llm import OpenAICompatibleModel, TemplateModel
+
+    if cfg is None:
+        return None
+    if cfg.kind == "simulate":
+        return TemplateModel()
+    return OpenAICompatibleModel(cfg.url, cfg.name, key_file=cfg.key_file, ca_file=cfg.ca_file,
+                                 allow_http=cfg.allow_http)
+
+
 def create_app(settings: Settings, *, pool: Any | None = None, entra: Entra | None = None,
                search_client: Any | None = None) -> FastAPI:
     md = load_metadata(REPO_ROOT / "metadata")
@@ -181,6 +194,7 @@ def create_app(settings: Settings, *, pool: Any | None = None, entra: Entra | No
     app.state.entra = entra or (Entra(settings.entra) if settings.entra else None)
     app.state.search = search_client if search_client is not None else (
         OpenSearch(settings.opensearch) if settings.opensearch else None)
+    app.state.ai_model = build_model(settings.ai_model)  # Z1.7: yoksa ikinci görüş kapalı (ADR-0072)
     install_handlers(app)
     app.add_middleware(BodyLimit, max_bytes=MAX_BODY_BYTES)
 
@@ -233,7 +247,7 @@ def create_app(settings: Settings, *, pool: Any | None = None, entra: Entra | No
               timeline.router, graph.router, system.router, admin.router, iam.router, tasks.router, campaigns.router,
               quality.router, integrations.router, audit.router, notifications.router, replica.router, proposals.router, mcp.router,
               rule_exceptions.router, webhooks.router, grc.router, exposure.router, name_check.router, changes.router, scenario.router,
-              policies.router, lifecycle.router, cost.router, ai_gov.router, licenses.router,
+              policies.router, lifecycle.router, cost.router, ai_gov.router, licenses.router, match_assist.router,
               sn_table.router, auth.router):
         app.include_router(r)
 

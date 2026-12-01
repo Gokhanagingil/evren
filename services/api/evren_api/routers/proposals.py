@@ -61,16 +61,19 @@ def ai_gate(ctx: Ctx, *, kind: str | None = None, model: str | None = None, chan
 
 def create_proposal(ctx: Ctx, *, kind: str, target: str, payload: dict[str, Any], rationale: str, model: str | None,
                     prompt_version: str | None, channel: str, idempotency_key: str | None,
-                    input_summary: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Öneriyi doğrulayıp ekler. Alanlar sözlükten doğrulanır (elle düzenlemeyle aynı denetim); hedef var olmalı."""
-    me = ctx.principal.audit_id
+                    input_summary: dict[str, Any] | None = None, use: str | None = None,
+                    proposer: str | None = None) -> dict[str, Any]:
+    """Öneriyi doğrulayıp ekler. Alanlar sözlükten doğrulanır (elle düzenlemeyle aynı denetim); hedef var olmalı.
+    ``use``: kapının denetleyeceği kullanım (verilmezse öneri türünden); ``proposer``: Evren'in kendi yapay zekâ
+    kullanımında öneren kimlik (``yz:<kullanım>``; isteyen kişi girdi özetinde ve denetim izinde kalır)."""
+    me = proposer or ctx.principal.audit_id
     if idempotency_key:
         prior = ctx.conn.execute("SELECT sys_id, number, status FROM ai.proposal WHERE proposed_by = %s "
                                  "AND idempotency_key = %s", (me, idempotency_key)).fetchone()
         if prior:
             return {"sys_id": prior[0], "number": prior[1], "status": prior[2], "replayed": True,
                     "message": f"Öneri zaten kayıtlı: {prior[1]}."}
-    decision = ai_gate(ctx, kind=kind, model=model, channel=channel)
+    decision = ai_gate(ctx, kind=kind, model=model, channel=channel, use=use)
     if kind == "ci_update":
         row = ctx.conn.execute("SELECT sys_class_name, name FROM cmdb.cmdb_ci WHERE sys_id = %s", (target,)).fetchone()
         if row is None:

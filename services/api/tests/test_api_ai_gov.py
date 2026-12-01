@@ -28,12 +28,15 @@ def test_governance_view_lists_uses_models_iso_and_controls(reader):
     uses = {u["id"]: u for u in doc["uses"]}
     assistant = uses["kurum-asistani"]
     assert assistant["usable"] and assistant["state_tr"] == "Açık" and assistant["assessment"]["residual_tr"] == "Düşük"
-    assert all(not u["built"] and u["state"] == "disabled" for k, u in uses.items() if k != "kurum-asistani")
+    match = uses["eslesme-aciklama"]  # Z1.7: yapıldı, pilot; şablon simülatörüyle de kapıdan geçer
+    assert match["built"] and match["state_tr"] == "Pilot" and match["usable"]
+    assert all(not u["built"] and u["state"] == "disabled" for k, u in uses.items()
+               if k not in ("kurum-asistani", "eslesme-aciklama"))
     assert doc["models"][0]["id"] == "kurum-llm" and doc["models"][0]["deployment_tr"] == "Şirket içi"
     iso = {i["control"]: i for i in doc["iso42001"]}
     assert iso["A.5.2"]["status_tr"] == "Kanıt var" and iso["A.2.2"]["where_tr"] == "Kurumun süreci"
     assert [c["id"] for c in doc["controls"]] == ["YZ-01", "YZ-02"] and doc["controls"][0]["status"] == "pass"
-    assert doc["summary"].startswith("1 yapay zekâ kullanımı açık") and "42001" in doc["summary"]
+    assert doc["summary"].startswith("2 yapay zekâ kullanımı açık") and "42001" in doc["summary"]
     assert "lisanslı" in doc["note"]
 
 
@@ -116,7 +119,7 @@ def test_published_policy_closes_and_reopens_the_gate_immediately():
             assert r.status_code == 403 and "kullanim_kapali" in r.json()["error"]["details"][0]["neden"]
             view = agent.get("/api/v1/ai/governance").json()
             assert not next(u for u in view["uses"] if u["id"] == "kurum-asistani")["usable"]
-            assert view["controls"][0]["status"] == "not_applicable"  # açık kullanım kalmadı
+            assert view["controls"][0]["status"] == "pass"  # açık kalan eşleşme açıklamanın değerlendirmesi geçerli
         finally:
             rv = prep.post(f"/api/v1/schema/change-sets/{sid}/revert",
                            json={"idempotency_key": f"yz-rv-{sid[:8]}"}, headers=CSRF)

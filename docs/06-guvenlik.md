@@ -492,6 +492,19 @@ Yeni uçlar: `GET /api/v1/licenses`, `GET /api/v1/licenses/entitlements/{id}`, `
 | E | Görev çalışanının lisans görevini (ya da başka görevi) gerekçesiz kapatması | Görev kararı sütunlarına yazma yetkisi yok; yalnız `gov.close_license_task` (kaynağı `license` olan açık görev; yenileme görevinde kararı işlev verir, ürün görevinde sabit not) | göç 0070 |
 | I | Table API'den hakların okunması | `alm_license` yalnız lisans okuma izniyle; kullanım ve uyum Table API'de yok; LIS-01 kanıtında CI adı yok | `sn_table._Plan`, `controls._license` |
 
+### Eşleşme açıklama asistanı (ADR-0072)
+
+Yeni uçlar: `GET /api/v1/match-queue/{id}/explain` (okur) ve `POST …/second-opinion` (Eşleştirme analisti). Yeni dış bağlantı: OpenAI uyumlu şirket içi model ucu (isteğe bağlı).
+
+| Tehdit | Senaryo | Denetim | Nerede |
+| --- | --- | --- | --- |
+| T | İstem enjeksiyonu: kaynak kaydındaki metnin modele "birleştir" dedirtmesi | Sistem istemi alanları veri sayar; yanıt yalnız JSON ve sabit karar türleri; `merge` yalnız gösterilen adaylardan biri; sınır dışı yanıt reddedilir; öneri insan kararı olmadan uygulanmaz | `match_explain.parse_model_output`, `routers/match_assist.py` |
+| I | Model yanıtının (enjeksiyon taşıyabilir) günlüğe ya da denetim izine yazılması | Reddedilen yanıtın metni yazılmaz; yalnız neden ve istem özeti (SHA-256) | `ai_output_rejected` |
+| I | Modele kısıtlı ya da kişisel veri gitmesi | Modele yalnız kimlik alanları ve kişinin okuyabildiği adaylar gider; kullanımın veri hassasiyeti "iç"; kapı onaylı modelin hassasiyetini denetler | `match_explain.Facts.to_prompt`, `ai_governance.gate` |
+| S/I | Model ucunun taklidi, anahtarın sızması | Yalnız HTTPS (kurum CA dosyası); anahtar dosyadan, her istekte; yönlendirme izlenmez; hata iletisinde sır ve yanıt yok | `llm.OpenAICompatibleModel` |
+| R | Yapay zekânın kendi önerisini isteyen kişi adına onaylatması | Öneren `yz:eslesme-aciklama`; isteyen girdi özetinde ve denetim izinde; karar kişinindir ve gerekçe ister | `ai.proposal.proposed_by`, `input_summary.requested_by` |
+| D | Model çağrısıyla API'nin tıkanması | Kayıt başına tek bekleyen öneri; zaman aşımı 30 sn, yeniden deneme yok, yanıt en çok 400 belirteç; yalnız Eşleştirme analisti | `llm.MAX_TOKENS`, `second_opinion` |
+
 ## Açık işler
 
 - Kurum sır kasası entegrasyonu ve SIEM ürününe özgü teslim (konu sözleşmesi hazır: `evren.audit.v1`; HEC veya Syslog/CEF ürün seçilince) — açık soru.

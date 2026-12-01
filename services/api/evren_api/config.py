@@ -91,6 +91,38 @@ def _count(env: Mapping[str, str], name: str, default: int) -> int:
 
 
 @dataclass(frozen=True)
+class AiModelSettings:
+    """``EVREN_AI_MODEL``: ``simulate`` (şablon simülatörü; model değil) ya da ``openai`` (OpenAI uyumlu şirket içi
+    uç: ``EVREN_AI_MODEL_URL``, ``EVREN_AI_MODEL_NAME``; anahtar ``EVREN_AI_MODEL_KEY_FILE``, sertifika
+    ``EVREN_AI_MODEL_CA_FILE``; HTTP yalnız ``EVREN_AI_MODEL_ALLOW_HTTP=1``)."""
+
+    kind: str
+    url: str | None = None
+    name: str | None = None
+    key_file: str | None = None
+    ca_file: str | None = None
+    allow_http: bool = False
+
+
+def _ai_model(env: Mapping[str, str]) -> AiModelSettings | None:
+    kind = env.get("EVREN_AI_MODEL", "").strip()
+    if not kind:
+        return None
+    if kind == "simulate":
+        return AiModelSettings("simulate")
+    if kind != "openai":
+        raise ConfigError("EVREN_AI_MODEL yalnız simulate ya da openai olabilir")
+    url, name = env.get("EVREN_AI_MODEL_URL", "").strip(), env.get("EVREN_AI_MODEL_NAME", "").strip()
+    allow_http = env.get("EVREN_AI_MODEL_ALLOW_HTTP") == "1"
+    if not url or not name:
+        raise ConfigError("EVREN_AI_MODEL=openai için EVREN_AI_MODEL_URL ve EVREN_AI_MODEL_NAME gerekir")
+    if not url.startswith("https://") and not (allow_http and url.startswith("http://")):
+        raise ConfigError("EVREN_AI_MODEL_URL https olmalı (http yalnız EVREN_AI_MODEL_ALLOW_HTTP=1 ile)")
+    return AiModelSettings("openai", url, name, env.get("EVREN_AI_MODEL_KEY_FILE") or None,
+                           env.get("EVREN_AI_MODEL_CA_FILE") or None, allow_http)
+
+
+@dataclass(frozen=True)
 class Settings:
     auth_mode: str
     host: str = "127.0.0.1"
@@ -125,6 +157,8 @@ class Settings:
     rate_limit_burst: int = 120
     name_check_per_minute: int = 30
     name_check_burst: int = 10
+    #: Dil modeli (Z1.7, ADR-0072): yoksa yapay zekâdan ikinci görüş kapalıdır (kurallı açıklama her zaman çalışır)
+    ai_model: AiModelSettings | None = None
 
     @property
     def session_cookie(self) -> str:
@@ -179,4 +213,5 @@ class Settings:
             rate_limit_burst=_count(env, "EVREN_RATE_LIMIT_BURST", 120),
             name_check_per_minute=_count(env, "EVREN_NAME_CHECK_PER_MINUTE", 30),
             name_check_burst=_count(env, "EVREN_NAME_CHECK_BURST", 10),
+            ai_model=_ai_model(env),
         )

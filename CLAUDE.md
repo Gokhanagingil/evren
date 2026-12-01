@@ -228,6 +228,10 @@ packages/evren-core/      Saf alan mantığı + testler
   ratelimit.py            istek sınırı: kimlik başına jeton kovası, aşımın bir kez işaretlenmesi (ADR-0064)
   scenario.py             "ya şöyle olursa?": senaryonun yukarı yayılımı, yedekli grup (metadata/redundancy.yaml; en az
                           çalışan üye, kapasite kaybı), tek hata noktaları, tek cümle özet (ADR-0066)
+  match_explain.py        eşleşme açıklaması: kuyruk kaydı ile adayların kimlik bilgisi karşılaştırması (uyuşan, çelişen, tek
+                          taraflı), gerekçeli önerilen karar (modelsiz), model istemi ve yanıt sınırı (yalnız adaylar; ADR-0072)
+  llm.py                  dil modeli istemcileri: şablon simülatörü (evren-sablon, model değil) ve OpenAI uyumlu şirket içi uç
+                          (anahtar dosyadan, yalnız HTTPS, yönlendirme yok; çekirdekte modele dokunan tek modül, ADR-0072)
   timeline.py             zaman içinde sorgu: geçmiş bir andaki öznitelik ve ilişkiler, zaman çizelgesi anları (ADR-0031)
   model_view.py           Veri Modeli sayfasının görünümü (API ve model.json aynı kaynaktan)
   schedule.py             5 alanlı cron zamanlaması (çalıştırıcı servisi, metadata doğrulaması; ADR-0021)
@@ -260,6 +264,8 @@ services/                 api, reconciler (çalışan + alım tüketicisi + outb
                           genel toplu güncelleme /api/v1/bulk-edits (sys_id sütunlu CSV → elle düzenleme istekleri; ADR-0069);
                           yapay zekâ yönetişimi /api/v1/ai/governance; yapay zekâ kapısı öneri ucunda ve MCP tools/call'da
                           (proposals.ai_gate, 403 yz_kapisi; ADR-0070);
+                          eşleşme açıklaması /api/v1/match-queue/{id}/explain, yapay zekâdan ikinci görüş …/second-opinion
+                          (EVREN_AI_MODEL; öneren yz:eslesme-aciklama, analist karar verir; ADR-0072);
                           lisans yönetimi /api/v1/licenses, hak girişi, gerekçeli değişiklik, emeklilik, CSV ile yükleme;
                           CI listesinde lisans.<ürün> kapsamı, Table API'de alm_license, LIS-01 kontrolü (ADR-0071);
                           kurum politikaları /api/v1/policies, /schema/policy-preview; yayınlanan politika hemen yürürlükte

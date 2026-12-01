@@ -4,7 +4,7 @@
 
 | Alan | Ne yapar | Faz | Sınır |
 | --- | --- | --- | --- |
-| Eşleşme açıklama ve öneri | Kuyruktaki belirsiz eşleşmeler için kanıtları özetler, karar önerir | F3 | Öneri; analist karar verir |
+| Eşleşme açıklama ve öneri | Kuyruk kaydı için kurallı açıklama ve önerilen karar (modelsiz, her zaman); isteğe bağlı yapay zekâdan ikinci görüş (ADR-0072, Z1.7) | F3 — yapıldı | Öneri kaydı; analist karar verir; model yanıtı yalnız adaylardan birini seçebilir |
 | Doğal dil sorgu | "İstanbul DC'de Zabbix'te izlenmeyen Windows 2016 sunucular" → encoded query | F3 | Üretilen sorgu kullanıcıya gösterilir, sonra çalışır |
 | Anomali açıklama | Kaynak hacmi düşüşü, toplu değişim, yetkisiz değişiklik için olası nedenler ve ilgili Change'ler | F3 | Bilgi amaçlı |
 | Veri kalitesi önerileri | Yanlış sınıf, eksik ilişki, olası sahip/destek grubu | F3 | Öneri; `propose_ci_update` |
@@ -21,7 +21,7 @@
   - girdi özeti (hangi CI'lar ve alanlar);
   - çıktı ve gerekçe;
   - kabul/ret sonucu.
-  Kayıt yerleri: `ingest.match_candidate.ai_suggestion`, `insight.anomaly.explanation_model`.
+  Kayıt yeri: `ai.proposal` (kullanım, model kimliği, istem sürümü, girdi özeti ve isteyen kişi; ADR-0043, ADR-0070, ADR-0072). Reddedilen yapay zekâ yanıtının metni saklanmaz, nedeni denetim izinde (`ai_output_rejected`).
 - **Performans izleme:** öneri kabul oranı, yanlış öneri oranı ve sapma zaman serisi olarak izlenir. Eşik aşılırsa özellik kapatılabilir (özellik bayrağı).
 - **Veri koruma:**
   - Modele yalnızca görev için gereken alanlar gönderilir.
@@ -31,6 +31,15 @@
   - CMDB içeriği istem içinde veri olarak işaretlenir. İçerikteki talimatlar uygulanmaz (istem enjeksiyonu).
   - Araç yetkileri en az yetki ilkesine uyar; MCP sunucusunun yazma yetkisi yoktur.
 - **Etki değerlendirmesi:** her yapay zekâ özelliği devreye alınmadan önce amaç, riskler, kontroller ve sorumlu kişi belgelenir (F3-05).
+
+## Model bağlantısı (ADR-0072)
+
+Evren modele bağlı değildir. `EVREN_AI_MODEL=openai` ile OpenAI uyumlu şirket içi uç bağlanır:
+- `EVREN_AI_MODEL_URL` ve `EVREN_AI_MODEL_NAME` uç ve model adını verir.
+- Anahtar `EVREN_AI_MODEL_KEY_FILE` dosyasından, her istekte okunur.
+- Yalnız HTTPS kullanılır; yönlendirme izlenmez; sıcaklık 0.
+
+`EVREN_AI_MODEL=simulate`, geliştirme ve önizleme için kurallı şablon simülatörüdür (`evren-sablon`; model değildir). Hangi kullanımın hangi modelle çalışacağını yapay zekâ kapısı belirler (ADR-0070).
 
 ## Açık karar
 

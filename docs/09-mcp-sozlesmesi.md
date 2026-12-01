@@ -31,7 +31,7 @@ Evren iki yoldan bağlanır:
 | `get_ci` | okuma | `sys_id` | Öznitelikler, öznitelik başına kaynak bilgisi, kaynak kapsamı |
 | `get_relationships` | okuma | `sys_id`, `direction`, `types` | İlişki listesi |
 | `impact_analysis` | okuma | `sys_id`, `depth` (≤4) | Etkilenen servisler/CI'lar ve yolları |
-| `explain_match` | okuma | `match_candidate_id` | Kanıtlar (Türkçe), skor, adaylar |
+| `explain_match` | okuma | `match_candidate_id` | Kanıtlar (Türkçe), skor, adaylar; `explanation`: kurallı açıklama, uyuşan/çelişen bilgiler ve önerilen karar (modelsiz, ADR-0072) |
 | `cmdb_health` | okuma | `class`, `period` | Tamlık/doğruluk/uyum/kapsam metrikleri |
 | `coverage_gaps` | okuma | `source_a`, `source_b`, `class` | A'da olup B'de olmayan CI'lar |
 | `list_anomalies` | okuma | `kind`, `status`, `period` | Anomali kayıtları |

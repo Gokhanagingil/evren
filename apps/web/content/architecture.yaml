@@ -247,8 +247,8 @@ details:
     security: [Yıkıcı işlem yalnızca OK durumunda]
   match_queue:
     phase: F0
-    text: Emin olunamayan eşleşmeler insana sorulur. Adaylar yan yana karşılaştırılır, kanıtlar Türkçe açıklanır. Yanlış birleştirme CI panelinden ayrılır (split); kimlik profili yeniden kurulur, iki CI yeniden uzlaştırılır. Benzer kayıtlara önizlemeli ve gerekçeli toplu karar verilir (zayıf veya birbirine yakın adaylar atlanır); kayıt kişiye veya gruba atanır (ADR-0049). Skor ağırlıkları bu kararlarla kalibre edilir.
-    tech: [ingest.match_candidate, ingest.split_request]
+    text: Emin olunamayan eşleşmeler insana sorulur. Adaylar yan yana karşılaştırılır, kanıtlar Türkçe açıklanır. Yanlış birleştirme CI panelinden ayrılır (split); kimlik profili yeniden kurulur, iki CI yeniden uzlaştırılır. Benzer kayıtlara önizlemeli ve gerekçeli toplu karar verilir (zayıf veya birbirine yakın adaylar atlanır); kayıt kişiye veya gruba atanır (ADR-0049). Skor ağırlıkları bu kararlarla kalibre edilir. Z1.7 (ADR-0072) ile her kayıt kendini açıklar — uyuşan, çelişen ve tek taraflı kimlik bilgileri, neden kuyrukta ve gerekçeli önerilen karar (modelsiz; ad tek başına kimlik değil). Onaylı model varsa analist yapay zekâdan ikinci görüş ister; yanıt yalnız adaylardan birini seçebilir, öneri kaydı olur ve kararı analist verir.
+    tech: [ingest.match_candidate, ingest.split_request, evren_core.match_explain]
     security: [Eşleştirme analisti rolü, Her karar denetim izinde]
   unauthorized:
     phase: F1
@@ -442,8 +442,8 @@ details:
     security: []
   ai_governance:
     phase: F3
-    text: Yapay zekâ önerir, insan karar verir. Her öneri açıklama, model ve girdi kaydıyla saklanır (ai.proposal; öneren karar veremez). Z1.5 (ADR-0070) ile kapı eklendi — bir yapay zekâ kullanımı yalnız açıksa, etki değerlendirmesi geçerliyse (gözden geçirme tarihi, kabul edilen kalan risk) ve öneriyi yapan model onaylıysa çalışır; kapı her istekte öneri ucunda ve MCP çağrısında bakar, ret denetim izinde. Kullanım durumları, onaylı modeller ve değerlendirmeler panelden değişiklik setiyle (dört göz). YZ-01 ve YZ-02 kontrolleri GRC Platformu'na kanıt olarak gider; ISO/IEC 42001 Annex A maddeleri Evren'deki karşılıklarıyla eşlenir (standart metni GRC'de, lisanslı).
-    tech: [ai.proposal (ai_use, model_id), metadata/ai_governance.yaml, evren_core.ai_governance, "YZ-01, YZ-02"]
+    text: Yapay zekâ önerir, insan karar verir. Her öneri açıklama, model ve girdi kaydıyla saklanır (ai.proposal; öneren karar veremez). Z1.5 (ADR-0070) ile kapı eklendi — bir yapay zekâ kullanımı yalnız açıksa, etki değerlendirmesi geçerliyse (gözden geçirme tarihi, kabul edilen kalan risk) ve öneriyi yapan model onaylıysa çalışır; kapı her istekte öneri ucunda ve MCP çağrısında bakar, ret denetim izinde. Kullanım durumları, onaylı modeller ve değerlendirmeler panelden değişiklik setiyle (dört göz). YZ-01 ve YZ-02 kontrolleri GRC Platformu'na kanıt olarak gider; ISO/IEC 42001 Annex A maddeleri Evren'deki karşılıklarıyla eşlenir (standart metni GRC'de, lisanslı). Z1.7 (ADR-0072) ile ilk kullanım çalışıyor — eşleşme ikinci görüşü; Evren modele bağlı değil (OpenAI uyumlu şirket içi uç ya da geliştirmede şablon simülatörü), istem alanları veri sayar, sınır dışı yanıt reddedilir ve metni saklanmaz.
+    tech: [ai.proposal (ai_use, model_id), metadata/ai_governance.yaml, evren_core.ai_governance, evren_core.llm, "YZ-01, YZ-02"]
     security: [Kurum içi/onaylı model, Veri sınıflandırması]
   mtls:
     phase: F1

@@ -246,7 +246,7 @@ def test_match_decision_proposal_is_applied_by_a_match_reviewer(agent):
         cand = o.execute("""INSERT INTO ingest.match_candidate (data_source, source_key, reason)
                             VALUES ('Zabbix', %s, 'insufficient') RETURNING sys_id""", (key,)).fetchone()[0]
     explained = data(call(agent, "explain_match", {"match_candidate_id": cand}))
-    assert explained
+    assert explained["explanation"]["suggestion"]["decision"] == "fix_at_source"  # kimlik verisi yok (Z1.7)
     assert call(agent, "propose_match_decision", {"match_candidate_id": cand, "decision": "merge",
                                                   "rationale": "Birleştirme için hedef CI verilmedi."})["isError"]
     res = data(call(agent, "propose_match_decision", {
