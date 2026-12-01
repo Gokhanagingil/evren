@@ -4231,3 +4231,42 @@ def test_change_plan_draft_orders_cluster_work_copies_servicenow_text_by_keyboar
     mp.wait_for_selector("#planSummary")
     assert mp.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
     mobile.close()
+
+
+def test_trend_anomaly_shows_subject_and_correlated_hint(browser, ai_steward_url):
+    """Z1.11 (ADR-0076): sağlık düşüşü anomalisi Anomaliler'de "CMDB sağlığı · Kapsam" konusuyla listelenir; panelde
+    aynı pencerede devre kesicisi açılan kaynak en güçlü ipucu ve en çok düşen ölçüm kanıtıdır."""
+    import uuid as _uuid
+    from datetime import UTC as _UTC
+    from datetime import datetime as _dt
+
+    import psycopg
+    from psycopg.types.json import Jsonb
+
+    seed = int(_uuid.uuid4().hex[:8], 16)
+    start = _dt(2018, 1, 1, tzinfo=_UTC) + timedelta(days=seed % 300, minutes=seed % 600)
+    end = start + timedelta(hours=24)
+    with psycopg.connect(autocommit=True) as o:
+        o.execute("""INSERT INTO ingest.source_run (run_id, data_source, mode, started_at, completed, breaker_state)
+                     VALUES (%s, 'Zabbix', 'snapshot', %s, false, 'open')""", (_uuid.uuid4(), start + timedelta(hours=2)))
+        sid = o.execute(
+            """INSERT INTO insight.anomaly (kind, severity, detected_at, window_start, window_end, details, explanation)
+               VALUES ('health_decline', 'high', now(), %s, %s, %s, 'Kapsam 95 → 82 (13 puan düşüş, son 24 saatte).')
+               RETURNING sys_id""",
+            (start, end, Jsonb({"dimension": "coverage", "label": "Kapsam", "before": 95.0, "after": 82.0, "drop": 13.0,
+                                "mode": "drop", "movers": [{"label": "İzleme kapsamı", "before": 96.0,
+                                                            "after": 70.0}]}))).fetchone()[0]
+    context = browser.new_context(viewport={"width": 1440, "height": 900}, locale="tr-TR")
+    pg = context.new_page()
+    try:
+        pg.goto(ai_steward_url + f"/#/anomaliler/{sid}")
+        expect(pg.locator("#detailTitle")).to_have_text("CMDB sağlığı · Kapsam")
+        expect(pg.locator("#anomalyHints li").first).to_contain_text("Bir kaynağın verisi eksik geldi")
+        expect(pg.locator("#anomalyHints li").first).to_contain_text("Zabbix")
+        expect(pg.locator("#anomalyHints")).to_contain_text("İzleme kapsamı")
+        expect(pg.locator("#view table")).to_contain_text("CMDB sağlığı · Kapsam")
+        shot(pg, "web_api_trend_anomaly")
+    finally:
+        context.close()
+        with psycopg.connect(autocommit=True) as o:
+            o.execute("UPDATE insight.anomaly SET status = 'resolved' WHERE sys_id = %s", (sid,))

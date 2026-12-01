@@ -1,0 +1,19 @@
+# Eğilim anomalileri (Z1.11, F3-12, ADR-0076): CMDB sağlığında ve kaynak hacminde ani düşüş ya da süregelen kötüleşme.
+#
+# Görev çalışanı her saatlik sağlık ölçümünden sonra sınar ve Anomaliler ekranında anomali açar (kurallı, modelsiz).
+# Aynı boyut ya da kaynak için açık bir anomali varken yenisi açılmaz. Devre kesicinin bir çalışmadaki ani düşüşü
+# (Kaynak hacmi sapması) ayrı türdür; buradaki kaynak sınaması, her çalışmada biraz azalıp devre kesiciyi açmayan
+# süregelen düşüşü yakalar. Yalnız gözlemci roller (keşif, izleme, güvenlik) sınanır; devredilen ve emekli kaynaklar
+# sınanmaz (azalma beklenir).
+# Kurum politikasıdır: panelden değişiklik setiyle düzenlenir (Yönetim → Politikalar → Eğilim anomalileri).
+version: 1
+health:
+  window_hours: 24       # ani düşüş: son ölçüm bu kadar saat önceki ölçümle karşılaştırılır
+  drop_points: 5         # bir boyutta (ya da genel puanda) bu kadar puan düşüş anomali açar; iki katı yüksek önem
+  sustained_days: 7      # süregelen kötüleşme: son bu kadar günün günlük değerleri hiç yükselmemiş
+  sustained_points: 3    # ve toplam düşüş en az bu kadar puan
+source:
+  window_days: 30        # kaynak hacmi: son bu kadar günün tam (anlık görüntü) çalışmaları
+  min_runs: 6            # en az bu kadar çalışma yoksa sınanmaz
+  edge_runs: 3           # pencerenin ilk ve son bu kadar çalışmasının ortancası karşılaştırılır
+  decline_pct: 20        # yüzde bu kadar azalma anomali açar; iki katı yüksek önem

@@ -190,3 +190,56 @@ def test_reader_cannot_ask_and_the_steward_sees_all_kinds_in_attention(scene):
         assert rv.status_code == 200 and rv.json()["status"] == "acknowledged"
         reviewed = s.get("/api/v1/anomalies?view=reviewed&kind=attestation_rejected&limit=500").json()["items"]
         assert scene["attest"] in {i["sys_id"] for i in reviewed}
+
+
+def test_trend_anomalies_are_explained_from_what_happened_in_the_window():
+    """Z1.11 (ADR-0076): sağlık düşüşünde aynı pencerede devre kesicisi açılan kaynak ve CI sayısındaki artış ipucu olur;
+    kaynak azalmasında görülmeyen kaydın CI'ı başka kaynakta görülüyorsa "görünürlük daraldı". Pencere geçmişte rastgele."""
+    seed = int(uuid.uuid4().hex[:8], 16)
+    start = datetime(2019, 1, 1, tzinfo=UTC) + timedelta(days=seed % 700, minutes=seed % 600)
+    end = start + timedelta(hours=24)
+    key = f"trend-{uuid.uuid4().hex[:8]}"
+    with psycopg.connect(autocommit=True) as o:
+        for at, total in ((start - timedelta(minutes=5), 1000), (end - timedelta(minutes=5), 1400)):
+            o.execute("INSERT INTO insight.health_snapshot (taken_at, overall, coverage, details) VALUES (%s, 80, 80, %s)",
+                      (at, Jsonb({"total_ci": total})))
+        o.execute("""INSERT INTO ingest.source_run (run_id, data_source, mode, started_at, completed, breaker_state)
+                     VALUES (%s, 'Zabbix', 'snapshot', %s, false, 'open')""", (uuid.uuid4(), start + timedelta(hours=3)))
+        health = o.execute(
+            """INSERT INTO insight.anomaly (kind, severity, detected_at, window_start, window_end, details, explanation)
+               VALUES ('health_decline', 'high', %s, %s, %s, %s, 'Kapsam 95 → 82 (13 puan düşüş, son 24 saatte).')
+               RETURNING sys_id""",
+            (end, start, end, Jsonb({"dimension": "coverage", "label": "Kapsam", "before": 95.0, "after": 82.0,
+                                     "drop": 13.0, "mode": "drop",
+                                     "movers": [{"label": "İzleme kapsamı", "before": 96.0, "after": 70.0}]}))).fetchone()[0]
+        ci = o.execute("INSERT INTO cmdb.cmdb_ci (sys_class_name, name) VALUES ('cmdb_ci_computer', %s) RETURNING sys_id",
+                       (key,)).fetchone()[0]
+        for src, status in (("Zabbix", "missing"), ("BMC", "active")):
+            o.execute("""INSERT INTO ingest.source_record (data_source, source_key, class_hint, content_hash, status,
+                                                           last_seen) VALUES (%s, %s, 'cmdb_ci_computer', 'x', %s, now())""",
+                      (src, key, status))
+            o.execute("""INSERT INTO ingest.identity_link (data_source, source_key, ci_sys_id, method, decided_by)
+                         VALUES (%s, %s, %s, 'rule', 'test')""", (src, key, ci))
+        decline = o.execute(
+            """INSERT INTO insight.anomaly (kind, severity, data_source, detected_at, details, explanation)
+               VALUES ('source_decline', 'medium', 'Zabbix', %s, %s, 'Zabbix kayıt sayısı 8 çalışmada 960 → 760.')
+               RETURNING sys_id""",
+            (end, Jsonb({"before": 960, "after": 760, "pct": 20.8, "runs": 8, "steady": True,
+                         "counts": [960, 920, 880, 840, 800, 760]}))).fetchone()[0]
+    try:
+        with make_client(STEWARD, "trend-sorumlu") as c:
+            h = c.get(f"/api/v1/anomalies/{health}/explain").json()
+            ids = [x["id"] for x in h["hypotheses"]]
+            assert ids[0] == "kaynak_sorunu" and "toplu_ekleme" in ids, ids
+            assert "Zabbix" in h["hypotheses"][0]["evidence"][0]
+            assert h["paragraph"].startswith("Sağlık puanı düşüşü. Kapsam 95 → 82")
+            d = c.get(f"/api/v1/anomalies/{decline}/explain").json()
+            first = d["hypotheses"][0]
+            assert first["id"] == "gorunurluk_daraldi" and first["confidence"] == "high", d["hypotheses"]
+            listed = c.get("/api/v1/anomalies", params={"kind": "health_decline"}).json()
+            assert any(i["sys_id"] == health and i["kind_label"] == "Sağlık puanı düşüşü" for i in listed["items"])
+            kinds = {k["kind"]: k["label"] for k in listed["open_by_kind"]}
+            assert kinds["source_decline"] == "Kaynak hacmi azalıyor"
+    finally:
+        with psycopg.connect(autocommit=True) as o:
+            o.execute("UPDATE insight.anomaly SET status = 'resolved' WHERE sys_id = ANY(%s)", ([health, decline],))

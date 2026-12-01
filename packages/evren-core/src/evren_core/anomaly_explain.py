@@ -29,7 +29,7 @@ KIND_TR = {"unauthorized_change": "Yetkisiz değişiklik", "source_volume": "Kay
            "retired_ci_seen": "Emekli CI yeniden görüldü", "attestation_rejected": "Sahiplik onayı reddedildi",
            "mass_change": "Toplu değişiklik", "duplicate_spike": "Mükerrer artışı", "attribute_drift": "Öznitelik kayması",
            "coverage_gap": "Kapsam boşluğu", "stale_population": "Eskiyen kayıtlar", "relationship_break": "İlişki kopması",
-           "other": "Diğer"}
+           "health_decline": "Sağlık puanı düşüşü", "source_decline": "Kaynak hacmi azalıyor", "other": "Diğer"}
 SEVERITY_TR = {"low": "Düşük", "medium": "Orta", "high": "Yüksek", "critical": "Kritik"}
 CONFIDENCE_TR = {"high": "Yüksek", "medium": "Orta", "low": "Düşük"}
 _RANK = {"high": 0, "medium": 1, "low": 2}
@@ -228,10 +228,103 @@ def _attestation(f: Facts) -> list[Hypothesis]:
         "Kaynak hatalıysa kaynakta, yönetişim alanıysa elle düzeltilir.")]
 
 
+def _movers(d: Mapping[str, Any]) -> list[str]:
+    return [f"{m.get('label')}: %{_s(m.get('before'))} → %{_s(m.get('after'))}" for m in d.get("movers") or []
+            if isinstance(m, Mapping)]
+
+
+def _health_decline(f: Facts) -> list[Hypothesis]:
+    """Sağlık puanı düşüşü (Z1.11, ADR-0076): hangi ölçümün düştüğü ve aynı pencerede olan biten."""
+    d, c = f.details, f.context
+    dim = str(d.get("dimension") or "")
+    movers = _movers(d)
+    top = movers[:1]
+    out: list[Hypothesis] = []
+    issues = [str(x) for x in c.get("source_issues") or []]
+    declining = [str(x) for x in c.get("source_declines") or []]
+    if issues or declining:
+        ev = ([f"Pencerede devre kesicisi açılan kaynak: {_names(issues)}."] if issues else []) + \
+             ([f"Hacmi azalan kaynak: {_names(declining)}."] if declining else [])
+        out.append(Hypothesis(
+            "kaynak_sorunu", "Bir kaynağın verisi eksik geldi: CI'lar görülmedi sayılıyor",
+            "high" if dim in ("coverage", "correctness", "overall") else "medium", ev + top,
+            "Kaynaklar sayfasında ilgili kaynağın son çalışmalarına bakın. Kaynak düzelince sonraki ölçümde puan "
+            "kendiliğinden toparlanır; CI'lara dokunmayın."))
+    before, after = c.get("ci_before"), c.get("ci_after")
+    if isinstance(before, int) and isinstance(after, int) and before and after - before >= max(10, before // 10):
+        out.append(Hypothesis(
+            "toplu_ekleme", "Çok sayıda yeni CI eklendi; yeni kayıtların alanları eksik",
+            "high" if dim in ("completeness", "compliance") else "medium",
+            [f"Etkin CI sayısı {before} → {after}.", *top],
+            "Yeni CI'ların hangi kaynaktan ya da içe aktarmadan geldiğine bakın. Eksik sahip, destek grubu ve kullanım "
+            "amacını Toplu güncelleme ile tamamlayın ya da kaynaktaki eşlemeyi düzeltin."))
+    sets = [str(x) for x in c.get("published_sets") or []]
+    if sets:
+        out.append(Hypothesis(
+            "olcut_degisti", "Ölçüt değişti, veri değil: yeni bir kural, alan ya da politika yayımlandı",
+            "medium", [f"Pencerede yayımlanan değişiklik seti: {_names(sets)}.", *top],
+            "Yayımlanan değişiklik yeni bir zorunlu alan, kural ya da politika getirdiyse düşüş beklenir; inceleyip "
+            "kapatın. Beklenmiyorsa değişiklik setini geri alın (Şema → Değişiklik setleri)."))
+    if movers:
+        out.append(Hypothesis(
+            "veri_bozuluyor", "Veri gerçekten bozuluyor: en çok düşen ölçüme bakın", "low" if out else "medium",
+            movers,
+            "CMDB Sağlığı'nda en çok düşen ölçümü açın. Sahipsiz ya da eskiyen CI'lar için Sağlık → Kurallar'da "
+            "kural tanımlayarak sorumlusuna görev açın."))
+    cur = c.get("current")
+    if isinstance(cur, int | float) and isinstance(d.get("before"), int | float) and isinstance(d.get("drop"), int | float):
+        if cur >= float(d["before"]) - float(d["drop"]) / 2:
+            out.append(Hypothesis(
+                "toparlandi", "Puan toparlandı: geçici bir düşüştü", "low",
+                [f"Şu anki değer {_s(round(float(cur), 1))} (düşüşten önce {_s(d.get('before'))})."],
+                "Neden bilinmiyorsa yine de kaynak çalışmalarına bakın; sonra incelendi olarak kapatın."))
+    return out
+
+
+def _source_decline(f: Facts) -> list[Hypothesis]:
+    """Kaynak hacmi süregelen biçimde azalıyor (Z1.11, ADR-0076): kaybolan kayıtlar nereye gitti?"""
+    d, c = f.details, f.context
+    out: list[Hypothesis] = []
+    missing = int(c.get("missing") or 0)
+    elsewhere = int(c.get("missing_seen_elsewhere") or 0)
+    retired = int(c.get("missing_retired") or 0)
+    trend = [f"Kayıt sayısı {_s(d.get('before'))} → {_s(d.get('after'))} (%{_s(d.get('pct'))} azalma, "
+             f"{_s(d.get('runs'))} çalışma)."]
+    if elsewhere:
+        out.append(Hypothesis(
+            "gorunurluk_daraldi", "Kaynak bazı CI'ları artık görmüyor ama başka kaynaklar görüyor: kapsam ya da yetki "
+            "daraldı", "high" if elsewhere * 2 >= max(missing, 1) else "medium",
+            [*trend, f"Bu kaynakta görülmeyen {missing} kaydın {elsewhere} tanesi son günlerde başka bir kaynakta " "görüldü."],
+            "Kaynak hesabının yetki kapsamını (görünür klasör, ağ, site, ajan dağıtımı) denetleyin. Makineler çalışıyor; "
+            "eksik olan bu kaynağın görüşü."))
+    if retired and retired * 10 >= missing:  # görülmeyenlerin en az onda biri emekli ya da eskime incelemesinde
+        out.append(Hypothesis(
+            "planli_kuculme", "Makineler gerçekten kaldırılıyor (planlı küçülme, taşıma)", "high" if retired * 2 >= missing
+            else "medium", [*trend, f"Görülmeyen kayıtların {retired} tanesinin CI'ı emekli ya da eskime incelemesinde."],
+            "Küçülme planlıysa anomaliyi incelendi olarak kapatın; eskime incelemesindeki CI'ları emekliye ayırın."))
+    if d.get("steady"):
+        out.append(Hypothesis(
+            "kademeli_kayip", "Her çalışmada biraz azalıyor: devre kesicinin yakalayamadığı kademeli kayıp", "medium",
+            [*trend, f"Son çalışmalar: {', '.join(str(x) for x in (d.get('counts') or [])[-6:])}."],
+            "Bağlayıcı sürümü, filtre ya da sayfalama ayarında değişiklik olup olmadığına bakın; kaynak sahibine "
+            "kaynaktaki nesne sayısını sorun."))
+    if c.get("lifecycle") == "shadow":
+        out.append(Hypothesis(
+            "golge_kaynak", "Gölge modda yeni bir kaynak: kapsamı hâlâ ayarlanıyor", "low",
+            ["Kaynak gölge modda; golden record'a yazmıyor."],
+            "Gölge mod raporunda kaynağın beklenen kapsamını karşılaştırın."))
+    if not out:
+        out.append(Hypothesis(
+            "nedeni_belirsiz", "Kayıtlar azalıyor; Evren nedenini göremiyor", "low", trend,
+            "Kaynak sahibine kaynaktaki nesne sayısını sorun; bilinen bir taşıma ya da kapatma varsa not alıp kapatın."))
+    return out
+
+
 def hypotheses(f: Facts) -> list[Hypothesis]:
     """Sıralı kök neden ipuçları (güçlüden zayıfa). Boş liste: bu tür için ipucu üretilemiyor."""
     fn = {"unauthorized_change": _unauthorized, "source_volume": _source_volume, "retired_ci_seen": _retired_seen,
-          "attestation_rejected": _attestation}.get(f.kind)
+          "attestation_rejected": _attestation, "health_decline": _health_decline,
+          "source_decline": _source_decline}.get(f.kind)
     out = fn(f) if fn else []
     return sorted(out, key=lambda h: _RANK[h.confidence])
 

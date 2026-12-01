@@ -39,6 +39,7 @@ from .scenario import RedundancyPolicy, validate_redundancy
 from .schedule import CronError, CronSchedule
 from .sources import SourceRegistry, SourceRegistryError
 from .staleness import StalenessPolicy, validate_staleness
+from .trend import TrendPolicy, load_trend, validate_trend
 from .trust import TrustPolicy, validate_trust
 
 __all__ = [
@@ -137,6 +138,8 @@ class Metadata:
     lifecycle: dict[str, Any] = field(default_factory=dict)
     #: Maliyet politikası (Z1.4b, ADR-0069): ``metadata/cost.yaml``
     cost: dict[str, Any] = field(default_factory=dict)
+    #: Eğilim anomalileri (Z1.11, ADR-0076): ``metadata/trend.yaml``
+    trend: dict[str, Any] = field(default_factory=dict)
     #: Yapay zekâ yönetişimi (Z1.5, ADR-0070): ``metadata/ai_governance.yaml``
     ai_governance: dict[str, Any] = field(default_factory=dict)
     #: Lisans kataloğu (Z1.6, ADR-0071): ``metadata/licensing.yaml``
@@ -197,6 +200,11 @@ class Metadata:
     def lifecycle_policy(self) -> LifecyclePolicy:
         """Yaşam sonu kataloğu (Z1.4): ürünler, eşleme ve destek bitişleri; dosya yoksa boş."""
         return load_lifecycle(self.lifecycle or None)
+
+    @property
+    def trend_policy(self) -> TrendPolicy:
+        """Eğilim anomalilerinin eşikleri (Z1.11); dosya yoksa varsayılanlar."""
+        return load_trend(self.trend or None)
 
     @property
     def cost_policy(self) -> CostPolicy:
@@ -300,6 +308,7 @@ def _load_base(d: Path) -> Metadata:
         redundancy=_read(d / "redundancy.yaml") if (d / "redundancy.yaml").exists() else {},
         lifecycle=_read(d / "lifecycle.yaml") if (d / "lifecycle.yaml").exists() else {},
         cost=_read(d / "cost.yaml") if (d / "cost.yaml").exists() else {},
+        trend=_read(d / "trend.yaml") if (d / "trend.yaml").exists() else {},
         ai_governance=_read(d / "ai_governance.yaml") if (d / "ai_governance.yaml").exists() else {},
         licensing=_read(d / "licensing.yaml") if (d / "licensing.yaml").exists() else {},
     )
@@ -597,6 +606,7 @@ def validate(md: Metadata) -> ValidationReport:
     r.errors.extend(validate_redundancy(md.redundancy, hierarchy=md.hierarchy))
     r.errors.extend(validate_lifecycle(md.lifecycle, hierarchy=md.hierarchy, fields_of=md.fields_of))
     r.errors.extend(validate_cost(md.cost, hierarchy=md.hierarchy))
+    r.errors.extend(validate_trend(md.trend))
     r.errors.extend(validate_ai_governance(md.ai_governance))
     r.errors.extend(validate_licensing(md.licensing, hierarchy=md.hierarchy))
     r.errors.extend(validate_sn_sync(md.sn_sync, classes=set(md.class_map),

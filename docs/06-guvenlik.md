@@ -543,6 +543,16 @@ Yeni uçlar ve araçlar:
 | E | Kapalı operasyon kullanımında araçların çağrılması | Kurum asistanı kapısına ek `operasyon-yardimcisi` kapısı; kapalıyken araç ve şablon listelenmez, çağrı `yz_kapisi`, ret `ai_use_denied` olarak yazılır | `mcp._handle`, `_open_uses` |
 | D | Plan taslağıyla grafın ağır yürütülmesi | En çok 20 CI; senaryo düğüm ve derinlik sınırları (yedeklilik politikası); sırayla alma hesabı en çok bir ek senaryo | `change_plan._avoidable` |
 
+### Eğilim anomalileri (ADR-0076)
+
+Yeni yazma yolu: görev çalışanı `insight.anomaly`'ye eğilim anomalisi ekler (göç 0072). Yeni dış arayüz yok.
+
+| Tehdit | Senaryo | Denetim | Nerede |
+| --- | --- | --- | --- |
+| T/R | Görev çalışanının bir anomaliyi kapatması ya da incelenmiş sayması (gizleme) | Görev çalışanı yalnız belirli sütunlarla ekler; durumu değiştiremez, inceleme Veri sorumlusunun (yetki testi) | göç 0072, `tests/test_postgres.py` |
+| D | Gürültü: her saat yeni anomali, ekranın dolması | Aynı boyut ya da kaynak için açık anomali varken yenisi açılmaz; dalgalanan roller (değişiklik, talep, otomasyon, elle giriş) ile devredilen ve emekli kaynaklar sınanmaz; eşikler politikadan | `evren_governance.trend` |
+| I | İpucu bağlamından görülemeyen CI'ın öğrenilmesi | Kaynak azalması ipucunda CI adı yok, yalnız sayılar; sağlık düşüşü CI'a bağlı değil | `anomalies._source_decline_context` |
+
 ## Açık işler
 
 - Kurum sır kasası entegrasyonu ve SIEM ürününe özgü teslim (konu sözleşmesi hazır: `evren.audit.v1`; HEC veya Syslog/CEF ürün seçilince) — açık soru.

@@ -104,6 +104,11 @@ def _v_licensing(doc: Mapping[str, Any], md: Any) -> list[str]:
     return validate_licensing(doc, hierarchy=md.hierarchy)
 
 
+def _v_trend(doc: Mapping[str, Any], md: Any) -> list[str]:
+    from .trend import validate_trend
+    return validate_trend(doc)
+
+
 def _v_alerts(doc: Mapping[str, Any], md: Any) -> list[str]:
     from .ops import validate_alerts
     return validate_alerts(doc, products=_products(md))
@@ -317,6 +322,22 @@ POLICIES: dict[str, PolicySpec] = {
                           _text("Aranan metin (ör. windows server)", 2, 80, "contains", "0") | {"optional": True},
                           _text("İkinci aranan metin (ör. datacenter)", 2, 80, "contains", "1") | {"optional": True},
                           _choice("Ölçüt", list(LIC_METRICS.items()), "metric")]}}}),
+    "trend": PolicySpec(
+        "trend", "Eğilim anomalileri",
+        "CMDB sağlığında ve kaynak hacminde ani düşüş ya da süregelen kötüleşme: Anomaliler ekranında hangi düşüşte anomali "
+        "açılır (görev çalışanı saatlik sağlık ölçümünden sonra sınar).",
+        {"health": "Sağlık puanı", "source": "Kaynak hacmi"},
+        _v_trend,
+        {"health": {"kind": "fields", "fields": [
+            _int("Ani düşüş: karşılaştırılan süre", 1, 168, "saat", "window_hours"),
+            _int("Ani düşüş eşiği", 1, 50, "puan", "drop_points"),
+            _int("Süregelen kötüleşme: gün sayısı", 3, 30, "gün", "sustained_days"),
+            _int("Süregelen kötüleşme: toplam düşüş", 1, 50, "puan", "sustained_points")]},
+         "source": {"kind": "fields", "fields": [
+             _int("Bakılan süre", 7, 180, "gün", "window_days"),
+             _int("En az çalışma", 4, 100, "çalışma", "min_runs"),
+             _int("Karşılaştırılan ilk ve son çalışma sayısı", 1, 10, "çalışma", "edge_runs"),
+             _int("Azalma eşiği", 5, 90, "%", "decline_pct")]}}),
     "alerts": PolicySpec(
         "alerts", "Platform uyarıları",
         "Platform sağlığı uyarıları: önem, eşik ve koşulun ne kadar sürmesi gerektiği (görev çalışanı her turda "

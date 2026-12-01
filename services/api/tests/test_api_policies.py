@@ -178,7 +178,7 @@ def test_other_policies_are_listed_with_readable_sections(reader):
     listing = reader.get("/api/v1/policies").json()
     ids = [i["id"] for i in listing["items"]]
     assert ids == ["change_risk", "priority", "exposure", "trust", "redundancy", "attestation", "retention", "lifecycle",
-                   "cost", "ai_governance", "licensing", "alerts"]
+                   "cost", "ai_governance", "licensing", "trend", "alerts"]
     assert all(i["effect"] for i in listing["items"])
     prio = reader.get("/api/v1/policies/priority").json()
     due = _section(prio, "due_days")

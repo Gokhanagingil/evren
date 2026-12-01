@@ -374,6 +374,8 @@ def test_segregation_of_duties_enforced():
         # 0031 (ADR-0035): görev çalışanı karar veremez, CMDB'ye ve kanal ayarına yazamaz; API teslim alanlarına yazamaz,
         # görev silemez; görevleri salt okur ve bağlayıcı göremez
         ("evren_app_governance", "UPDATE gov.task SET state = 'done' WHERE false"),
+        # 0072 (ADR-0076): görev çalışanı eğilim anomalisini açar ama durumunu değiştiremez (inceleme Veri sorumlusunun)
+        ("evren_app_governance", "UPDATE insight.anomaly SET status = 'resolved' WHERE false"),
         ("evren_app_governance", "UPDATE gov.task SET outcome = 'confirmed' WHERE false"),
         ("evren_app_governance", "UPDATE cmdb.cmdb_ci SET name = 'x' WHERE false"),
         ("evren_app_governance", "UPDATE gov.task_channel SET is_default = true WHERE false"),
@@ -894,6 +896,13 @@ def test_least_privilege_boundaries(role, statement):
         ("evren_app_governance", "SELECT ci_sys_id, band, observed_at FROM cmdb.ci_exposure_band LIMIT 1"),
         ("evren_app_api", "SELECT count(*) FROM cmdb.ci_exposure_band WHERE gov.exposure_rank(band) <= 1"),
         ("evren_app_governance", "SELECT gov.close_exposure_task(repeat('0', 32), 'high', 7)"),
+        # 0072 (ADR-0076): eğilim anomalisini görev çalışanı açar; açık anomali ve çalışma sayısını okur
+        ("evren_app_governance", "INSERT INTO insight.anomaly (kind, severity, data_source, details, explanation, "
+                                 "window_start, window_end) SELECT 'health_decline', 'medium', NULL, '{}', 'x', now(), "
+                                 "now() WHERE false"),
+        ("evren_app_governance", "SELECT sys_id, kind, status, data_source, details, detected_at FROM insight.anomaly "
+                                 "LIMIT 1"),
+        ("evren_app_governance", "SELECT record_count, mode FROM ingest.source_run LIMIT 1"),
     ],
 )
 def test_allowed_paths_work(role, statement):

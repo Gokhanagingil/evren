@@ -6,6 +6,10 @@
 - **Kaynak hacmi sapması:** bir kaynağın çalışması tabandan çok saptı; devre kesici yıkıcı işlemi durdurdu.
 - **Emekli CI yeniden görüldü:** emekliye ayrılan CI'ı bir kaynak hâlâ raporluyor.
 - **Sahiplik onayı reddedildi:** CI sahibi kaydı onaylamadı.
+- **Sağlık puanı düşüşü:** CMDB sağlığının bir boyutu bir günde birden düştü ya da günlerdir hiç yükselmeden düşüyor.
+- **Kaynak hacmi azalıyor:** bir kaynak her çalışmada biraz daha az kayıt getiriyor; devre kesici bunu yakalamaz.
+
+Son iki türün eşikleri [Politikalar → Eğilim anomalileri](#/politikalar/trend) sayfasındadır.
 
 ## Olası nedenler
 
@@ -15,6 +19,7 @@ Bir anomaliye tıklayın. Önce ne olduğu, sonra **olası nedenler** güçlüde
 - **Ne yapmalı** adımı.
 
 Örnek: aynı saatlerde başka CI'larda da aynı değişiklik varsa ilk neden **toplu işlem** olur (yama, otomasyon).
+Sağlık düşüşünde aynı saatlerde bir kaynağın çalışması bozulduysa ilk neden **kaynak sorunu** olur; CI'lara dokunmayın, kaynak düzelince puan toparlanır.
 
 Olası neden karar değildir; anomaliyi kapatmaz.
 
@@ -31,4 +36,5 @@ Onaylı değişiklik kaydı sonradan gelirse yetkisiz değişiklik kendiliğinde
 ## Teknik ayrıntı
 
 - [Anomali açıklamaları (karar kaydı)](belge:adr/0073-anomali-aciklamalari)
+- [Eğilim anomalileri (karar kaydı)](belge:adr/0076-egilim-anomalileri)
 - [Yetkisiz değişiklik tespiti (karar kaydı)](belge:adr/0025-yetkisiz-degisiklik-tespiti)

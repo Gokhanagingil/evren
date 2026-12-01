@@ -133,7 +133,7 @@ export async function renderAnomalies(view, param) {
     };
     append(aiBox, aiSection(x, ask));
     openDetail({
-      kicker: `Anomali · ${x.kind_label}`, title: x.ci_name || x.data_source || x.kind_label, opener,
+      kicker: `Anomali · ${x.kind_label}`, title: x.subject || x.ci_name || x.data_source || x.kind_label, opener,
       onClose: () => { selected = null; history.replaceState(null, '', '#/anomaliler'); table?.refreshSelection(); },
       body: [
         h('div', { class: 'pills' }, pill(x.severity_label, SEV_TONE[x.severity]), pill(x.status_label, STATUS_TONE[x.status]), pill(x.kind_label, 'neutral')),
@@ -178,8 +178,8 @@ export async function renderAnomalies(view, param) {
       columns: [
         { key: 'severity', label: 'Önem', sortValue: (r) => String(['critical', 'high', 'medium', 'low'].indexOf(r.severity)), render: (r) => pill(r.severity_label, SEV_TONE[r.severity]) },
         { key: 'kind', label: 'Tür', render: (r) => r.kind_label },
-        { key: 'ci', label: 'CI / kaynak', sortValue: (r) => r.ci_name || r.data_source || '', render: (r) => h('span', {},
-          h('span', { class: 'cell-primary' }, r.ci_name || r.data_source || '—'), r.ci_name && r.data_source ? h('div', { class: 'cell-sub' }, r.data_source) : null) },
+        { key: 'ci', label: 'Konu', sortValue: (r) => r.subject || r.ci_name || r.data_source || '', render: (r) => h('span', {},
+          h('span', { class: 'cell-primary' }, r.subject || r.ci_name || r.data_source || '—'), r.ci_name && r.data_source ? h('div', { class: 'cell-sub' }, r.data_source) : null) },
         { key: 'summary', label: 'Özet', sortable: false, render: (r) => h('span', { class: 'cell-sub' }, r.summary) },
         { key: 'detected_at', label: 'Tespit', render: (r) => formatDateTime(r.detected_at) },
         { key: 'status', label: 'Durum', render: (r) => pill(r.status_label, STATUS_TONE[r.status]) },

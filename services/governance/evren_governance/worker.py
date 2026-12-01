@@ -57,6 +57,7 @@ from .notifier import Notifier
 from .ops_watch import watch
 from .quality import RuleEvaluator, snapshot_health
 from .tasks import NoChannel, open_ci_tasks
+from .trend import detect as detect_trends
 from .webhooks import WebhookDispatcher
 
 __all__ = ["CHANNEL", "GovernanceWorker"]
@@ -185,6 +186,11 @@ class GovernanceWorker:
             log.warning("lisans görevleri turu tamamlanamadı (%s)", type(exc).__name__)
         self.due_events(conn, totals)
         totals["health_measured"] = int(snapshot_health(conn, self.metadata, force=evaluated > 0))
+        if totals["health_measured"]:  # eğilim anomalileri (Z1.11, ADR-0076): yeni ölçümden sonra
+            try:
+                totals.update(detect_trends(conn, self.metadata))
+            except psycopg.Error as exc:
+                log.warning("eğilim sınaması tamamlanamadı (%s)", type(exc).__name__)
         self.history.run(conn, totals)  # mühürlemeden önce: yeni ayın bölümü hazır olsun
         totals["audit_sealed"] = seal_streams(conn)
         totals["audit_verified"], totals["audit_seal_failed"] = verify_recent(conn)
