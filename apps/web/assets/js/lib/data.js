@@ -450,6 +450,7 @@ export function scenarioRun({ cis = [], location = null }) {
 export const ciSpof = (id) => api(`/api/v1/ci/${encodeURIComponent(id)}/spof`);
 
 // Kurum politikaları (Z1.3, ADR-0067): yürürlükteki değer ve bekleyen setler; değişiklik değişiklik setiyle (set_policy)
+export const policyList = () => api('/api/v1/policies');
 export const policyView = (id) => api(`/api/v1/policies/${encodeURIComponent(id)}`);
 export function policyPreview(changes) {
   return api('/api/v1/schema/policy-preview', { method: 'POST', body: JSON.stringify({ changes }) });

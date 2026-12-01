@@ -427,7 +427,7 @@ Yeni okuma uçları: `/api/v1/scenario`, `/api/v1/ci/{sys_id}/spof`. Yazma yok.
 
 ### Kurum politikaları (ADR-0067)
 
-Yeni uçlar: `POST /api/v1/schema/policy-preview` (yazmaz), `GET /api/v1/policies`, `GET /api/v1/policies/{politika}`. Değişiklik mevcut değişiklik seti uçlarıyla.
+Yeni uçlar: `POST /api/v1/schema/policy-preview` (yazmaz), `GET /api/v1/policies`, `GET /api/v1/policies/{politika}`. Değişiklik mevcut değişiklik seti uçlarıyla. Z1.3b: sekiz politika; görev çalışanı ve uzlaştırıcı yürürlükteki politikayı dar görünümden (`meta.policy_in_force`) okur; saklama süresi veritabanına onaylı setten uygulanır (göç 0065).
 
 | Tehdit | Senaryo | Denetim | Nerede |
 | --- | --- | --- | --- |
@@ -435,7 +435,10 @@ Yeni uçlar: `POST /api/v1/schema/policy-preview` (yazmaz), `GET /api/v1/policie
 | R/E | Tek kişinin takvimi değiştirip kendisi yayınlaması | Hazırlayan onaylayamaz/yayınlayamaz (API + veritabanı kısıtı, göç 0011); yayın ve onay denetim izinde | göç 0011, 0064 |
 | T | Panelden bozuk değerle politikanın çalışmaz hâle getirilmesi | Değer politikanın doğrulayıcısından geçer (tür, aralık, en çok 50 dönem, 32 KB); set onayda ve yayında yeniden doğrulanır | `evren_core.policy_edit`, `change_risk.validate_change_risk` |
 | I | Etki provasıyla görülemeyen değişiklik numaralarının öğrenilmesi | Sayılar bütün değişikliklerden, örnek numara yalnız hazırlayanın görebildiklerinden | `policy_view.policy_dry_run` |
-| D | Çok sayıda yayınlanmış politika setinin her istekte uygulanması | Bekleyen set kimlikleriyle önbellek; dağıtılan set katmandan düşer | `policy_state.current_metadata` |
+| D | Çok sayıda yayınlanmış politika setinin her istekte uygulanması | Bekleyen set kimlikleriyle önbellek; dağıtılan set katmandan düşer | `evren_core.policy_layer` |
+| T/R | Ele geçirilmiş görev çalışanının saklama süresini kısaltıp geçmişi erken sildirmesi (Z1.3b) | Görev çalışanı ve API saklama tablosuna yazamaz; `meta.apply_published_retention` (SECURITY DEFINER) değeri çağırandan değil dağıtılmamış son onaylı setten okur, doğrulayıcıyla aynı alt sınırları (13 ay, 7 gün, arşiv ≥ çevrimiçi) yeniden denetler, yalnız süre sütunlarını değiştirir; saklama kısaltması provada yüksek etki, onay gerekçe ister (testli) | göç 0065, test_postgres, test_api_policies |
+| T | Panelden yapısal alanın (sınıf eşlemesi, onay kapsamı, hukuki dayanak, uyarı alıcıları) değiştirilmesi | Panel yalnız form tanımındaki alanları üretir; değer politikanın doğrulayıcısından geçer (ürün adı, kısıtlı bilgi ipucu, sınıf ve alan varlığı); yapısal alan değişikliği dosyada, PR ile (Z1.3b) | `evren_core.policy_edit.POLICIES` |
+| I | Maruziyet politikasının provasıyla kısıtlı duruşun öğrenilmesi | Prova kademe görünümünden yalnız sayı döner; CI adı, puan, zafiyet yok (Z1.3b) | `policy_view._exposure_notes` |
 
 ## Açık işler
 

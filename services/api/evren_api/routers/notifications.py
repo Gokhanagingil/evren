@@ -239,7 +239,7 @@ def alerts(ctx: Ctx = Depends(context), view: Literal["active", "history"] = Que
            limit: int = Query(50, ge=1, le=200)) -> dict[str, Any]:
     """Etkin (ateşlenmiş, çözülmemiş) uyarılar ya da son 30 günün geçmişi; kural kataloğu ve kanal durumu."""
     ctx.require("platform", "read")
-    rules = {r.id: r for r in load_rules(ctx.state.metadata.alerts)}
+    rules = {r.id: r for r in load_rules(ctx.policy_md.alerts)}
     cond = ("state = 'firing'" if view == "active"
             else "fired_at IS NOT NULL AND fired_at > now() - interval '30 days'")
     rows = ctx.conn.execute(

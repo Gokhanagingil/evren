@@ -70,7 +70,7 @@ def ci_coverage(sys_id: str, ctx: Ctx = Depends(context)) -> dict[str, Any]:
             if cur.fetchone():
                 rules.append({"sys_id": rid, "name": rname, "severity": severity, "params": params})
         services: list[dict[str, Any]] = []
-        prio_policy = md.priority_policy
+        prio_policy = ctx.policy_md.priority_policy
         if prio_policy.enabled:
             from evren_core.priority import services_sql
 

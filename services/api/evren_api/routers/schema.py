@@ -626,6 +626,10 @@ def _transition(ctx: Ctx, set_id: str, action: str, body: Decision | None = None
                                   artifact_name = %s, artifact = %s, artifact_sha256 = %s, rollback = %s
                             WHERE sys_id = %s""",
                         (me, now, name, text, sha, Jsonb([c.as_dict() for c in back]) if back else None, set_id))
+            if any(c.op in POLICY_OPERATIONS and c.table == "retention" for c in changes):
+                # Saklama süreleri veritabanı işlevlerince uygulanır (Z1.3b): işlev değeri onaylı setten okur
+                cur.execute("SELECT meta.apply_published_retention(%s)",
+                            (sorted(ctx.state.metadata.applied_changes),))
         _event(ctx, cur, f"schema_{action}", set_id, {"note": bool(body and body.note)})
         result = _present(ctx, cur, _row(cur, set_id))
     messages = {"submit": "Onaya gönderildi.", "approve": "Onaylandı. Yayınlamak için 'Yayınla'.",

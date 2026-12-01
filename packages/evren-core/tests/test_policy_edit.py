@@ -54,7 +54,7 @@ def test_approval_rules_and_thresholds_in_one_set(md):
 
 
 @pytest.mark.parametrize(("change", "fragment"), [
-    (Change("set_policy", "priority", "matrix", {"value": {}}), "panelden düzenlenebilen bir politika değil"),
+    (Change("set_policy", "sn_sync", "mode", {"value": "active"}), "panelden düzenlenebilen bir politika değil"),
     (Change("set_policy", "change_risk", "surprise", {"value": 1}), "böyle bir bölüm yok"),
     (Change("set_policy", "change_risk", "stale_days", {}), "value"),
     (Change("set_policy", "change_risk", "stale_days", {"value": 30, "remove": True}), "value"),
@@ -120,3 +120,93 @@ def test_published_file_round_trips_through_loader(md, tmp_path):
     assert [f.name for f in out.change_risk_policy.freeze] == ["Yıl sonu dondurması", "Bayram"]
     assert out.change_risk_policy.base == {1: "high", 2: "high", 3: "medium"}
     assert yaml.safe_load(text)["changes"][0]["op"] == "set_policy"
+
+
+
+# ------------------------------------------------------------------ öteki politikalar (Z1.3b)
+from evren_core.policy_edit import POLICIES  # noqa: E402
+
+
+def _resolve(value, path):
+    for key in path:
+        if not isinstance(value, dict) or key not in value:
+            return None
+        value = value[key]
+    return value
+
+
+def test_every_form_field_exists_in_the_policy_files(md):
+    """Panel alan tanımı gerçek belgeyle uyumlu: her bölüm dosyada var, her alan yolu bir değere çıkar (isteğe bağlı
+    alanlar en az bir satırda bulunur)."""
+    for pid, spec in POLICIES.items():
+        doc = getattr(md, spec.attribute)
+        for section, form in spec.form.items():
+            assert section in spec.sections, (pid, section)
+            value = doc.get(section) if section != "partitions" else doc.get("partitions")
+            assert value is not None, (pid, section)
+            if form["kind"] == "scalar":
+                assert not isinstance(value, dict | list), (pid, section)
+            elif form["kind"] == "fields":
+                for f in form["fields"]:
+                    key_value = {str(k): v for k, v in value.items()} if all(not isinstance(v, dict) for v in value.values()) \
+                        else {str(k): {str(a): b for a, b in v.items()} for k, v in value.items()}
+                    assert _resolve(key_value, f["path"]) is not None, (pid, section, f["path"])
+            else:
+                assert isinstance(value, list) and all(form["key"] in row for row in value), (pid, section)
+                for f in form["fields"]:
+                    assert any(_resolve(row, f["path"]) is not None for row in value) or f.get("optional"), (pid, f)
+
+
+def test_priority_due_days_and_alert_rule_changes_apply(md):
+    due = {**md.priority["due_days"], 2: 5}
+    rules = [dict(r) for r in md.alerts["rules"]]
+    rules[0]["for_minutes"] = 10
+    out = apply_changes(md, [Change("set_policy", "priority", "due_days", {"value": due}),
+                             Change("set_policy", "alerts", "rules", {"value": rules})])
+    assert out.priority_policy.due_days[2] == 5 and out.alerts["rules"][0]["for_minutes"] == 10
+    assert md.alerts["rules"][0]["for_minutes"] != 10 or md.alerts["rules"][0] is not out.alerts["rules"][0]
+
+
+def test_retention_and_attestation_changes_apply_and_validate(md):
+    tables = [dict(t) for t in md.retention["tables"]]
+    tables[0]["online_months"] = 18
+    out = apply_changes(md, [Change("set_policy", "retention", "tables", {"value": tables})])
+    assert out.retention_policy.get(tables[0]["table"]).online_months == 18
+    short = [dict(t) for t in md.retention["tables"]]
+    short[0]["online_months"] = 6  # yasal/denetim alt sınırının altı reddedilir
+    with pytest.raises(ChangeError) as exc:
+        apply_changes(md, [Change("set_policy", "retention", "tables", {"value": short})])
+    assert any("13 ile 120" in e for e in exc.value.errors)
+    bad = [dict(t) for t in md.retention["tables"]]
+    bad[0]["table"] = "cmdb.cmdb_ci"
+    with pytest.raises(ChangeError) as exc:
+        apply_changes(md, [Change("set_policy", "retention", "tables", {"value": bad})])
+    assert any("katalogda değil" in e for e in exc.value.errors)
+    pols = [dict(x) for x in md.attestation["policies"]]
+    pols[0]["period_days"] = 90
+    out = apply_changes(md, [Change("set_policy", "attestation", "policies", {"value": pols})])
+    assert out.attestation["policies"][0]["period_days"] == 90
+
+
+@pytest.mark.parametrize(("change", "fragment"), [
+    (Change("set_policy", "priority", "unknown_impact", {"value": 7}), "unknown_impact"),
+    (Change("set_policy", "exposure", "task_band", {"value": "low"}), "task_band"),
+    (Change("set_policy", "exposure", "task_title", {"value": "Defender bakımı"}), "ürün"),
+    (Change("set_policy", "trust", "corroboration", {"value": 0}), "corroboration"),
+    (Change("set_policy", "redundancy", "max_depth", {"value": 99}), "max_depth"),
+    (Change("set_policy", "alerts", "rules", {"value": [{"id": "x", "signal": "yok", "title": "x",
+                                                          "severity": "critical"}]}), "sinyal"),
+])
+def test_other_policies_reject_bad_values_with_their_own_validators(md, change, fragment):
+    with pytest.raises(ChangeError) as exc:
+        apply_changes(md, [change])
+    assert any(fragment in e.casefold() or fragment in e for e in exc.value.errors), exc.value.errors
+
+
+def test_other_policy_changes_invert_and_describe(md):
+    due = {**md.priority["due_days"], 1: 2}
+    back = inverse_changes(md, [Change("set_policy", "priority", "due_days", {"value": due})])
+    restored = apply_changes(apply_changes(md, [Change("set_policy", "priority", "due_days", {"value": due})]), back)
+    assert restored.priority == md.priority
+    assert describe(Change("set_policy", "trust", "manual_fresh_days", {"value": 180})) == \
+        "Öznitelik güveni: Elle girilen değerin geçerliliği → 180 gün"

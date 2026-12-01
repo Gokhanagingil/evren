@@ -95,7 +95,7 @@ def _walk(ctx: Ctx, starts: set[str], *, up: bool, max_nodes: int, max_depth: in
 
 
 def _info(ctx: Ctx, ids: list[str], stale_days: int = 30) -> dict[str, dict[str, Any]]:
-    md = ctx.state.metadata
+    md = ctx.policy_md
     prio = md.priority_policy
     try:
         crit = metadata_field_resolver(md, "cmdb_ci_service", "c")(prio.criticality_field).sql
@@ -150,7 +150,7 @@ def scenario(ctx: Ctx = Depends(context), ci: list[str] = Query([], max_length=M
              location: str | None = Query(None, max_length=32)) -> dict[str, Any]:
     """Senaryo: seçilen CI'lar ve/veya konumdaki bütün CI'lar düşerse etkilenen hizmetler ve CI'lar."""
     _need_read(ctx)
-    md = ctx.state.metadata
+    md = ctx.policy_md
     policy = md.redundancy_policy
     if any(not _valid_id(c) for c in ci) or (location is not None and not _valid_id(location)):
         raise ApiError(400, "gecersiz_sys_id", "sys_id 32 haneli küçük harf onaltılık olmalı.")
@@ -311,7 +311,7 @@ def single_points_of_failure(sys_id: str, ctx: Ctx = Depends(context)) -> dict[s
     if row[0] not in _service_classes(ctx):
         return {"sys_id": sys_id, "applicable": False, "items": [], "hidden": 0,
                 "text": "Tek hata noktası araması hizmetler ve iş uygulamaları içindir."}
-    md = ctx.state.metadata
+    md = ctx.policy_md
     policy = md.redundancy_policy
     deps, depth, truncated = _walk(ctx, {sys_id}, up=False, max_nodes=policy.spof_nodes, max_depth=policy.max_depth)
     info = _info(ctx, sorted(depth))

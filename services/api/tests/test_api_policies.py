@@ -52,7 +52,7 @@ def test_policy_view_shows_values_and_rights(reader):
     assert any(f["name"] == "Yıl sonu dondurması" and f["level_tr"] == "Yüksek" for f in doc["freeze"])
     assert [r["level"] for r in doc["approval"]["levels"]] == ["high", "medium", "low"]
     assert doc["approval"]["preapproved_tr"] == ["Standart"] and doc["thresholds"]["stale_days"] == 30
-    assert reader.get("/api/v1/policies/priority").status_code == 404
+    assert reader.get("/api/v1/policies/sn_sync").status_code == 404  # panelden düzenlenmeyen politika
     with make_client(("evren_policy_manager",), "pol-gorunum") as c:
         assert c.get("/api/v1/me").json()["can"]["policy_draft"] is True
         assert c.get("/api/v1/policies").json()["can"] == {"draft": True, "approve": True}
@@ -167,3 +167,107 @@ def test_draft_change_risk_tells_required_approval(client):
     assert doc["approval"]["required"] is False and "Önceden onaylı" in doc["approval"]["text"]
     doc = client.get("/api/v1/change-risk", params={"ci": [ci], "type": "emergency"}).json()
     assert doc["approval"]["required"] is (doc["risk"]["level"] != "low")
+
+
+# ------------------------------------------------------------------ öteki politikalar (Z1.3b)
+def _section(doc: dict, sid: str) -> dict:
+    return next(s for s in doc["sections_view"] if s["id"] == sid)
+
+
+def test_other_policies_are_listed_with_readable_sections(reader):
+    listing = reader.get("/api/v1/policies").json()
+    ids = [i["id"] for i in listing["items"]]
+    assert ids == ["change_risk", "priority", "exposure", "trust", "redundancy", "attestation", "retention", "alerts"]
+    assert all(i["effect"] for i in listing["items"])
+    prio = reader.get("/api/v1/policies/priority").json()
+    due = _section(prio, "due_days")
+    assert due["editable"] and due["form"]["kind"] == "fields" and due["text"].startswith("Öncelik 1: 3 gün")
+    assert not _section(prio, "impact")["editable"]  # sınıf eşlemesi dosyada kalır
+    ret = reader.get("/api/v1/policies/retention").json()
+    rows = _section(ret, "tables")["items"]
+    assert rows[0]["label"] == "CI değişim geçmişi" and "Çevrimiçi 24 ay" in rows[0]["text"]
+    red = reader.get("/api/v1/policies/redundancy").json()
+    assert all(not r["label"].startswith("cmdb_ci") for r in _section(red, "groups")["items"])  # sınıfın Türkçe adı
+    alerts = reader.get("/api/v1/policies/alerts").json()
+    assert all("{subject}" not in r["label"] for r in _section(alerts, "rules")["items"])
+
+
+def _preview(c, changes: list[dict]) -> dict:
+    return c.post("/api/v1/schema/policy-preview", json={"changes": changes}, headers=CSRF).json()
+
+
+def test_preview_explains_other_policy_changes():
+    with make_client(("evren_policy_manager",), "pol-oteki-prova") as c:
+        prio = c.get("/api/v1/policies/priority").json()
+        due = {**_section(prio, "due_days")["value"], "2": 5}
+        doc = _preview(c, [{"op": "set_policy", "table": "priority", "element": "due_days", "payload": {"value": due}}])
+        assert doc["ok"] is True, doc
+        assert {"policy": "Görev önceliği", "section": "Önceliğe göre en uzun süre", "label": "Öncelik 2",
+                "before": "7 gün", "after": "5 gün"} in doc["dry_run"]["diff"]
+        assert any(n.startswith("Öncelik 2: yeni görevlerin süresi 7 → 5 gün") for n in doc["dry_run"]["notes"])
+        assert doc["changes"] == ["Görev önceliği: Önceliğe göre en uzun süre → Öncelik 1: 3 gün; Öncelik 2: 5 gün; "
+                                  "Öncelik 3: 14 gün; Öncelik 4: 30 gün (+1)"]
+
+        tables = _section(c.get("/api/v1/policies/retention").json(), "tables")["value"]
+        short = [{**t, "online_months": 18} if t["table"] == "audit.ci_change" else t for t in tables]
+        doc = _preview(c, [{"op": "set_policy", "table": "retention", "element": "tables", "payload": {"value": short}}])
+        assert doc["ok"] is True and doc["dry_run"]["high"] is True
+        assert any("CI değişim geçmişi: çevrimiçi süre kısalır (24 → 18 ay)" in n and "Geri alınamaz" in n
+                   for n in doc["dry_run"]["notes"])
+        too_short = [{**t, "online_months": 6} if t["table"] == "audit.ci_change" else t for t in tables]
+        doc = _preview(c, [{"op": "set_policy", "table": "retention", "element": "tables",
+                            "payload": {"value": too_short}}])
+        assert doc["ok"] is False and any("13 ile 120" in e for e in doc["errors"])
+
+        rules = _section(c.get("/api/v1/policies/alerts").json(), "rules")["value"]
+        rules[0] = {**rules[0], "for_minutes": rules[0]["for_minutes"] + 5}
+        doc = _preview(c, [{"op": "set_policy", "table": "alerts", "element": "rules", "payload": {"value": rules}}])
+        assert doc["ok"] is True and any("açık" in n and "uyarısı var" in n for n in doc["dry_run"]["notes"])
+
+        pols = _section(c.get("/api/v1/policies/attestation").json(), "policies")["value"]
+        pols = [{**p, "period_days": 30} for p in pols]
+        doc = _preview(c, [{"op": "set_policy", "table": "attestation", "element": "policies", "payload": {"value": pols}}])
+        assert doc["ok"] is True and any(n.startswith(("Sahiplik onayı durumları", "Bugünkü onayların"))
+                                         for n in doc["dry_run"]["notes"])
+
+
+def test_published_trust_and_retention_take_effect_and_revert(reader):
+    """Güven süresi API'de, saklama süresi veritabanı tablosunda yayından hemen sonra geçerli; geri alma eskiye döner."""
+    with make_client(("evren_policy_manager",), "pol-oteki-h") as prep, \
+            make_client(("evren_policy_manager",), "pol-oteki-o") as appr:
+        trust = prep.get("/api/v1/policies/trust").json()
+        old_days = _section(trust, "manual_fresh_days")["value"]
+        tables = _section(prep.get("/api/v1/policies/retention").json(), "tables")["value"]
+        old_months = next(t["online_months"] for t in tables if t["table"] == "audit.ci_change")
+        longer = [{**t, "online_months": old_months + 6} if t["table"] == "audit.ci_change" else t for t in tables]
+        changes = [{"op": "set_policy", "table": "trust", "element": "manual_fresh_days", "payload": {"value": old_days + 35}},
+                   {"op": "set_policy", "table": "retention", "element": "tables", "payload": {"value": longer}}]
+        r = prep.post("/api/v1/schema/change-sets", json=_set(changes, "Güven ve saklama testi"), headers=CSRF)
+        assert r.status_code == 201 and r.json()["family"] == "policy", r.text
+        sid = r.json()["id"]
+        assert prep.get("/api/v1/policies").json()["items"][3]["open_sets"] >= 1
+        assert prep.post(f"/api/v1/schema/change-sets/{sid}/submit", headers=CSRF).status_code == 200
+        assert appr.post(f"/api/v1/schema/change-sets/{sid}/approve", json={"note": "Uygun"}, headers=CSRF).status_code == 200
+        assert appr.post(f"/api/v1/schema/change-sets/{sid}/publish", headers=CSRF).status_code == 200
+
+        view = reader.get("/api/v1/policies/trust").json()
+        assert _section(view, "manual_fresh_days")["value"] == old_days + 35 and view["in_force_undeployed"]
+        with psycopg.connect(autocommit=True) as o:
+            assert o.execute("SELECT online_months FROM meta.retention_policy WHERE tbl = 'audit.ci_change'"
+                             ).fetchone()[0] == old_months + 6
+
+        rv = prep.post(f"/api/v1/schema/change-sets/{sid}/revert", json={"idempotency_key": f"pol-rv-{sid[:8]}"},
+                       headers=CSRF)
+        assert rv.status_code == 201, rv.text
+        rid = rv.json()["id"]
+        assert prep.post(f"/api/v1/schema/change-sets/{rid}/submit", headers=CSRF).status_code == 200
+        # Geri alma saklamayı kısaltır: yüksek etki, onay gerekçe ister (toplu değişiklik freni)
+        r = appr.post(f"/api/v1/schema/change-sets/{rid}/approve", json={"note": "Geri"}, headers=CSRF)
+        assert r.status_code == 422 and r.json()["error"]["code"] == "gerekce_gerekli"
+        assert appr.post(f"/api/v1/schema/change-sets/{rid}/approve", json={"note": "Test sonu: eski sürelere dönüş"},
+                         headers=CSRF).status_code == 200
+        assert appr.post(f"/api/v1/schema/change-sets/{rid}/publish", headers=CSRF).status_code == 200
+    assert _section(reader.get("/api/v1/policies/trust").json(), "manual_fresh_days")["value"] == old_days
+    with psycopg.connect(autocommit=True) as o:
+        assert o.execute("SELECT online_months FROM meta.retention_policy WHERE tbl = 'audit.ci_change'"
+                         ).fetchone()[0] == old_months

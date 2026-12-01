@@ -34,7 +34,25 @@ Bir olayı incelerken CI panelindeki **Ne değişti?** bölümüne bakın: CI'da
 
 ## Dondurma takvimi ve onay kuralları
 
-[Politikalar](#/politikalar) sayfasında dondurma dönemi ekler, değiştirir veya kaldırırsınız; risk düzeyine göre onay gerekip gerekmediğini ve hangi grubun onaylayacağını, risk eşiklerini belirlersiniz. **Etkiyi gör** yaklaşan değişikliklerin riskinin nasıl değişeceğini gösterir; **Taslak oluştur** değişiklik seti açar. Seti onaya gönderin: başka bir politika yöneticisi onaylayıp yayınlayınca hemen geçerli olur.
+[Değişiklik politikası](#/politikalar/change_risk) sayfasında dondurma dönemi ekler, değiştirir veya kaldırırsınız; risk düzeyine göre onay gerekip gerekmediğini ve hangi grubun onaylayacağını, risk eşiklerini belirlersiniz. **Etkiyi gör** yaklaşan değişikliklerin riskinin nasıl değişeceğini gösterir; **Taslak oluştur** değişiklik seti açar. Seti onaya gönderin: başka bir politika yöneticisi onaylayıp yayınlayınca hemen geçerli olur.
+
+## Öteki politikalar
+
+[Politikalar](#/politikalar) sayfası kurumun karar verdiği bütün değerleri gösterir:
+
+- görev önceliği ve süreleri;
+- maruziyet görevleri;
+- öznitelik güveni;
+- yedeklilik;
+- sahiplik onayı dönemi;
+- değişim geçmişinin saklanması;
+- platform uyarıları.
+
+Bir politikayı açın, bölümün yanındaki **Düzenle…** düğmesine basın. **Etkiyi gör** iki şey gösterir: değişen değerleri önce ve sonra yan yana, ve neyin etkileneceğini (açık görev, CI, uyarı sayısı). Sonra **Taslak oluştur** ile değişiklik seti açın. Akış değişiklik politikasındakiyle aynıdır. Yayınlanan değer bütün servislerde hemen geçerli olur.
+
+Saklama süresini kısaltmak geri alınamaz: eski dönemler daha erken arşivlenip kaldırılır. Bu yüzden onaylayan gerekçe yazar.
+
+Sınıf eşlemesi, onay kapsamı ve hukuki dayanak gibi yapısal alanlar panelde **Dosyada düzenlenir** diye görünür. Onlar dosyada, PR ile değişir.
 
 Evren değişikliği onaylamaz. ServiceNow'daki onay bu kurallarla karşılaştırılır; onay gerekirken onaysız planlanan değişiklik Değişiklikler sekmesinde **Onay eksik** olarak görünür.
 

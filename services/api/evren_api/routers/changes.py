@@ -35,7 +35,6 @@ from ..change_view import (
 )
 from ..deps import Ctx, context, field_visible
 from ..errors import ApiError
-from ..policy_state import current_metadata
 from ..policy_view import approval_groups
 from .impact import _walk
 
@@ -57,7 +56,7 @@ def _like(text: str) -> str:
 
 def _analyze(ctx: Ctx, changes: list[Change], now: datetime) -> tuple[Any, Any, Any, set[str], list[Change]]:
     # Yürürlükteki politika: panelden yayınlanan dondurma takvimi, eşik ve onay kuralları hemen geçerli (Z1.3)
-    policy = current_metadata(ctx).change_risk_policy
+    policy = ctx.policy_md.change_risk_policy
     actives = active_changes(ctx, policy, now)
     gc = gather(ctx, {c for ch in [*changes, *actives] for c in ch.cis}, policy)
     shown = {a.number for a in [*actives, *changes] if visible(a, gc, ctx)}
@@ -139,7 +138,7 @@ def _detail(ctx: Ctx, ch: Change, now: datetime, *, draft: bool = False) -> dict
     if not vis and not draft:
         raise ApiError(404, "bulunamadi", "Değişiklik bulunamadı.")
     a, cols, svcs = risk(ch, gc, aw, policy, ctx, now, shown)
-    prio = ctx.state.metadata.priority_policy
+    prio = ctx.policy_md.priority_policy
     readable_cis = [c for c in ch.cis if c in gc.readable]
     names = _names(ctx, set(readable_cis) | {s for s in svcs if s in gc.readable})
     ci_rows = [{**names[c], "stale": c in gc.stale, "unauthorized_recent": gc.unauthorized.get(c, 0),

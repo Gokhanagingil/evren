@@ -1,4 +1,4 @@
-"""Kurum politikaları (Z1.3, F3-10, ADR-0067): panelde görüntüleme. Değişiklik ``/api/v1/schema`` değişiklik seti
+"""Kurum politikaları (Z1.3, Z1.3b, F3-10, ADR-0067): panelde görüntüleme. Değişiklik ``/api/v1/schema`` değişiklik seti
 akışıyla yapılır (``set_policy`` işlemi; prova ``/schema/policy-preview``). Bu modül yalnız okur.
 
 Görülen değer yürürlükteki değerdir: dağıtılmış metadata + yayınlanmış ama henüz dağıtılmamış politika setleri
@@ -16,8 +16,8 @@ from evren_core.policy_edit import POLICIES
 
 from ..deps import Ctx, context
 from ..errors import ApiError
-from ..policy_state import current_metadata, pending_policy_sets
-from ..policy_view import change_risk_view
+from ..policy_state import current_metadata
+from ..policy_view import change_risk_view, policy_sections
 from .schema import STATE_TR
 
 router = APIRouter(prefix="/api/v1", tags=["politikalar"])
@@ -49,9 +49,29 @@ def _open_sets(ctx: Ctx, policy: str) -> list[dict[str, Any]]:
 def list_policies(ctx: Ctx = Depends(context)) -> dict[str, Any]:
     """Panelden düzenlenebilen politikalar ve yetkiler."""
     _need_view(ctx)
-    return {"items": [{"id": k, "label": spec.label, "sections": dict(spec.sections)} for k, spec in POLICIES.items()],
+    rows = ctx.conn.execute(
+        """SELECT c.target_table, count(DISTINCT s.sys_id) FROM meta.schema_change_set s
+             JOIN meta.schema_change c ON c.change_set = s.sys_id
+            WHERE s.state IN ('draft', 'in_review', 'approved') AND c.operation = ANY(%s)
+            GROUP BY c.target_table""", (list(POLICY_OPERATIONS),)).fetchall()
+    open_sets = dict(rows)
+    # Yürürlükteki değer dağıtılmış dosyadan farklı mı (yayınlanmış set, PR ile dosya bekliyor)
+    live, base = current_metadata(ctx), ctx.state.metadata
+    return {"items": [{"id": k, "label": spec.label, "effect": spec.effect, "sections": dict(spec.sections),
+                       "editable_sections": len(spec.form) if k != "change_risk" else len(spec.sections),
+                       "open_sets": open_sets.get(k, 0),
+                       "in_force_undeployed": getattr(live, spec.attribute) != getattr(base, spec.attribute)}
+                      for k, spec in POLICIES.items()],
             "can": {"draft": ctx.grant("policy", "policy_draft").allowed,
                     "approve": ctx.grant("policy", "policy_approve").allowed}}
+
+
+def _pending_tables(ctx: Ctx) -> list[tuple[str, str, Any, str]]:
+    """Yürürlükteki (dağıtılmamış) politika setleri ve dokundukları politika."""
+    return [tuple(r) for r in ctx.conn.execute(  # type: ignore[misc]
+        """SELECT DISTINCT change_set, artifact_name, published_on, target_table FROM meta.policy_in_force
+            WHERE NOT (artifact_name = ANY(%s)) ORDER BY published_on""",
+        (sorted(ctx.state.metadata.applied_changes),)).fetchall()]
 
 
 @router.get("/policies/{policy}")
@@ -62,9 +82,10 @@ def get_policy(policy: str, ctx: Ctx = Depends(context)) -> dict[str, Any]:
         raise ApiError(404, "bulunamadi", "Politika bulunamadı.")
     md = current_metadata(ctx)
     spec = POLICIES[policy]
-    in_force = [{"artifact_name": name, "published_on": at.isoformat()} for _sid, name, at in pending_policy_sets(ctx)]
-    view = change_risk_view(ctx, md) if policy == "change_risk" else {}
-    return {"id": policy, "label": spec.label, "sections": dict(spec.sections), **view,
+    in_force = [{"artifact_name": name, "published_on": at.isoformat()}
+                for _sid, name, at, table in _pending_tables(ctx) if table == policy]
+    view = change_risk_view(ctx, md) if policy == "change_risk" else {"sections_view": policy_sections(md, policy)}
+    return {"id": policy, "label": spec.label, "effect": spec.effect, "sections": dict(spec.sections), **view,
             "open_sets": _open_sets(ctx, policy), "in_force_undeployed": in_force,
             "can": {"draft": ctx.grant("policy", "policy_draft").allowed,
                     "approve": ctx.grant("policy", "policy_approve").allowed}}

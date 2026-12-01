@@ -4,22 +4,26 @@ Politika belgeleri (``metadata/<politika>.yaml``) bölüm bölüm değişir: iş
 da kaldırılmasını (``remove: true``, varsayılana dönüş) taşır. Değer politikanın kendi doğrulayıcısından geçer; set yine
 taslak → onay → yayın akışındadır, hazırlayan onaylayamaz. Tersi (geri alma) bölümün önceki değeridir.
 
-Panelden düzenlenebilen politikalar ``POLICIES`` kataloğundadır; ilk sürümde değişiklik riski (dondurma takvimi, risk
-eşikleri, onay kuralları). Öteki politika dosyaları tüketen servisler yayından hemen etkilenecek biçimde hazırlanınca
-kataloğa eklenir (Z1.3b).
+Panelden düzenlenebilen politikalar ``POLICIES`` kataloğundadır: değişiklik riski (Z1.3) ve öncelik, maruziyet, güven,
+yedeklilik, sahiplik onayı, saklama, uyarı (Z1.3b). Her politika için ``form`` panelin düzenleyebildiği alanları tanımlar
+(tür, sınır, seçenek, Türkçe ad); arayüz bu tanımdan tek tip pencere üretir. Kurumun karar verdiği değerler açılır
+(süreler, eşikler); yapısal alanlar (sınıf eşlemesi, hukuki gerekçe metni) dosyada kalır. Değer yine politikanın kendi
+doğrulayıcısından geçer (metadata bağlamıyla: sınıf ağacı, alanlar, roller, ürün adları).
 """
 from __future__ import annotations
 
 import copy
 import json
+import re
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from .change_risk import LEVEL_TR, validate_change_risk
+from .retention import CATALOG as RETENTION_CATALOG
 
 __all__ = ["MAX_VALUE_BYTES", "POLICIES", "PolicySpec", "apply_policy", "policy_inverse", "policy_summary",
-           "validate_policy_payload"]
+           "section_diff", "section_items", "section_text", "validate_policy_payload"]
 
 #: Bir bölüm değerinin en büyük JSON boyutu (dondurma takvimi 50 dönem ≈ 8 KB)
 MAX_VALUE_BYTES = 32_000
@@ -30,18 +34,162 @@ _TYPE_TR = {"standard": "standart", "normal": "normal", "emergency": "acil"}
 class PolicySpec:
     attribute: str                       # Metadata alanı (ve dosya adı: metadata/<attribute>.yaml)
     label: str
+    effect: str                          # nerede etkili olur (panelde ve etki provasında)
     sections: Mapping[str, str]          # bölüm → Türkçe ad
-    validate: Callable[[Mapping[str, Any]], list[str]]
+    validate: Callable[[Mapping[str, Any], Any], list[str]]   # (belge, metadata) → hatalar
+    form: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)   # bölüm → panel alan tanımı
 
+
+def _products(md: Any) -> list[str]:
+    from .metadata import _product_words  # döngüsel içe aktarmayı önler
+    return sorted(_product_words(md))
+
+
+def _v_priority(doc: Mapping[str, Any], md: Any) -> list[str]:
+    from .priority import validate_priority
+    return validate_priority(doc, hierarchy=md.hierarchy, fields_of=md.fields_of, products=_products(md))
+
+
+def _v_exposure(doc: Mapping[str, Any], md: Any) -> list[str]:
+    from .exposure import validate_exposure
+    reg = md.sources
+    return validate_exposure(doc, roles=reg.roles, products=_products(md),
+                             posture_roles=lambda name: reg.roles[name].posture_source)
+
+
+def _v_trust(doc: Mapping[str, Any], md: Any) -> list[str]:
+    from .trust import validate_trust
+    return validate_trust(doc, fields={f["name"] for c in md.classes for f in c.get("fields") or []})
+
+
+def _v_redundancy(doc: Mapping[str, Any], md: Any) -> list[str]:
+    from .scenario import validate_redundancy
+    return validate_redundancy(doc, hierarchy=md.hierarchy)
+
+
+def _v_attestation(doc: Mapping[str, Any], md: Any) -> list[str]:
+    from .attestation import validate_attestation
+    from .metadata import _choice_values_of
+    return validate_attestation(doc, hierarchy=md.hierarchy, fields_of=md.fields_of,
+                                choice_values=_choice_values_of(md), products=_products(md))
+
+
+def _v_retention(doc: Mapping[str, Any], md: Any) -> list[str]:
+    from .retention import validate_retention
+    return validate_retention(doc)
+
+
+def _v_alerts(doc: Mapping[str, Any], md: Any) -> list[str]:
+    from .ops import validate_alerts
+    return validate_alerts(doc, products=_products(md))
+
+
+def _int(label: str, lo: int, hi: int, unit: str = "", *path: str) -> dict[str, Any]:
+    return {"path": list(path), "label": label, "type": "int", "min": lo, "max": hi, "unit": unit}
+
+
+def _choice(label: str, options: list[tuple[Any, str]], *path: str) -> dict[str, Any]:
+    return {"path": list(path), "label": label, "type": "choice", "options": [[v, t] for v, t in options]}
+
+
+def _text(label: str, lo: int, hi: int, *path: str, multiline: bool = False) -> dict[str, Any]:
+    return {"path": list(path), "label": label, "type": "text", "min": lo, "max": hi, "multiline": multiline}
+
+
+_IMPACT = [(1, "1 · Yüksek"), (2, "2 · Orta"), (3, "3 · Düşük")]
+_PRIO = [(n, f"Öncelik {n}") for n in range(1, 6)]
+_BANDS = [("critical", "Kritik"), ("high", "Yüksek"), ("medium", "Orta")]
+_SEV = [("critical", "Kritik"), ("warning", "Uyarı"), ("info", "Bilgi")]
 
 POLICIES: dict[str, PolicySpec] = {
     "change_risk": PolicySpec(
         "change_risk", "Değişiklik politikası",
+        "Değişikliklerin risk düzeyi, dondurma takvimi ve risk düzeyine göre gereken onay (Değişiklikler sekmesi).",
         {"freeze": "Dondurma takvimi", "approval": "Onay kuralları", "base": "Temel düzey (etki → düzey)",
          "unknown": "Etki bilinmiyorsa düzey", "no_window": "Planlı pencere yoksa en az düzey",
          "type_shift": "Değişiklik türünün etkisi", "collision": "Çakışan değişiklik", "history": "Yakın geçmiş",
          "stale_days": "Bayat CI verisi (gün)"},
-        validate_change_risk),
+        lambda doc, md: validate_change_risk(doc)),
+    "priority": PolicySpec(
+        "priority", "Görev önceliği",
+        "Kalite, kapsam ve maruziyet görevlerinin önceliği ve en uzun süresi; açık görevlerin önceliği bir sonraki "
+        "değerlendirmede güncellenir.",
+        {"due_days": "Önceliğe göre en uzun süre", "impact": "İş kritikliği → etki", "urgency": "Kural önemi → aciliyet",
+         "unknown_impact": "Kritiklik bilinmiyorsa etki", "matrix": "Etki × aciliyet → öncelik",
+         "max_depth": "Hizmet aramasında en çok adım"},
+        _v_priority,
+        {"due_days": {"kind": "fields", "fields": [_int(f"Öncelik {n}", 1, 365, "gün", str(n)) for n in range(1, 6)]},
+         "urgency": {"kind": "fields", "fields": [_choice(t, _IMPACT, k) for k, t in
+                                                   (("critical", "Kritik kural"), ("high", "Yüksek önemli kural"),
+                                                    ("medium", "Orta önemli kural"), ("low", "Düşük önemli kural"))]},
+         "unknown_impact": {"kind": "scalar", "field": _choice("Kritiklik bilinmiyorsa etki", _IMPACT)},
+         "matrix": {"kind": "fields", "fields": [_choice(f"Etki {i} × aciliyet {u}", _PRIO, str(i), str(u))
+                                                 for i in (1, 2, 3) for u in (1, 2, 3)]},
+         "max_depth": {"kind": "scalar", "field": _int("Hizmet aramasında en çok adım", 1, 10, "adım")}}),
+    "exposure": PolicySpec(
+        "exposure", "Maruziyet",
+        "Uç nokta güvenliği verisinden açılan \"Güvenlik bakımı gerekiyor\" görevleri: hangi kademede açılır, süresi, "
+        "metni.",
+        {"task_band": "Görev açılan kademe", "max_age_days": "Gözlemin en çok yaşı", "due_days": "Kademeye göre süre",
+         "task_title": "Görev başlığı", "task_instructions": "Görev açıklaması",
+         "max_tasks_per_cycle": "Bir turda en çok görev"},
+        _v_exposure,
+        {"task_band": {"kind": "scalar", "field": _choice("Bu kademe ve üstünde görev açılır", _BANDS)},
+         "max_age_days": {"kind": "scalar", "field": _int("Gözlem bundan eskiyse karar verilmez", 1, 90, "gün")},
+         "due_days": {"kind": "fields", "fields": [_int(t, 1, 365, "gün", k) for k, t in _BANDS]},
+         "task_title": {"kind": "scalar", "field": _text("Görev başlığı", 5, 80)},
+         "task_instructions": {"kind": "scalar", "field": _text("Görev açıklaması", 20, 600, multiline=True)},
+         "max_tasks_per_cycle": {"kind": "scalar", "field": _int("Bir turda en çok görev", 1, 5000, "görev")}}),
+    "trust": PolicySpec(
+        "trust", "Öznitelik güveni",
+        "CI ayrıntısında her değerin güven düzeyi ve Table API'nin \"yalnız doğrulanmış veri\" süzgeci (okuma anında).",
+        {"default_fresh_days": "Değer tazeliği", "manual_fresh_days": "Elle girilen değerin geçerliliği",
+         "corroboration": "Doğrulanmış için gereken başka kaynak"},
+        _v_trust,
+        {"default_fresh_days": {"kind": "scalar", "field": _int("Tazeleme kuralı olmayan rollerde tazelik", 1, 730, "gün")},
+         "manual_fresh_days": {"kind": "scalar", "field": _int("Elle girilen değer şu süreden sonra yeniden doğrulanır",
+                                                               30, 1825, "gün")},
+         "corroboration": {"kind": "scalar", "field": _int("Aynı değeri bildiren başka bağımsız kaynak", 1, 5, "kaynak")}}),
+    "redundancy": PolicySpec(
+        "redundancy", "Yedeklilik",
+        "\"Ya şöyle olursa?\" senaryosu ve tek hata noktaları: hangi grup kaç üyeyle çalışır, hesap sınırları.",
+        {"groups": "Yedekli gruplar", "max_scenario_cis": "Senaryoda en çok CI", "max_depth": "En çok ilişki adımı",
+         "stale_days": "Bayat veri eşiği"},
+        _v_redundancy,
+        {"groups": {"kind": "rows", "key": "class", "fields": [_int("En az çalışan üye", 1, 100, "üye", "min_up")]},
+         "max_scenario_cis": {"kind": "scalar", "field": _int("Senaryoda en çok CI", 1, 20000, "CI")},
+         "max_depth": {"kind": "scalar", "field": _int("En çok ilişki adımı", 1, 20, "adım")},
+         "stale_days": {"kind": "scalar", "field": _int("Bu süredir görülmeyen CI güvenilirliği düşürür", 1, 730, "gün")}}),
+    "attestation": PolicySpec(
+        "attestation", "Sahiplik onayı",
+        "CI sahiplerinden dönemsel onay: hangi CI'lar ne sıklıkla onaylanır, ne zaman hatırlatılır (görev ve kampanya).",
+        {"reminder_days": "Hatırlatma", "policies": "Onay dönemleri"},
+        _v_attestation,
+        {"reminder_days": {"kind": "scalar", "field": _int("Süre dolmadan şu kadar gün önce hatırlat", 1, 180, "gün")},
+         "policies": {"kind": "rows", "key": "name", "label": "label_tr",
+                      "fields": [_int("Onay dönemi", 30, 1095, "gün", "period_days")]}}),
+    "retention": PolicySpec(
+        "retention", "Saklama",
+        "Değişim geçmişinin çevrimiçi tutulma ve arşiv süreleri; kısaltmak eski dönemlerin daha erken arşivlenip "
+        "kaldırılması demektir (geri alınamaz).",
+        {"tables": "Tablo başına süreler", "partitions": "Bölüm hazırlığı"},
+        _v_retention,
+        {"tables": {"kind": "rows", "key": "table", "row_labels": {k: v.label for k, v in RETENTION_CATALOG.items()},
+                    "fields": [_int("Çevrimiçi", 13, 120, "ay", "online_months") | {"optional": True},
+                               _int("Çevrimiçi", 7, 365, "gün", "online_days") | {"optional": True},
+                               _int("Arşiv", 1, 30, "yıl", "archive_years") | {"optional": True}]},
+         "partitions": {"kind": "fields", "fields": [_int("Bölümler şu kadar ay önceden açılır", 1, 24, "ay",
+                                                         "months_ahead")]}}),
+    "alerts": PolicySpec(
+        "alerts", "Platform uyarıları",
+        "Platform sağlığı uyarıları: önem, eşik ve koşulun ne kadar sürmesi gerektiği (görev çalışanı her turda "
+        "değerlendirir).",
+        {"rules": "Uyarı kuralları"},
+        _v_alerts,
+        {"rules": {"kind": "rows", "key": "id", "label": "title",
+                   "fields": [_choice("Önem", _SEV, "severity"),
+                              _int("Eşik", 0, 1_000_000, "", "threshold") | {"optional": True},
+                              _int("Süre", 0, 1440, "dk", "for_minutes")]}}),
 }
 
 
@@ -82,7 +230,7 @@ def apply_policy(md: Any, table: str, element: str | None, payload: Mapping[str,
         doc.pop(element, None)
     else:
         doc[element] = copy.deepcopy(payload["value"])
-    errs = spec.validate(doc)
+    errs = spec.validate(doc, md)
     if errs:
         raise ValueError(errs)
     setattr(md, spec.attribute, doc)
@@ -94,6 +242,96 @@ def policy_inverse(md: Any, table: str, element: str | None) -> dict[str, Any]:
     if element in doc:
         return {"value": copy.deepcopy(doc[element])}
     return {"remove": True}
+
+
+# ------------------------------------------------------------------ bölüm özeti (panel ve etki provası)
+def _get(value: Any, path: list[str]) -> Any:
+    """Alan yolu; politika belgelerinde anahtar tamsayı olabilir (öncelik 1–5), JSON'da metindir."""
+    for key in path:
+        if not isinstance(value, Mapping):
+            return None
+        value = next((v for k, v in value.items() if str(k) == key), None)
+    return value
+
+
+def _fmt(f: Mapping[str, Any], v: Any) -> str:
+    if v is None:
+        return "—"
+    if f["type"] == "choice":
+        return next((t for val, t in f["options"] if str(val) == str(v)), str(v))
+    if f["type"] == "int":
+        return f"{v} {f['unit']}".strip()
+    text = " ".join(str(v).split())
+    return f"\u201c{text[:57]}…\u201d" if len(text) > 60 else f"\u201c{text}\u201d"
+
+
+def _row_label(form: Mapping[str, Any], row: Mapping[str, Any], label_of: Callable[[str], str] | None) -> str:
+    key = str(row.get(form["key"]))
+    if form.get("label") and row.get(form["label"]):
+        text = str(row[form["label"]])
+        # Uyarı başlıklarındaki yer tutucular ({subject}, {value}) listede anlamsız: değer parantezi atılır
+        text = re.sub(r"\s*\([^)]*\{value\}[^)]*\)", "", text).replace("{subject}", "…").replace("{value}", "n")
+        return text
+    if key in (form.get("row_labels") or {}):
+        return str(form["row_labels"][key])
+    return label_of(key) if label_of else key
+
+
+def section_items(policy: str, section: str, value: Any, *,
+                  label_of: Callable[[str], str] | None = None) -> list[dict[str, str]]:
+    """Bölümün düzenlenebilen değerleri, okunur biçimde: ``[{"key", "label", "text"}]``. Formu olmayan bölüm: boş."""
+    spec = POLICIES.get(policy)
+    form = spec.form.get(section) if spec else None
+    if not form or value is None:
+        return []
+    if form["kind"] == "scalar":
+        return [{"key": section, "label": form["field"]["label"], "text": _fmt(form["field"], value)}]
+    if form["kind"] == "fields":
+        return [{"key": "/".join(f["path"]), "label": f["label"], "text": _fmt(f, _get(value, f["path"]))}
+                for f in form["fields"]]
+    out = []
+    for row in value if isinstance(value, list) else []:
+        if not isinstance(row, Mapping):
+            continue
+        parts = [f"{f['label']} {_fmt(f, _get(row, f['path']))}" for f in form["fields"]
+                 if not f.get("optional") or _get(row, f["path"]) is not None]
+        out.append({"key": str(row.get(form["key"])), "label": _row_label(form, row, label_of), "text": " · ".join(parts)})
+    return out
+
+
+def section_text(policy: str, section: str, value: Any, *, label_of: Callable[[str], str] | None = None,
+                 limit: int = 4) -> str:
+    """Bölüm değerinin tek satırlık özeti (panel ve değişiklik açıklaması)."""
+    items = section_items(policy, section, value, label_of=label_of)
+    if not items:
+        if value is None:
+            return "varsayılan"
+        text = json.dumps(value, ensure_ascii=False, default=str)
+        return text if len(text) <= 120 else text[:117] + "…"
+    spec = POLICIES[policy]
+    if spec.form[section]["kind"] == "scalar":
+        return items[0]["text"]
+    shown = "; ".join(f"{i['label']}: {i['text']}" for i in items[:limit])
+    return shown + (f" (+{len(items) - limit})" if len(items) > limit else "")
+
+
+def section_diff(policy: str, section: str, before: Any, after: Any, *,
+                 label_of: Callable[[str], str] | None = None) -> list[dict[str, str]]:
+    """Değişen değerler: ``[{"label", "before", "after"}]`` (eklenen/kaldırılan satır dahil)."""
+    old = {i["key"]: i for i in section_items(policy, section, before, label_of=label_of)}
+    new = {i["key"]: i for i in section_items(policy, section, after, label_of=label_of)}
+    if not old and not new:
+        return [] if before == after else [{"label": POLICIES[policy].sections.get(section, section),
+                                            "before": section_text(policy, section, before),
+                                            "after": section_text(policy, section, after)}]
+    out = []
+    for key in [*old, *[k for k in new if k not in old]]:
+        a, b = old.get(key), new.get(key)
+        if a and b and a["text"] == b["text"]:
+            continue
+        out.append({"label": (b or a)["label"], "before": a["text"] if a else "yok",  # type: ignore[index]
+                    "after": b["text"] if b else "kaldırılır"})
+    return out
 
 
 def _level(v: Any) -> str:
@@ -134,6 +372,8 @@ def policy_summary(table: str, element: str | None, payload: Mapping[str, Any]) 
         text = f"{v.get('days')} günde {v.get('unauthorized')} yetkisiz değişiklik → {v.get('shift', 1)} düzey yukarı"
     elif element == "collision" and isinstance(v, Mapping):
         text = f"pay {v.get('tolerance_minutes')} dk, {v.get('shift', 1)} düzey yukarı"
+    elif table != "change_risk" and spec is not None:
+        text = section_text(table, element or "", v)
     else:
         text = str(v)
     return f"{label}: {section} → {text}"

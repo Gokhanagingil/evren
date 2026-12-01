@@ -44,6 +44,7 @@ from evren_core.governance import (
 from evren_core.leader import GOVERNANCE_LOCK, LeaderLock
 from evren_core.metadata import Metadata, load_metadata
 from evren_core.ops import AlertRule, load_rules
+from evren_core.policy_layer import PolicyLayer
 
 from .audit_seal import seal_streams, verify_recent
 from .config import GovernanceConfig
@@ -74,6 +75,8 @@ class GovernanceWorker:
                  email: EmailChannel | None = None, teams: TeamsChannel | None = None) -> None:
         self.config = config
         self._md = metadata
+        self._layer: PolicyLayer | None = None   # yürürlükteki politika (Z1.3b, ADR-0067)
+        self._live: Metadata | None = None
         self.stop = threading.Event()
         self.started_at = time.time()
         self.processed = 0
@@ -167,6 +170,7 @@ class GovernanceWorker:
         if not self.leader.acquire(conn):  # başka örnek etkin (ADR-0057): yalnızca nabız
             self.heartbeat(conn)
             return totals
+        self.refresh_policy(conn, totals)
         self.campaigns(conn, totals)
         evaluated = RuleEvaluator(self.metadata, self._event).cycle(conn, totals)
         try:
@@ -382,10 +386,36 @@ class GovernanceWorker:
 
     # ------------------------------------------------------------------ kampanyalar (U8.5, ADR-0036)
     @property
-    def metadata(self) -> Metadata:
+    def base_metadata(self) -> Metadata:
+        """Dağıtılmış metadata (dosyalar)."""
         if self._md is None:
             self._md = load_metadata(REPO_ROOT / "metadata")
         return self._md
+
+    @property
+    def metadata(self) -> Metadata:
+        """Yürürlükteki metadata: dağıtılmış + yayınlanmış ama dağıtılmamış politika setleri (her turda yenilenir)."""
+        return self._live or self.base_metadata
+
+    def refresh_policy(self, conn: psycopg.Connection[Any], totals: dict[str, int]) -> None:
+        """Panelden yayınlanan politika (Z1.3b, ADR-0067): öncelik, maruziyet, sahiplik onayı, uyarı kuralları bu turdan
+        geçerli; saklama süreleri veritabanı işlevinin okuduğu tabloya onaylı setten uygulanır. Okunamazsa son değer
+        kalır (tur durmaz)."""
+        base = self.base_metadata
+        if self._layer is None:
+            self._layer = PolicyLayer(base)
+        try:
+            md = self._layer.current(conn)
+            totals["retention_applied"] = int(conn.execute(
+                "SELECT meta.apply_published_retention(%s)", (sorted(base.applied_changes),)).fetchone()[0] or 0)
+        except psycopg.Error as exc:
+            log.warning("yürürlükteki politika okunamadı, son değer kullanılıyor (%s)", type(exc).__name__)
+            return
+        if md is not self.metadata:
+            self._live = None if md is base else md
+            self.exposure.md = self.metadata
+            self._rules = None
+            log.info("yürürlükteki politika güncellendi")
 
     def campaigns(self, conn: psycopg.Connection[Any], totals: dict[str, int]) -> None:
         """Zamanı gelen etkin kampanyalar ve "şimdi çalıştır" istekleri."""

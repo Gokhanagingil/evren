@@ -67,7 +67,7 @@ def readable_ids(ctx: Ctx, rows: list[tuple[Any, ...]]) -> set[str]:
 
 
 def _walk(ctx: Ctx, start: str, start_name: str, direction: Literal["up", "down"], depth: int) -> dict[str, Any]:
-    md = ctx.state.metadata
+    md = ctx.policy_md
     pres = ctx.state.presenter
     kinds = {name: d for name, d in md.impact_directions.items() if d != "none"}
     labels = {t["name"]: str(t.get("label_tr") or t["name"]) for t in md.relationship_types}
@@ -133,7 +133,7 @@ def impact(sys_id: str, ctx: Ctx = Depends(context), depth: int = Query(6, ge=1,
 def highest_criticality(ctx: Ctx, services: list[dict[str, Any]]) -> dict[str, Any] | None:
     """Etkilenen hizmetlerin en yüksek iş kritikliği (P1.4 ile aynı eşleme, ``metadata/priority.yaml``): değişiklik
     öncesi "neyi riske atıyorum?" sorusunun cevabı. Yalnız görülebilen hizmetlerden; emekli hizmet sayılmaz."""
-    policy = ctx.state.metadata.priority_policy
+    policy = ctx.policy_md.priority_policy
     rated = [(policy.impact_of(n["criticality"]), n) for n in services if n["criticality"] and not n["retired"]]
     rated = [(i, n) for i, n in rated if i is not None]
     if not rated:

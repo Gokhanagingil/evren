@@ -118,7 +118,7 @@ class Context:
 
 
 def gather(ctx: Ctx, cis: set[str], policy: ChangeRiskPolicy) -> Context:
-    md = ctx.state.metadata
+    md = ctx.policy_md
     prio = md.priority_policy
     ids = sorted(cis)
     services: dict[str, dict[str, dict[str, Any]]] = defaultdict(dict)
@@ -175,7 +175,7 @@ def windows(changes: list[Change], gc: Context, now: datetime) -> list[ChangeWin
 def risk(ch: Change, gc: Context, actives: list[ChangeWindow], policy: ChangeRiskPolicy, ctx: Ctx,
          now: datetime, shown: set[str]) -> tuple[Any, list[Any], dict[str, dict[str, Any]]]:
     """``shown``: çağıranın görebildiği değişiklik numaraları; öteki çakışan kaydın numarası söylenmez."""
-    prio = ctx.state.metadata.priority_policy
+    prio = ctx.policy_md.priority_policy
     svcs = change_services(ch, gc)
     rated = [(prio.impact_of(s["criticality"]), sid, s) for sid, s in svcs.items()]
     rated = [(i, sid, s) for i, sid, s in rated if i is not None]

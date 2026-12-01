@@ -11,6 +11,7 @@ import os
 import subprocess
 import uuid
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
@@ -1145,3 +1146,52 @@ def test_policy_role_and_operation_are_seeded():
     with pytest.raises(SqlError, match="check"):
         psql("INSERT INTO iam.permission (role, resource, operation, max_sensitivity) "
              "VALUES ('evren_reader', 'policy', 'policy_delete', 'internal')")
+
+
+def _retention_value(**override) -> str:
+    """metadata/retention.yaml tabloları; ``override`` tablo → değiştirilecek alanlar (JSON, SQL metni olarak)."""
+    import json as _json
+
+    import yaml as _yaml
+    doc = _yaml.safe_load((Path(__file__).resolve().parents[3] / "metadata" / "retention.yaml").read_text("utf-8"))
+    rows = [{**t, **override.get(t["table"], {})} for t in doc["tables"]]
+    return _json.dumps({"value": rows}, ensure_ascii=False).replace("'", "''")
+
+
+def test_policy_in_force_view_and_retention_apply_only_from_published_set():
+    """Z1.3b (göç 0065): servisler yayınlanmış politika işlemlerini dar görünümden okur; saklama işlevi
+    değeri onaylı setten okur (çağırandan değil), dağıtılmış setleri atlar ve politika sınırlarını yeniden denetler."""
+    sid = "ab" + "0" * 30
+    publish = (f"INSERT INTO meta.schema_change_set (sys_id, name, created_by) VALUES "
+               f"('{sid}', 'Saklama sınaması', 'hazirlayan');"
+               "INSERT INTO meta.schema_change (change_set, sequence, operation, target_table, target_element, payload) "
+               f"VALUES ('{sid}', 1, 'set_policy', 'retention', 'tables', '{{payload}}'), "
+               f"('{sid}', 2, 'set_policy', 'retention', 'partitions', '{{\"value\": {{\"months_ahead\": 6}}}}');"
+               f"UPDATE meta.schema_change_set SET state = 'in_review' WHERE sys_id = '{sid}';"
+               "UPDATE meta.schema_change_set SET state = 'approved', approved_by = 'onaylayan', approved_on = now() "
+               f"WHERE sys_id = '{sid}';"
+               "UPDATE meta.schema_change_set SET state = 'published', published_by = 'onaylayan', published_on = now(), "
+               f"artifact_name = '202612010900-ab000000-saklama-sinama.yaml', artifact = 'x', artifact_sha256 = repeat('a', 64) "
+               f"WHERE sys_id = '{sid}';")
+    read = ("SELECT online_months || '/' || archive_years || '/' || months_ahead FROM meta.retention_policy "
+            "WHERE tbl = 'audit.ci_change';")
+    ok = publish.replace("{payload}", _retention_value(**{"audit.ci_change": {"online_months": 30}}))
+    out = psql("BEGIN; " + ok + "SET ROLE evren_app_governance; "
+               "SELECT count(*) FROM meta.policy_in_force WHERE change_set = '" + sid + "';"
+               "SELECT meta.apply_published_retention(ARRAY[]::text[]); "
+               "SELECT meta.apply_published_retention(ARRAY[]::text[]); RESET ROLE; " + read + " ROLLBACK;")
+    assert out.splitlines() == ["2", "6", "0", "30/10/6"]  # ikinci çağrı değiştirmez (aynı değer)
+    # Dağıtılmış sayılan set atlanır: dosyadaki değer kalır
+    out = psql("BEGIN; " + ok + "SET ROLE evren_app_api; "
+               "SELECT meta.apply_published_retention(ARRAY['202612010900-ab000000-saklama-sinama.yaml']); RESET ROLE; " + read + " ROLLBACK;")
+    assert out.splitlines() == ["0", "24/10/3"]
+    # Sınır dışı değer (doğrulayıcıyı atlayan bir yazım) işlevde reddedilir
+    short = publish.replace("{payload}", _retention_value(**{"audit.ci_change": {"online_months": 6}}))
+    with pytest.raises(SqlError, match="sınır dışında"):
+        psql("BEGIN; " + short + "SELECT meta.apply_published_retention(ARRAY[]::text[]); ROLLBACK;")
+    # Uzlaştırıcı görünümü okur, işlevi çağıramaz; görev çalışanı saklama tablosuna doğrudan yazamaz
+    assert psql("SET ROLE evren_app_reconciler; SELECT count(*) >= 0 FROM meta.policy_in_force") == "t"
+    with pytest.raises(SqlError, match="permission denied"):
+        psql("SET ROLE evren_app_reconciler; SELECT meta.apply_published_retention(ARRAY[]::text[])")
+    with pytest.raises(SqlError, match="permission denied"):
+        psql("SET ROLE evren_app_governance; UPDATE meta.retention_policy SET online_months = 13")

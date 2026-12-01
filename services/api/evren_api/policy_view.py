@@ -1,10 +1,12 @@
-"""Politika görünümü ve etki provası (Z1.3, ADR-0067).
+"""Politika görünümü ve etki provası (Z1.3, Z1.3b, ADR-0067).
 
 * ``change_risk_view``: değişiklik politikasının panel görünümü (dondurma takvimi, onay kuralları, eşikler) ve düzenleme
   için ham bölümler.
-* ``policy_dry_run``: eski ve yeni politikayla yaklaşan ve süren değişikliklerin risk düzeyi ve onay durumu; kaç
-  değişikliğin düzeyi değişir, kaç değişiklikte onay eksik kalır. Yazmaz. Örnek numaralar yalnız hazırlayanın
-  görebildiği değişikliklerden; sayılar bütün değişikliklerden.
+* ``policy_sections``: öteki politikaların bölüm bölüm görünümü (okunur özet, düzenleme formu, ham değer).
+* ``policy_dry_run``: değişiklik politikasında eski ve yeni politikayla yaklaşan ve süren değişikliklerin risk düzeyi ve
+  onay durumu; öteki politikalarda değişen değerler (önce → sonra) ve politikaya özgü sayılar (açık görev, maruziyet
+  kademesi, sahiplik onayı durumu, saklama kısaltması, açık uyarı). Yazmaz; yalnız sayı ve görülebilen değişiklik
+  numarası döner.
 """
 from __future__ import annotations
 
@@ -15,6 +17,8 @@ from typing import Any
 
 from evren_core.change_control import fmt_local
 from evren_core.change_risk import LEVEL_TR, LEVELS, ChangeRiskPolicy, approval_check
+from evren_core.policy_edit import POLICIES, section_diff, section_items, section_text
+from evren_core.retention import CATALOG as RETENTION_CATALOG
 
 from .change_view import MAX_CHANGES, UPCOMING, active_changes, gather, load, now_utc, resolve_cis, risk, visible, windows
 from .deps import Ctx
@@ -22,6 +26,8 @@ from .deps import Ctx
 #: Yüksek etki (onayda gerekçe ister): bu kadar değişikliğin risk düzeyi değişir ya da bu kadar yeni "onay eksik"
 POLICY_HIGH_LEVELS = 10
 POLICY_HIGH_MISSING = 5
+#: Öteki politikalarda yüksek etki: bu kadar açık görev, CI veya uyarı etkilenir (saklama kısaltması her zaman yüksek)
+POLICY_HIGH_ITEMS = 100
 SAMPLES = 10
 TYPE_TR = {"standard": "Standart", "normal": "Normal", "emergency": "Acil"}
 
@@ -96,7 +102,7 @@ def _evaluate(ctx: Ctx, policy: ChangeRiskPolicy, now: datetime) -> dict[str, tu
     return out
 
 
-def policy_dry_run(ctx: Ctx, before: Any, after: Any) -> dict[str, Any]:
+def _change_risk_dry_run(ctx: Ctx, before: Any, after: Any) -> dict[str, Any]:
     """Değişiklik politikası değişikliğinin etki provası. Yalnız sayı ve görülebilen değişiklik numarası döner."""
     now = now_utc()
     old = _evaluate(ctx, before.change_risk_policy, now)
@@ -118,9 +124,150 @@ def policy_dry_run(ctx: Ctx, before: Any, after: Any) -> dict[str, Any]:
     hidden = sum(1 for _n, _a, _b, v in moved if not v)
     if hidden:
         notes.append(f"Düzeyi değişenlerden {hidden} tanesi görme yetkiniz dışında; numarası yazılmaz.")
-    notes.append("Yayınlanınca hemen geçerli olur; değişiklik dosyası kalıcı kayıt için sürüm kontrolüne eklenir.")
     high = len(moved) >= POLICY_HIGH_LEVELS or missing_after - missing_before >= POLICY_HIGH_MISSING
     return {"checked": len(new), "changed": len(moved),
             "transitions": [{"from": a, "to": b, "count": k} for (a, b), k in pairs.most_common()],
             "approval_missing": {"before": missing_before, "after": missing_after},
             "samples": samples, "high": high, "notes": notes}
+
+
+# ------------------------------------------------------------------ öteki politikalar (Z1.3b)
+def label_of(md: Any) -> Any:
+    """Satır anahtarı → Türkçe ad (yedekli grupta sınıf adı)."""
+    labels = {c["name"]: c.get("label_tr") or c["name"] for c in md.classes}
+    return lambda key: labels.get(key, key)
+
+
+def policy_sections(md: Any, policy: str) -> list[dict[str, Any]]:
+    """Politikanın bölümleri: okunur özet, düzenlenebilen alanlar (form) ve ham değer (panel yeni değeri bundan üretir)."""
+    spec = POLICIES[policy]
+    doc = getattr(md, spec.attribute) or {}
+    names = label_of(md)
+    out = []
+    for sec, label in spec.sections.items():
+        value = doc.get(sec)
+        out.append({"id": sec, "label": label, "editable": sec in spec.form, "default": sec not in doc,
+                    "form": _json_safe(spec.form.get(sec)), "value": _json_safe(value),
+                    "text": section_text(policy, sec, value, label_of=names),
+                    "items": section_items(policy, sec, value, label_of=names)})
+    return out
+
+
+def _count(ctx: Ctx, query: str, params: Any = None) -> int:
+    return int(ctx.conn.execute(query, params).fetchone()[0] or 0)  # type: ignore[index]
+
+
+def _priority_notes(ctx: Ctx, before: Any, after: Any, out: dict[str, Any]) -> None:
+    b, a = before.priority, after.priority
+    rows = dict(ctx.conn.execute("SELECT priority, count(*) FROM gov.task WHERE state = 'open' AND priority IS NOT NULL "
+                                 "GROUP BY priority").fetchall())
+    for n in sorted({*map(str, b.get("due_days", {})), *map(str, a.get("due_days", {}))}):
+        old = next((v for k, v in b.get("due_days", {}).items() if str(k) == n), None)
+        new = next((v for k, v in a.get("due_days", {}).items() if str(k) == n), None)
+        if old != new:
+            out["notes"].append(f"Öncelik {n}: yeni görevlerin süresi {old} → {new} gün; şu an açık {rows.get(int(n), 0)} "
+                                "görevin süresi değişmez (önceliği değişen görevin süresi yalnız kısalır).")
+    if any(b.get(k) != a.get(k) for k in ("impact", "urgency", "unknown_impact", "matrix", "max_depth")):
+        total = sum(rows.values())
+        out["notes"].append(f"Açık {total} görevin önceliği bir sonraki kural değerlendirmesinde yeniden hesaplanır.")
+        out["affected"] += total
+
+
+def _exposure_notes(ctx: Ctx, before: Any, after: Any, out: dict[str, Any]) -> None:
+    b, a = before.exposure_policy, after.exposure_policy
+    counts = dict(ctx.conn.execute("SELECT band, count(*) FROM cmdb.ci_exposure_band GROUP BY band").fetchall())
+    order = ["critical", "high", "medium"]
+
+    def eligible(band: str) -> int:
+        return sum(counts.get(x, 0) for x in order[: order.index(band) + 1]) if band in order else 0
+    if b.task_band != a.task_band:
+        old, new = eligible(b.task_band), eligible(a.task_band)
+        out["notes"].append(f"Görev açılabilecek CI sayısı {old} → {new} (yalnız sayı; kısıtlı duruş verisi gösterilmez). "
+                            "Kademe yükselirse açık görevler kendi kapanış kuralıyla kapanır.")
+        out["affected"] += abs(new - old)
+    if b.max_tasks_per_cycle != a.max_tasks_per_cycle and a.max_tasks_per_cycle < b.max_tasks_per_cycle:
+        out["notes"].append(f"Bir turda en çok {a.max_tasks_per_cycle} görev açılır; kalanlar sonraki turlara kalır.")
+
+
+def _attestation_notes(ctx: Ctx, before: Any, after: Any, out: dict[str, Any]) -> None:
+    from .routers.attestation import state_counts
+    old, new = state_counts(ctx, before), state_counts(ctx, after)
+    tr = {"expired": "süresi dolmuş", "due_soon": "süresi yaklaşan", "valid": "geçerli", "not_reviewed": "hiç onaylanmamış"}
+    moved = [f"{label} {old.get(k, 0)} → {new.get(k, 0)}" for k, label in tr.items() if old.get(k, 0) != new.get(k, 0)]
+    if moved:
+        out["notes"].append("Sahiplik onayı durumları: " + ", ".join(moved) + ". Süresi dolanların sahiplerine görev "
+                            "ve hatırlatma bir sonraki turda gider.")
+        out["affected"] += abs(new.get("expired", 0) - old.get("expired", 0))
+    else:
+        out["notes"].append("Bugünkü onayların durumu değişmez.")
+
+
+def _retention_notes(ctx: Ctx, before: Any, after: Any, out: dict[str, Any]) -> None:
+    b, a = before.retention_policy, after.retention_policy
+    for name, new in a.tables.items():
+        old = b.tables.get(name)
+        if old is None:
+            continue
+        label = RETENTION_CATALOG[name].label if name in RETENTION_CATALOG else name
+        if (new.online_months and new.online_months < old.online_months) or \
+                (new.online_days and new.online_days < old.online_days):
+            unit = f"{old.online_months} → {new.online_months} ay" if new.online_months else \
+                f"{old.online_days} → {new.online_days} gün"
+            out["notes"].append(f"{label}: çevrimiçi süre kısalır ({unit}). Bu süreden eski dönemler bir sonraki arşiv "
+                                "çalışmasında arşivlenip çevrimiçi tablodan kaldırılır; \"geçmiş bir andaki hâl\" ufku "
+                                "kısalır. Geri alınamaz.")
+            out["high"] = True
+        if new.archive_years < old.archive_years:
+            out["notes"].append(f"{label}: arşiv süresi {old.archive_years} → {new.archive_years} yıl; süresi dolan "
+                                "arşivler daha erken imha edilir. Geri alınamaz.")
+            out["high"] = True
+    if b.months_ahead != a.months_ahead:
+        out["notes"].append(f"Bölümler {a.months_ahead} ay önceden açılır (görev çalışanı saatte bir).")
+    out["notes"].append("Saklama süreleri yayında veritabanına da uygulanır (arşiv aracı ve temizlik işlevleri).")
+
+
+def _alert_notes(ctx: Ctx, before: Any, after: Any, out: dict[str, Any]) -> None:
+    b = {r["id"]: r for r in before.alerts.get("rules", [])}
+    changed = [r["id"] for r in after.alerts.get("rules", []) if b.get(r["id"]) != r]
+    if changed:
+        n = _count(ctx, "SELECT count(*) FROM ops.alert WHERE state <> 'resolved' AND rule = ANY(%s)", (changed,))
+        out["notes"].append(f"Değişen {len(changed)} kuralın şu an açık {n} uyarısı var; koşul bir sonraki turda yeni "
+                            "değerlerle değerlendirilir.")
+        out["affected"] += n
+
+
+_NOTES = {"priority": _priority_notes, "exposure": _exposure_notes, "attestation": _attestation_notes,
+          "retention": _retention_notes, "alerts": _alert_notes}
+_EFFECT_ONLY = {
+    "trust": "Güven düzeyleri okuma anında hesaplanır: CI ayrıntısı ve Table API'nin \"yalnız doğrulanmış veri\" "
+             "süzgeci yayından hemen sonra yeni değerle çalışır.",
+    "redundancy": "\"Ya şöyle olursa?\" ve tek hata noktası hesapları bir sonraki çalıştırmada yeni değeri kullanır.",
+}
+
+
+def policy_dry_run(ctx: Ctx, before: Any, after: Any) -> dict[str, Any]:
+    """Politika setinin etki provası: değişen her politika için değerler ve etkisi. Yazmaz."""
+    changed = [k for k, spec in POLICIES.items() if getattr(before, spec.attribute) != getattr(after, spec.attribute)]
+    out: dict[str, Any] = {"checked": 0, "changed": 0, "transitions": [], "approval_missing": {"before": 0, "after": 0},
+                           "samples": [], "high": False, "notes": [], "diff": [], "affected": 0, "policies": changed}
+    if "change_risk" in changed:
+        out.update(_change_risk_dry_run(ctx, before, after))
+    names = label_of(after)
+    for pid in changed:
+        spec = POLICIES[pid]
+        b, a = getattr(before, spec.attribute) or {}, getattr(after, spec.attribute) or {}
+        if pid != "change_risk":
+            for sec, label in spec.sections.items():
+                if b.get(sec) != a.get(sec):
+                    out["diff"].extend({"policy": spec.label, "section": label, **d}
+                                       for d in section_diff(pid, sec, b.get(sec), a.get(sec), label_of=names))
+        if pid in _NOTES:
+            _NOTES[pid](ctx, before, after, out)
+        elif pid in _EFFECT_ONLY:
+            out["notes"].append(_EFFECT_ONLY[pid])
+    if not changed:
+        out["notes"].append("Politika değeri değişmiyor.")
+    if out["affected"] >= POLICY_HIGH_ITEMS:
+        out["high"] = True
+    out["notes"].append("Yayınlanınca hemen geçerli olur; değişiklik dosyası kalıcı kayıt için sürüm kontrolüne eklenir.")
+    return out

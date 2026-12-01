@@ -23,7 +23,7 @@ function approvalSection(a) {
     h('div', { class: 'pills' }, pill(a.status_tr, APPROVAL_TONE[a.status] || 'neutral'),
       a.sn_approval_tr ? pill(`ServiceNow: ${a.sn_approval_tr}`, 'neutral') : null),
     h('p', { class: `notice ${a.status === 'missing' ? 'bad' : ''}`.trim(), id: 'changeApproval' }, a.text),
-    h('p', { class: 'muted small' }, 'Onay kuralı risk düzeyine göre ', h('a', { href: '#/politikalar' }, 'Politikalar'),
+    h('p', { class: 'muted small' }, 'Onay kuralı risk düzeyine göre ', h('a', { href: '#/politikalar/change_risk' }, 'Politikalar'),
       ' sayfasındadır. Evren onay vermez; ServiceNow\'daki onayla karşılaştırır.'));
 }
 
@@ -165,7 +165,7 @@ export async function renderChanges(view, param) {
     clear(freezeBox).append(d.policy.freeze.length
       ? `Dondurma takvimi: ${d.policy.freeze.map((f) => `${f.name} (${f.text}, en az ${f.level_tr.toLocaleLowerCase('tr')})`).join('; ')}. `
       : 'Dondurma takvimi tanımlı değil. ',
-    h('a', { href: '#/politikalar', id: 'changePolicyLink' }, 'Takvimi ve onay kurallarını düzenle'));
+    h('a', { href: '#/politikalar/change_risk', id: 'changePolicyLink' }, 'Takvimi ve onay kurallarını düzenle'));
   }
 
   async function load() {

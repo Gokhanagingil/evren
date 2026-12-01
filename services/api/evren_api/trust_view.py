@@ -48,7 +48,7 @@ def assess_cis(ctx: Ctx, docs: Mapping[str, Mapping[str, Any]], attributes: Mapp
     """``docs``: CI sys_id → golden record (``to_jsonb(cmdb_ci)``); ``attributes``: CI → sorulan alanlar."""
     if not docs:
         return {}
-    md = ctx.state.metadata
+    md = ctx.policy_md  # yürürlükteki güven ve sahiplik onayı politikası (ADR-0067)
     reg = md.sources
     rec = ctx.state.edit_policy.reconciler
     policy = md.trust_policy

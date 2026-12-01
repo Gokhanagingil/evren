@@ -1,10 +1,12 @@
-// Kurum politikaları (Z1.3, F3-10, ADR-0067): değişiklik dondurma takvimi, risk düzeyine göre onay kuralları ve risk
-// eşikleri. Değişiklik değişiklik setiyle yapılır: düzenle → "Etkiyi gör" (yaklaşan değişikliklerin riski ve onay
-// durumu nasıl değişir; yazmaz) → "Taslak oluştur" → onaya gönder; başka bir politika yöneticisi onaylar ve yayınlar.
-// Yayınlanan politika hemen yürürlüğe girer. Evren değişikliği onaylamaz: ServiceNow'daki onay bu kurallarla karşılaştırılır.
+// Kurum politikaları (Z1.3, Z1.3b, F3-10, ADR-0067). Genel bakış: panelden düzenlenebilen politikalar (kart); ayrıntı:
+// değişiklik politikası (dondurma takvimi, onay kuralları, risk eşikleri) ve öteki politikalar (görev önceliği,
+// maruziyet, güven, yedeklilik, sahiplik onayı, saklama, uyarılar). Öteki politikaların düzenleme penceresi sunucunun
+// form tanımından üretilir (alan, sınır, seçenek). Değişiklik değişiklik setiyle yapılır: düzenle → "Etkiyi gör" (yazmaz)
+// → "Taslak oluştur" → onaya gönder; başka bir politika yöneticisi onaylar ve yayınlar. Yayınlanan politika hemen
+// yürürlüğe girer. Evren değişikliği onaylamaz: ServiceNow'daki onay bu kurallarla karşılaştırılır.
 import { h, append, clear, kv, pill, section, toIstanbulInput } from '../lib/dom.js';
 import { setHeader } from '../lib/shell.js';
-import { backend, policyPreview, policyView, refSearch } from '../lib/data.js';
+import { backend, policyList, policyPreview, policyView, refSearch } from '../lib/data.js';
 import { openFlow } from './rule-edit.js';
 
 const LEVELS = [['high', 'Yüksek'], ['medium', 'Orta'], ['low', 'Düşük']];
@@ -37,7 +39,14 @@ function policyPreviewBox(res) {
       h('strong', {}, 'Bu değer politikaya uymuyor. '), h('ul', {}, res.errors.map((e) => h('li', {}, e))));
   }
   const d = res.dry_run;
+  const diff = d.diff?.length ? h('table', { class: 'mini-table', id: 'policyPreviewDiff' },
+    h('caption', { class: 'sr-only' }, 'Değişen değerler'),
+    h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Değer'), h('th', { scope: 'col' }, 'Şimdi'),
+      h('th', { scope: 'col' }, 'Yeni'))),
+    h('tbody', {}, d.diff.map((x) => h('tr', {}, h('td', {}, x.label, h('span', { class: 'cell-sub' }, ` ${x.section}`)),
+      h('td', {}, x.before), h('td', {}, h('strong', {}, x.after)))))) : null;
   return h('div', { class: d.high ? 'notice warn' : 'notice', id: 'rulePreviewResult', role: 'status' },
+    diff,
     h('ul', { class: 'mini', id: 'policyPreviewNotes' }, d.notes.map((n) => h('li', {}, n))),
     d.samples.length ? h('p', { class: 'small' }, 'Örnek: ', d.samples.map((x, i) => [i ? ', ' : '',
       h('a', { href: `#/degisiklikler/${encodeURIComponent(x.number)}` }, x.number), ` (${x.from_tr} → ${x.to_tr})`])) : null,
@@ -261,34 +270,175 @@ function pendingNotice(doc) {
       h('a', { href: `#/sema/${s.id}` }, s.name), h('span', { class: 'cell-sub' }, ` ${s.sections.join(', ')}${s.mine ? ' · sizin' : ''}`)))));
 }
 
-export async function renderPolicies(view) {
-  setHeader({ title: 'Politikalar', sub: 'Dondurma takvimi, onay kuralları ve risk eşikleri.', crumbs: [['Politikalar']] });
+// ------------------------------------------------------------------------------------------------ öteki politikalar
+const clone = (v) => JSON.parse(JSON.stringify(v ?? null));
+
+function setPath(obj, path, value) {
+  let cur = obj;
+  path.slice(0, -1).forEach((k) => { cur = cur[k]; });
+  cur[path[path.length - 1]] = value;
+}
+
+const getPath = (obj, path) => path.reduce((cur, k) => (cur && typeof cur === 'object' ? cur[k] : undefined), obj);
+
+/** Form alanından denetim öğesi; ``read`` → değer ya da { error }. */
+function control(f, value, id) {
+  const label = `${f.label}${f.unit ? ` (${f.unit})` : ''}`;
+  if (f.type === 'choice') {
+    const el = h('select', { id }, f.options.map(([v, t]) => h('option', { value: String(v), selected: String(v) === String(value) }, t)));
+    const opt = (raw) => f.options.find(([v]) => String(v) === raw)?.[0];
+    return { el: labelled(label, el), focus: el, read: () => opt(el.value) };
+  }
+  if (f.type === 'text') {
+    const attrs = { id, maxlength: String(f.max), value: f.multiline ? undefined : String(value ?? '') };
+    const el = f.multiline ? h('textarea', { ...attrs, rows: '4' }, String(value ?? '')) : h('input', { type: 'text', ...attrs });
+    return { el: labelled(label, el, `${f.min}–${f.max} karakter.`), focus: el, read: () => {
+      const v = el.value.trim().replace(/\s+/g, ' ');
+      return v.length < f.min ? { error: `${f.label}: en az ${f.min} karakter yazın.` } : v;
+    } };
+  }
+  const el = numberField(id, value ?? '', f.min, f.max, label);
+  return { el: labelled(label, el, `${f.min}–${f.max}${f.unit ? ` ${f.unit}` : ''}`), focus: el, read: () => {
+    const n = Number.parseInt(el.value, 10);
+    if (Number.isNaN(n) || n < f.min || n > f.max) return { error: `${f.label}: ${f.min} ile ${f.max} arasında bir sayı girin.` };
+    return n;
+  } };
+}
+
+/** Bölüm düzenleme penceresi: sunucunun form tanımından (scalar | fields | rows). Yalnız değişen bölüm sete girer. */
+function editSection(doc, sec, opener, reload) {
+  const form = sec.form;
+  const base = sec.value;
+  const fid = (...parts) => `pf-${sec.id}-${parts.join('-')}`.replace(/[^A-Za-z0-9_-]/g, '_');
+  const controls = [];
+  let fields;
+  if (form.kind === 'scalar') {
+    const c = control(form.field, base, fid('value'));
+    controls.push({ path: [], c });
+    fields = [c.el];
+  } else if (form.kind === 'fields') {
+    form.fields.forEach((f) => controls.push({ path: f.path, c: control(f, getPath(base, f.path), fid(...f.path)) }));
+    fields = [h('div', { class: 'form-grid' }, controls.map((x) => x.c.el))];
+  } else {
+    fields = (base || []).map((row, i) => {
+      const label = sec.items[i]?.label || String(row[form.key]);
+      const mine = form.fields.filter((f) => !f.optional || getPath(row, f.path) !== undefined)
+        .map((f) => ({ path: [i, ...f.path], c: control(f, getPath(row, f.path), fid(i, ...f.path)) }));
+      controls.push(...mine);
+      return h('fieldset', { class: 'policy-row' }, h('legend', {}, label), h('div', { class: 'form-grid' }, mine.map((x) => x.c.el)));
+    });
+  }
+  flow({
+    title: `${sec.label} · düzenle`,
+    intro: `${doc.label}: ${doc.effect} Yalnız değiştirdiğiniz değerler sete girer; etkisini kaydetmeden önce görürsünüz.`,
+    fields,
+    focus: controls[0]?.c.focus,
+    read: () => {
+      const next = form.kind === 'scalar' ? null : clone(base);
+      let value = next;
+      for (const { path, c } of controls) {
+        const v = c.read();
+        if (v && typeof v === 'object' && v.error) return { error: v.error };
+        if (form.kind === 'scalar') value = v; else setPath(next, path, v);
+      }
+      if (JSON.stringify(value) === JSON.stringify(base)) return { error: 'Hiçbir değer değişmedi.' };
+      return { change: { op: 'set_policy', table: doc.id, element: sec.id, payload: { value } },
+        name: `${doc.label}: ${sec.label} değişir` };
+    },
+  }, opener, reload);
+}
+
+function sectionRow(doc, sec, can, reload) {
+  const many = sec.items.length > 1;
+  return h('li', { class: 'policy-section', id: `policySection-${sec.id}` },
+    h('div', { class: 'policy-section-head' },
+      h('div', {}, h('strong', {}, sec.label), sec.default ? h('span', { class: 'cell-sub' }, ' · varsayılan') : null,
+        h('p', { class: 'small muted' }, sec.text)),
+      sec.editable && can ? h('button', { class: 'btn secondary small', type: 'button', id: `policyEdit-${sec.id}`,
+        'aria-label': `${sec.label}: düzenle`, onclick: (ev) => editSection(doc, sec, ev.currentTarget, reload) }, 'Düzenle…')
+        : (!sec.editable ? h('span', { class: 'cell-sub' }, 'Dosyada düzenlenir') : null)),
+    many ? h('details', {}, h('summary', {}, `Bütün değerler (${sec.items.length})`),
+      h('ul', { class: 'mini' }, sec.items.map((i) => h('li', {}, h('strong', {}, i.label), ` ${i.text}`)))) : null);
+}
+
+function genericPanel(doc, can, reload) {
+  const editable = doc.sections_view.filter((x) => x.editable);
+  const fixed = doc.sections_view.filter((x) => !x.editable);
+  return h('section', { class: 'panel', 'aria-labelledby': 'policyTitle' },
+    h('div', { class: 'panel-title' }, h('h2', { id: 'policyTitle' }, doc.label)),
+    h('p', { class: 'muted' }, doc.effect),
+    h('ul', { class: 'policy-sections', id: 'policySections' }, editable.map((x) => sectionRow(doc, x, can, reload))),
+    fixed.length ? h('details', { id: 'policyFixed' }, h('summary', {}, `Yapısal alanlar (${fixed.length}): dosyada düzenlenir`),
+      h('ul', { class: 'policy-sections' }, fixed.map((x) => sectionRow(doc, x, can, reload)))) : null);
+}
+
+// ------------------------------------------------------------------------------------------------ sayfa
+function overview(list) {
+  return h('div', { class: 'task-grid', id: 'policyCards' }, list.items.map((p) => h('article', {
+    class: 'task-card', id: `policyCard-${p.id}`, 'aria-labelledby': `policyCard-${p.id}-h` },
+  h('div', { class: 'task-body' },
+    h('h3', { id: `policyCard-${p.id}-h` }, p.label),
+    h('p', { class: 'small' }, p.effect),
+    h('div', { class: 'task-actions' },
+      h('a', { class: 'btn small secondary', href: `#/politikalar/${p.id}`, id: `policyOpen-${p.id}`,
+        'aria-label': `${p.label}: aç` }, 'Aç'),
+      p.open_sets ? pill(`${p.open_sets} bekleyen set`, 'info') : null,
+      p.in_force_undeployed ? pill('Yürürlükteki değer dosyadan farklı · PR bekliyor', 'warn') : null)))));
+}
+
+export async function renderPolicies(view, param) {
   const { mode } = await backend();
   if (mode !== 'api') {
+    setHeader({ title: 'Politikalar', sub: 'Kurumun karar verdiği değerler.', crumbs: [['Politikalar']] });
     view.append(h('div', { class: 'notice', role: 'note' }, h('strong', {}, 'Demo modu. '),
       'Politikalar canlı API\'de değişiklik setiyle yönetilir.'));
     return {};
   }
+  const intro = h('p', { class: 'muted', id: 'policyIntro' });
   const box = h('div', { id: 'policyPage' });
-  append(view, [h('p', { class: 'muted' }, 'Kurumun karar verdiği değerler. Değiştirdiğinizde taslak açılır; başka bir '
-    + 'politika yöneticisi onaylayıp yayınlayınca hemen geçerli olur. Etkisini kaydetmeden önce görürsünüz.'), box]);
-  async function load() {
-    let doc;
-    try {
-      doc = await policyView('change_risk');
-    } catch (err) {
-      clear(box).append(h('div', { class: 'notice bad', role: 'alert' }, err.message));
+  append(view, [intro, box]);
+  let currentId = null;
+
+  async function show(id) {
+    currentId = id || null;
+    clear(box);
+    if (!currentId) {
+      setHeader({ title: 'Politikalar', sub: 'Kurumun karar verdiği değerler; değişiklik setiyle, dört gözle.', crumbs: [['Politikalar']] });
+      intro.textContent = 'Bir politikayı açın. Değiştirdiğinizde taslak açılır; başka bir politika yöneticisi onaylayıp '
+        + 'yayınlayınca hemen geçerli olur. Etkisini kaydetmeden önce görürsünüz.';
+      try {
+        const list = await policyList();
+        append(box, [list.can.draft ? null : h('p', { class: 'muted small' }, 'Değiştirmek için Politika yöneticisi rolü gerekir.'),
+          overview(list)]);
+      } catch (err) {
+        box.append(h('div', { class: 'notice bad', role: 'alert' }, err.message));
+      }
       return;
     }
+    let doc;
+    try {
+      doc = await policyView(currentId);
+    } catch (err) {
+      setHeader({ title: 'Politikalar', crumbs: [['Politikalar', '#/politikalar'], ['Bulunamadı']] });
+      box.append(h('div', { class: 'notice bad', role: 'alert' }, err.message), h('p', {}, h('a', { href: '#/politikalar' }, '← Politikalar')));
+      return;
+    }
+    const reload = () => show(currentId);
     const can = doc.can.draft;
-    clear(box);
+    setHeader({ title: doc.label, sub: 'Kurum politikası', crumbs: [['Politikalar', '#/politikalar'], [doc.label]] });
+    intro.textContent = '';
     append(box, [pendingNotice(doc),
+      doc.in_force_undeployed.length ? h('p', { class: 'muted small', id: 'policyInForce' },
+        `Yayınlanmış ${doc.in_force_undeployed.length} set yürürlükte; değişiklik dosyası dağıtım bekliyor (PR).`) : null,
       can ? null : h('p', { class: 'muted small' }, 'Değiştirmek için Politika yöneticisi rolü gerekir.'),
-      h('section', { class: 'panel', 'aria-labelledby': 'policyTitle' },
-        h('div', { class: 'panel-title' }, h('h2', { id: 'policyTitle' }, doc.label),
-          h('a', { class: 'small', href: '#/degisiklikler' }, 'Değişiklikler ve riskleri →')),
-        freezeSection(doc, can, load), approvalSection(doc, can, load), thresholdSection(doc, can, load))]);
+      doc.id === 'change_risk'
+        ? h('section', { class: 'panel', 'aria-labelledby': 'policyTitle' },
+          h('div', { class: 'panel-title' }, h('h2', { id: 'policyTitle' }, doc.label),
+            h('a', { class: 'small', href: '#/degisiklikler' }, 'Değişiklikler ve riskleri →')),
+          freezeSection(doc, can, reload), approvalSection(doc, can, reload), thresholdSection(doc, can, reload))
+        : genericPanel(doc, can, reload),
+      h('p', {}, h('a', { href: '#/politikalar', id: 'policyBack' }, '← Bütün politikalar'))]);
   }
-  await load();
-  return {};
+  await show(param);
+  return { update: (next) => show(next) };
 }

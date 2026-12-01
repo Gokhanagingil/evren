@@ -62,7 +62,7 @@ def _health_scope(ctx: Ctx, scope: str) -> tuple[str, list[Any]]:
         present = {t for t in {c.table for c in checks}
                    if ctx.conn.execute(f"SELECT EXISTS (SELECT 1 FROM {t})").fetchone()[0]}  # noqa: S608 - sabit liste
         return dangling_sql([c for c in checks if c.table in present])
-    return attestation_invalid_sql(md.attestation_policy, md.hierarchy, "ci")
+    return attestation_invalid_sql(ctx.policy_md.attestation_policy, md.hierarchy, "ci")
 
 
 _COVERAGE_CASE = sql.SQL(" ").join(

@@ -37,7 +37,7 @@ def exposure(ctx: Ctx = Depends(context), band: str = Query("medium", max_length
     if not grant.can_see("restricted"):
         ctx.security_event("restricted_read", "deny", "exposure", {"table": "cmdb.ci_security_posture"})
         raise ApiError(403, "yetki_yok", "Maruziyet listesi yalnız güvenlik okuyucularına açıktır.")
-    md = ctx.state.metadata
+    md = ctx.policy_md
     pol = md.exposure_policy
     now = datetime.now(UTC)
     fresh_after = now - timedelta(days=pol.max_age_days)

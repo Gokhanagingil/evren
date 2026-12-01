@@ -13,7 +13,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -538,12 +538,8 @@ def validate(md: Metadata) -> ValidationReport:
         md.change_control, roles=role_set, hierarchy=md.hierarchy, fields_of=md.fields_of,
         products=sorted(_product_words(md))))
 
-    def _choice_values(element: str) -> list[str] | None:
-        ch = md.choice_list("cmdb_ci", element)
-        return [str(v["value"]) for v in ch["values"]] if ch else None
-
     r.errors.extend(validate_attestation(md.attestation, hierarchy=md.hierarchy, fields_of=md.fields_of,
-                                         choice_values=_choice_values, products=sorted(_product_words(md))))
+                                         choice_values=_choice_values_of(md), products=sorted(_product_words(md))))
     r.errors.extend(validate_alerts(md.alerts, products=sorted(_product_words(md))))
     r.errors.extend(validate_retention(md.retention))
     r.errors.extend(validate_priority(md.priority, hierarchy=md.hierarchy, fields_of=md.fields_of,
@@ -560,6 +556,14 @@ def validate(md: Metadata) -> ValidationReport:
     if not r.errors:
         r.errors.extend(validate_verification(md))
     return r
+
+
+def _choice_values_of(md: Metadata) -> Callable[[str], list[str] | None]:
+    """cmdb_ci seçim listesinin değerleri (sahiplik onayı koşulu doğrulaması; panelden politika düzenlemesi de kullanır)."""
+    def values(element: str) -> list[str] | None:
+        ch = md.choice_list("cmdb_ci", element)
+        return [str(v["value"]) for v in ch["values"]] if ch else None
+    return values
 
 
 def _product_words(md: Metadata) -> set[str]:

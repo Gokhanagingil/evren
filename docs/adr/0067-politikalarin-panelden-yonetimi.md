@@ -82,13 +82,49 @@ En az 10 değişikliğin düzeyi değişirse ya da en az 5 yeni "onay eksik" ç�
 - **Yönetim → Politikalar:** dondurma takvimi (ekle, düzenle, kaldır), onay kuralları (düzey başına onay ve grup seçimi), risk eşikleri, bekleyen değişiklikler. Her pencere "Etkiyi gör" sonrası taslak açar.
 - Yönetim panelinde "Kurum politikaları" görevleri. Politika onaycısının "bekleyen işler" listesinde onay ve yayın bekleyen politika setleri görünür.
 
+### 7. Öteki politikalar (Z1.3b)
+
+Panelden düzenlenen politikalar: değişiklik riski, görev önceliği, maruziyet, öznitelik güveni, yedeklilik, sahiplik onayı, saklama ve platform uyarıları. Katalog `evren_core.policy_edit.POLICIES`'tedir.
+
+**Ne açılır, ne dosyada kalır.** Kurumun karar verdiği değerler panelden düzenlenir: süreler, eşikler, seçimler, görev metni. Yapısal alanlar dosyada kalır: sınıf eşlemesi, kritiklik alanı, hizmet sınıfları, onay politikasının kapsamı (`applies_to`, `where`), saklamanın amacı ve hukuki dayanağı, uyarının sinyali ve alıcı rolleri. Panelin değiştirebildiği alanlar politika başına bir form tanımıdır: tür, sınır, seçenek ve Türkçe ad. Arayüz düzenleme penceresini bu tanımdan üretir. Değer yine politikanın kendi doğrulayıcısından geçer. Bu doğrulayıcı metadata bağlamını da kullanır: sınıf ağacı, alanlar, roller, ürün adları.
+
+**Bütün servislerde aynı katman (`evren_core.policy_layer`).** API, görev çalışanı ve uzlaştırıcı aynı sınıfı kullanır. Sınıf, dağıtılmış metadata'nın üzerine yayınlanmış ama dağıtılmamış politika setlerini uygular. Servisler bu setleri dar bir görünümden okur (`meta.policy_in_force`, göç 0065). Bu görünüm yalnız yayınlanmış `set_policy` işlemlerini gösterir.
+
+- Görev çalışanı her turun başında katmanı yeniler. Uyarı kuralları, maruziyet görevleri, kalite ve kapsam görevlerinin önceliği ve sağlık ölçümü o turdan itibaren yeni değeri kullanır.
+- Uzlaştırıcı her istek turunda katmanı okur. Sahiplik onayının dönemi böyle geçerli olur. Uzlaştırma kuralları katmandan etkilenmez, çünkü katman yalnız politika işlemlerini uygular.
+
+**Saklama veritabanında da geçerli.** Saklama süresini veritabanı işlevleri uygular (`audit.history_purge`, `events.outbox_prune`, bölüm hazırlığı). Bu işlevler süreyi `meta.retention_policy` tablosundan okur. Tabloyu `meta.apply_published_retention(dağıtılmış dosyalar)` işlevi günceller (`SECURITY DEFINER`):
+
+- Değeri çağırandan almaz. Dağıtılmamış son onaylı saklama setinden okur.
+- Politika doğrulayıcısıyla aynı sınırları yeniden denetler: çevrimiçi süre en az 13 ay, türetilmiş veride 7–365 gün, arşiv süresi çevrimiçi süreden kısa olamaz.
+- Yalnız var olan satırların sürelerini değiştirir. Amaç ve hukuki dayanak dosyada kalır.
+
+API bu işlevi yayın anında, görev çalışanı her turda çağırır. Ele geçirilmiş bir servis en çok daha önce onaylanmış bir değeri yeniden uygulatabilir.
+
+**Etki provası politika başına.** Her prova iki şey gösterir: değişen değerler ("Öncelik 2: 7 gün → 5 gün") ve politikaya özgü sayılar.
+
+| Politika | Prova ne söyler |
+| --- | --- |
+| Görev önceliği | Kaç açık görev etkilenir. Açık görevin süresi değişmez; önceliği değişen görevin süresi yalnız kısalır. |
+| Maruziyet | Görev açılabilecek CI sayısı önce ve sonra. Yalnız sayıdır, kısıtlı duruş verisi gösterilmez. |
+| Sahiplik onayı | Durum sayıları eski ve yeni dönemle (süresi dolmuş, yaklaşan, geçerli). |
+| Saklama | Kısaltma her zaman yüksek etkidir: eski dönemler daha erken arşivlenip kaldırılır, geri alınamaz. Onaylayan gerekçe yazar. |
+| Uyarılar | Değişen kuralların açık uyarı sayısı. |
+| Güven, yedeklilik | Okuma anında hesaplanır; yayından sonraki ilk okumada geçerli olur. |
+
+En az 100 görev, CI veya uyarı etkilenirse etki yüksek sayılır.
+
+**Ekran.** Politikalar sayfası artık bir genel bakıştır: her politika için bir kart, ne işe yaradığı, bekleyen set sayısı ve "yürürlükteki değer dosyadan farklı" işareti. Bir politikayı açınca bölümler okunur özetiyle listelenir ("Öncelik 1: 3 gün; Öncelik 2: 7 gün …"). Uzun bölümlerin bütün değerleri açılır listededir. Yapısal alanlar ayrı bir açılır bölümde "dosyada düzenlenir" diye gösterilir. Değişiklik riskinin özel ekranı (takvim, onay grupları) aynen kalır.
+
 ## Değerlendirilen ve reddedilen seçenekler
 
 - **Politikayı veritabanında tutmak (dosya yerine):** Sürüm kontrolündeki doğruluk kaynağı ve inceleme kaybolurdu (ADR-0015). Seçilen yol ikisini birleştirir: yayın hemen geçerli olur, dosya kalıcı kayıttır.
 - **Dağıtımı beklemek (kural değişikliği gibi):** Takvim gibi operasyonel bir değer için yavaş ve ağır. Reddedildi.
 - **Kimin onayladığını şimdi denetlemek:** ServiceNow'un onaylayan tabloları (`sysapproval_approver`, `sysapproval_group`) için herkese açık belgelerden yalnız kısmi doğrulama yapılabildi. Grup onayının değişikliğe bağlanan alanı ve durum alanı doğrulanamadı. Doğrulanmamış alan adıyla bağlayıcı yazılmadı. Kural "kim onaylar" bilgisini taşır ve gösterir; denetim, alan adları kurum örneğinden doğrulanınca (U10) eklenir.
+- **Saklama tablosunu görev çalışanının doğrudan güncellemesi (Z1.3b):** Görev çalışanına `meta.retention_policy` yazma yetkisi vermek gerekirdi; ele geçirilmiş bir çalışan süreyi kısaltabilirdi. Reddedildi. İşlev değeri onaylı setten okur, sınırları kendisi denetler.
+- **Görev çalışanı ve uzlaştırıcıya değişiklik seti tablolarını açmak (Z1.3b):** İki servis zaten okuma rolüyle bu tabloları okuyabiliyor. Yine de katman dar görünümü (`meta.policy_in_force`) kullanır: sorgu yalnız yayınlanmış politika işlemlerini görür, taslak ve kural setleri karışmaz.
 - **Değişikliğin kendisini Evren'de onaylamak:** Change süreci geçişi ESM omurgasındadır (F4-03 pilot, F4-08 etkileşimli onay). Bu adım yalnız kuralı ve karşılaştırmayı getirir.
-- **Bütün politika dosyalarını aynı adımda panele açmak:** Öteki politikaları okuyan servisler var (görev çalışanı: maruziyet, uyarı; uzlaştırıcı: sahiplik onayı; saklama veritabanı tohumu). "Yayından hemen sonra yürürlük" onlarda da sağlanmadan panele açmak, yayınlanıp etkisiz kalan değer demekti. Bunlar Z1.3b'de, tüketicileriyle birlikte açılacak.
+- **Bütün politika dosyalarını aynı adımda panele açmak:** Öteki politikaları okuyan servisler var (görev çalışanı: maruziyet, uyarı; uzlaştırıcı: sahiplik onayı; saklama veritabanı tohumu). "Yayından hemen sonra yürürlük" onlarda da sağlanmadan panele açmak, yayınlanıp etkisiz kalan değer demekti. Bunlar Z1.3b'de, tüketicileriyle birlikte açıldı (7. bölüm).
 
 ## Sonuçlar
 
@@ -99,7 +135,9 @@ En az 10 değişikliğin düzeyi değişirse ya da en az 5 yeni "onay eksik" ç�
 ## Sınırlar
 
 - Kimin onayladığı denetlenmez (onaylayan bilgisi alınmıyor; U10).
-- Yalnız değişiklik politikası panelden düzenlenir; öteki politika dosyaları Z1.3b'de.
-- Yürürlük katmanı API'dedir. Bu politikayı okuyan başka servis yok. Öteki politikalar açılırken görev çalışanı ve uzlaştırıcı da aynı katmanı kullanmalıdır.
+- Panelden düzenlenmeyen politikalar dosyada kalır: ServiceNow replikası (`sn_sync`), değişiklik denetimi, kapsam ve kalite kuralları (kendi ekranları var).
+- Yapısal alanlar (sınıf eşlemesi, kapsam koşulu, hukuki dayanak, uyarı sinyali ve alıcıları) panelden değişmez; değişiklik dosyada, PR ile.
+- Görev çalışanı katmanı tur başında yeniler; yayın ile etki arasında en çok bir tur geçer (varsayılan 60 sn).
+- Bir dosya PR'la değiştirilip dağıtılırsa ve o dosyaya dokunan, henüz dağıtılmamış bir politika seti varsa set yine üstte uygulanır (yayın sırası). Dosyayla seti uzlaştırmak dağıtımı yapanın işidir; dosya eklenince set katmandan düşer.
 - Onaylayan grup kaydı ServiceNow'dan silinirse kural "bilinmeyen grup" gösterir; politika doğrulayıcısı grubun varlığını denetlemez (referans verisi veritabanında).
 - Testler sentetik verilerle yapıldı; ServiceNow değişiklik süreciyle kabul U10'dadır.

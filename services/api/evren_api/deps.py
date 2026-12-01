@@ -34,10 +34,19 @@ class Ctx:
     perms: list[dict[str, Any]]
     _user: tuple[bool, dict[str, str] | None] = field(default=(False, None), repr=False)
     _attrs: UserAttributes | None = field(default=None, repr=False)
+    _policy_md: Any = field(default=None, repr=False)
 
     @property
     def state(self) -> Any:
         return self.request.app.state
+
+    @property
+    def policy_md(self) -> Any:
+        """Yürürlükteki politika (ADR-0067): dağıtılmış metadata + yayınlanmış politika setleri; istek başına bir kez."""
+        if self._policy_md is None:
+            from .policy_state import current_metadata  # döngüsel içe aktarmayı önler
+            self._policy_md = current_metadata(self)
+        return self._policy_md
 
     def grant(self, resource: str, operation: str) -> Grant:
         return self.state.authorizer.grant(self.perms, resource, operation)

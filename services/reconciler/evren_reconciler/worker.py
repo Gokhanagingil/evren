@@ -47,6 +47,7 @@ from psycopg.types.json import Jsonb
 from evren_core.kafka_client import KafkaPublisher, PublishError, consumer_lag
 from evren_core.messaging import TOPIC_RECORD, KafkaConfigError, KafkaSettings
 from evren_core.metadata import Metadata, load_metadata
+from evren_core.policy_layer import PolicyLayer
 from evren_core.sources import SourceRegistryError
 
 from .consumer import IngestConsumer, TransientError
@@ -117,6 +118,7 @@ class Worker:
                  outbox: OutboxPublisher | None = None) -> None:
         self.config = config
         self.md = metadata or load_metadata(config.metadata_dir)
+        self._policy = PolicyLayer(self.md)  # yürürlükteki politika (Z1.3b, ADR-0067)
         self._connect = connect or (lambda: psycopg.connect(config.conninfo, autocommit=True))
         self.stop = threading.Event()
         self.processed = 0
@@ -138,10 +140,19 @@ class Worker:
         conn.execute("SET application_name = 'evren-reconciler'")
         return conn
 
+    def policy_md(self, conn: psycopg.Connection[Any]) -> Metadata:
+        """Yürürlükteki politika (Z1.3b, ADR-0067): panelden yayınlanan sahiplik onayı dönemi bu turdan geçerli.
+        Kurallar katmandan etkilenmez (yalnız politika işlemleri uygulanır). Okunamazsa dağıtılmış değer."""
+        try:
+            return self._policy.current(conn)
+        except psycopg.Error as exc:
+            log.warning("yürürlükteki politika okunamadı, dağıtılmış değer kullanılıyor (%s)", type(exc).__name__)
+            return self.md
+
     # ------------------------------------------------------------------ iş
     def run_once(self, conn: psycopg.Connection[Any]) -> dict[str, int]:
         """Bekleyen tüm istekleri uygular (her tür ``batch`` kadar, iş kalmayana dek)."""
-        store = ReconcilerStore(conn, self.md)
+        store = ReconcilerStore(conn, self.policy_md(conn))
         totals = {"create": 0, "manual": 0, "relation": 0, "attest": 0, "retire": 0, "decision": 0, "split": 0,
                   "exception": 0, "rollout": 0, "failed": 0, "runs_closed": 0, "published": 0, "config_changes": 0,
                   "attestations_expired": 0, "staleness": 0}

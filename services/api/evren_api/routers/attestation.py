@@ -38,9 +38,10 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
-def _scope_sql(ctx: Ctx) -> tuple[sql.Composable, list[Any]]:
-    """Kapsamdaki CI'lar: ``period_days`` (politika süresi) ve ``state`` (durum kodu) sütunlarıyla alt sorgu."""
-    md = ctx.state.metadata
+def _scope_sql(ctx: Ctx, md: Any = None) -> tuple[sql.Composable, list[Any]]:
+    """Kapsamdaki CI'lar: ``period_days`` (politika süresi) ve ``state`` (durum kodu) sütunlarıyla alt sorgu.
+    ``md`` verilirse o politikayla (etki provası: eski/yeni politika)."""
+    md = md or ctx.policy_md
     pol = md.attestation_policy
     period, params = pol.period_sql(md.hierarchy)
     state = pol.state_sql("x")
@@ -54,7 +55,7 @@ def _scope_sql(ctx: Ctx) -> tuple[sql.Composable, list[Any]]:
 
 def ci_attestation(ctx: Ctx, sys_id: str, cls: str, doc: dict[str, Any]) -> dict[str, Any]:
     """CI ayrıntısındaki "Sahiplik onayı" bölümü: durum, politika, son onay, sorumlular, kişinin yapabilecekleri."""
-    md = ctx.state.metadata
+    md = ctx.policy_md
     pol = md.attestation_policy
     attrs = dict(doc)
     if isinstance(attrs.get("attested_date"), str):
@@ -122,7 +123,7 @@ def _blocker(ctx: Ctx, cls: str, st: dict[str, Any], pending: bool) -> str | Non
 def summary(ctx: Ctx = Depends(context)) -> dict[str, Any]:
     """Kapsamdaki CI'ların duruma göre sayıları, sahipsiz CI sayısı ve kişinin kendi CI'ları."""
     ctx.require("cmdb_ci", "read")
-    md = ctx.state.metadata
+    md = ctx.policy_md
     pol = md.attestation_policy
     me = ctx.sys_user()
     counts = {k: 0 for k in STATE_TR if k != "out_of_scope"}
@@ -163,7 +164,7 @@ def items(ctx: Ctx = Depends(context), view: Literal["mine", "orphan", "rejected
           offset: int = Query(0, ge=0, le=100_000)) -> dict[str, Any]:
     """Görünüme göre CI listesi (aciliyet sırasıyla). Okuma izni olmayan sınıfın CI'ı listelenmez."""
     ctx.require("cmdb_ci", "read")
-    md = ctx.state.metadata
+    md = ctx.policy_md
     pol = md.attestation_policy
     me = ctx.sys_user()
     if not pol.enabled or (view == "mine" and me is None):
@@ -242,7 +243,7 @@ def attest(body: AttestBody, ctx: Ctx = Depends(context)) -> JSONResponse:
         ctx.security_event("attest:cmdb_ci", "deny", None, {"reason": "sys_user_yok"})
         raise ApiError(403, "kullanici_kaydi_yok",
                        "Kullanıcı kaydınız (sys_user) bulunamadı; sahiplik onayı veremezsiniz.")
-    md = ctx.state.metadata
+    md = ctx.policy_md
     pol = md.attestation_policy
     p = ctx.principal
     note = (body.note or "").strip() or None
@@ -309,3 +310,14 @@ def request_status(ids: str = Query(..., max_length=MAX_ITEMS * 33),
         rows = [{"id": i, "ci": ci, "decision": d, "status": s, "status_label": REQUEST_STATUS[s], "result_note": n}
                 for i, ci, cls, d, s, n in cur.fetchall() if ctx.grant(cls, "read").allowed]
     return {"requests": rows, "done": all(r["status"] != "pending" for r in rows)}
+
+
+def state_counts(ctx: Ctx, md: Any) -> dict[str, int]:
+    """Verilen politikayla kapsamdaki CI'ların duruma göre sayısı (etki provası; yalnız sayı)."""
+    pol = md.attestation_policy
+    if not pol.enabled:
+        return {}
+    scope, params = _scope_sql(ctx, md)
+    with ctx.conn.cursor() as cur:
+        cur.execute(sql.SQL("SELECT state, count(*) FROM {scope} GROUP BY state").format(scope=scope), params)
+        return {state: n for state, n in cur.fetchall()}

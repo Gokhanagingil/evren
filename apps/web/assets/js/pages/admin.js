@@ -88,10 +88,13 @@ function tasks(goCi) {
     ] },
     { group: 'Kurum politikaları', desc: 'Kurumun karar verdiği değerler; değişiklik setiyle, dört gözle.', items: [
       { id: 'dondurma', title: 'Değişiklik dondurma takvimini düzenle', icon: 'clock', cap: 'policy_draft', guide: 'raporlar',
-        href: '#/politikalar', desc: 'Dönem ekleyin, değiştirin veya kaldırın; örtüşen değişikliklerin riski hemen yeniden hesaplanır.' },
+        href: '#/politikalar/change_risk', desc: 'Dönem ekleyin, değiştirin veya kaldırın; örtüşen değişikliklerin riski hemen yeniden hesaplanır.' },
       { id: 'onay-kurallari', title: 'Onay kurallarını ve risk eşiklerini düzenle', icon: 'shield', cap: 'policy_draft',
-        guide: 'raporlar', href: '#/politikalar',
+        guide: 'raporlar', href: '#/politikalar/change_risk',
         desc: 'Risk düzeyine göre kim onaylar; ServiceNow\'daki onayla karşılaştırılır.' },
+      { id: 'oteki-politikalar', title: 'Öteki politikaları düzenle', icon: 'sliders', cap: 'policy_draft', guide: 'raporlar',
+        href: '#/politikalar',
+        desc: 'Görev süreleri ve önceliği, maruziyet, güven, yedeklilik, sahiplik onayı dönemi, saklama, platform uyarıları.' },
     ] },
     { group: 'Kullanıcılar ve yetkiler', desc: 'Kim ne yapabilir; roller ve görevler ayrılığı.', items: [
       { id: 'kullanici', title: 'Kişi ekle', icon: 'key', cap: 'iam_admin', guide: 'kullanicilar', href: '#/kullanicilar/yeni',
