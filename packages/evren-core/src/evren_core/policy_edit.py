@@ -24,6 +24,7 @@ from .ai_governance import SENSITIVITY_TR as AI_SENSITIVITY
 from .ai_governance import USES as AI_USES
 from .change_risk import LEVEL_TR, validate_change_risk
 from .cost import CURRENCIES, EXPECTED_CANDIDATES
+from .licensing import METRICS as LIC_METRICS
 from .retention import CATALOG as RETENTION_CATALOG
 
 __all__ = ["MAX_VALUE_BYTES", "POLICIES", "PolicySpec", "apply_policy", "policy_inverse", "policy_summary",
@@ -96,6 +97,11 @@ def _v_cost(doc: Mapping[str, Any], md: Any) -> list[str]:
 def _v_ai(doc: Mapping[str, Any], md: Any) -> list[str]:
     from .ai_governance import validate_ai_governance
     return validate_ai_governance(doc)
+
+
+def _v_licensing(doc: Mapping[str, Any], md: Any) -> list[str]:
+    from .licensing import validate_licensing
+    return validate_licensing(doc, hierarchy=md.hierarchy)
 
 
 def _v_alerts(doc: Mapping[str, Any], md: Any) -> list[str]:
@@ -286,6 +292,27 @@ POLICIES: dict[str, PolicySpec] = {
                     "add": {"key_from": "label", "fields": [_text("Model adı", 2, 80, "label"), *_AI_MODEL]}},
          "max_residual": {"kind": "scalar", "field": _choice("Kabul edilen en yüksek kalan risk", _AI_LEVEL)},
          "decision_days": {"kind": "scalar", "field": _int("Öneri bu sürede karara bağlanmalı", 1, 90, "gün")}}),
+    "licensing": PolicySpec(
+        "licensing", "Lisans kataloğu",
+        "Lisanslanan ürünlerin CMDB'de nasıl tanındığı ve kullanımın hangi ölçütle sayıldığı (Lisanslar sekmesi): "
+        "kurulum, çekirdek, host ya da host çekirdeği. Ölçüt kurumun sözleşmesine göredir; değişince uyum hemen yeniden "
+        "hesaplanır.",
+        {"products": "Ürünler", "expiry_warn_days": "Süre uyarısı"},
+        _v_licensing,
+        {"expiry_warn_days": {"kind": "scalar", "field": _int("Hakkın bitişine bu kadar gün kala uyar", 7, 365, "gün")},
+         "products": {"kind": "rows", "key": "id", "label": "label", "per_row": True, "removable": True,
+                      "fields": [_choice("Ölçüt", list(LIC_METRICS.items()), "metric"),
+                                 _text("Yayıncı", 0, 80, "publisher") | {"optional": True, "always": True},
+                                 _text("Not", 0, 200, "source") | {"optional": True, "always": True}],
+                      "add": {"key_from": "label", "fields": [
+                          _text("Ürün adı", 2, 80, "label"),
+                          _text("Yayıncı", 0, 80, "publisher") | {"optional": True},
+                          _choice("Tür", [("os", "İşletim sistemi"), ("software", "Yazılım")], "kind"),
+                          {"path": ["classes", "0"], "label": "Sınıf (yazılımda; ör. MSSQL örneği)", "type": "class",
+                           "root": "cmdb_ci_appl", "optional": True},
+                          _text("Aranan metin (ör. windows server)", 2, 80, "contains", "0") | {"optional": True},
+                          _text("İkinci aranan metin (ör. datacenter)", 2, 80, "contains", "1") | {"optional": True},
+                          _choice("Ölçüt", list(LIC_METRICS.items()), "metric")]}}}),
     "alerts": PolicySpec(
         "alerts", "Platform uyarıları",
         "Platform sağlığı uyarıları: önem, eşik ve koşulun ne kadar sürmesi gerektiği (görev çalışanı her turda "

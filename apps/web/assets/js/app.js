@@ -8,6 +8,7 @@ import { renderChanges } from './pages/changes.js';
 import { renderScenario } from './pages/scenario.js';
 import { renderLifecycle } from './pages/lifecycle.js';
 import { renderCost } from './pages/cost.js';
+import { renderLicenses } from './pages/licenses.js';
 import { renderAiGovernance } from './pages/ai-governance.js';
 import { renderPolicies } from './pages/policies.js';
 import { renderOverview } from './pages/overview.js';
@@ -60,6 +61,8 @@ const ROUTES = {
     help: 'Desteği biten veya bitmek üzere olan işletim sistemi, veritabanı, ara katman sürümü ve donanım modeli; bunlara dayanan hizmetler en kritik olandan başlayarak. Destek bitişleri yaşam sonu kataloğundadır (Politikalar → Yaşam sonu kataloğu): üreticinin tarihi kurumun ek destek sözleşmesiyle değişebilir. "Kataloğa eşlenmedi" sayısı katalogda olmayan ürünleri gösterir. Sahibine görev açmak için Sağlık → Kurallar\'da "Desteği biten veya bitmek üzere olan bileşen" şablonuyla kural oluşturun. Hiçbir kayıt değişmez.' },
   maliyet: { title: 'Maliyet', icon: 'coin', render: renderCost,
     help: 'Hizmet ve birim bazında maliyet. Maliyet CI\'ın Maliyet alanındadır (ServiceNow ilk yüklemesi, elle düzenleme ya da toplu güncelleme dosyası); keşif araçları bu alanı ezemez. Her hizmetten bağımlılık zinciri boyunca aşağı inilir, başka bir hizmete ulaşınca durulur; zincirdeki her CI\'ın maliyeti ona dayanan hizmetlere eşit paylaştırılır, hizmetin kendi maliyeti kendisinde kalır. Kapsama, zincirde maliyeti beklenen CI\'ların kaçında maliyet olduğunu söyler; düşükse toplam eksiktir. "Eksik maliyet dosyasını indir" ile maliyeti eksik CI\'ları alın, doldurun ve "Toplu güncelle…" ile yükleyin: önizleme önce → sonra gösterir, onay uzlaştırmadan geçer. Para birimi, maliyetin anlamı (aylık ya da yıllık) ve beklenen sınıflar kurum politikasıdır (Politikalar → Maliyet). Başka para birimindeki değerler toplamlara girmez.' },
+  lisanslar: { title: 'Lisanslar', icon: 'license', render: renderLicenses, need: 'license',
+    help: 'Lisans hakları ve CMDB\'den sayılan kullanım. Hak, kurumun satın aldığı lisanstır: ürün, ölçüt (kurulum, çekirdek, sanallaştırma sunucusu, host çekirdeği), adet, geçerlilik, tedarikçi ve sözleşme (GRC Platformu kodları). Kullanım okuma anında CMDB\'den sayılır: işletim sisteminde bilgisayarın kendisi, yazılımda çalıştığı sunucu (Runs on), host ölçütünde sanallaştırma sunucusu (Virtualized by); her bilgisayar ve host bir kez sayılır. Bilinen kullanım hakkı aşıyorsa Aşım kesindir. Çekirdek bilgisi eksikse ya da keşif kaynağının son çalışması sağlıklı değilse sonuç kesin değildir; Evren yanlış güvence vermez. Kullanıcı ve abonelik ölçütleri CMDB\'den sayılamaz. Ürünün CMDB\'de nasıl tanınacağı ve ölçütü kurum politikasıdır (Politikalar → Lisans kataloğu). Hak girişi, değişikliği (gerekçeli) ve emekliliği Lisans yöneticisindedir; hak silinmez, her değişiklik geçmişte kalır. Bir ürüne tıklayın: gerekçe, haklar ve kullanan CI\'lar.' },
   senaryo: { title: 'Ya şöyle olursa?', tab: 'Senaryo', icon: 'graph', render: renderScenario,
     help: 'Kesinti senaryosu: bir veya birkaç CI ya da bir konumdaki bütün CI\'lar düşerse hangi hizmetler kesilir, hangileri kapasite kaybıyla çalışır. Etki ilişki tiplerinin yönünden yukarı yayılır (İlişki haritasıyla aynı yön). Küme gibi yedekli bir grupta en az gereken sayıda üye kalıyorsa grup ve ona bağlı hizmet kesilmez, kapasite kaybıyla çalışır; yedekli grup tanımları metadata/redundancy.yaml dosyasındadır. CMDB\'de yedeklilik modellenmemişse her bağımlılık zorunlu sayılır ve bu açıkça yazılır. Kullanıcı sayısı CMDB\'de olmadığından tahmin edilmez; etkilenen hizmetin sahibi ve destek grubu gösterilir. Bir hizmetin panelinde "Tek hata noktaları": tek başına düştüğünde hizmeti kesen CI\'lar. Hiçbir kayıt değişmez.' },
   maruziyet: { title: 'Maruziyet', icon: 'shield', render: renderExposure, need: 'exposure',
@@ -111,7 +114,7 @@ const ROUTES = {
 const HUBS = [
   { id: 'ana', label: 'Ana sayfa', icon: 'home', routes: ['genel-bakis'] },
   { id: 'islerim', label: 'İşlerim', icon: 'inbox', routes: ['gorevler', 'kuyruk', 'sahiplik-onayi', 'oneriler'] },
-  { id: 'cmdb', label: 'CMDB', icon: 'server', routes: ['ci', 'iliski-haritasi', 'degisiklikler', 'senaryo', 'saglik', 'eskime', 'yasam-sonu', 'maliyet', 'maruziyet', 'veri-modeli'] },
+  { id: 'cmdb', label: 'CMDB', icon: 'server', routes: ['ci', 'iliski-haritasi', 'degisiklikler', 'senaryo', 'saglik', 'eskime', 'yasam-sonu', 'maliyet', 'lisanslar', 'maruziyet', 'veri-modeli'] },
   { id: 'kaynaklar', label: 'Kaynaklar', icon: 'plug', routes: ['kaynaklar', 'kurallar', 'golge-mod', 'replika', 'olay-abonelikleri', 'kontroller'] },
   { id: 'yonetim', label: 'Yönetim', icon: 'gear', routes: ['yonetim', 'kullanicilar', 'politikalar', 'yapay-zeka', 'sema', 'denetim', 'sistem-durumu'] },
   { id: 'kilavuz', label: 'Kılavuz', icon: 'book', routes: ['kilavuz', 'buyuk-resim', 'mimari', 'yol-haritasi'], also: ['belge'] },

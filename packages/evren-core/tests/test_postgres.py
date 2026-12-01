@@ -502,6 +502,15 @@ def test_segregation_of_duties_enforced():
         ("evren_readonly", "SELECT count(*) FROM ai.proposal_stats"),
         ("evren_app_connector", "SELECT count(*) FROM ai.proposal_waiting"),
         ("evren_app_api", "UPDATE ai.proposal SET ai_use = 'x' WHERE false"),
+        # 0069 (ADR-0071): lisans hakkı silinmez, geçmiş değişmez; salt okur ve servisler göremez
+        ("evren_app_api", "DELETE FROM sam.alm_license WHERE false"),
+        ("evren_app_api", "UPDATE sam.alm_license_history SET note = 'x' WHERE false"),
+        ("evren_app_api", "DELETE FROM sam.alm_license_history WHERE false"),
+        ("evren_app_api", "UPDATE sam.alm_license SET sys_id = sys_id WHERE false"),
+        ("evren_readonly", "SELECT count(*) FROM sam.alm_license"),
+        ("evren_app_governance", "SELECT count(*) FROM sam.alm_license"),
+        ("evren_app_connector", "SELECT count(*) FROM sam.alm_license"),
+        ("evren_auditor_ro", "UPDATE sam.alm_license SET purchased_rights = 1 WHERE false"),
         # ADR-0023: kısıtlı duruşu yalnızca uzlaştırıcı yazar; API yalnızca okur (hassasiyet denetimi API'de)
         ("evren_app_api", "UPDATE cmdb.ci_security_posture SET risk_score = 'High' WHERE false"),
         ("evren_app_api", "DELETE FROM cmdb.ci_security_posture WHERE false"),
@@ -741,6 +750,12 @@ def test_least_privilege_boundaries(role, statement):
         ("evren_app_governance", "SELECT ai_use, proposed_30d, pending, oldest_pending FROM ai.proposal_stats"),
         ("evren_app_governance", "SELECT number, kind, ai_use, proposed_at FROM ai.proposal_waiting LIMIT 1"),
         ("evren_auditor_ro", "SELECT count(*) FROM ai.proposal_stats"),
+        # 0069 (ADR-0071): API hak ekler ve günceller, geçmişe satır ekler; denetçi okur
+        ("evren_app_api", "BEGIN; INSERT INTO sam.alm_license (display_name, product, license_metric, purchased_rights, "
+                          "created_by) VALUES ('Yetki sınaması', 'rhel', 'installation', 1, 'x'); ROLLBACK"),
+        ("evren_app_api", "UPDATE sam.alm_license SET purchased_rights = 2, updated_by = 'y', updated_at = now() WHERE false"),
+        ("evren_auditor_ro", "SELECT number, purchased_rights, supplier, contract FROM sam.alm_license"),
+        ("evren_auditor_ro", "SELECT action, before, after FROM sam.alm_license_history"),
         # 0038 (ADR-0046): görev çalışanı kapsam boşluğu için kaynağın CI'ı en son ne zaman gördüğünü okur
         ("evren_app_governance", "SELECT data_source, source_key, last_seen FROM ingest.source_record LIMIT 1"),
         ("evren_app_governance", "SELECT sys_id, data_source, status, candidate_ci, candidates FROM ingest.match_candidate "
@@ -1158,6 +1173,28 @@ def test_policy_role_and_operation_are_seeded():
     with pytest.raises(SqlError, match="check"):
         psql("INSERT INTO iam.permission (role, resource, operation, max_sensitivity) "
              "VALUES ('evren_reader', 'policy', 'policy_delete', 'internal')")
+
+
+def test_license_role_and_history_guard():
+    """Z1.6 (ADR-0071): Lisans yöneticisi okuyucuyu içerir; lisans okuma ve yazma izni yalnız onda, denetçi ve yapılandırma
+    yöneticisi okur. Geçmiş yalnız eklenir; tutarsız hak (abonelikte bitiş yok, bitiş başlangıçtan önce) reddedilir."""
+    perms = psql("SELECT string_agg(role || ':' || operation, ',' ORDER BY role, operation) FROM iam.permission "
+                 "WHERE resource = 'license'")
+    assert perms == ("evren_auditor:read,evren_config_manager:read,evren_license_manager:read,"
+                     "evren_license_manager:write")
+    assert psql("SELECT contains FROM iam.role_contains WHERE role = 'evren_license_manager'") == "evren_reader"
+    with pytest.raises(SqlError, match="check"):
+        psql("INSERT INTO sam.alm_license (display_name, product, license_metric, license_type, purchased_rights, "
+             "created_by, updated_by) VALUES ('Abonelik', 'rhel', 'installation', 'subscription', 1, 'x', 'x')")
+    with pytest.raises(SqlError, match="check"):
+        psql("INSERT INTO sam.alm_license (display_name, product, license_metric, purchased_rights, start_date, end_date, "
+             "created_by, updated_by) VALUES ('Tarih', 'rhel', 'installation', 1, '2026-12-01', '2026-01-01', 'x', 'x')")
+    lid = psql("INSERT INTO sam.alm_license (display_name, product, license_metric, purchased_rights, created_by, "
+               "updated_by) VALUES ('Geçmiş', 'rhel', 'installation', 1, 'x', 'x') RETURNING sys_id")
+    hid = psql(f"INSERT INTO sam.alm_license_history (license, action, by, after) VALUES ('{lid}', 'create', 'x', "
+               "'{}') RETURNING id")
+    with pytest.raises(SqlError, match="değiştirilemez"):
+        psql(f"UPDATE sam.alm_license_history SET note = 'x' WHERE id = {hid}")
 
 
 def _retention_value(**override) -> str:

@@ -476,6 +476,19 @@ Yeni uç: `GET /api/v1/ai/governance` (okur). Kapı öneri ucunda ve MCP `tools/
 | I | GRC kanıtıyla öneri içeriğinin sızması | Görev çalışanı öneri tablosunu okuyamaz; YZ-02 içeriksiz görünümlerden (numara, tür, yaş) | `ai.proposal_stats`, `ai.proposal_waiting` |
 | T | Tek kişinin değerlendirmeyi kendisi onaylayıp kapıyı açması | Değerlendirme politika değişiklik setiyle: hazırlayan onaylayamaz, prova kapının kararını söyler | `policy_edit.POLICIES["ai_governance"]` |
 
+### Lisans yönetimi (ADR-0071)
+
+Yeni uçlar: `GET /api/v1/licenses`, `GET /api/v1/licenses/entitlements/{id}` (okur), `POST /api/v1/licenses/entitlements`, `PATCH …/{id}`, `POST …/{id}/retire`, `POST …/import/preview` (yazmaz), `POST …/import`. Yeni şema `sam`, yeni rol Lisans yöneticisi.
+
+| Tehdit | Senaryo | Denetim | Nerede |
+| --- | --- | --- | --- |
+| T/R | Hak adedinin sessizce değiştirilmesi ya da silinmesi (aşımı gizlemek) | API'nin silme izni yok, hak emekliye ayrılır; her değişiklik önce → sonra ve gerekçeyle `sam.alm_license_history`'ye; geçmiş tetikleyiciyle değişmez; denetim izinde `license_*` | göç 0069, `routers/licenses.py` |
+| E | Lisans yetkisi olmayan birinin hak girmesi | `license/write` yalnız Lisans yöneticisinde; okuyucu ve servis rolleri `sam` şemasını göremez (veritabanında sınandı) | `0069_licenses.sql`, `test_postgres.py` |
+| T | Uyumu iyi göstermek için kataloğun değiştirilmesi | Katalog politika değişiklik seti: hazırlayan onaylayamaz, prova ürünün durumunun nasıl değişeceğini söyler, denetim izinde (ADR-0067) | `policy_edit.POLICIES["licensing"]`, `policy_view._licensing_notes` |
+| I | Lisans ekranıyla görülemeyen CI'ın öğrenilmesi | Uyum ürün başına sayıdır, CI adı içermez; CI listesine iniş (`lisans.<ürün>`) kişinin okuma süzgeciyle | `routers/licenses.py`, `routers/ci.py` |
+| T | CSV formül enjeksiyonu, büyük dosya | `=`, `+`, `@` ile başlayan hücre reddedilir; en çok 2000 satır; önizleme yazmaz; onayda işlem anahtarı zorunlu, dosya yeniden doğrulanır | `licenses._parse`, `importing.FORMULA_START` |
+| I | Yanlış güvence (eksik veriyle "uyumlu") | Çekirdek bilgisi eksik ya da keşif çalışması sağlıksızsa sonuç "sonuçsuz"; aşım yalnız bilinen kullanım hakkı aşınca | `licensing.compliance` |
+
 ## Açık işler
 
 - Kurum sır kasası entegrasyonu ve SIEM ürününe özgü teslim (konu sözleşmesi hazır: `evren.audit.v1`; HEC veya Syslog/CEF ürün seçilince) — açık soru.

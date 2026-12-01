@@ -1,0 +1,49 @@
+# Lisans kataloğu (Z1.6, F3-11, ADR-0071): lisanslanan ürünün CMDB'de nasıl tanındığı ve kullanımın hangi ölçütle
+# sayıldığı. Kurum politikasıdır: ölçüt kurumun sözleşmesine göre değişir (ör. Windows Server Datacenter host
+# çekirdeğiyle, Standard çekirdekle). Panelden değişiklik setiyle düzenlenir (Politikalar → Lisans kataloğu).
+#
+# Eşleme düzenli ifade almaz: "contains" metinlerinin hepsi alanın normalleştirilmiş hâlinde (küçük harf, yalnız harf ve
+# rakam) geçmelidir. Alan türe göredir: os → işletim sistemi (cmdb_ci_computer altında), software → ad (cmdb_ci_appl
+# altında). Özel sınıf verilirse (ör. MSSQL örneği) aranan metin gerekmez.
+# Ölçütler: installation (kurulum), core (taşıyan bilgisayarın çekirdeği), host (sanallaştırma sunucusu; fiziksel sunucu
+# kendisi), host_core (hostların çekirdeği), user ve subscription (CMDB'den ölçülemez; hak gösterilir).
+# Satırlar örnektir (SENTETİK): kurumun sözleşmeleriyle gözden geçirilmeli (U10).
+version: 1
+expiry_warn_days: 90
+products:
+  - id: windows-server-datacenter
+    label: Windows Server Datacenter
+    publisher: Microsoft
+    kind: os
+    contains: ["windows server", "datacenter"]
+    metric: host_core
+  - id: windows-server-standard
+    label: Windows Server Standard
+    publisher: Microsoft
+    kind: os
+    contains: ["windows server", "standard"]
+    metric: core
+  - id: rhel
+    label: Red Hat Enterprise Linux
+    publisher: Red Hat
+    kind: os
+    contains: ["red hat enterprise linux"]
+    metric: installation
+  - id: sql-server
+    label: Microsoft SQL Server
+    publisher: Microsoft
+    kind: software
+    classes: [cmdb_ci_db_mssql_instance]
+    metric: core
+  - id: oracle-database
+    label: Oracle Database
+    publisher: Oracle
+    kind: software
+    classes: [cmdb_ci_db_ora_instance]
+    metric: core
+  - id: microsoft-365
+    label: Microsoft 365 E3
+    publisher: Microsoft
+    kind: software
+    contains: ["microsoft 365"]
+    metric: user

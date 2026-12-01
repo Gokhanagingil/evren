@@ -32,6 +32,7 @@ from .attestation import ci_attestation
 from .cost import SCOPES as COST_SCOPES
 from .cost import scope_sql as cost_scope
 from .insight import ANOMALY_STATUS
+from .licenses import scope_sql as license_scope
 from .lifecycle import SCOPES as LIFECYCLE_SCOPES
 from .lifecycle import ci_lifecycle
 from .lifecycle import scope_sql as lifecycle_scope
@@ -167,6 +168,10 @@ def list_cis(ctx: Ctx = Depends(context), q: str | None = Query(None, max_length
             # Yaşam sonu radarından ayrıntıya iniş (Z1.4, ADR-0068): durum ya da ürün
             where.append(sql.SQL(lc[0]))
             params += lc[1]
+        elif scope.startswith("lisans.") and (ls := license_scope(ctx, scope)) is not None:
+            # Lisanslar sayfasından ayrıntıya iniş (Z1.6, ADR-0071): ürünü kullanan CI'lar
+            where.append(sql.SQL(ls[0]))
+            params += ls[1]
         elif scope.startswith("maliyet-") and (cs := cost_scope(ctx, scope)) is not None:
             # Maliyet sayfasından ayrıntıya iniş (Z1.4b, ADR-0069): maliyeti eksik ya da dağıtılmayan CI'lar
             where.append(sql.SQL(cs[0]))
@@ -174,7 +179,8 @@ def list_cis(ctx: Ctx = Depends(context), q: str | None = Query(None, max_length
         elif scope not in SCOPES:
             raise ApiError(400, "gecersiz_kapsam", "Kapsam filtresi tanımsız.",
                            [{"izinli": sorted([*SCOPES, *HEALTH_SCOPES, *LIFECYCLE_SCOPES, *COST_SCOPES,
-                                               "yasam-sonu.<ürün>", "maliyet-eksik.<hizmet>"])}])
+                                               "yasam-sonu.<ürün>", "maliyet-eksik.<hizmet>",
+                                               "lisans.<ürün>"])}])
         else:
             where.append(SCOPES[scope])
     if q:

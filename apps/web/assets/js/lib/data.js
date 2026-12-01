@@ -465,6 +465,26 @@ export const lifecycleRadar = () => api('/api/v1/lifecycle');
 export const costView = () => api('/api/v1/cost');
 export const costTemplateUrl = (scope = 'maliyet-eksik') => `/api/v1/cost/template?${new URLSearchParams({ scope })}`;
 
+/** Lisans yönetimi (Z1.6, ADR-0071): uyum, haklar; hak girişi, değişiklik (gerekçeli), emeklilik ve CSV ile yükleme. */
+export const licenseView = () => api('/api/v1/licenses');
+export const licenseEntitlement = (id) => api(`/api/v1/licenses/entitlements/${encodeURIComponent(id)}`);
+export function createEntitlement(body) {
+  return api('/api/v1/licenses/entitlements', { method: 'POST', body: JSON.stringify({ ...body, idempotency_key: `ui-${crypto.randomUUID()}` }) });
+}
+export function updateEntitlement(id, body) {
+  return api(`/api/v1/licenses/entitlements/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(body) });
+}
+export function retireEntitlement(id, reason) {
+  return api(`/api/v1/licenses/entitlements/${encodeURIComponent(id)}/retire`, { method: 'POST', body: JSON.stringify({ reason }) });
+}
+export function previewEntitlementImport({ csv, fileName }) {
+  return api('/api/v1/licenses/entitlements/import/preview', { method: 'POST', body: JSON.stringify({ csv, file_name: fileName || null }) });
+}
+export function commitEntitlementImport({ csv, fileName }) {
+  return api('/api/v1/licenses/entitlements/import', {
+    method: 'POST', body: JSON.stringify({ csv, file_name: fileName || null, idempotency_key: `ui-${crypto.randomUUID()}` }) });
+}
+
 // Kurum politikaları (Z1.3, ADR-0067): yürürlükteki değer ve bekleyen setler; değişiklik değişiklik setiyle (set_policy)
 export const policyList = () => api('/api/v1/policies');
 export const policyView = (id) => api(`/api/v1/policies/${encodeURIComponent(id)}`);

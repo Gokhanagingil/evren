@@ -1,0 +1,200 @@
+"""Lisans yönetimi (Z1.6, F3-11, ADR-0071): katalog (politika seti), hak girişi, CMDB'den kullanım (host çekirdeği,
+çekirdek, yazılımın sunucusu), uyum durumları, CI listesine iniş, değişiklik geçmişi, emeklilik, CSV ile yükleme, yetki.
+Veriler sentetiktir. Test kendi ürünlerini politika setiyle (dört göz) ekler ve sonunda geri alır; sayılar bu ürünlerin
+eşleşme metniyle (benzersiz) yalnız bu testin CI'larını kapsar."""
+from __future__ import annotations
+
+import json
+import uuid
+from datetime import date, timedelta
+
+import psycopg
+import pytest
+from psycopg.types.json import Jsonb
+
+from .conftest import CSRF, make_client
+from .test_api_ai_gov import _publish
+
+LM = ("evren_license_manager",)
+
+
+def _ci(o, cls: str, name: str, attrs: dict) -> str:
+    return o.execute("INSERT INTO cmdb.cmdb_ci (sys_class_name, name, class_attributes) VALUES (%s, %s, %s) "
+                     "RETURNING sys_id", (cls, name, Jsonb(attrs))).fetchone()[0]
+
+
+def _rel(o, parent: str, child: str, kind: str) -> None:
+    o.execute("INSERT INTO cmdb.cmdb_rel_ci (parent, child, type) SELECT %s, %s, sys_id FROM cmdb.cmdb_rel_type "
+              "WHERE name = %s", (parent, child, kind))
+
+
+@pytest.fixture(scope="module")
+def world():
+    tag = uuid.uuid4().hex[:6]
+    t = f"LisansTest{tag}"
+    with psycopg.connect(autocommit=True) as o:
+        esx = _ci(o, "cmdb_ci_esx_server", f"lt-esx-{tag}", {"cpu_core_count": 32})
+        g1 = _ci(o, "cmdb_ci_win_server", f"lt-dc1-{tag}", {"os": f"{t} Server Datacenter", "cpu_core_count": 4})
+        g2 = _ci(o, "cmdb_ci_win_server", f"lt-dc2-{tag}", {"os": f"{t} Server Datacenter", "cpu_core_count": 4})
+        p1 = _ci(o, "cmdb_ci_win_server", f"lt-dc3-{tag}", {"os": f"{t} Server Datacenter", "cpu_core_count": 16})
+        s1 = _ci(o, "cmdb_ci_win_server", f"lt-std1-{tag}", {"os": f"{t} Server Standard", "cpu_core_count": 8})
+        _ci(o, "cmdb_ci_win_server", f"lt-std2-{tag}", {"os": f"{t} Server Standard"})  # çekirdek yok
+        sql = _ci(o, "cmdb_ci_db_mssql_instance", f"{t} SQL", {})
+        _rel(o, g1, esx, "Virtualized by::Virtualizes")
+        _rel(o, g2, esx, "Virtualized by::Virtualizes")
+        _rel(o, sql, s1, "Runs on::Runs")
+    products = [{"id": f"lt-{tag}-dc", "label": f"LT {tag} Datacenter", "kind": "os",
+                 "contains": [t, "datacenter"], "metric": "host_core"},
+                {"id": f"lt-{tag}-std", "label": f"LT {tag} Standard", "kind": "os",
+                 "contains": [t, "standard"], "metric": "core"},
+                {"id": f"lt-{tag}-sql", "label": f"LT {tag} SQL", "kind": "software",
+                 "classes": ["cmdb_ci_db_mssql_instance"], "contains": [t], "metric": "core"}]
+    with make_client(("evren_policy_manager",), "lt-hazirlayan") as prep, \
+            make_client(("evren_policy_manager",), "lt-onaylayan") as appr:
+        view = prep.get("/api/v1/policies/licensing").json()
+        current = next(s for s in view["sections_view"] if s["id"] == "products")["value"]
+        change = {"op": "set_policy", "table": "licensing", "element": "products",
+                  "payload": {"value": [*current, *products]}}
+        sid = _publish(prep, appr, [change], "Lisans testi ürünleri")
+        yield {"tag": tag, "esx": esx, "g1": g1, "p1": p1, "sql": sql, "dc": f"lt-{tag}-dc", "std": f"lt-{tag}-std",
+               "sqlp": f"lt-{tag}-sql"}
+        with psycopg.connect(autocommit=True) as o:  # testin hakları emekliye (silinmez); katalog dışı uyarısı kalmasın
+            o.execute("""UPDATE sam.alm_license SET state = 'retired', retired_by = 'api-test', retired_at = now(),
+                                retire_reason = 'API testi sonu temizliği' WHERE state = 'active' AND product LIKE %s""",
+                      (f"lt-{tag}-%",))
+        rv = prep.post(f"/api/v1/schema/change-sets/{sid}/revert", json={"idempotency_key": f"lt-rv-{sid[:8]}"},
+                       headers=CSRF)
+        rid = rv.json()["id"]
+        prep.post(f"/api/v1/schema/change-sets/{rid}/submit", headers=CSRF)
+        appr.post(f"/api/v1/schema/change-sets/{rid}/approve", json={"note": "Test sonu geri alma"}, headers=CSRF)
+        appr.post(f"/api/v1/schema/change-sets/{rid}/publish", headers=CSRF)
+
+
+def _ent(c, product: str, metric: str, rights: int, **extra) -> dict:
+    body = {"display_name": f"Hak {product}", "product": product, "license_metric": metric,
+            "purchased_rights": rights, "supplier": "TED-0012", "contract": "SOZ-0034",
+            "idempotency_key": f"lt-{uuid.uuid4().hex[:12]}", **extra}
+    r = c.post("/api/v1/licenses/entitlements", json=body, headers=CSRF)
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def _product(doc: dict, pid: str) -> dict:
+    return next(p for p in doc["products"] if p["id"] == pid)
+
+
+def test_usage_and_compliance_from_cmdb(world):
+    soon = (date.today() + timedelta(days=30)).isoformat()
+    with make_client(LM, "lt-lisans") as c:
+        _ent(c, world["dc"], "host_core", 40)
+        _ent(c, world["std"], "core", 24, license_type="subscription", end_date=soon)
+        _ent(c, world["sqlp"], "core", 16)
+        doc = c.get("/api/v1/licenses").json()
+    dc = _product(doc, world["dc"])
+    # hostlar: ESX (32 çekirdek, iki misafir bir kez) + fiziksel sunucu (16) = 48 > 40
+    assert (dc["used"], dc["rights"], dc["delta"], dc["status"], dc["hosts"], dc["cis"]) == (48, 40, -8, "over", 2, 3)
+    std = _product(doc, world["std"])
+    assert std["status"] == "inconclusive" and std["used"] == 8 and "1 bilgisayarda çekirdek sayısı yok" in std["reasons"][0]
+    assert std["expiring"][0]["end_date"] == soon and any(e["end_date"] == soon for e in doc["expiring"])
+    sql = _product(doc, world["sqlp"])
+    assert sql["used"] == 8 and sql["status"] in ("ok", "inconclusive")  # yazılımın çekirdeği çalıştığı sunucudan
+    if sql["status"] == "ok":
+        assert sql["delta"] == 8
+    assert doc["products"][0]["status"] in ("over", "unlicensed") and doc["counts"]["over"] >= 1
+    assert "hak kullanımı karşılamıyor" in doc["summary"]
+    m365 = _product(doc, "microsoft-365")
+    assert m365["status"] == "not_measurable" and "sayılamaz" in m365["reasons"][0]
+    with make_client(("evren_reader",), "lt-okur") as r:
+        names = {i["name"] for i in r.get("/api/v1/ci", params={"scope": f"lisans.{world['dc']}"}).json()["items"]}
+        assert names == {f"lt-dc1-{world['tag']}", f"lt-dc2-{world['tag']}", f"lt-dc3-{world['tag']}"}
+        assert r.get("/api/v1/licenses").status_code == 403  # lisans uyumu okuyucuya açık değil
+
+
+def test_entitlement_rules_history_and_retire(world):
+    with make_client(LM, "lt-lisans2") as c:
+        bad = c.post("/api/v1/licenses/entitlements", json={
+            "display_name": "Yanlış ölçüt", "product": world["dc"], "license_metric": "installation",
+            "purchased_rights": 5, "idempotency_key": f"lt-{uuid.uuid4().hex[:12]}"}, headers=CSRF)
+        assert bad.status_code == 422 and "host çekirdeği ölçütüyle" in bad.json()["error"]["details"][0]["hata"]
+        nope = c.post("/api/v1/licenses/entitlements", json={
+            "display_name": "Katalogda yok", "product": "olmayan-urun", "license_metric": "core", "purchased_rights": 5,
+            "idempotency_key": f"lt-{uuid.uuid4().hex[:12]}"}, headers=CSRF)
+        assert nope.status_code == 422 and "kataloğunda yok" in nope.json()["error"]["details"][0]["hata"]
+        sub = c.post("/api/v1/licenses/entitlements", json={
+            "display_name": "Abonelik", "product": world["dc"], "license_metric": "host_core", "purchased_rights": 5,
+            "license_type": "subscription", "idempotency_key": f"lt-{uuid.uuid4().hex[:12]}"}, headers=CSRF)
+        assert sub.status_code == 422 and "bitiş tarihi gerekli" in sub.json()["error"]["details"][0]["hata"]
+        key = f"lt-{uuid.uuid4().hex[:12]}"
+        body = {"display_name": "Tekrar", "product": world["dc"], "license_metric": "host_core", "purchased_rights": 8,
+                "idempotency_key": key}
+        first = c.post("/api/v1/licenses/entitlements", json=body, headers=CSRF).json()
+        again = c.post("/api/v1/licenses/entitlements", json=body, headers=CSRF)
+        assert again.json()["sys_id"] == first["sys_id"]  # yinelenen istek ikinci hak açmaz
+        sid = first["sys_id"]
+        assert c.patch(f"/api/v1/licenses/entitlements/{sid}", json={"purchased_rights": 16}, headers=CSRF).status_code == 422
+        up = c.patch(f"/api/v1/licenses/entitlements/{sid}", json={"purchased_rights": 16,
+                                                                     "change_note": "Ek satın alma faturası"}, headers=CSRF)
+        assert up.status_code == 200, up.text
+        assert c.post(f"/api/v1/licenses/entitlements/{sid}/retire", json={"reason": "kısa"}, headers=CSRF).status_code == 422
+        assert c.post(f"/api/v1/licenses/entitlements/{sid}/retire", json={"reason": "Sözleşme feshedildi, hak iade."},
+                      headers=CSRF).status_code == 200
+        assert c.patch(f"/api/v1/licenses/entitlements/{sid}", json={"purchased_rights": 1, "change_note": "Emekliye değişiklik"},
+                       headers=CSRF).status_code == 409
+        detail = c.get(f"/api/v1/licenses/entitlements/{sid}").json()
+        assert detail["state"] == "retired" and [h["action"] for h in detail["history"]] == ["create", "update", "retire"]
+        assert detail["history"][1]["before"] == {"purchased_rights": 8} and detail["history"][1]["after"] == {
+            "purchased_rights": 16}
+    with make_client(("evren_reader",), "lt-okur2") as r:
+        assert r.post("/api/v1/licenses/entitlements", json=body, headers=CSRF).status_code == 403
+    with psycopg.connect() as conn:
+        ev = conn.execute("SELECT action FROM audit.security_event WHERE resource = %s ORDER BY id",
+                          (f"alm_license:{sid}",)).fetchall()
+    assert [e[0] for e in ev] == ["license_create", "license_update", "license_retire"]
+
+
+def test_csv_import_preview_and_commit(world):
+    text = "\n".join([
+        "Ad;Ürün;Ölçüt;Adet;Bitiş;Tedarikçi;Gereksiz",
+        f"Toplu hak 1;{world['dc']};host_core;8;;TED-0012;x",
+        f"Toplu hak 2;{world['dc']};core;4;;;",           # ölçüt uyuşmuyor
+        f"=CMD();{world['dc']};host_core;1;;;",            # formül
+        f"Toplu hak 3;{world['std']};core;abc;;;",         # adet sayı değil
+    ])
+    with make_client(LM, "lt-lisans3") as c:
+        p = c.post("/api/v1/licenses/entitlements/import/preview", json={"csv": text}, headers=CSRF)
+        assert p.status_code == 200, p.text
+        p = p.json()
+        assert (p["valid"], p["invalid"]) == (1, 3) and p["ignored_columns"] == ["Gereksiz"]
+        errors = {r["row"]: " ".join(r["errors"]) for r in p["rows"]}
+        assert "host çekirdeği" in errors[2] and "Formül" in errors[3] and "tam sayı" in errors[4], errors
+        bad = c.post("/api/v1/licenses/entitlements/import/preview", json={"csv": "Ad;Adet\nx;1"}, headers=CSRF)
+        assert bad.status_code == 422 and bad.json()["error"]["code"] == "eksik_sutun"
+        ok = c.post("/api/v1/licenses/entitlements/import", json={"csv": text, "file_name": "haklar.csv",
+                                                                   "idempotency_key": f"lt-{uuid.uuid4().hex[:12]}"},
+                    headers=CSRF)
+        assert ok.status_code == 201 and ok.json()["created"] == 1 and ok.json()["skipped"] == 3
+        number = ok.json()["numbers"][0]
+        doc = c.get("/api/v1/licenses").json()
+        ent = next(e for e in doc["entitlements"] if e["number"] == number)
+        assert ent["supplier"] == "TED-0012" and ent["product"] == world["dc"] and ent["purchased_rights"] == 8
+    with psycopg.connect() as conn:
+        hist = conn.execute("SELECT h.note FROM sam.alm_license_history h JOIN sam.alm_license l ON l.sys_id = h.license "
+                            "WHERE l.number = %s", (number,)).fetchone()[0]
+        detail = conn.execute("SELECT detail FROM audit.security_event WHERE action = 'license_import' ORDER BY id DESC "
+                              "LIMIT 1").fetchone()[0]
+    assert hist == "Dosyadan yüklendi: haklar.csv" and detail["rows"] == 1 and json.dumps(detail).count(number) == 1
+
+
+def test_policy_preview_tells_how_compliance_changes(world):
+    """Katalog provası: ölçüt değişince ürünün durumu ve kullanımı nasıl değişir; katalogdan çıkan ürün söylenir."""
+    with make_client(("evren_policy_manager",), "lt-prova") as c:
+        rows = next(s for s in c.get("/api/v1/policies/licensing").json()["sections_view"] if s["id"] == "products")["value"]
+        changed = [dict(r, metric="installation") if r["id"] == world["dc"] else r for r in rows
+                   if r["id"] != world["sqlp"]]
+        r = c.post("/api/v1/schema/policy-preview", json={"changes": [
+            {"op": "set_policy", "table": "licensing", "element": "products", "payload": {"value": changed}}]}, headers=CSRF)
+        assert r.status_code == 200, r.text
+        notes = " ".join(r.json()["dry_run"]["notes"])
+    # host çekirdeği hakları kurulum ölçütüne sayılmaz: ürün hakkı yok olur, kullanım 3 kurulum
+    assert f"LT {world['tag']} Datacenter: " in notes and "→ hakkı yok; kullanım 48 → 3 kurulum" in notes, notes
+    assert f"LT {world['tag']} SQL katalogdan çıkar" in notes

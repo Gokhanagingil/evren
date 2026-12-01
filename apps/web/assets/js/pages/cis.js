@@ -736,11 +736,16 @@ export async function renderCis(view, param) {
       if (sc.startsWith('yasam-sonu.') && !selScope.querySelector(`option[value="${CSS.escape(sc)}"]`)) {
         selScope.append(h('option', { value: sc }, `Yaşam sonu: ${sc.slice(11)}`));
       }
+      // Lisans kataloğundaki ürünü kullanan CI'lar (lisans.<ürün>, Z1.6): geçici seçenek
+      if (/^lisans\.[a-z0-9][a-z0-9-]{1,59}$/.test(sc) && !selScope.querySelector(`option[value="${CSS.escape(sc)}"]`)) {
+        selScope.append(h('option', { value: sc }, `Lisans: ${sc.slice(7)}`));
+      }
       // Hizmete göre maliyeti eksik CI'lar (maliyet-eksik.<hizmet>): geçici seçenek
       if (/^maliyet-eksik\.[0-9a-f]{32}$/.test(sc) && !selScope.querySelector(`option[value="${CSS.escape(sc)}"]`)) {
         selScope.append(h('option', { value: sc }, 'Maliyeti eksik: seçilen hizmet'));
       }
-      state.scope = sc in SCOPES || sc.startsWith('yasam-sonu.') || /^maliyet-eksik\.[0-9a-f]{32}$/.test(sc) ? sc : '';
+      state.scope = sc in SCOPES || sc.startsWith('yasam-sonu.') || /^maliyet-eksik\.[0-9a-f]{32}$/.test(sc)
+        || /^lisans\.[a-z0-9][a-z0-9-]{1,59}$/.test(sc) ? sc : '';
       selScope.value = state.scope;
       await load();
       closeDetail({ silent: true });

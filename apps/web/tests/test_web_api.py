@@ -3458,7 +3458,7 @@ def test_policy_page_adds_freeze_period_with_preview_and_draft_by_keyboard(brows
     pg.goto(policy_manager_url + "/#/politikalar")
     expect(pg.locator('#subnav a[data-route="politikalar"]')).to_have_attribute("aria-current", "page")
     # Genel bakış (Z1.3b, Z1.4, Z1.4b, Z1.5): panelden düzenlenebilen 11 politika; kart klavyeyle açılır
-    expect(pg.locator("#policyCards article")).to_have_count(11)
+    expect(pg.locator("#policyCards article")).to_have_count(12)
     expect(pg.locator("#policyCard-retention")).to_contain_text("geri alınamaz")
     shot(pg, "web_api_policy_overview")
     pg.locator("#policyOpen-change_risk").focus()
@@ -3754,5 +3754,136 @@ def test_ai_governance_page_shows_gate_assessment_and_iso_mapping(browser, polic
     mp = mobile.new_page()
     mp.goto(policy_manager_url + "/#/yapay-zeka")
     mp.wait_for_selector("#aiCards")
+    assert mp.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+    mobile.close()
+
+
+@pytest.fixture(scope="module")
+def license_manager_url():
+    """Lisans yöneticisi oturumu (Z1.6, ADR-0071)."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    settings = Settings.from_env({"EVREN_AUTH_MODE": "dev", "EVREN_DEV_ROLES": "evren_license_manager",
+                                  "EVREN_DEV_USER": "lisans-arayuz", "EVREN_DEV_NAME": "Lisans Arayüz",
+                                  "EVREN_DB_POOL_SIZE": "3"})
+    server = uvicorn.Server(uvicorn.Config(create_app(settings), host="127.0.0.1", port=port, log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    for _ in range(100):
+        if server.started:
+            break
+        time.sleep(0.05)
+    yield f"http://127.0.0.1:{port}"
+    server.should_exit = True
+    thread.join(timeout=5)
+
+
+def test_licenses_page_entitlement_lifecycle_by_keyboard(browser, license_manager_url):
+    """Z1.6 (ADR-0071): Lisanslar ekranı ürünün uyumunu ve kullanan CI'lara inişi gösterir; hak klavyeyle eklenir,
+    gerekçeyle değiştirilir (geçmişte önce → sonra), emekliye ayrılır; CSV önizlemesi formül hücresini reddeder ve
+    yalnız hatasız satırı yükler; mobilde yatay taşma yok. Okuyucu sekmeyi görmez."""
+    import uuid as _uuid
+
+    import psycopg
+    from psycopg.types.json import Jsonb
+
+    tag = _uuid.uuid4().hex[:6]
+    with psycopg.connect(autocommit=True) as conn:
+        for i in (1, 2):
+            conn.execute("INSERT INTO cmdb.cmdb_ci (sys_class_name, name, class_attributes) VALUES (%s, %s, %s)",
+                         ("cmdb_ci_linux_server", f"web-lis-{i}-{tag}",
+                          Jsonb({"os": "Red Hat Enterprise Linux 9.4", "cpu_core_count": 4})))
+    context = browser.new_context(viewport={"width": 1440, "height": 900}, locale="tr-TR")
+    pg = context.new_page()
+    problems: list[str] = []
+    pg.on("console", lambda m: problems.append(m.text) if m.type in ("error", "warning") else None)
+    pg.on("pageerror", lambda e: problems.append(str(e)))
+    try:
+        pg.goto(license_manager_url + "/#/lisanslar")
+        expect(pg.locator('#subnav a[data-route="lisanslar"]')).to_have_attribute("aria-current", "page")
+        expect(pg.locator("#licCards")).to_contain_text("Hak yetmiyor")
+        rhel = pg.locator('tr[data-id="p:rhel"]')
+        expect(rhel).to_contain_text("Kurulum")
+        expect(pg.locator('tr[data-id="p:microsoft-365"]')).to_contain_text("CMDB'den ölçülemez")
+        shot(pg, "web_api_licenses")
+        # Ürün ayrıntısı klavyeyle; kullanan CI'lara iniş
+        rhel.focus()
+        pg.keyboard.press("Enter")
+        expect(pg.locator("#licProductStatus")).to_be_visible()
+        pg.locator("#licProductCis").focus()
+        pg.keyboard.press("Enter")
+        pg.wait_for_function("location.hash === '#/ci/kapsam=lisans.rhel'")
+        expect(pg.locator("#view")).to_contain_text(f"web-lis-1-{tag}")
+        expect(pg.locator("#view")).to_contain_text(f"web-lis-2-{tag}")
+        # Hak ekle (klavye)
+        pg.goto(license_manager_url + "/#/lisanslar")
+        pg.locator("#licAdd").focus()
+        pg.keyboard.press("Enter")
+        expect(pg.locator("#entProduct")).to_be_focused()
+        pg.locator("#entProduct").select_option("rhel")
+        expect(pg.locator("#entMetric")).to_contain_text("Kurulum")
+        pg.locator("#entName").fill(f"RHEL abonelik {tag}")
+        pg.locator("#entRights").fill("10")
+        pg.locator("#entType").select_option("subscription")
+        pg.locator("#entSave").click()
+        expect(pg.locator("#entResult")).to_contain_text("Abonelikte bitiş tarihi gerekli")
+        pg.locator("#entEnd").fill("2027-06-30")
+        pg.locator("#entSupplier").fill("TED-0012")
+        pg.locator("#entSave").focus()
+        pg.keyboard.press("Enter")
+        expect(pg.locator("#detailTitle")).to_have_text(f"RHEL abonelik {tag}")
+        expect(pg.locator("#entHistory")).to_contain_text("Oluşturuldu")
+        # Gerekçeli değişiklik: geçmişte önce → sonra
+        pg.locator("#entEdit").focus()
+        pg.keyboard.press("Enter")
+        expect(pg.locator("#entRights")).to_be_focused()
+        pg.locator("#entRights").fill("12")
+        pg.locator("#entSave").click()
+        expect(pg.locator("#entResult")).to_contain_text("gerekçesini yazın")
+        expect(pg.locator("#entWhy")).to_be_focused()
+        pg.locator("#entWhy").fill("Ek satın alma faturası 2026/118")
+        pg.keyboard.press("Tab")
+        pg.locator("#entSave").click()
+        expect(pg.locator("#entHistory")).to_contain_text("Adet: 10 → 12")
+        shot(pg, "web_api_license_entitlement")
+        # Emekliye ayır (Esc pencereyi kapatır, odak düğmeye döner)
+        pg.locator("#entRetire").focus()
+        pg.keyboard.press("Enter")
+        expect(pg.locator("#entRetireReason")).to_be_focused()
+        pg.keyboard.press("Escape")
+        expect(pg.locator("#entRetire")).to_be_focused()
+        pg.keyboard.press("Enter")
+        pg.locator("#entRetireReason").fill("Sözleşme feshedildi, hak iade edildi.")
+        pg.locator("#entRetireGo").click()
+        expect(pg.locator("#detailContent")).to_contain_text("Emekli")
+        expect(pg.locator("#entEdit")).to_have_count(0)
+        # CSV ile yükleme: formül satırı reddedilir, yalnız hatasız satır yüklenir
+        pg.keyboard.press("Escape")
+        pg.locator("#licImport").focus()
+        pg.keyboard.press("Enter")
+        expect(pg.locator("#licFile")).to_be_focused()
+        csv_text = f"Ad;Ürün;Ölçüt;Adet;Tedarikçi\nRHEL toplu {tag};rhel;installation;5;TED-0012\n=CMD();rhel;installation;1;\n"
+        pg.locator("#licFile").set_input_files(files=[{"name": "haklar.csv", "mimeType": "text/csv",
+                                                        "buffer": csv_text.encode()}])
+        pg.locator("#licPreview").click()
+        expect(pg.locator("#licPreviewBox")).to_contain_text("1 hak eklenecek · 1 hatalı")
+        expect(pg.locator("#licPreviewBox")).to_contain_text("Formül")
+        expect(pg.locator("#licCommit")).to_be_focused()
+        pg.keyboard.press("Enter")
+        expect(pg.locator("#licImportDone")).to_contain_text("1 lisans hakkı yüklendi")
+        pg.keyboard.press("Escape")
+        expect(pg.locator("#licEntitlements")).to_contain_text(f"RHEL toplu {tag}")
+        assert not problems, problems
+    finally:
+        context.close()
+        with psycopg.connect(autocommit=True) as conn:
+            conn.execute("""UPDATE sam.alm_license SET state = 'retired', retired_by = 'web-test', retired_at = now(),
+                                   retire_reason = 'Arayüz testi sonu temizliği' WHERE state = 'active'
+                                   AND display_name IN (%s, %s)""", (f"RHEL abonelik {tag}", f"RHEL toplu {tag}"))
+    mobile = browser.new_context(viewport={"width": 390, "height": 844}, locale="tr-TR")
+    mp = mobile.new_page()
+    mp.goto(license_manager_url + "/#/lisanslar")
+    mp.wait_for_selector("#licCards")
     assert mp.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
     mobile.close()

@@ -350,9 +350,41 @@ def _ai_notes(ctx: Ctx, before: Any, after: Any, out: dict[str, Any]) -> None:
         out["notes"].append("Kapının kararı değişmez; kapı her istekte yürürlükteki politikayla karar verir.")
 
 
+def _licensing_notes(ctx: Ctx, before: Any, after: Any, out: dict[str, Any]) -> None:
+    """Lisans kataloğu (ADR-0071): ürünün uyum durumu ve kullanımı nasıl değişir; katalogdan çıkan ürünün hakları."""
+    from evren_core.licensing import STATUS_TR
+
+    from .routers.licenses import _entitlements, product_compliance
+
+    now = datetime.now().date()
+    ents = _entitlements(ctx)
+    old = {x["id"]: x for x in product_compliance(ctx, before, ents, now)}
+    new = {x["id"]: x for x in product_compliance(ctx, after, ents, now)}
+    start = len(out["notes"])
+    for pid, x in new.items():
+        y = old.get(pid)
+        if y is None:
+            out["notes"].append(f"{x['label']} kataloğa girer: {STATUS_TR[x['status']].lower()} "
+                                f"(kullanım {x['used']}, hak {x['rights']}).")
+            out["affected"] += 1
+        elif (y["status"], y["used"], y["metric"]) != (x["status"], x["used"], x["metric"]):
+            unit = x["metric_tr"].lower()
+            out["notes"].append(f"{x['label']}: {STATUS_TR[y['status']].lower()} → {STATUS_TR[x['status']].lower()}; "
+                                f"kullanım {y['used']} → {x['used']} {unit}, eşleşen CI {y['cis']} → {x['cis']}.")
+            out["affected"] += 1
+    for pid, y in old.items():
+        if pid not in new:
+            n = sum(1 for e in ents if e["product"] == pid and e["state"] == "active")
+            out["notes"].append(f"{y['label']} katalogdan çıkar" + (f"; {n} etkin hakkı uyuma girmez (silinmez)." if n
+                                                                    else "."))
+            out["affected"] += 1 + n
+    if len(out["notes"]) == start:
+        out["notes"].append("Ürünlerin uyum durumu ve kullanımı değişmez.")
+
+
 _NOTES = {"priority": _priority_notes, "exposure": _exposure_notes, "attestation": _attestation_notes,
           "retention": _retention_notes, "alerts": _alert_notes, "lifecycle": _lifecycle_notes, "cost": _cost_notes,
-          "ai_governance": _ai_notes}
+          "ai_governance": _ai_notes, "licensing": _licensing_notes}
 _EFFECT_ONLY = {
     "trust": "Güven düzeyleri okuma anında hesaplanır: CI ayrıntısı ve Table API'nin \"yalnız doğrulanmış veri\" "
              "süzgeci yayından hemen sonra yeni değerle çalışır.",

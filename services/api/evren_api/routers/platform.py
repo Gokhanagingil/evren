@@ -46,6 +46,7 @@ def me(ctx: Ctx = Depends(context)) -> dict[str, Any]:
             "can": {"review_match": ctx.grant("match_queue", "review_match").allowed,
                     "read_ci": ctx.grant("cmdb_ci", "read").allowed,
                     "create_ci": ctx.grant("cmdb_ci", "create").allowed,
+                    "license": ctx.grant("license", "read").allowed,  # Lisanslar sekmesi (Z1.6)
                     # Toplu güncelleme (Z1.4b): koşullu yazma da yeter; satır başına yetki API'de denetlenir
                     "edit_ci": ctx.grant("cmdb_ci", "write").allowed or ctx.grant("cmdb_ci", "write").conditional,
                     "attest": ctx.grant("cmdb_ci", "attest").allowed,

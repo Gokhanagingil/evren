@@ -335,7 +335,7 @@ Yalnız okur. Yetki: CI okuma (kök sınıfta ya da bir alt sınıfta, koşullu 
 
 ### Kurum politikaları (ADR-0067)
 
-Politika değişikliği değişiklik seti akışıyla yapılır (`/api/v1/schema/change-sets`): işlem `set_policy`, `table` politika (`change_risk`, `priority`, `exposure`, `trust`, `redundancy`, `attestation`, `retention`, `lifecycle`, `cost`, `ai_governance`, `alerts`), `element` bölüm (değişiklik riskinde `freeze`, `approval`, `base`, `unknown`, `no_window`, `type_shift`, `collision`, `history`, `stale_days`; ötekilerde `GET /api/v1/policies/{politika}` yanıtındaki `sections_view[].id`), `payload` `{"value": …}` ya da `{"remove": true}`. Politika seti başka işlem içeremez (422 `karisik_set`). Hazırlama `policy/policy_draft`, onay ve yayın `policy/policy_approve`; hazırlayan onaylayamaz. Yayın yanıtında `family: "policy"`; politika hemen yürürlüktedir (`deploy.state`: `in_force`).
+Politika değişikliği değişiklik seti akışıyla yapılır (`/api/v1/schema/change-sets`): işlem `set_policy`, `table` politika (`change_risk`, `priority`, `exposure`, `trust`, `redundancy`, `attestation`, `retention`, `lifecycle`, `cost`, `ai_governance`, `licensing`, `alerts`), `element` bölüm (değişiklik riskinde `freeze`, `approval`, `base`, `unknown`, `no_window`, `type_shift`, `collision`, `history`, `stale_days`; ötekilerde `GET /api/v1/policies/{politika}` yanıtındaki `sections_view[].id`), `payload` `{"value": …}` ya da `{"remove": true}`. Politika seti başka işlem içeremez (422 `karisik_set`). Hazırlama `policy/policy_draft`, onay ve yayın `policy/policy_approve`; hazırlayan onaylayamaz. Yayın yanıtında `family: "policy"`; politika hemen yürürlüktedir (`deploy.state`: `in_force`).
 
 - `POST /api/v1/schema/policy-preview` (`{"changes": [...]}`, yalnız `set_policy`): doğrulama ve etki provası. `dry_run`: `checked`, `changed`, `transitions` (düzeyden düzeye sayı), `approval_missing` (`before`, `after`), `samples` (görülebilen değişiklik numaraları), `diff` (öteki politikalarda değişen değerler: `policy`, `section`, `label`, `before`, `after`), `affected`, `policies` (değişen politikalar), `high`, `notes`.
 - `GET /api/v1/policies`: düzenlenebilen politikalar (`label`, `effect`, `sections`, `open_sets` bekleyen set sayısı, `in_force_undeployed`: yürürlükteki değer dağıtılmış dosyadan farklı) ve yetki (`can.draft`, `can.approve`).
@@ -379,6 +379,34 @@ Politika değişikliği değişiklik seti akışıyla yapılır (`/api/v1/schema
 - Politika: `set_policy`, `table: "ai_governance"`, bölümler `uses`, `assessments`, `models`, `max_residual`,
   `decision_days` (ADR-0067).
 - Kapı: öneri ve MCP çağrısında 403 / `isError` `yz_kapisi` (bkz. docs/09).
+
+### Lisans yönetimi (ADR-0071)
+
+- `GET /api/v1/licenses` (`license/read`: Lisans yöneticisi, Denetçi, Konfigürasyon yöneticisi): `summary`, `today`,
+  `counts` (durum → ürün sayısı) ve `counts_tr`, `products` (`id`, `label`, `publisher`, `kind`, `kind_tr`, `metric`,
+  `metric_tr`, `measurable`, `rights`, `used`, `delta` (hak − kullanım; eksi aşım), `status` (`over` | `unlicensed` |
+  `inconclusive` | `ok` | `not_measurable` | `unused`), `status_tr`, `reasons`, `cis`, `hosts`, `unknown` (çekirdek
+  bilgisi eksik bilgisayar ya da host), `entitlements` (etkin hak sayısı), `expiring`, `scope`; en büyük açık önce),
+  `entitlements` (bütün haklar; `active`, `product_label`, `metric_tr`, `license_type_tr`), `uncataloged` (katalogda
+  olmayan ürünün etkin hakları), `expiring`, `idle_products`, `expiry_warn_days`, `metrics`, `license_types`,
+  `catalog`, `can` (`write`, `policy`), `note`.
+- `POST /api/v1/licenses/entitlements` `{display_name, product, license_metric, license_type?, purchased_rights,
+  start_date?, end_date?, supplier?, contract?, po_number?, note?, idempotency_key}` → `201` `{sys_id, number,
+  message}`. `422 gecersiz_hak`: ürün katalogda yok, ölçüt kataloğunkiyle aynı değil, abonelikte bitiş yok, bitiş
+  başlangıçtan önce. `supplier` ve `contract` GRC kodu biçiminde (`[A-Za-z0-9-]{2,40}`).
+- `GET /api/v1/licenses/entitlements/{id}`: hak ve `history` (`at`, `by`, `action`: `create` | `update` | `retire`,
+  `before`, `after`, `note`).
+- `PATCH /api/v1/licenses/entitlements/{id}` `{…değişen alanlar, change_note}` (gerekçe 10–1000 karakter; ürün ve
+  ölçüt değişmez; değişmeyen alan geçmişe yazılmaz). `409 emekli`, `422 degisiklik_yok`.
+- `POST /api/v1/licenses/entitlements/{id}/retire` `{reason}`. Silme yoktur.
+- `POST /api/v1/licenses/entitlements/import/preview` `{csv, file_name?}`: `rows` (`row`, `display_name`, `product`,
+  `values`, `errors`), `valid`, `invalid`, `ignored_columns`, `max_rows` (2000). Yazmaz. Başlıklar alan adı ya da
+  Türkçe (Ad, Ürün, Ölçüt, Tür, Adet, Başlangıç, Bitiş, Tedarikçi, Sözleşme, SiparişNo, Not); `eksik_sutun`.
+- `POST /api/v1/licenses/entitlements/import` `{csv, file_name?, idempotency_key}` → `201` `{created, skipped, numbers,
+  message}`; yalnız hatasız satırlar.
+- CI listesi kapsamı: `scope=lisans.<ürün kimliği>` (ürünü kullanan CI'lar; okuma süzgeciyle).
+- Politika: `set_policy`, `table: "licensing"`, bölümler `products`, `expiry_warn_days` (ADR-0067).
+- Denetim izi: `license_create`, `license_update`, `license_retire`, `license_import`.
 
 ## ServiceNow uyumlu Table API (ADR-0044)
 
