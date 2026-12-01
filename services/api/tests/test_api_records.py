@@ -71,6 +71,13 @@ def test_open_incident_with_numbering_priority_and_journal(world):
         # Kapalı durumla açılan kayıt etkin değildir
         done = _create(c, "sc_task", {"short_description": f"Kurulum {tag}", "state": 3}).json()
         assert done["active"] is False and done["state_label"] == "Tamamlandı"
+        # Kapanış notu ve kodu ile kapalı açılış (göç 0074: API'nin close_notes INSERT yetkisi)
+        solved = _create(c, "incident", {"short_description": f"VPN {tag}", "state": 7, "close_code": "Solution provided",
+                                         "close_notes": "İstemci güncellendi"})
+        assert solved.status_code == 201, solved.text
+        sf = {x["name"]: x for x in solved.json()["fields"]}
+        assert sf["close_notes"]["display"] == "İstemci güncellendi" and sf["close_code"]["display"] == "Çözüm sağlandı"
+        assert sf["closed_at"]["value"] and solved.json()["active"] is False
 
 
 def test_validation_errors_are_listed_and_references_must_exist(world):
