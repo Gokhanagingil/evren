@@ -20,6 +20,7 @@ from typing import Any
 
 import yaml
 
+from .ai_governance import AiPolicy, load_ai_governance, validate_ai_governance
 from .attestation import AttestationPolicy, validate_attestation
 from .change_control import ChangePolicy, validate_change_control
 from .change_risk import ChangeRiskPolicy, validate_change_risk
@@ -135,6 +136,8 @@ class Metadata:
     lifecycle: dict[str, Any] = field(default_factory=dict)
     #: Maliyet politikası (Z1.4b, ADR-0069): ``metadata/cost.yaml``
     cost: dict[str, Any] = field(default_factory=dict)
+    #: Yapay zekâ yönetişimi (Z1.5, ADR-0070): ``metadata/ai_governance.yaml``
+    ai_governance: dict[str, Any] = field(default_factory=dict)
     #: ``load_metadata`` ile uygulanan değişiklik dosyaları (ad sırasıyla; K1.5 dağıtım sonrası uygulama)
     applied_changes: tuple[str, ...] = ()
     hierarchy: ClassHierarchy = field(init=False)
@@ -196,6 +199,12 @@ class Metadata:
     def cost_policy(self) -> CostPolicy:
         """Maliyet politikası (Z1.4b): para birimi, anlamı, maliyeti beklenen sınıflar; dosya yoksa varsayılan."""
         return load_cost(self.cost or None)
+
+    @property
+    def ai_policy(self) -> AiPolicy:
+        """Yapay zekâ yönetişimi (Z1.5): kullanım durumları, onaylı modeller, etki değerlendirmeleri; dosya yoksa her
+        kullanım kapalı."""
+        return load_ai_governance(self.ai_governance or None)
 
     @property
     def impact_directions(self) -> dict[str, str]:
@@ -283,6 +292,7 @@ def _load_base(d: Path) -> Metadata:
         redundancy=_read(d / "redundancy.yaml") if (d / "redundancy.yaml").exists() else {},
         lifecycle=_read(d / "lifecycle.yaml") if (d / "lifecycle.yaml").exists() else {},
         cost=_read(d / "cost.yaml") if (d / "cost.yaml").exists() else {},
+        ai_governance=_read(d / "ai_governance.yaml") if (d / "ai_governance.yaml").exists() else {},
     )
 
 
@@ -578,6 +588,7 @@ def validate(md: Metadata) -> ValidationReport:
     r.errors.extend(validate_redundancy(md.redundancy, hierarchy=md.hierarchy))
     r.errors.extend(validate_lifecycle(md.lifecycle, hierarchy=md.hierarchy, fields_of=md.fields_of))
     r.errors.extend(validate_cost(md.cost, hierarchy=md.hierarchy))
+    r.errors.extend(validate_ai_governance(md.ai_governance))
     r.errors.extend(validate_sn_sync(md.sn_sync, classes=set(md.class_map),
                                      fields={f["name"] for c in md.classes for f in c.get("fields") or []},
                                      data_sources={d["name"]: d.get("role") for d in md.data_sources}))

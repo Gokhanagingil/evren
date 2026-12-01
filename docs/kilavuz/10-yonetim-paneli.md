@@ -16,10 +16,20 @@
 
 Görev gri görünür ve hangi rolün gerektiği yazar. Rol için yetki yöneticinize başvurun ([roller](kilavuz:kullanicilar)).
 
+## Yapay zekâ
+
+[Yapay zekâ](#/yapay-zeka) sekmesi Evren'in yapay zekâ kullanımlarını gösterir. Bir kullanım yalnız üç koşulda çalışır:
+
+- açıktır;
+- etki değerlendirmesi geçerlidir;
+- öneriyi yapan model onaylıdır.
+
+Gözden geçirme tarihi geçince kullanım kendiliğinden durur. Değerlendirmeyi yenilemek için Politikalar → Yapay zekâ yönetişimi'nde satırı **Düzenle…** ile açın. **Etkiyi gör** kapının kararının nasıl değişeceğini söyler. Seti başka bir Politika yöneticisi onaylar.
+
 ## Her ekranda yardım
 
 Sağ üstteki **?** düğmesi o ekranın kısa açıklamasını ve kılavuzdaki ilgili konuyu açar.
 
 ## Teknik ayrıntı
 
-Panelin ve kılavuzun nasıl tasarlandığı: [yönetim paneli kararı (ADR-0033)](belge:adr/0033-yonetim-paneli-ve-katmanli-kilavuz).
+Panelin ve kılavuzun nasıl tasarlandığı: [yönetim paneli kararı (ADR-0033)](belge:adr/0033-yonetim-paneli-ve-katmanli-kilavuz). Yapay zekâ kapısı ve ISO/IEC 42001 eşlemesi: [ADR-0070](belge:adr/0070-yapay-zeka-etki-degerlendirmesi).

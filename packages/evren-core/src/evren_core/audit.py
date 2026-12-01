@@ -47,6 +47,7 @@ ACTIONS: dict[str, tuple[str, str]] = {
     "ci_create": ("CI oluşturma isteği", "cmdb"), "ci_edit": ("CI elle düzenleme", "cmdb"),
     "ci_relation": ("İlişki ekleme/kaldırma", "cmdb"), "ci_import": ("Toplu içe aktarma", "cmdb"),
     "ci_bulk_edit": ("Toplu güncelleme", "cmdb"), "cost_template": ("Maliyet dosyası indirildi", "cmdb"),
+    "ai_use_denied": ("Yapay zekâ kapısı reddetti", "governance"),
     "ci_split": ("Birleştirme ayırma", "cmdb"), "ci_retire_decision": ("Emekliye ayırma / koruma kararı", "cmdb"),
     "ci_attest": ("Sahiplik onayı", "cmdb"), "match_decision": ("Eşleştirme kararı", "cmdb"),
     "match_bulk_decision": ("Toplu eşleştirme kararı", "cmdb"), "match_assign": ("Eşleştirme kaydı atandı", "cmdb"),

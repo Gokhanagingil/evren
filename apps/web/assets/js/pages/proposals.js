@@ -51,7 +51,8 @@ function card(p, reload) {
     h('div', {}, target, ': ', h('span', {}, p.summary || '—')),
     h('details', { class: 'inherited' }, h('summary', {}, 'Gerekçe ve kaynak'),
       h('p', { class: 'small proposal-rationale' }, p.rationale),
-      h('p', { class: 'muted small' }, `Model: ${p.model || 'bildirilmedi'} · Öneren: ${p.proposed_by} · ${formatDateTime(p.proposed_at)}`)),
+      h('p', { class: 'muted small' }, `Yapay zekâ önerisi · Model: ${p.model || 'bildirilmedi'}${p.model_id ? ' (onaylı)' : ''}`
+        + `${p.ai_use_label ? ` · Kullanım: ${p.ai_use_label}` : ''} · Öneren: ${p.proposed_by} · ${formatDateTime(p.proposed_at)}`)),
     p.status !== 'pending' ? h('p', { class: 'muted small' }, `${p.status_label}: ${p.decided_by} · ${formatDateTime(p.decided_at)} · ${p.decision_note || ''}`) : null,
     p.can_decide ? h('div', { class: 'row-actions' },
       h('button', { class: 'btn small', type: 'button', dataset: { action: 'accept' }, onclick: () => decideDialog(p, 'accept', reload) }, 'Kabul et…'),

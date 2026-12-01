@@ -497,6 +497,11 @@ def test_segregation_of_duties_enforced():
         ("evren_app_connector", "SELECT count(*) FROM ai.proposal"),
         ("evren_app_sync", "SELECT count(*) FROM ai.proposal"),
         ("evren_auditor_ro", "UPDATE ai.proposal SET status = 'accepted' WHERE false"),
+        # 0068 (ADR-0070): görev çalışanı öneri içeriğini okuyamaz (yalnız sayı görünümleri); salt okur görünümleri de
+        ("evren_app_governance", "SELECT rationale FROM ai.proposal LIMIT 1"),
+        ("evren_readonly", "SELECT count(*) FROM ai.proposal_stats"),
+        ("evren_app_connector", "SELECT count(*) FROM ai.proposal_waiting"),
+        ("evren_app_api", "UPDATE ai.proposal SET ai_use = 'x' WHERE false"),
         # ADR-0023: kısıtlı duruşu yalnızca uzlaştırıcı yazar; API yalnızca okur (hassasiyet denetimi API'de)
         ("evren_app_api", "UPDATE cmdb.ci_security_posture SET risk_score = 'High' WHERE false"),
         ("evren_app_api", "DELETE FROM cmdb.ci_security_posture WHERE false"),
@@ -729,6 +734,13 @@ def test_least_privilege_boundaries(role, statement):
         ("evren_app_api", "UPDATE ai.proposal SET status = 'rejected', decided_by = 'y', decided_at = now(), "
                           "decision_note = 'yetki sınaması' WHERE false"),
         ("evren_auditor_ro", "SELECT count(*) FROM ai.proposal"),
+        # 0068 (ADR-0070): API kullanım ve model kimliğini yazar; görev çalışanı ve denetçi yalnız sayıları okur
+        ("evren_app_api", "BEGIN; INSERT INTO ai.proposal (kind, target, payload, rationale, channel, proposed_by, ai_use, "
+                          "model_id) VALUES ('ci_update', repeat('a', 32), '{}', 'yetki sınaması gerekçesi', 'api', 'x', "
+                          "'kurum-asistani', 'kurum-llm'); ROLLBACK"),
+        ("evren_app_governance", "SELECT ai_use, proposed_30d, pending, oldest_pending FROM ai.proposal_stats"),
+        ("evren_app_governance", "SELECT number, kind, ai_use, proposed_at FROM ai.proposal_waiting LIMIT 1"),
+        ("evren_auditor_ro", "SELECT count(*) FROM ai.proposal_stats"),
         # 0038 (ADR-0046): görev çalışanı kapsam boşluğu için kaynağın CI'ı en son ne zaman gördüğünü okur
         ("evren_app_governance", "SELECT data_source, source_key, last_seen FROM ingest.source_record LIMIT 1"),
         ("evren_app_governance", "SELECT sys_id, data_source, status, candidate_ci, candidates FROM ingest.match_candidate "

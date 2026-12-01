@@ -468,6 +468,8 @@ export const costTemplateUrl = (scope = 'maliyet-eksik') => `/api/v1/cost/templa
 // Kurum politikaları (Z1.3, ADR-0067): yürürlükteki değer ve bekleyen setler; değişiklik değişiklik setiyle (set_policy)
 export const policyList = () => api('/api/v1/policies');
 export const policyView = (id) => api(`/api/v1/policies/${encodeURIComponent(id)}`);
+/** Yapay zekâ yönetişimi (Z1.5, ADR-0070): kullanımlar, kapı, değerlendirmeler, modeller, YZ kontrolleri, 42001. */
+export const aiGovernance = () => api('/api/v1/ai/governance');
 export function policyPreview(changes) {
   return api('/api/v1/schema/policy-preview', { method: 'POST', body: JSON.stringify({ changes }) });
 }

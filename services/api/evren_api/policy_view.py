@@ -324,8 +324,35 @@ def _cost_notes(ctx: Ctx, before: Any, after: Any, out: dict[str, Any]) -> None:
         out["notes"].append("Maliyet toplamları değişmez.")
 
 
+def _ai_notes(ctx: Ctx, before: Any, after: Any, out: dict[str, Any]) -> None:
+    """Yapay zekâ yönetişimi (ADR-0070): kapıdan geçen kullanımın değişmesi ve bekleyen öneriler."""
+    from evren_core.ai_governance import USES, gate
+
+    today = datetime.now().date()
+    pending = dict(ctx.conn.execute("SELECT ai_use, pending FROM ai.proposal_stats").fetchall())
+    start = len(out["notes"])
+    for u, meta in USES.items():
+        was = gate(before.ai_policy, u, today=today, with_model=False)
+        now = gate(after.ai_policy, u, today=today, with_model=False)
+        if was.allowed and not now.allowed:
+            n = int(pending.get(u, 0))
+            out["notes"].append(f"{meta['label']} kapıdan geçemeyecek: {now.message} Yeni öneri ve MCP çağrısı "
+                                f"reddedilir; bekleyen {n} öneri karar bekler (kapı eskisini silmez).")
+            out["affected"] += 1 + n
+        elif now.allowed and not was.allowed:
+            out["notes"].append(f"{meta['label']} kullanıma açılır: kapıdan geçer.")
+            out["affected"] += 1
+    before_models = {m.id for m in before.ai_policy.models}
+    removed = before_models - {m.id for m in after.ai_policy.models}
+    if removed:
+        out["notes"].append(f"Onaylı modellerden çıkan {len(removed)} model artık öneri yapamaz.")
+    if len(out["notes"]) == start:
+        out["notes"].append("Kapının kararı değişmez; kapı her istekte yürürlükteki politikayla karar verir.")
+
+
 _NOTES = {"priority": _priority_notes, "exposure": _exposure_notes, "attestation": _attestation_notes,
-          "retention": _retention_notes, "alerts": _alert_notes, "lifecycle": _lifecycle_notes, "cost": _cost_notes}
+          "retention": _retention_notes, "alerts": _alert_notes, "lifecycle": _lifecycle_notes, "cost": _cost_notes,
+          "ai_governance": _ai_notes}
 _EFFECT_ONLY = {
     "trust": "Güven düzeyleri okuma anında hesaplanır: CI ayrıntısı ve Table API'nin \"yalnız doğrulanmış veri\" "
              "süzgeci yayından hemen sonra yeni değerle çalışır.",

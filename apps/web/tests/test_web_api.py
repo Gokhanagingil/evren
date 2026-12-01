@@ -3457,8 +3457,8 @@ def test_policy_page_adds_freeze_period_with_preview_and_draft_by_keyboard(brows
     pg.on("pageerror", lambda e: problems.append(str(e)))
     pg.goto(policy_manager_url + "/#/politikalar")
     expect(pg.locator('#subnav a[data-route="politikalar"]')).to_have_attribute("aria-current", "page")
-    # Genel bakış (Z1.3b, Z1.4, Z1.4b): panelden düzenlenebilen 10 politika; kart klavyeyle açılır
-    expect(pg.locator("#policyCards article")).to_have_count(10)
+    # Genel bakış (Z1.3b, Z1.4, Z1.4b, Z1.5): panelden düzenlenebilen 11 politika; kart klavyeyle açılır
+    expect(pg.locator("#policyCards article")).to_have_count(11)
     expect(pg.locator("#policyCard-retention")).to_contain_text("geri alınamaz")
     shot(pg, "web_api_policy_overview")
     pg.locator("#policyOpen-change_risk").focus()
@@ -3710,5 +3710,49 @@ def test_cost_page_shares_infrastructure_and_bulk_update_by_keyboard(browser, ba
     mp = mobile.new_page()
     mp.goto(base_url + "/#/maliyet")
     mp.wait_for_selector("#costCards")
+    assert mp.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+    mobile.close()
+
+
+def test_ai_governance_page_shows_gate_assessment_and_iso_mapping(browser, policy_manager_url):
+    """Z1.5 (ADR-0070): Yapay zekâ ekranı kullanımın kapıdan geçtiğini, etki değerlendirmesini, onaylı modeli, YZ
+    kontrollerini ve (açılır bölümde) ISO/IEC 42001 eşlemesini gösterir; politikada değerlendirme satırı klavyeyle
+    düzenlenir ve provası kapının kararını söyler; mobilde yatay taşma yok."""
+    context = browser.new_context(viewport={"width": 1440, "height": 900}, locale="tr-TR")
+    pg = context.new_page()
+    problems: list[str] = []
+    pg.on("console", lambda m: problems.append(m.text) if m.type in ("error", "warning") else None)
+    pg.on("pageerror", lambda e: problems.append(str(e)))
+    pg.goto(policy_manager_url + "/#/yapay-zeka")
+    expect(pg.locator('#subnav a[data-route="yapay-zeka"]')).to_have_attribute("aria-current", "page")
+    expect(pg.locator("#aiSummary")).to_contain_text("yapay zekâ kullanımı açık")
+    expect(pg.locator("#aiUse-kurum-asistani")).to_contain_text("Kapıdan geçiyor")
+    expect(pg.locator("#aiUse-kurum-asistani")).to_contain_text("Kalan risk: Düşük")
+    expect(pg.locator("#aiModels")).to_contain_text("Kurum dil modeli")
+    expect(pg.locator("#aiControls")).to_contain_text("YZ-01")
+    expect(pg.locator("#aiIso")).to_be_hidden()
+    pg.locator("#aiIsoBox summary").focus()
+    pg.keyboard.press("Enter")
+    expect(pg.locator("#aiIso")).to_contain_text("A.5.2")
+    shot(pg, "web_api_ai_governance")
+    # Politika: değerlendirmenin gözden geçirme tarihi bugünden önceye çekilirse prova kapının kapanacağını söyler
+    pg.goto(policy_manager_url + "/#/politikalar/ai_governance")
+    expect(pg.locator("#policyTitle")).to_have_text("Yapay zekâ yönetişimi")
+    pg.locator("#policyRowEdit-assessments-0").focus()
+    pg.keyboard.press("Enter")
+    expect(pg.locator("#pf-assessments-0-assessed_on")).to_be_focused()
+    pg.locator("#pf-assessments-0-assessed_on").fill("2026-01-01")
+    pg.locator("#pf-assessments-0-next_review").fill("2026-02-01")
+    pg.locator("#ruleImpactBtn").click()
+    expect(pg.locator("#policyPreviewNotes")).to_contain_text("kapıdan geçemeyecek")
+    shot(pg, "web_api_ai_policy_preview")
+    pg.keyboard.press("Escape")
+    expect(pg.locator("#policyRowEdit-assessments-0")).to_be_focused()
+    assert not problems, problems
+    context.close()
+    mobile = browser.new_context(viewport={"width": 390, "height": 844}, locale="tr-TR")
+    mp = mobile.new_page()
+    mp.goto(policy_manager_url + "/#/yapay-zeka")
+    mp.wait_for_selector("#aiCards")
     assert mp.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
     mobile.close()

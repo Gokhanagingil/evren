@@ -414,6 +414,8 @@ class GovernanceWorker:
         if md is not self.metadata:
             self._live = None if md is base else md
             self.exposure.md = self.metadata
+            if self._grc is not None:
+                self._grc.md = self.metadata  # GRC'ye giden kontroller (YZ-01, YZ-02) yürürlükteki politikayla
             self._rules = None
             log.info("yürürlükteki politika güncellendi")
 

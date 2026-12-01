@@ -3,7 +3,7 @@
 Üç sonuç kaynağı aynı biçimde değerlendirilir (``ControlResult``); API'deki GRC Kontrolleri sayfası ile görev
 çalışanındaki GRC teslimi aynı kodu kullanır, sayfada görülen sonuç GRC'ye gidenle aynıdır:
 
-* **Hazır kontroller** (``CMDB-01`` … ``CMDB-07``): kapsam (izleme, uç nokta koruması, mevcut CMDB), sahiplik, onaysız
+* **Hazır kontroller** (``CMDB-01`` … ``CMDB-07``, ``YZ-01``, ``YZ-02``): kapsam (izleme, uç nokta koruması, mevcut CMDB), sahiplik, onaysız
   yapılandırma değişikliği, sahiplik onayı ve yüksek maruziyet (ADR-0062). ``CMDB-07`` kısıtlı veriden türetilir:
   yalnız sayılar gider, CI listesi kanıta girmez (``restricted``); ayrıntı güvenlik okuyucularının Maruziyet sayfasında.
 * **Kalite ve uyum kuralları** (``quality:<sys_id>``, ADR-0037): kuralın son çalışması; açık bulgular istisnadır.
@@ -98,8 +98,20 @@ EXPOSURE = BuiltinControl(
     "Uç nokta güvenliği verisine göre maruziyet kademesi görev eşiği ve üstünde olan sunucular (zafiyet × maruziyet; "
     "ADR-0062). Kısıtlı veri: kanıtta CI listesi yoktur, yalnız sayılar; ayrıntı güvenlik ekibindedir.",
     "sys_class_nameINSTANCEOFcmdb_ci_server^install_status!=7^evren.exposure.observed=fresh", "", "")
+AI_ASSESSMENT = BuiltinControl(
+    "YZ-01", "Etki değerlendirmesi geçerli olmayan açık yapay zekâ kullanımı", None,
+    "Açık ya da pilot durumdaki yapay zekâ kullanımının etki değerlendirmesi yok, gözden geçirme tarihi geçmiş ya da kalan "
+    "riski kabul edilen düzeyin üstünde (ISO/IEC 42001 A.5.2; ADR-0070). Kapı bu kullanımı zaten durdurur; kontrol "
+    "kurumun neden durduğunu görmesi içindir.",
+    "evren.ai_use.state IN (enabled, pilot)^evren.ai_use.assessment=invalid", "", "")
+AI_OVERSIGHT = BuiltinControl(
+    "YZ-02", "Süresinde karara bağlanmayan yapay zekâ önerisi", None,
+    "Yapay zekâ önerisi politikadaki sürede insan kararına bağlanmadı: öneriler birikiyor ya da gözetim işlemiyor "
+    "(ISO/IEC 42001 A.6.2.6, A.9.2; ADR-0070). Kanıtta öneri numarası ve yaşı vardır, içeriği yoktur.",
+    "evren.ai_proposal.status=pending^proposed_at<now-decision_days", "", "")
 # Bütün hazır kontroller sırasıyla (API sayfası, GRC kataloğu)
-CATALOG: dict[str, BuiltinControl] = {**BUILTIN, ATTESTATION.id: ATTESTATION, EXPOSURE.id: EXPOSURE}
+CATALOG: dict[str, BuiltinControl] = {**BUILTIN, ATTESTATION.id: ATTESTATION, EXPOSURE.id: EXPOSURE,
+                                      AI_ASSESSMENT.id: AI_ASSESSMENT, AI_OVERSIGHT.id: AI_OVERSIGHT}
 
 
 @dataclass
@@ -179,6 +191,10 @@ def evaluate_builtin(conn: Any, md: Any, cid: str, *, states: dict[str, str] | N
     now = now or datetime.now(UTC)
     if cid == ATTESTATION.id:
         return _attestation(conn, md, now)
+    if cid == AI_ASSESSMENT.id:
+        return _ai_assessment(md, now)
+    if cid == AI_OVERSIGHT.id:
+        return _ai_oversight(conn, md, now)
     states = breaker_states(conn) if states is None else states
     if cid == EXPOSURE.id:
         return _exposure(conn, md, states, now)
@@ -196,6 +212,47 @@ def evaluate_builtin(conn: Any, md: Any, cid: str, *, states: dict[str, str] | N
         c.id, c.title, "builtin", status, c.why, evidence, exceptions, sample if c.sampled else None, exceptions,
         {"source_system": "Evren", "query_reference": c.query_reference, "collection_status": collection,
          "depends_on": ", ".join(deps) or None, "evaluated_at": now.isoformat()})
+
+
+def _provenance(c: BuiltinControl, now: datetime) -> dict[str, Any]:
+    return {"source_system": "Evren", "query_reference": c.query_reference, "collection_status": "complete",
+            "depends_on": None, "evaluated_at": now.isoformat()}
+
+
+def _ai_assessment(md: Any, now: datetime) -> ControlResult:
+    """YZ-01: açık ya da pilot kullanımlardan kapıdan (model dışında) geçemeyenler. Toplama hep tamdır (politika)."""
+    from .ai_governance import USES, gate
+
+    pol = md.ai_policy
+    open_uses = [u for u, spec in pol.uses.items() if spec["state"] != "disabled"]
+    evidence = []
+    for u in open_uses:
+        d = gate(pol, u, today=now.date(), with_model=False)
+        if not d.allowed:
+            evidence.append({"sys_id": u, "name": USES[u]["label"], "reason": d.message})
+    c = AI_ASSESSMENT
+    return ControlResult(c.id, c.title, "builtin", _status("complete", len(evidence), len(open_uses)), c.why, evidence,
+                         len(evidence), len(open_uses), len(evidence), _provenance(c, now))
+
+
+def _ai_oversight(conn: Any, md: Any, now: datetime) -> ControlResult:
+    """YZ-02: politikadaki sürede karara bağlanmayan öneriler. Örnek: son 30 günün önerileri ve daha eski bekleyenler.
+    Öneri içeriği okunmaz (``ai.proposal_waiting`` ve ``ai.proposal_stats`` görünümleri; göç 0068)."""
+    days = md.ai_policy.decision_days
+    recent = int(conn.execute("SELECT coalesce(sum(proposed_30d), 0) FROM ai.proposal_stats").fetchone()[0])
+    old_waiting, overdue = conn.execute(
+        """SELECT count(*) FILTER (WHERE proposed_at <= now() - interval '30 days'),
+                  count(*) FILTER (WHERE proposed_at < now() - make_interval(days => %s))
+             FROM ai.proposal_waiting""", (days,)).fetchone()
+    rows = conn.execute("""SELECT number, kind, ai_use, proposed_at FROM ai.proposal_waiting
+                            WHERE proposed_at < now() - make_interval(days => %s)
+                            ORDER BY proposed_at, number LIMIT %s""", (days, EVIDENCE_LIMIT)).fetchall()
+    evidence = [{"sys_id": n, "name": f"{n} ({k})", "ai_use": u, "age_days": max(0, (now - t).days)}
+                for n, k, u, t in rows]
+    sample = recent + int(old_waiting)
+    c = AI_OVERSIGHT
+    return ControlResult(c.id, c.title, "builtin", _status("complete", int(overdue), sample), c.why, evidence,
+                         int(overdue), sample, int(overdue), _provenance(c, now), extra={"decision_days": days})
 
 
 def _attestation(conn: Any, md: Any, now: datetime) -> ControlResult:

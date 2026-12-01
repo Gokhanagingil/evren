@@ -1,0 +1,40 @@
+# Yapay zekâ yönetişimi (Z1.5, F3-05, ADR-0070): kullanım kataloğu, onaylı modeller, etki değerlendirmesi.
+#
+# Bir yapay zekâ kullanımı yalnız şu koşullarla çalışır (kapı her istekte denetlenir):
+#   kullanım açık (enabled ya da pilot) + geçerli etki değerlendirmesi (gözden geçirme tarihi geçmemiş, kalan risk
+#   max_residual'ı aşmıyor) + öneride bildirilen model onaylı ve kullanımın veri hassasiyetine onaylı.
+# Kullanımları kod tanımlar (her biri bir Evren yeteneğidir, evren_core.ai_governance.USES); bu dosya durumlarını,
+# modelleri ve değerlendirmeleri tutar. Panelden değişiklik setiyle düzenlenir (Politikalar → Yapay zekâ yönetişimi):
+# hazırlayan onaylayamaz, değerlendirmenin kim tarafından onaylandığı değişiklik setinde kalır.
+version: 1
+max_residual: medium      # kabul edilen en yüksek kalan risk: low | medium | high
+decision_days: 7          # öneri bu kadar günde karara bağlanmalı (YZ-02 kontrolü)
+models:                   # onaylı modeller; öneride bildirilen model adı "match" ile başlamalı (harf ve rakamlarıyla)
+  - id: kurum-llm
+    label: Kurum dil modeli (şirket içi)
+    match: kurum-llm
+    deployment: on_prem         # on_prem | private_cloud | public_cloud
+    max_sensitivity: confidential   # modele gönderilebilecek en yüksek veri hassasiyeti
+    supplier: ""                # GRC Platformu tedarikçi kodu (ör. TED-0012)
+    source: Örnek satır; kurumun onaylı modeliyle değiştirilir (U10).
+uses:                     # kullanım → durum (enabled | pilot | disabled), modele giden verinin hassasiyeti, model zorunlu mu
+  kurum-asistani: {state: enabled, data_sensitivity: internal, require_model: true}
+  eslesme-aciklama: {state: disabled}       # F3-03 (Z1.7)
+  anomali-aciklama: {state: disabled}       # F3-04 (Z1.8)
+  dogal-dil-sorgu: {state: disabled}        # F3-02 (Z1.9)
+  operasyon-yardimcisi: {state: disabled}   # F3-09 (Z1.10)
+assessments:              # kullanım başına bir etki değerlendirmesi; olasılık ve şiddet 1–3
+  - use: kurum-asistani
+    assessed_on: 2026-12-01
+    next_review: 2027-06-01
+    affected: CMDB kullanıcıları ve CI sahipleri; yanlış veri dolaylı olarak değişiklik ve olay süreçlerini etkiler.
+    harms: Yanlış CI değişikliği ya da yanlış birleştirme önerisi kabul edilirse CMDB'de hatalı veri; istem enjeksiyonuyla
+      yanıltıcı öneri; asistanın kişinin göremeyeceği veriye ulaşma girişimi.
+    likelihood: 2
+    severity: 2
+    mitigations: Öneri Evren'e yazmaz, yetkili kişi karar verir ve öneren karar veremez (veritabanı kısıtı); model
+      CMDB'yi kişinin yetkisiyle okur; araç içeriği veri olarak işaretlenir; birleştirme geri alınabilir; her öneri, karar
+      ve reddedilen istek denetim izinde.
+    residual_likelihood: 1
+    residual_severity: 2
+    source: İlk değerlendirme Evren ekibince hazırlandı; kurumun yapay zekâ yönetişim sorumlusunca gözden geçirilmeli (U10).

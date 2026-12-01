@@ -335,7 +335,7 @@ Yalnız okur. Yetki: CI okuma (kök sınıfta ya da bir alt sınıfta, koşullu 
 
 ### Kurum politikaları (ADR-0067)
 
-Politika değişikliği değişiklik seti akışıyla yapılır (`/api/v1/schema/change-sets`): işlem `set_policy`, `table` politika (`change_risk`, `priority`, `exposure`, `trust`, `redundancy`, `attestation`, `retention`, `lifecycle`, `cost`, `alerts`), `element` bölüm (değişiklik riskinde `freeze`, `approval`, `base`, `unknown`, `no_window`, `type_shift`, `collision`, `history`, `stale_days`; ötekilerde `GET /api/v1/policies/{politika}` yanıtındaki `sections_view[].id`), `payload` `{"value": …}` ya da `{"remove": true}`. Politika seti başka işlem içeremez (422 `karisik_set`). Hazırlama `policy/policy_draft`, onay ve yayın `policy/policy_approve`; hazırlayan onaylayamaz. Yayın yanıtında `family: "policy"`; politika hemen yürürlüktedir (`deploy.state`: `in_force`).
+Politika değişikliği değişiklik seti akışıyla yapılır (`/api/v1/schema/change-sets`): işlem `set_policy`, `table` politika (`change_risk`, `priority`, `exposure`, `trust`, `redundancy`, `attestation`, `retention`, `lifecycle`, `cost`, `ai_governance`, `alerts`), `element` bölüm (değişiklik riskinde `freeze`, `approval`, `base`, `unknown`, `no_window`, `type_shift`, `collision`, `history`, `stale_days`; ötekilerde `GET /api/v1/policies/{politika}` yanıtındaki `sections_view[].id`), `payload` `{"value": …}` ya da `{"remove": true}`. Politika seti başka işlem içeremez (422 `karisik_set`). Hazırlama `policy/policy_draft`, onay ve yayın `policy/policy_approve`; hazırlayan onaylayamaz. Yayın yanıtında `family: "policy"`; politika hemen yürürlüktedir (`deploy.state`: `in_force`).
 
 - `POST /api/v1/schema/policy-preview` (`{"changes": [...]}`, yalnız `set_policy`): doğrulama ve etki provası. `dry_run`: `checked`, `changed`, `transitions` (düzeyden düzeye sayı), `approval_missing` (`before`, `after`), `samples` (görülebilen değişiklik numaraları), `diff` (öteki politikalarda değişen değerler: `policy`, `section`, `label`, `before`, `after`), `affected`, `policies` (değişen politikalar), `high`, `notes`.
 - `GET /api/v1/policies`: düzenlenebilen politikalar (`label`, `effect`, `sections`, `open_sets` bekleyen set sayısı, `in_force_undeployed`: yürürlükteki değer dağıtılmış dosyadan farklı) ve yetki (`can.draft`, `can.approve`).
@@ -364,6 +364,21 @@ Politika değişikliği değişiklik seti akışıyla yapılır (`/api/v1/schema
 - `POST /api/v1/bulk-edits/preview` `{csv, file_name?}` (CSRF; `cmdb_ci` yazma ya da koşullu yazma): `delimiter`, `columns` (`header`, `field`, `label`, `status`: `ok` | `unknown` | `duplicate`; `sys_id` kimlik sütunu), `rows` (`row`, `sys_id`, `name`, `class`, `class_label`, `state`: `change` | `same` | `error`, `changes` (`field`, `label`, `before`, `after`), `errors`), `counts`, `total`, `max_rows` (2000). Yazmaz.
 - `POST /api/v1/bulk-edits` `{csv, file_name?, note?, idempotency_key}` → `202` `{requests, skipped, fields, status: "pending", message}`. Dosya yeniden doğrulanır; değişen her CI için `ingest.manual_edit` isteği ve `evren.ci.edit.requested.v1` olayı; denetim izine tek `ci_bulk_edit`. Hatalar: `sys_id_sutunu_yok`, `alan_sutunu_yok`, `cok_satir`, `degisiklik_yok`, `idempotency_key_yok`, `403 yetki_yok`.
 - Kural: boş hücre değişiklik değildir; sınıf değişmez; aynı CI iki kez geçemez; formül olabilecek hücre reddedilir; satır başına yetki ve doğrulama tek CI düzenlemesiyle aynı.
+
+### Yapay zekâ yönetişimi (ADR-0070)
+
+- `GET /api/v1/ai/governance` (CMDB okuma ya da politika yetkisi): `summary`, `uses` (`id`, `label`, `purpose`, `plan`,
+  `state`, `state_tr`, `data_sensitivity`, `require_model`, `built`, `usable`, `reasons`, `assessment` (`assessed_on`,
+  `next_review`, `days_left`, `inherent`, `residual`, `affected`, `harms`, `mitigations`), `proposals` (son 30 gün:
+  `proposed_30d`, `accepted_30d`, `rejected_30d`, `pending`, `oldest_pending_days`), `denied_30d`), `models` (`id`,
+  `label`, `deployment`, `max_sensitivity`, `supplier`), `iso42001` (`control`, `area`, `topic`, `evren`, `where`,
+  `status`: `ok` | `gap` | `external`), `controls` (YZ-01, YZ-02), `denied_30d`, `max_residual`, `decision_days`,
+  `can.policy`.
+- Öneri listesinde `ai_use`, `ai_use_label`, `model_id`.
+- Kontroller: `GET /api/v1/controls` `YZ-01` ve `YZ-02` içerir; GRC bağı (`gov.grc_link.control`) bunları kabul eder.
+- Politika: `set_policy`, `table: "ai_governance"`, bölümler `uses`, `assessments`, `models`, `max_residual`,
+  `decision_days` (ADR-0067).
+- Kapı: öneri ve MCP çağrısında 403 / `isError` `yz_kapisi` (bkz. docs/09).
 
 ## ServiceNow uyumlu Table API (ADR-0044)
 

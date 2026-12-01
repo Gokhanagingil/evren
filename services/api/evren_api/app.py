@@ -31,6 +31,7 @@ from .metrics import ApiMetrics
 from .present import Presenter
 from .routers import (
     admin,
+    ai_gov,
     attestation,
     audit,
     auth,
@@ -231,7 +232,7 @@ def create_app(settings: Settings, *, pool: Any | None = None, entra: Entra | No
               timeline.router, graph.router, system.router, admin.router, iam.router, tasks.router, campaigns.router,
               quality.router, integrations.router, audit.router, notifications.router, replica.router, proposals.router, mcp.router,
               rule_exceptions.router, webhooks.router, grc.router, exposure.router, name_check.router, changes.router, scenario.router,
-              policies.router, lifecycle.router, cost.router,
+              policies.router, lifecycle.router, cost.router, ai_gov.router,
               sn_table.router, auth.router):
         app.include_router(r)
 

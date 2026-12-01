@@ -82,5 +82,5 @@ def test_validation_rejects_weak_or_leaky_policy():
 
 
 def test_exposure_control_is_in_catalog_and_restricted():
-    assert parse_key("CMDB-07") == ("builtin", "CMDB-07") and list(CATALOG)[-1] == "CMDB-07"
+    assert parse_key("CMDB-07") == ("builtin", "CMDB-07") and list(CATALOG).index("CMDB-07") == 6
     assert EXPOSURE.role == "EndpointSecurity" and "CI listesi" in EXPOSURE.why

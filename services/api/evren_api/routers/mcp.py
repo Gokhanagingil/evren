@@ -198,7 +198,8 @@ def _proposal(ctx: Ctx, create: Callable[..., Any], kind: str, target: str, payl
 
 _RATIONALE = {"type": "string", "minLength": 10, "maxLength": 4000,
               "description": "Gerekçe: neden bu öneri, hangi kanıtla (Türkçe)."}
-_MODEL = {"type": "string", "maxLength": 120, "description": "Öneriyi üreten model ve sürümü (izlenebilirlik)."}
+_MODEL = {"type": "string", "maxLength": 120, "description": "Öneriyi üreten model ve sürümü (izlenebilirlik). Kurumun "
+          "onaylı modellerinden biri olmalı; bildirilmezse ya da onaylı değilse öneri reddedilir (yz_kapisi)."}
 _PROMPT = {"type": "string", "maxLength": 60, "description": "İstem şablonu sürümü (isteğe bağlı)."}
 
 TOOLS: dict[str, Tool] = {t.name: t for t in [
@@ -344,6 +345,13 @@ def _handle(request: Request, raw: bytes) -> Response:
             return JSONResponse({"jsonrpc": "2.0", "id": rid, "result": {"tools": tool_list()}})
         if not isinstance(params, dict):
             return _rpc_error(rid, -32602, "Geçersiz parametreler.")
+        # Yapay zekâ kapısı (Z1.5, ADR-0070): kurum asistanının kullanımı açık ve etki değerlendirmesi geçerli olmalı
+        from .proposals import ai_gate
+        try:
+            ai_gate(ctx, channel="mcp", use="kurum-asistani")
+        except ApiError as exc:
+            return JSONResponse({"jsonrpc": "2.0", "id": rid, "result": {
+                "content": [{"type": "text", "text": f"{exc.message} ({exc.code})"}], "isError": True}})
         try:
             result = _call_tool(ctx, params.get("name"), params.get("arguments"))
         except KeyError:

@@ -11,12 +11,15 @@ girdi özeti ve gerekçe saklanır; öneri ve karar denetim izine yazılır.
 """
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import JSONResponse
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field
+
+from evren_core.ai_governance import USES, Decision, gate
 
 from ..deps import Ctx, context, require_csrf
 from ..errors import ApiError
@@ -36,6 +39,26 @@ def _audit(ctx: Ctx, action: str, resource: str, detail: dict[str, Any]) -> None
                      "VALUES (%s, %s, %s, 'allow', %s)", (ctx.principal.audit_id, action, resource, Jsonb(detail)))
 
 
+def ai_gate(ctx: Ctx, *, kind: str | None = None, model: str | None = None, channel: str,
+            use: str | None = None) -> Decision:
+    """Yapay zekâ kapısı (Z1.5, ADR-0070): kullanım açık, etki değerlendirmesi geçerli, (öneride) model onaylı. Ret
+    denetim izine yazılır ve 403 ``yz_kapisi`` döner; neden cümleleri politikadan gelir (girdi yansıtılmaz)."""
+    pol = ctx.policy_md.ai_policy
+    use = use or (pol.use_for_kind(kind) if kind else None)
+    with_model = kind is not None
+    if use is None:
+        d = Decision(False, "tanimsiz", ("Bu öneri türü için yapay zekâ kullanımı tanımlı değil.",), codes=("kullanim_yok",))
+    else:
+        d = gate(pol, use, model=model, today=datetime.now(UTC).date(), with_model=with_model)
+    if not d.allowed:
+        ctx.security_event("ai_use_denied", "deny", f"ai_use:{d.use}",
+                           {"kind": kind, "channel": channel, "model": (model or "")[:120] or None,
+                            "codes": list(d.codes)})
+        raise ApiError(403, "yz_kapisi", f"Yapay zekâ kullanımı şu an açık değil: {d.message}",
+                       [{"kullanim": d.use, "neden": list(d.codes)}])
+    return d
+
+
 def create_proposal(ctx: Ctx, *, kind: str, target: str, payload: dict[str, Any], rationale: str, model: str | None,
                     prompt_version: str | None, channel: str, idempotency_key: str | None,
                     input_summary: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -47,6 +70,7 @@ def create_proposal(ctx: Ctx, *, kind: str, target: str, payload: dict[str, Any]
         if prior:
             return {"sys_id": prior[0], "number": prior[1], "status": prior[2], "replayed": True,
                     "message": f"Öneri zaten kayıtlı: {prior[1]}."}
+    decision = ai_gate(ctx, kind=kind, model=model, channel=channel)
     if kind == "ci_update":
         row = ctx.conn.execute("SELECT sys_class_name, name FROM cmdb.cmdb_ci WHERE sys_id = %s", (target,)).fetchone()
         if row is None:
@@ -76,12 +100,13 @@ def create_proposal(ctx: Ctx, *, kind: str, target: str, payload: dict[str, Any]
     with ctx.conn.transaction():
         sys_id, number = ctx.conn.execute(
             """INSERT INTO ai.proposal (kind, target, target_label, payload, rationale, model, prompt_version,
-                                        input_summary, channel, proposed_by, idempotency_key)
-               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING sys_id, number""",
+                                        input_summary, channel, proposed_by, idempotency_key, ai_use, model_id)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING sys_id, number""",
             (kind, target, label, Jsonb(payload), rationale, model, prompt_version, Jsonb(input_summary or {}),
-             channel, me, idempotency_key)).fetchone()
+             channel, me, idempotency_key, decision.use, decision.model_id)).fetchone()
         _audit(ctx, "proposal_create", f"proposal:{sys_id}", {"number": number, "kind": kind, "target": target,
-                                                              "channel": channel, "model": model})
+                                                              "channel": channel, "model": model,
+                                                              "ai_use": decision.use, "model_id": decision.model_id})
     return {"sys_id": sys_id, "number": number, "status": "pending", "replayed": False,
             "message": f"Öneri kaydedildi ({number}); yetkili bir kişi onaylayınca uygulanır. Evren'e henüz bir şey "
                        "yazılmadı."}
@@ -101,7 +126,7 @@ def list_proposals(ctx: Ctx = Depends(context), status: Literal["pending", "deci
     rows = ctx.conn.execute(
         f"""SELECT p.sys_id, p.number, p.kind, p.target, p.target_label, p.payload, p.rationale, p.model,
                    p.prompt_version, p.channel, p.proposed_by, p.proposed_at, p.status, p.decided_by, p.decided_at,
-                   p.decision_note, p.result, c.sys_class_name
+                   p.decision_note, p.result, c.sys_class_name, p.ai_use, p.model_id
               FROM ai.proposal p LEFT JOIN cmdb.cmdb_ci c ON p.kind = 'ci_update' AND c.sys_id = p.target
              WHERE {cond} ORDER BY p.proposed_at DESC LIMIT %s""", (limit,)).fetchall()  # nosec B608  # noqa: S608
     me = ctx.principal.audit_id
@@ -114,7 +139,8 @@ def list_proposals(ctx: Ctx = Depends(context), status: Literal["pending", "deci
                       "target_label": r[4], "payload": payload, "summary": summary, "rationale": r[6], "model": r[7],
                       "prompt_version": r[8], "channel": r[9], "proposed_by": r[10], "proposed_at": r[11],
                       "status": r[12], "status_label": STATUS_TR[r[12]], "decided_by": r[13], "decided_at": r[14],
-                      "decision_note": r[15], "result": r[16],
+                      "decision_note": r[15], "result": r[16], "ai_use": r[18], "model_id": r[19],
+                      "ai_use_label": USES.get(r[18] or "", {}).get("label"),
                       "can_decide": r[12] == "pending" and r[10] != me and _can_decide(ctx, r[2], r[17]),
                       "own": r[10] == me})
     return {"items": items, "status": status}

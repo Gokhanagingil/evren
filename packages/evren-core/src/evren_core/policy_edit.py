@@ -19,6 +19,9 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from .ai_governance import DEPLOYMENTS as AI_DEPLOYMENTS
+from .ai_governance import SENSITIVITY_TR as AI_SENSITIVITY
+from .ai_governance import USES as AI_USES
 from .change_risk import LEVEL_TR, validate_change_risk
 from .cost import CURRENCIES, EXPECTED_CANDIDATES
 from .retention import CATALOG as RETENTION_CATALOG
@@ -90,6 +93,11 @@ def _v_cost(doc: Mapping[str, Any], md: Any) -> list[str]:
     return validate_cost(doc, hierarchy=md.hierarchy)
 
 
+def _v_ai(doc: Mapping[str, Any], md: Any) -> list[str]:
+    from .ai_governance import validate_ai_governance
+    return validate_ai_governance(doc)
+
+
 def _v_alerts(doc: Mapping[str, Any], md: Any) -> list[str]:
     from .ops import validate_alerts
     return validate_alerts(doc, products=_products(md))
@@ -116,6 +124,26 @@ _PRIO = [(n, f"Öncelik {n}") for n in range(1, 6)]
 _BANDS = [("critical", "Kritik"), ("high", "Yüksek"), ("medium", "Orta")]
 _SEV = [("critical", "Kritik"), ("warning", "Uyarı"), ("info", "Bilgi")]
 _KIND = [("os", "İşletim sistemi"), ("software", "Yazılım"), ("hardware", "Donanım modeli")]
+
+_AI_STATE = [("enabled", "Açık"), ("pilot", "Pilot"), ("disabled", "Kapalı")]
+_AI_SENS = list(AI_SENSITIVITY.items())
+_AI_REQ = [(True, "Zorunlu"), (False, "İsteğe bağlı")]
+_AI_LEVEL = [("low", "Düşük"), ("medium", "Orta"), ("high", "Yüksek")]
+_AI_13 = [(1, "1 · Düşük"), (2, "2 · Orta"), (3, "3 · Yüksek")]
+_AI_ASSESS = [_date("Değerlendirme tarihi", "assessed_on"), _date("Gözden geçirme tarihi", "next_review"),
+              _text("Etkilenenler", 5, 1000, "affected", multiline=True),
+              _text("Olası zararlar", 10, 1000, "harms", multiline=True),
+              _choice("Olasılık (önlemlerden önce)", _AI_13, "likelihood"),
+              _choice("Şiddet (önlemlerden önce)", _AI_13, "severity"),
+              _text("Alınan önlemler", 0, 1000, "mitigations", multiline=True),
+              _choice("Kalan olasılık", _AI_13, "residual_likelihood"),
+              _choice("Kalan şiddet", _AI_13, "residual_severity"),
+              _text("Not", 0, 200, "source") | {"optional": True, "always": True}]
+_AI_MODEL = [_text("Bildirilen model adının başı", 3, 60, "match"),
+             _choice("Dağıtım yeri", list(AI_DEPLOYMENTS.items()), "deployment"),
+             _choice("İşleyebileceği en hassas veri", _AI_SENS, "max_sensitivity"),
+             _text("GRC tedarikçi kodu", 0, 40, "supplier") | {"optional": True, "always": True},
+             _text("Not", 0, 200, "source") | {"optional": True, "always": True}]
 
 POLICIES: dict[str, PolicySpec] = {
     "change_risk": PolicySpec(
@@ -234,6 +262,30 @@ POLICIES: dict[str, PolicySpec] = {
                                                                                   ("yearly", "Yıllık maliyet")])},
          "expected": {"kind": "fields", "fields": [_choice(label, [(True, "Beklenir"), (False, "Beklenmez")], cls)
                                                    for cls, label in EXPECTED_CANDIDATES.items()]}}),
+    "ai_governance": PolicySpec(
+        "ai_governance", "Yapay zekâ yönetişimi",
+        "Hangi yapay zekâ kullanımının açık olduğu, onaylı modeller ve her kullanımın etki değerlendirmesi. Kapı her "
+        "istekte denetlenir: değerlendirmesi olmayan, süresi geçen ya da onaylı olmayan modelden gelen öneri reddedilir "
+        "(ISO/IEC 42001).",
+        {"uses": "Kullanımlar", "assessments": "Etki değerlendirmeleri", "models": "Onaylı modeller",
+         "max_residual": "Kabul edilen en yüksek kalan risk", "decision_days": "Önerinin karara bağlanma süresi"},
+        _v_ai,
+        {"uses": {"kind": "fields", "fields": [
+            f for u, meta in AI_USES.items() if meta["plan"] is None for f in (
+                _choice(f"{meta['label']}: durum", _AI_STATE, u, "state"),
+                _choice(f"{meta['label']}: modele giden en hassas veri", _AI_SENS, u, "data_sensitivity"),
+                _choice(f"{meta['label']}: model bildirilmesi", _AI_REQ, u, "require_model"))]},
+         "assessments": {"kind": "rows", "key": "use", "per_row": True, "removable": True,
+                         "row_labels": {u: m["label"] for u, m in AI_USES.items()},
+                         "fields": _AI_ASSESS,
+                         "add": {"key_from": "use", "fields": [
+                             _choice("Kullanım", [(u, m["label"]) for u, m in AI_USES.items() if m["plan"] is None],
+                                     "use"), *_AI_ASSESS]}},
+         "models": {"kind": "rows", "key": "id", "label": "label", "per_row": True, "removable": True,
+                    "fields": _AI_MODEL,
+                    "add": {"key_from": "label", "fields": [_text("Model adı", 2, 80, "label"), *_AI_MODEL]}},
+         "max_residual": {"kind": "scalar", "field": _choice("Kabul edilen en yüksek kalan risk", _AI_LEVEL)},
+         "decision_days": {"kind": "scalar", "field": _int("Öneri bu sürede karara bağlanmalı", 1, 90, "gün")}}),
     "alerts": PolicySpec(
         "alerts", "Platform uyarıları",
         "Platform sağlığı uyarıları: önem, eşik ve koşulun ne kadar sürmesi gerektiği (görev çalışanı her turda "

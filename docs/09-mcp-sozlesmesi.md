@@ -59,6 +59,18 @@ GRC Platformu sözleşmesiyle aynı ilkeler geçerli:
   - Kabul, kararı verenin yetkisiyle elle düzenleme veya kuyruk kararı olarak uygulanır.
 - **REST:** `POST /api/v1/proposals`, `GET /api/v1/proposals`, `POST /api/v1/proposals/{id}/decide`.
 
+## Yapay zekâ kapısı (Z1.5, ADR-0070)
+
+Kurum yapay zekâ asistanı kullanımı (`kurum-asistani`) politikada açık değilse ya da etki değerlendirmesi geçerli değilse:
+
+- Her `tools/call` şu sonucu döner: `isError: true`, metin "Yapay zekâ kullanımı şu an açık değil: … (yz_kapisi)".
+- Öneri ucu 403 `yz_kapisi` döner; `details[0].neden` neden kodlarını taşır: `kullanim_kapali`, `degerlendirme_yok`,
+  `degerlendirme_suresi_doldu`, `kalan_risk_yuksek`, `model_yok`, `model_onayli_degil`, `veri_hassasiyeti`.
+
+Öneride `model` alanı **zorunludur** (politika `require_model: true`). Model adı onaylı modellerden birinin önekiyle
+başlamalıdır; büyük/küçük harf ve noktalama önemsizdir (ör. `kurum-llm 2026-10`). Kabul edilen öneride `ai_use` ve
+`model_id` saklanır. Her ret denetim izine `ai_use_denied` olarak yazılır.
+
 ## Doğrulama
 
 - Her araç için yetkisiz çağrı, yanlış rol, kısıtlı alan ve sınır aşımı testleri.

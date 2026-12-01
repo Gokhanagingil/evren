@@ -463,6 +463,19 @@ Yeni uçlar: `GET /api/v1/cost`, `GET /api/v1/cost/template` (okur), `POST /api/
 | R | Toplu değişikliğin kimin, hangi dosyayla yaptığının bilinmemesi | Denetim izinde `ci_bulk_edit` (dosya adı, satır, atlanan, alanlar, CI'lar); her istek kişi ve notla; dosya indirme `cost_template` | `audit.security_event` |
 | I | Maliyet ekranıyla görülemeyen hizmetin ya da CI'ın maliyetinin öğrenilmesi | Maliyetler okuma süzgeciyle (`read_filter`); görülemeyen hizmetin adı yazılmaz, payı yalnız toplam olarak söylenir; en büyük kalemlerde görülemeyen CI yazılmaz | `routers/cost.py` |
 
+### Yapay zekâ kapısı (ADR-0070)
+
+Yeni uç: `GET /api/v1/ai/governance` (okur). Kapı öneri ucunda ve MCP `tools/call`'da.
+
+| Tehdit | Senaryo | Denetim | Nerede |
+| --- | --- | --- | --- |
+| E | Değerlendirilmemiş ya da kapatılmış yapay zekâ kullanımının çalışması | Kapı her istekte yürürlükteki politikayla: açık kullanım, geçerli değerlendirme, kabul edilen kalan risk; gözden geçirme tarihi geçince kendiliğinden kapanır | `ai_governance.gate`, `proposals.ai_gate`, `mcp._handle` |
+| S/T | Onaylı olmayan modelin öneri yapması ya da modelin gizlenmesi | Model zorunlu; onaylı modellerin önekine eşleşmeli; kabul edilen öneriye model kimliği yazılır ve değiştirilemez (tetikleyici) | `ai.proposal.model_id`, göç 0068 |
+| I | Modele, onaylı olmadığı hassasiyette veri gitmesi | Kullanımın veri hassasiyeti modelin en yüksek hassasiyetini aşarsa kapı reddeder; okuma kişinin yetkisiyle | `gate` (`veri_hassasiyeti`) |
+| R | Reddedilen yapay zekâ isteğinin izinin kalmaması | Her ret `ai_use_denied` olarak denetim izinde (kullanım, kanal, model, neden kodu; girdi değil); mühürlü | `audit.security_event` |
+| I | GRC kanıtıyla öneri içeriğinin sızması | Görev çalışanı öneri tablosunu okuyamaz; YZ-02 içeriksiz görünümlerden (numara, tür, yaş) | `ai.proposal_stats`, `ai.proposal_waiting` |
+| T | Tek kişinin değerlendirmeyi kendisi onaylayıp kapıyı açması | Değerlendirme politika değişiklik setiyle: hazırlayan onaylayamaz, prova kapının kararını söyler | `policy_edit.POLICIES["ai_governance"]` |
+
 ## Açık işler
 
 - Kurum sır kasası entegrasyonu ve SIEM ürününe özgü teslim (konu sözleşmesi hazır: `evren.audit.v1`; HEC veya Syslog/CEF ürün seçilince) — açık soru.

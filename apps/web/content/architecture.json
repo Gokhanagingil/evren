@@ -1269,10 +1269,13 @@
       "kind_label": "Güvenlik denetimi",
       "chapter": "security",
       "phase": "F3",
-      "text": "Yapay zekâ önerir, insan karar verir. Her öneri açıklama, model ve girdi kaydıyla saklanır. Kurallar ISO/IEC 42001 kontrolleriyle eşleştirilir.",
+      "text": "Yapay zekâ önerir, insan karar verir. Her öneri açıklama, model ve girdi kaydıyla saklanır (ai.proposal; öneren karar veremez). Z1.5 (ADR-0070) ile kapı eklendi — bir yapay zekâ kullanımı yalnız açıksa, etki değerlendirmesi geçerliyse (gözden geçirme tarihi, kabul edilen kalan risk) ve öneriyi yapan model onaylıysa çalışır; kapı her istekte öneri ucunda ve MCP çağrısında bakar, ret denetim izinde. Kullanım durumları, onaylı modeller ve değerlendirmeler panelden değişiklik setiyle (dört göz). YZ-01 ve YZ-02 kontrolleri GRC Platformu'na kanıt olarak gider; ISO/IEC 42001 Annex A maddeleri Evren'deki karşılıklarıyla eşlenir (standart metni GRC'de, lisanslı).",
       "tech": [
-        "insight.anomaly.explanation",
-        "ingest.match_candidate.ai_suggestion"
+        "ai.proposal (ai_use",
+        "model_id)",
+        "metadata/ai_governance.yaml",
+        "evren_core.ai_governance",
+        "YZ-01, YZ-02"
       ],
       "security": [
         "Kurum içi/onaylı model",

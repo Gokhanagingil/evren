@@ -310,12 +310,13 @@ def controls(ctx: Ctx = Depends(context)) -> list[dict[str, Any]]:
     hesap, ADR-0061). Hazır kontrollere GRC'ye bağlanmış kalite kuralları ve kampanyalar eklenir. Bağımlı rolün son
     çalışması sağlıklı değilse ``inconclusive``."""
     ctx.require("cmdb_ci", "read")
-    md = ctx.state.metadata
+    md = ctx.policy_md  # yürürlükteki politika (yapay zekâ kontrolleri yayından hemen sonra; ADR-0067)
     states = ctl.breaker_states(ctx.conn)
     out = [ctl.evaluate_builtin(ctx.conn, md, cid, states=states).to_dict() for cid in ctl.CATALOG]
-    linked = ctx.conn.execute("SELECT control FROM gov.grc_link WHERE control !~ '^CMDB-' AND state <> 'retired' "
-                              "ORDER BY control").fetchall()
+    linked = ctx.conn.execute("SELECT control FROM gov.grc_link WHERE state <> 'retired' ORDER BY control").fetchall()
     for (key,) in linked:
+        if key in ctl.CATALOG:
+            continue  # hazır kontrol yukarıda
         result = ctl.evaluate(ctx.conn, md, key, states=states)
         if result is not None:
             out.append(result.to_dict())
