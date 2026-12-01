@@ -300,8 +300,11 @@ def test_exposure_control_sends_counts_only_and_partial_data_is_inconclusive(tx)
     body = execution_body(r, grc_control_id=107, snapshot_id="c" * 32, sha="d" * 64, evidence_id=None,
                           executed_at=r_time(tx), evren_url=None)
     text = json.dumps([content, body, r.details], ensure_ascii=False, default=str)
-    for name in ("000-mrz-ktl-sicak", hot, "High", "37"):
+    for name in ("000-mrz-ktl-sicak", hot, "High", "vulnerabilities", "exposure_level", "risk_score"):
         assert name not in text, name
+    # Zafiyet sayısı (37) hiçbir sayısal alanda yok. Metinde aranmaz: zaman damgası "…:37…" içerebilir (GitHub CI'da
+    # bir kez böyle kırmızı oldu)
+    assert 37 not in set(_numbers([content, body]))
     tx.execute("RESET ROLE")
     healthy_run(tx, state="warn", minutes=5)  # kısmi veri
     tx.execute(f"SET LOCAL ROLE {ROLE}")
@@ -314,3 +317,17 @@ def test_exposure_control_sends_counts_only_and_partial_data_is_inconclusive(tx)
 
 def r_time(conn):
     return conn.execute("SELECT now() - interval '1 minute'").fetchone()[0]
+
+
+def _numbers(value):
+    """JSON yapısındaki bütün sayılar (bool hariç)."""
+    if isinstance(value, bool):
+        return
+    if isinstance(value, int | float):
+        yield value
+    elif isinstance(value, dict):
+        for v in value.values():
+            yield from _numbers(v)
+    elif isinstance(value, list | tuple):
+        for v in value:
+            yield from _numbers(v)
