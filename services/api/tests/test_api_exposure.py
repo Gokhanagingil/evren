@@ -70,6 +70,7 @@ def test_restricted_reader_sees_prioritized_list_and_read_is_audited(exposed, ro
     assert hot["band"] == "critical" and hot["band_label"] == "Kritik"
     assert hot["posture"]["vulnerabilities_critical"] == 31 and hot["posture"]["exposure_level"] == "High"
     assert hot["service"]["name"].endswith("-odeme") and hot["priority"]["priority"] == 1
+    assert "maruziyet kademesi kritik" in hot["priority"]["text"] and "kuralın önemi" not in hot["priority"]["text"]
     assert doc["counts"]["stale"] >= 1 and doc["policy"]["task_band"] == "high"
     assert doc["health"]["depends_on"] == ["Defender"]
     assert len(events(f"dev:{user}", "allow")) == 2  # geçersiz kademe (400) okuma sayılmaz

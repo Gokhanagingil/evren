@@ -108,7 +108,8 @@ def exposure(ctx: Ctx = Depends(context), band: str = Query("medium", max_length
             "posture": {"data_source": ds, "exposure_level": level, "risk_score": risk,
                         "vulnerabilities_critical": crit, "vulnerabilities_high": high,
                         "observed_at": observed.isoformat()},
-            "priority": ({"priority": prio["priority"], "priority_tr": prio["priority_tr"], "text": prio["text"],
+            "priority": ({"priority": prio["priority"], "priority_tr": prio["priority_tr"],
+                          "text": prio["text"].replace("kuralın önemi", "maruziyet kademesi"),
                           "due_days": prio["due_days"]} if prio else None),
             "service": ({"sys_id": top["sys_id"], "name": top["name"], "criticality": top["criticality"]}
                         if top else None),
