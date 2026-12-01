@@ -236,6 +236,14 @@ def hypotheses(f: Facts) -> list[Hypothesis]:
     return sorted(out, key=lambda h: _RANK[h.confidence])
 
 
+def _capital(text: str) -> str:
+    """Cümle başı büyük harf (Türkçe: i → İ, ı → I)."""
+    if not text:
+        return text
+    head = {"i": "İ", "ı": "I"}.get(text[0], text[0].upper())
+    return head + text[1:]
+
+
 def explain(f: Facts) -> dict[str, Any]:
     """Tek paragraf ("ne oldu, neden açıldı") ve sıralı ipuçları; ilk ipucunun adımı "ne yapmalı"."""
     label = KIND_TR.get(f.kind, f.kind)
@@ -243,7 +251,7 @@ def explain(f: Facts) -> dict[str, Any]:
     if f.explanation:
         text = f.explanation.strip()
         if f.ci_name and text.startswith(f"{f.ci_name}: "):  # başlıkta zaten var
-            text = text[len(f.ci_name) + 2:]
+            text = _capital(text[len(f.ci_name) + 2:])
         if f.data_source:
             text = text.replace(f" Kaynak: {f.data_source}.", "")
         parts.append(text.rstrip(".") + ".")

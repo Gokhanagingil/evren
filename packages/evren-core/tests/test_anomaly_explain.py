@@ -104,3 +104,10 @@ def test_prompt_marks_content_as_data_and_template_picks_the_strongest_hint():
     assert parse_model_output(json.dumps(out), ids(f))["hypothesis"] == "toplu_islem"
     empty = json.loads(TemplateModel().complete(*prompt(facts({"kind": "other", "details": {}}))))
     assert empty["hypothesis"] == "unsure"
+
+
+def test_sentence_starts_with_a_turkish_capital_after_the_ci_name_is_dropped():
+    f = facts({"kind": "unauthorized_change", "ci_name": "ist-app-11", "data_source": "BMC",
+               "explanation": "ist-app-11: işletim sistemi sürümü 9.3 → 9.4. Kaynak: BMC. Kayıt yok.",
+               "details": {"attributes": [{"attribute": "os_version", "old": "9.3", "new": "9.4"}]}})
+    assert "(BMC). İşletim sistemi sürümü 9.3 → 9.4. Kayıt yok." in explain(f)["paragraph"]
