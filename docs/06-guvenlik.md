@@ -450,6 +450,19 @@ Yeni uç: `GET /api/v1/lifecycle` (yalnız okur). Katalog politika işlemiyle de
 | I | Radarla görülemeyen hizmetin ya da CI'ın öğrenilmesi | Sayılar okuma süzgeciyle (`read_filter`); görülemeyen hizmetin adı yazılmaz, yalnız sayılır; CI listesine iniş aynı yetkiyle | `routers/lifecycle.py`, `routers/ci.py` |
 | T/R | Tek kişinin destek bitişini değiştirip bulguları kapatması | Katalog değişikliği değişiklik seti: hazırlayan onaylayamaz, prova önce ve sonra CI sayılarını gösterir, değişiklik denetim izinde (ADR-0067) | `policy_edit.POLICIES["lifecycle"]` |
 
+### Maliyet ve toplu güncelleme (ADR-0069)
+
+Yeni uçlar: `GET /api/v1/cost`, `GET /api/v1/cost/template` (okur), `POST /api/v1/bulk-edits/preview` (yazmaz), `POST /api/v1/bulk-edits` (elle düzenleme isteği yazar).
+
+| Tehdit | Senaryo | Denetim | Nerede |
+| --- | --- | --- | --- |
+| E | Toplu dosyayla yetki dışı CI'ın ya da alanın değiştirilmesi | Satır başına tek CI düzenlemesiyle aynı yetki: sınıf izni ya da koşullu yazma (koşul değişiklikten sonra da sağlanmalı), alan hassasiyeti ve alan listesi; alan adları yalnız sözlükten; sınıf değişmez | `importing.parse_update`, `deps.record_grant` |
+| T | Golden record'a ikinci bir yazma yolu | Toplu güncelleme `ingest.manual_edit` isteği yazar; uzlaştırıcı Manual kaynak kaydı olarak uygular (kural 1); keşif maliyet alanını ezemez | `routers/manual.py`, `reconciliation_rules.yaml` |
+| D | Çok büyük dosyayla kaynak tüketimi ya da yanlışlıkla binlerce CI'ın değişmesi | En çok 2000 satır ve 2 MB; önizleme yazmaz, satır başına önce → sonra gösterir; onayda dosya yeniden doğrulanır; işlem anahtarı zorunlu | `importing.MAX_UPDATE_ROWS` |
+| T | CSV formül enjeksiyonu (indirilen ya da yüklenen dosya) | Yüklemede `=`, `+`, `@` ile başlayan hücre reddedilir; indirilen dosyada hücreler `safe_cell` ile korunur | `importing`, `audit.safe_cell` |
+| R | Toplu değişikliğin kimin, hangi dosyayla yaptığının bilinmemesi | Denetim izinde `ci_bulk_edit` (dosya adı, satır, atlanan, alanlar, CI'lar); her istek kişi ve notla; dosya indirme `cost_template` | `audit.security_event` |
+| I | Maliyet ekranıyla görülemeyen hizmetin ya da CI'ın maliyetinin öğrenilmesi | Maliyetler okuma süzgeciyle (`read_filter`); görülemeyen hizmetin adı yazılmaz, payı yalnız toplam olarak söylenir; en büyük kalemlerde görülemeyen CI yazılmaz | `routers/cost.py` |
+
 ## Açık işler
 
 - Kurum sır kasası entegrasyonu ve SIEM ürününe özgü teslim (konu sözleşmesi hazır: `evren.audit.v1`; HEC veya Syslog/CEF ürün seçilince) — açık soru.

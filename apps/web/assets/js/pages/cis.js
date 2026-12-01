@@ -9,6 +9,7 @@ import { STAGE_TONE, observationList, openDecisionDialog, sendDecision } from '.
 import { openEditDialog } from './ci-edit.js';
 import { openCreateDialog } from './ci-create.js';
 import { openImportDialog } from './ci-import.js';
+import { openBulkEditDialog } from './bulk-edit.js';
 import { confirmRemoveRelation, openAddRelationDialog } from './ci-relations.js';
 import { ciExceptionList, openExceptionDialog } from './rule-exceptions.js';
 import { coverageFileSection } from './coverage-file.js';
@@ -45,6 +46,9 @@ const SCOPES = {
   // Yaşam sonu radarından ayrıntıya iniş (Z1.4); ürün kapsamı (yasam-sonu.<ürün>) radardan gelir
   'yasam-sonu-bitti': 'Desteği bitmiş',
   'yasam-sonu-bitiyor': 'Desteği bitiyor',
+  // Maliyet sayfasından ayrıntıya iniş (Z1.4b); hizmete göre kapsam (maliyet-eksik.<hizmet>) sayfadan gelir
+  'maliyet-eksik': 'Maliyeti eksik (hizmet zincirinde)',
+  'maliyet-dagitilmayan': 'Maliyeti var, hizmete bağlı değil',
 };
 const LIFE_TONE = { ended: 'bad', ending: 'warn', extended: 'info' };
 
@@ -162,14 +166,17 @@ export async function renderCis(view, param) {
 
   // Elle CI oluşturma (U6.1): yalnızca API modunda ve CI oluşturma izni olana
   const canCreate = mode === 'api' && me?.can?.create_ci;
+  // Toplu güncelleme (Z1.4b): var olan CI'lar, sys_id sütunlu dosya; yazma izni (koşullu da) olana
+  const canEdit = mode === 'api' && me?.can?.edit_ci;
   setHeader({
     title: 'Konfigürasyon Öğeleri',
     sub: 'Bir öğeye tıklayın: her değerin kaynağı ve gerekçesi görünür.',
     crumbs: [['Konfigürasyon Öğeleri']],
-    actions: canCreate ? [
-      h('button', { class: 'btn secondary', type: 'button', id: 'ciImport', onclick: () => openImportDialog(() => load()) }, 'CSV içe aktar…'),
-      h('button', { class: 'btn', type: 'button', id: 'ciCreate',
-        onclick: () => openCreateDialog(async (ciId) => { await load(); await open(ciId); }) }, 'Yeni CI…')] : [],
+    actions: [
+      canEdit ? h('button', { class: 'btn secondary', type: 'button', id: 'ciBulkEdit', onclick: () => openBulkEditDialog(() => load()) }, 'Toplu güncelle…') : null,
+      canCreate ? h('button', { class: 'btn secondary', type: 'button', id: 'ciImport', onclick: () => openImportDialog(() => load()) }, 'CSV içe aktar…') : null,
+      canCreate ? h('button', { class: 'btn', type: 'button', id: 'ciCreate',
+        onclick: () => openCreateDialog(async (ciId) => { await load(); await open(ciId); }) }, 'Yeni CI…') : null].filter(Boolean),
   });
 
   const search = h('input', { type: 'search', class: 'searchbar', id: 'ciSearch', placeholder: 'Ad, FQDN, IP, işletim sistemi', 'aria-label': 'CI ara' });
@@ -729,7 +736,11 @@ export async function renderCis(view, param) {
       if (sc.startsWith('yasam-sonu.') && !selScope.querySelector(`option[value="${CSS.escape(sc)}"]`)) {
         selScope.append(h('option', { value: sc }, `Yaşam sonu: ${sc.slice(11)}`));
       }
-      state.scope = sc in SCOPES || sc.startsWith('yasam-sonu.') ? sc : '';
+      // Hizmete göre maliyeti eksik CI'lar (maliyet-eksik.<hizmet>): geçici seçenek
+      if (/^maliyet-eksik\.[0-9a-f]{32}$/.test(sc) && !selScope.querySelector(`option[value="${CSS.escape(sc)}"]`)) {
+        selScope.append(h('option', { value: sc }, 'Maliyeti eksik: seçilen hizmet'));
+      }
+      state.scope = sc in SCOPES || sc.startsWith('yasam-sonu.') || /^maliyet-eksik\.[0-9a-f]{32}$/.test(sc) ? sc : '';
       selScope.value = state.scope;
       await load();
       closeDetail({ silent: true });

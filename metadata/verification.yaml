@@ -8,6 +8,10 @@ method: Herkese açık ServiceNow belgeleri, CSDM 5 yayınları, ServiceNow topl
   (servicenow.com sayfaları bu ortamda doğrudan açılamadı). Kurum örneğine özgü özelleştirmeler canlı kabulde (U10) tools/sn_metadata_export.py
   ile denetlenir.
 sources:
+  sn_cmdb_ci_class:
+    title: Configuration Item [cmdb_ci] class (alan açıklamaları; Paris ve sonraki sürümler)
+    url: https://docs.servicenow.com/bundle/paris-servicenow-platform/page/product/configuration-management/reference/cmdb-table-property-descriptions.html
+    kind: resmi
   sn_vcenter_orlando:
     title: Data collected by Discovery on vCenter (Orlando)
     url: https://docs.servicenow.com/bundle/orlando-it-operations-management/page/product/discovery/reference/r_VCenterDataCollected.html
@@ -948,6 +952,21 @@ items:
   sources:
   - sn_attestation
   - comm_attested
+- kind: fields
+  key: cmdb_ci.cost
+  verdict: partial
+  documented: cost
+  note: Alan var ("Cost", yerel para biriminde finansal değer; para birimi Cost currency alanında). Sözlük türü (currency)
+    ve uzunluk belgede yazılmamış; Evren'de decimal (göç 0067, Z1.4b). Kurum örneğinde tür ve anlam (alım mı aylık mı) U10'da.
+  sources:
+  - sn_cmdb_ci_class
+- kind: fields
+  key: cmdb_ci.cost_cc
+  verdict: partial
+  documented: cost_cc
+  note: Alan var ("Cost currency", para biriminin adı). Seçim listesi mi metin mi belgede yazılmamış; Evren'de ISO 4217 üç harf.
+  sources:
+  - sn_cmdb_ci_class
 - kind: fields
   key: cmdb_ci.cost_center
   verdict: partial

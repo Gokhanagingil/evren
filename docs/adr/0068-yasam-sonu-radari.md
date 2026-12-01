@@ -122,7 +122,7 @@ Bunlar yaşam sonu kataloğu için eklendi. Öteki politikalar da aynı tanımla
 
 ## Sınırlar
 
-- Lisans hakkı ve maliyet yok; maliyet Z1.4b'de.
+- Lisans hakkı yok. Maliyet Z1.4b'de geldi (ADR-0069).
 - Tohum katalog herkese açık sayfalardan alındı, kurumun sözleşmesiyle doğrulanmalı (U10). Tomcat 9 bitişi beklenen tarihtir (en erken 31.03.2027).
 - Donanım modeli eşlemesi var, tohum katalogda donanım satırı yok: model adları kuruma göre değişir, kurum ekler.
 - Veriler sentetik; gerçek keşif verisinde değer biçimleriyle kabul U10'da. Kataloğa eşlenmeyen değerler listesi bu kabul için var.

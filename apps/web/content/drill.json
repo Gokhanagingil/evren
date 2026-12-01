@@ -15,7 +15,7 @@
  },
  "note": "Sentetik tatbikat: Keşif-B gerçek bir ürün değildir. Aynı adımlar gerçek bir ürün değişiminde data_sources.yaml'daki yaşam döngüsü değişiklikleriyle (taslak → onay → yayın) uygulanır.",
  "rules_sha256": {
-  "metadata/reconciliation_rules.yaml": "2a2e5980efcda92ce8ce7c18a0288ee1c1d90c04b9a3a520aa2fb747e8978826",
+  "metadata/reconciliation_rules.yaml": "e4591e29889a8aa07a6f8957c37f1aa7d5c5402bd1020741a26f53d20ba1e4d0",
   "metadata/identification_rules.yaml": "0d0fc092a22b451e27a8da1714e43f88ea05dc56cc566f450ca0b49ab1270fe4"
  },
  "phases": [
@@ -47,7 +47,7 @@
    "retire_preview": [],
    "orphaned_by_attribute": [],
    "rules_sha256": {
-    "metadata/reconciliation_rules.yaml": "2a2e5980efcda92ce8ce7c18a0288ee1c1d90c04b9a3a520aa2fb747e8978826",
+    "metadata/reconciliation_rules.yaml": "e4591e29889a8aa07a6f8957c37f1aa7d5c5402bd1020741a26f53d20ba1e4d0",
     "metadata/identification_rules.yaml": "0d0fc092a22b451e27a8da1714e43f88ea05dc56cc566f450ca0b49ab1270fe4"
    },
    "may_create_ci": {
@@ -150,7 +150,7 @@
    "retire_preview": [],
    "orphaned_by_attribute": [],
    "rules_sha256": {
-    "metadata/reconciliation_rules.yaml": "2a2e5980efcda92ce8ce7c18a0288ee1c1d90c04b9a3a520aa2fb747e8978826",
+    "metadata/reconciliation_rules.yaml": "e4591e29889a8aa07a6f8957c37f1aa7d5c5402bd1020741a26f53d20ba1e4d0",
     "metadata/identification_rules.yaml": "0d0fc092a22b451e27a8da1714e43f88ea05dc56cc566f450ca0b49ab1270fe4"
    },
    "may_create_ci": {
@@ -381,7 +381,7 @@
    ],
    "orphaned_by_attribute": [],
    "rules_sha256": {
-    "metadata/reconciliation_rules.yaml": "2a2e5980efcda92ce8ce7c18a0288ee1c1d90c04b9a3a520aa2fb747e8978826",
+    "metadata/reconciliation_rules.yaml": "e4591e29889a8aa07a6f8957c37f1aa7d5c5402bd1020741a26f53d20ba1e4d0",
     "metadata/identification_rules.yaml": "0d0fc092a22b451e27a8da1714e43f88ea05dc56cc566f450ca0b49ab1270fe4"
    },
    "may_create_ci": {
@@ -677,7 +677,7 @@
     }
    ],
    "rules_sha256": {
-    "metadata/reconciliation_rules.yaml": "2a2e5980efcda92ce8ce7c18a0288ee1c1d90c04b9a3a520aa2fb747e8978826",
+    "metadata/reconciliation_rules.yaml": "e4591e29889a8aa07a6f8957c37f1aa7d5c5402bd1020741a26f53d20ba1e4d0",
     "metadata/identification_rules.yaml": "0d0fc092a22b451e27a8da1714e43f88ea05dc56cc566f450ca0b49ab1270fe4"
    },
    "may_create_ci": {
@@ -748,6 +748,8 @@
   "comments": "Yorumlar",
   "company": "Şirket",
   "correlation_id": "Korelasyon kimliği",
+  "cost": "Maliyet",
+  "cost_cc": "Maliyet para birimi",
   "cost_center": "Maliyet merkezi",
   "cpu_core_count": "Çekirdek sayısı",
   "cpu_count": "CPU sayısı",

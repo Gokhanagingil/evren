@@ -19,7 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from ..deps import Ctx, context, require_csrf
 from ..errors import ApiError
 from ..idempotency import remember, replay, request_hash
-from ..importing import MAX_CHARS, parse_import
+from ..importing import MAX_CHARS, parse_import, parse_update
 
 router = APIRouter(prefix="/api/v1", tags=["manual"])
 
@@ -415,3 +415,74 @@ def import_status(batch_id: str, ctx: Ctx = Depends(context),
     return {"id": batch_id, "file_name": file_name, "default_class": default_class, "row_count": row_count,
             "skipped_count": skipped, "note": note, "requested_by": by, "requested_at": at.isoformat(),
             "counts": counts, "done": counts["pending"] == 0, "rows": rows}
+
+
+
+# ---------------------------------------------------------------------------------------------- toplu güncelleme (Z1.4b)
+class BulkEditBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    csv: str = Field(min_length=1, max_length=MAX_CHARS)
+    file_name: str | None = Field(default=None, max_length=255)
+    note: str | None = Field(default=None, max_length=2000)
+    idempotency_key: str | None = Field(default=None, pattern=_KEY)  # onayda zorunlu
+
+
+def _parse_update(ctx: Ctx, body: BulkEditBody) -> Any:
+    g = ctx.grant("cmdb_ci", "write")
+    if not g.allowed and not g.conditional:
+        ctx.require("cmdb_ci", "write")
+    return parse_update(ctx.conn, ctx.state.metadata, ctx.state.edit_policy, body.csv,
+                        lambda cls, sid, changes: ctx.record_grant(cls, "write", sid, changes=changes))
+
+
+@router.post("/bulk-edits/preview", dependencies=[Depends(require_csrf)])
+def bulk_edit_preview(body: BulkEditBody, ctx: Ctx = Depends(context)) -> dict[str, Any]:
+    """Toplu güncelleme önizlemesi (Z1.4b, ADR-0069): satır başına CI, değişen alanlar (önce → sonra) ve hatalar.
+    Hiçbir şey yazmaz."""
+    doc = _parse_update(ctx, body).as_json()
+    pres = ctx.state.presenter
+    for row in doc["rows"]:
+        if row["class"]:
+            row["class_label"] = pres.class_label(row["class"])
+    return doc
+
+
+@router.post("/bulk-edits", dependencies=[Depends(require_csrf)], status_code=202)
+def bulk_edit_commit(body: BulkEditBody, ctx: Ctx = Depends(context)) -> JSONResponse:
+    """Onay: dosya yeniden doğrulanır (önizlemeye güvenilmez); değişen her CI için elle düzenleme isteği yazılır
+    (Manual kaynak kaydı → uzlaştırma, kural 1). Hatalı ve değişmeyen satırlar atlanır."""
+    if not body.idempotency_key:
+        raise ApiError(422, "idempotency_key_yok", "Onay isteği idempotency_key ister.")
+    preview = _parse_update(ctx, body)
+    valid = preview.valid
+    if not valid:
+        raise ApiError(422, "degisiklik_yok", "Uygulanacak değişiklik yok; önizlemedeki hataları düzeltin.")
+    p = ctx.principal
+    note = "Toplu güncelleme" + (f" ({body.file_name})" if body.file_name else "") \
+        + (f": {body.note.strip()}" if body.note and body.note.strip() else "")
+    digest = request_hash("bulk-edit", body.csv, body.note)
+    with ctx.conn.transaction(), ctx.conn.cursor() as cur:
+        if (prior := replay(cur, p.audit_id, body.idempotency_key, digest)) is not None:
+            return prior
+        ids: list[str] = []
+        for r in valid:
+            cur.execute("""INSERT INTO ingest.manual_edit (ci_sys_id, attributes, note, requested_by)
+                           VALUES (%s, %s, %s, %s) RETURNING sys_id""", (r.sys_id, Jsonb(r.values), note[:2000],
+                                                                         p.audit_id))
+            req = cur.fetchone()[0]  # type: ignore[index]
+            ids.append(req)
+            cur.execute("INSERT INTO events.outbox (aggregate_type, aggregate_id, event_type, payload) "
+                        "VALUES ('cmdb_ci', %s, 'evren.ci.edit.requested.v1', %s)",
+                        (r.sys_id, Jsonb({"id": req, "ci_sys_id": r.sys_id, "attributes": sorted(r.values),
+                                          "by": p.audit_id, "bulk": True})))
+        fields = sorted({k for r in valid for k in r.values})
+        detail = {"file_name": body.file_name, "rows": len(valid), "skipped": len(preview.rows) - len(valid),
+                  "fields": fields, "cis": [r.sys_id for r in valid][:200]}
+        cur.execute("INSERT INTO audit.security_event (principal, action, resource, decision, detail) "
+                    "VALUES (%s, 'ci_bulk_edit', %s, 'allow', %s)", (p.audit_id, "cmdb_ci", Jsonb(detail)))
+        response = {"requests": len(ids), "skipped": len(preview.rows) - len(valid), "fields": fields,
+                    "status": "pending", "replayed": False,
+                    "message": f"{len(ids)} CI için düzenleme kaydedildi; uzlaştırıcı değerleri Manual kaynağı olarak "
+                               "uyguladığında CI'lar güncellenir."}
+        remember(cur, p.audit_id, body.idempotency_key, "/api/v1/bulk-edits", digest, 202, response)
+    return JSONResponse(response, status_code=202)

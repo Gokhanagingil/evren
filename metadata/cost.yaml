@@ -1,0 +1,18 @@
+# Maliyet (Z1.4b, F3-07, ADR-0069): CI maliyetinin anlamı ve hizmetlere dağıtımı.
+#
+# Maliyet CI'ın "Maliyet" alanındadır (ServiceNow cmdb_ci.cost, para birimi cost_cc). Değer ServiceNow ilk
+# yüklemesinden, elle düzenlemeden ya da toplu güncelleme dosyasından (CSV) gelir; keşif araçları ezemez.
+# Dağıtım okuma anında yapılır: hizmetten aşağı zincirdeki her CI'ın maliyeti ona dayanan hizmetlere eşit paylaştırılır;
+# başka bir hizmete ulaşınca durulur. Bu dosya panelden değişiklik setiyle düzenlenir (Politikalar → Maliyet).
+version: 1
+currency: TRY            # kurumun para birimi; başka para birimindeki değerler toplamlara girmez (sayısı gösterilir)
+period: monthly          # maliyetin anlamı: monthly (aylık işletim) | yearly (yıllık)
+expected:                # zincirde maliyeti beklenen sınıflar (alt sınıflarıyla): kapsama oranının paydası
+  cmdb_ci_server: true
+  cmdb_ci_vm_instance: true
+  cmdb_ci_storage_device: true
+  cmdb_ci_db_instance: true
+  cmdb_ci_app_server: false
+  cmdb_ci_netgear: false
+  cmdb_ci_kubernetes_cluster: false
+  cmdb_ci_appl: false

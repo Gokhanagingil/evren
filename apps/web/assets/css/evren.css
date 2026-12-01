@@ -906,3 +906,6 @@ ol.chain li:not(:last-child)::after { content: "\2192"; margin-left: 6px; color:
 p.reason { margin: 6px 0 0; }
 .confidence { margin: 10px 0 14px; }
 .confidence ul { margin: 6px 0 0; padding-left: 18px; }
+
+/* Maliyet (Z1.4b): tutarlar uzun olabilir; kartta küçük ve satıra sığar */
+#costCards .metric-number { font-size: 1.35rem; overflow-wrap: anywhere; }

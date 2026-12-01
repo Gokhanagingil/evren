@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .change_risk import LEVEL_TR, validate_change_risk
+from .cost import CURRENCIES, EXPECTED_CANDIDATES
 from .retention import CATALOG as RETENTION_CATALOG
 
 __all__ = ["MAX_VALUE_BYTES", "POLICIES", "PolicySpec", "apply_policy", "policy_inverse", "policy_summary",
@@ -82,6 +83,11 @@ def _v_retention(doc: Mapping[str, Any], md: Any) -> list[str]:
 def _v_lifecycle(doc: Mapping[str, Any], md: Any) -> list[str]:
     from .lifecycle import validate_lifecycle
     return validate_lifecycle(doc, hierarchy=md.hierarchy, fields_of=md.fields_of)
+
+
+def _v_cost(doc: Mapping[str, Any], md: Any) -> list[str]:
+    from .cost import validate_cost
+    return validate_cost(doc, hierarchy=md.hierarchy)
 
 
 def _v_alerts(doc: Mapping[str, Any], md: Any) -> list[str]:
@@ -217,6 +223,17 @@ POLICIES: dict[str, PolicySpec] = {
                           _date("Destek bitişi (üretici)", "support_end"),
                           _date("Ana destek bitişi", "mainstream_end") | {"optional": True},
                           _text("Bilginin kaynağı", 0, 200, "source") | {"optional": True}]}}}),
+    "cost": PolicySpec(
+        "cost", "Maliyet",
+        "CI maliyetinin anlamı ve hizmetlere dağıtımı (Maliyet sekmesi): para birimi, dönem ve kapsama oranında "
+        "maliyeti beklenen sınıflar.",
+        {"currency": "Para birimi", "period": "Maliyetin anlamı", "expected": "Maliyeti beklenen sınıflar"},
+        _v_cost,
+        {"currency": {"kind": "scalar", "field": _choice("Kurumun para birimi", [(c, c) for c in CURRENCIES])},
+         "period": {"kind": "scalar", "field": _choice("Maliyet alanındaki değer", [("monthly", "Aylık işletim maliyeti"),
+                                                                                  ("yearly", "Yıllık maliyet")])},
+         "expected": {"kind": "fields", "fields": [_choice(label, [(True, "Beklenir"), (False, "Beklenmez")], cls)
+                                                   for cls, label in EXPECTED_CANDIDATES.items()]}}),
     "alerts": PolicySpec(
         "alerts", "Platform uyarıları",
         "Platform sağlığı uyarıları: önem, eşik ve koşulun ne kadar sürmesi gerektiği (görev çalışanı her turda "

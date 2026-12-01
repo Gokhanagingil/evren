@@ -3457,8 +3457,8 @@ def test_policy_page_adds_freeze_period_with_preview_and_draft_by_keyboard(brows
     pg.on("pageerror", lambda e: problems.append(str(e)))
     pg.goto(policy_manager_url + "/#/politikalar")
     expect(pg.locator('#subnav a[data-route="politikalar"]')).to_have_attribute("aria-current", "page")
-    # Genel bakış (Z1.3b, Z1.4): panelden düzenlenebilen 9 politika; kart klavyeyle açılır
-    expect(pg.locator("#policyCards article")).to_have_count(9)
+    # Genel bakış (Z1.3b, Z1.4, Z1.4b): panelden düzenlenebilen 10 politika; kart klavyeyle açılır
+    expect(pg.locator("#policyCards article")).to_have_count(10)
     expect(pg.locator("#policyCard-retention")).to_contain_text("geri alınamaz")
     shot(pg, "web_api_policy_overview")
     pg.locator("#policyOpen-change_risk").focus()
@@ -3631,4 +3631,81 @@ def test_lifecycle_radar_drills_down_and_catalog_row_is_edited_by_keyboard(brows
         mp.goto(policy_manager_url + f"/#/{route}")
         mp.wait_for_selector(ready)
         assert mp.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), route
+    mobile.close()
+
+
+def test_cost_page_shares_infrastructure_and_bulk_update_by_keyboard(browser, base_url):
+    """Z1.4b (ADR-0069): ortak sunucunun maliyeti iki hizmete eşit paylaşılır; kapsama eksik CI'ı söyler ve CI listesine
+    iner; "Toplu güncelle…" penceresi klavyeyle açılır, önizleme önce → sonra gösterir, onay düzenleme isteği açar;
+    mobilde yatay taşma yok."""
+    import uuid as _uuid
+
+    import psycopg
+    from psycopg.types.json import Jsonb
+
+    tag = _uuid.uuid4().hex[:6]
+    with psycopg.connect(autocommit=True) as conn:
+        def ci(cls: str, name: str, cost: float | None = None, attrs: dict | None = None) -> str:
+            return conn.execute("""INSERT INTO cmdb.cmdb_ci (sys_class_name, name, used_for, cost, cost_cc, class_attributes)
+                                   VALUES (%s, %s, 'Production', %s, %s, %s) RETURNING sys_id""",
+                                (cls, name, cost, "TRY" if cost is not None else None, Jsonb(attrs or {}))).fetchone()[0]
+        shared = ci("cmdb_ci_linux_server", f"web-mt-ortak-{tag}", 800)
+        missing = ci("cmdb_ci_linux_server", f"web-mt-eksik-{tag}")
+        svc_a = ci("cmdb_ci_service_auto", f"web-mt-a-{tag}", None, {"busines_criticality": "1 - most critical"})
+        svc_b = ci("cmdb_ci_service_auto", f"web-mt-b-{tag}", None, {"busines_criticality": "3 - less critical"})
+        for parent, child in ((svc_a, shared), (svc_b, shared), (svc_b, missing)):
+            conn.execute("""INSERT INTO cmdb.cmdb_rel_ci (parent, child, type)
+                            SELECT %s, %s, sys_id FROM cmdb.cmdb_rel_type WHERE name = 'Depends on::Used by'""",
+                         (parent, child))
+    context = browser.new_context(viewport={"width": 1440, "height": 900}, locale="tr-TR", accept_downloads=True)
+    pg = context.new_page()
+    problems: list[str] = []
+    pg.on("console", lambda m: problems.append(m.text) if m.type in ("error", "warning") else None)
+    pg.on("pageerror", lambda e: problems.append(str(e)))
+    pg.goto(base_url + "/#/maliyet")
+    expect(pg.locator('#subnav a[data-route="maliyet"]')).to_have_attribute("aria-current", "page")
+    expect(pg.locator("#costSummary")).to_contain_text("Aylık toplam")
+    expect(pg.locator("#costCards")).to_contain_text("Kapsama")
+    row_b = pg.locator("tr", has_text=f"web-mt-b-{tag}")
+    expect(row_b).to_contain_text("400,00 TRY")
+    expect(row_b).to_contain_text("%50")
+    expect(pg.locator("tr", has_text=f"web-mt-a-{tag}")).to_contain_text("400,00 TRY")
+    shot(pg, "web_api_cost")
+    # Eksik CI'a iniş (klavyeyle)
+    link = pg.get_by_role("link", name=f"web-mt-b-{tag}: maliyeti eksik 1 CI'ı listele")
+    link.focus()
+    pg.keyboard.press("Enter")
+    pg.wait_for_function(f"location.hash === '#/ci/kapsam=maliyet-eksik.{svc_b}'")
+    expect(pg.locator("#view")).to_contain_text(f"web-mt-eksik-{tag}")
+    # Eksik maliyet dosyası indirilir; toplu güncelleme klavyeyle
+    pg.goto(base_url + "/#/maliyet")
+    with pg.expect_download() as dl:
+        pg.locator("#costTemplate").click()
+    assert "sys_id;Ad (bilgi)" in Path(dl.value.path()).read_text(encoding="utf-8-sig")
+    pg.locator("#costBulk").focus()
+    pg.keyboard.press("Enter")
+    expect(pg.locator("#bulkFile")).to_be_focused()
+    pg.locator("#bulkFile").set_input_files(files=[{"name": "maliyet.csv", "mimeType": "text/csv",
+                                                    "buffer": f"sys_id;cost;cost_cc\n{missing};75,5;TRY\n".encode()}])
+    pg.locator("#bulkPreview").click()
+    expect(pg.locator("#bulkPreviewBox")).to_contain_text("Maliyet: boş → 75.5")
+    expect(pg.locator("#bulkCommit")).to_be_focused()
+    shot(pg, "web_api_bulk_edit_preview")
+    pg.keyboard.press("Enter")
+    expect(pg.locator("#bulkDone")).to_contain_text("1 CI için düzenleme kaydedildi")
+    pg.keyboard.press("Escape")
+    expect(pg.locator("#costBulk")).to_be_focused()
+    assert not problems, problems
+    context.close()
+    with psycopg.connect() as conn:
+        assert conn.execute("SELECT attributes->>'cost' FROM ingest.manual_edit WHERE ci_sys_id = %s",
+                            (missing,)).fetchone()[0] == "75.5"
+        # Bekleyen istek sonraki testlerin uzlaştırma turuna karışmasın (uygulama API testinde sınanıyor)
+        conn.execute("UPDATE ingest.manual_edit SET status = 'rejected', result_note = 'Test sonu: uygulanmadı', "
+                     "applied_at = now() WHERE ci_sys_id = %s AND status = 'pending'", (missing,))
+    mobile = browser.new_context(viewport={"width": 390, "height": 844}, locale="tr-TR")
+    mp = mobile.new_page()
+    mp.goto(base_url + "/#/maliyet")
+    mp.wait_for_selector("#costCards")
+    assert mp.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
     mobile.close()

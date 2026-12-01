@@ -24,6 +24,7 @@ from .attestation import AttestationPolicy, validate_attestation
 from .change_control import ChangePolicy, validate_change_control
 from .change_risk import ChangeRiskPolicy, validate_change_risk
 from .classes import ClassHierarchy
+from .cost import CostPolicy, load_cost, validate_cost
 from .exposure import ExposurePolicy, validate_exposure
 from .identity.rules import ATTRIBUTE_KEY_TYPES
 from .lifecycle import LifecyclePolicy, load_lifecycle, validate_lifecycle
@@ -64,8 +65,11 @@ CORE_COLUMNS: tuple[str, ...] = (
     "cost_center", "attested", "attested_by", "attested_date",
     # 0017 (F0-07): ServiceNow'daki asıl onay durumu
     "attestation_status",
+    # 0067 (Z1.4b): maliyet ve para birimi
+    "cost", "cost_cc",
 )
 SYSTEM_COLUMNS = ("sys_created_on", "sys_created_by", "sys_updated_on", "sys_updated_by", "sys_mod_count")
+FIELD_FORMATS = frozenset({"currency"})  # metin biçimi: ISO 4217 para birimi kodu (Z1.4b)
 VALID_TYPES = {"string", "integer", "decimal", "boolean", "glide_date_time", "glide_date", "reference"}
 VALID_SENSITIVITY = {"public", "internal", "confidential", "restricted"}
 _NAME = re.compile(r"^[a-z][a-z0-9_]{1,79}$")
@@ -129,6 +133,8 @@ class Metadata:
     redundancy: dict[str, Any] = field(default_factory=dict)
     #: Yaşam sonu kataloğu (Z1.4, ADR-0068): ``metadata/lifecycle.yaml``
     lifecycle: dict[str, Any] = field(default_factory=dict)
+    #: Maliyet politikası (Z1.4b, ADR-0069): ``metadata/cost.yaml``
+    cost: dict[str, Any] = field(default_factory=dict)
     #: ``load_metadata`` ile uygulanan değişiklik dosyaları (ad sırasıyla; K1.5 dağıtım sonrası uygulama)
     applied_changes: tuple[str, ...] = ()
     hierarchy: ClassHierarchy = field(init=False)
@@ -185,6 +191,11 @@ class Metadata:
     def lifecycle_policy(self) -> LifecyclePolicy:
         """Yaşam sonu kataloğu (Z1.4): ürünler, eşleme ve destek bitişleri; dosya yoksa boş."""
         return load_lifecycle(self.lifecycle or None)
+
+    @property
+    def cost_policy(self) -> CostPolicy:
+        """Maliyet politikası (Z1.4b): para birimi, anlamı, maliyeti beklenen sınıflar; dosya yoksa varsayılan."""
+        return load_cost(self.cost or None)
 
     @property
     def impact_directions(self) -> dict[str, str]:
@@ -271,6 +282,7 @@ def _load_base(d: Path) -> Metadata:
         change_risk=_read(d / "change_risk.yaml") if (d / "change_risk.yaml").exists() else {},
         redundancy=_read(d / "redundancy.yaml") if (d / "redundancy.yaml").exists() else {},
         lifecycle=_read(d / "lifecycle.yaml") if (d / "lifecycle.yaml").exists() else {},
+        cost=_read(d / "cost.yaml") if (d / "cost.yaml").exists() else {},
     )
 
 
@@ -333,6 +345,11 @@ def validate(md: Metadata) -> ValidationReport:
                 r.errors.append(f"{where}: referans hedefi tanımsız: {f.get('reference')}")
             if not f.get("label_tr"):
                 r.errors.append(f"{where}: label_tr zorunlu")
+            if f.get("format") is not None and (f.get("format") not in FIELD_FORMATS or f.get("type") != "string"):
+                r.errors.append(f"{where}: format yalnızca metin alanında ve {sorted(FIELD_FORMATS)} olabilir")
+            if f.get("min") is not None and (f.get("type") not in ("integer", "decimal")
+                                             or not isinstance(f.get("min"), int | float)):
+                r.errors.append(f"{where}: min yalnızca sayı alanında ve sayı olabilir")
             storage = f.get("storage", "jsonb")
             if storage == "column" and c["name"] != "cmdb_ci":
                 r.errors.append(f"{where}: fiziksel kolon yalnızca cmdb_ci alanları için")
@@ -560,6 +577,7 @@ def validate(md: Metadata) -> ValidationReport:
     r.errors.extend(validate_change_risk(md.change_risk))
     r.errors.extend(validate_redundancy(md.redundancy, hierarchy=md.hierarchy))
     r.errors.extend(validate_lifecycle(md.lifecycle, hierarchy=md.hierarchy, fields_of=md.fields_of))
+    r.errors.extend(validate_cost(md.cost, hierarchy=md.hierarchy))
     r.errors.extend(validate_sn_sync(md.sn_sync, classes=set(md.class_map),
                                      fields={f["name"] for c in md.classes for f in c.get("fields") or []},
                                      data_sources={d["name"]: d.get("role") for d in md.data_sources}))

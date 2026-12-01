@@ -27,7 +27,8 @@ from .editing import EditPolicy
 from .errors import ApiError
 from .present import REF_TABLES
 
-__all__ = ["MAX_CHARS", "MAX_ROWS", "Column", "ImportPreview", "Row", "parse_import"]
+__all__ = ["MAX_CHARS", "MAX_ROWS", "MAX_UPDATE_ROWS", "Column", "ImportPreview", "Row", "UpdatePreview",
+           "UpdateRow", "parse_import", "parse_update"]
 
 MAX_ROWS = 5000
 MAX_CHARS = 2_000_000
@@ -225,3 +226,184 @@ def parse_import(conn: psycopg.Connection[Any], md: Metadata, policy: EditPolicy
                     or [exc.message]
         out.append(row)
     return ImportPreview(delimiter, columns, out)
+
+
+# ---------------------------------------------------------------------------------------------- toplu güncelleme
+#: Toplu güncellemede bir dosyada en çok satır (toplu değişiklik freni; daha büyüğü parçalara bölünür)
+MAX_UPDATE_ROWS = 2000
+
+
+@dataclass
+class UpdateRow:
+    row_no: int
+    sys_id: str
+    name: str = ""
+    cls: str = ""
+    changes: list[dict[str, Any]] = field(default_factory=list)
+    values: dict[str, Any] = field(default_factory=dict)
+    errors: list[str] = field(default_factory=list)
+
+    def as_json(self) -> dict[str, Any]:
+        state = "error" if self.errors else ("change" if self.values else "same")
+        return {"row": self.row_no, "sys_id": self.sys_id, "name": self.name, "class": self.cls, "state": state,
+                "changes": self.changes, "errors": self.errors}
+
+
+@dataclass
+class UpdatePreview:
+    delimiter: str
+    columns: list[Column]
+    rows: list[UpdateRow]
+
+    @property
+    def valid(self) -> list[UpdateRow]:
+        return [r for r in self.rows if not r.errors and r.values]
+
+    def as_json(self) -> dict[str, Any]:
+        counts = {"change": 0, "same": 0, "error": 0}
+        for r in self.rows:
+            counts[r.as_json()["state"]] += 1
+        return {"delimiter": DELIMITERS[self.delimiter], "columns": [c.as_json() for c in self.columns],
+                "rows": [r.as_json() for r in self.rows], "counts": counts, "total": len(self.rows),
+                "max_rows": MAX_UPDATE_ROWS}
+
+
+def _ref_names(conn: psycopg.Connection[Any], wanted: dict[str, set[str]]) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for table, ids in wanted.items():
+        if table in REF_TABLES and ids:
+            out.update(dict(conn.execute(sql.SQL("SELECT sys_id, name FROM {} WHERE sys_id = ANY(%s::bpchar[])").format(
+                sql.Identifier("ref", table)), (sorted(ids),)).fetchall()))
+    return out
+
+
+def _shown(spec: Any, value: Any, refs: dict[str, str]) -> str:
+    if value is None or value == "":
+        return "boş"
+    if spec is not None and spec.reference:
+        return refs.get(str(value), str(value))
+    if spec is not None and spec.choices:
+        return spec.choices.get(str(value), str(value))
+    if isinstance(value, bool):
+        return "evet" if value else "hayır"
+    return str(value)
+
+
+def parse_update(conn: psycopg.Connection[Any], md: Metadata, policy: EditPolicy, text: str,
+                 grant_for: Callable[[str, str, dict[str, Any] | None], Grant]) -> UpdatePreview:
+    """Var olan CI'ların toplu güncellemesi (Z1.4b, ADR-0069): ``sys_id`` sütunu zorunlu, öteki sütunlar elle
+    düzenlenebilen alanlar. Her satır tek CI düzenlemesiyle aynı yetki (koşullu yazma, değişiklikten sonra da) ve
+    doğrulamadan geçer; boş hücre değişiklik değildir. Değişmeyen alan sete girmez. Hiçbir şey yazmaz."""
+    if len(text) > MAX_CHARS:
+        raise ApiError(413, "dosya_cok_buyuk", f"Dosya en çok {MAX_CHARS // 1_000_000} MB olabilir.")
+    text = text.lstrip("﻿")
+    if not text.strip():
+        raise ApiError(422, "bos_dosya", "Dosya boş.")
+    delimiter = _delimiter(text.splitlines()[0])
+    try:
+        rows = list(csv.reader(io.StringIO(text, newline=""), delimiter=delimiter, strict=True))
+    except csv.Error:
+        raise ApiError(422, "csv_bozuk", "CSV ayrıştırılamadı (tırnak işaretlerini denetleyin).") from None
+    header, body = rows[0], [r for r in rows[1:] if any(c.strip() for c in r)]
+    if len(body) > MAX_UPDATE_ROWS:
+        raise ApiError(422, "cok_satir", f"Tek dosyada en çok {MAX_UPDATE_ROWS} satır güncellenebilir; dosyayı bölün.")
+    if not body:
+        raise ApiError(422, "satir_yok", "Başlık dışında satır yok.")
+    id_col = next((i for i, h in enumerate(header) if h.strip().lower() == "sys_id"), None)
+    if id_col is None:
+        raise ApiError(422, "sys_id_sutunu_yok", "sys_id sütunu zorunludur (güncellenecek CI'ın kimliği).")
+    columns = _map_columns(md, header, "cmdb_ci")
+    for c in columns:
+        if c.index == id_col:
+            c.field, c.label, c.status = "sys_id", "sys_id", "class"  # kimlik sütunu: değer değil
+        elif c.status == "class":
+            c.field, c.status = None, "unknown"  # sınıf toplu güncellemeyle değişmez
+    fields = [c for c in columns if c.status == "ok"]
+    if not fields:
+        raise ApiError(422, "alan_sutunu_yok", "sys_id dışında en az bir alan sütunu gerekli.")
+    ids = [(cells[id_col].strip().lower() if id_col < len(cells) else "") for cells in body]
+    found = {sid: (cls, name, doc) for sid, cls, name, doc in conn.execute(
+        "SELECT sys_id, sys_class_name, name, to_jsonb(c) FROM cmdb.cmdb_ci c WHERE sys_id = ANY(%s::bpchar[])",
+        ([i for i in ids if _SYSID.match(i)],)).fetchall()}
+    seen: set[str] = set()
+    out: list[UpdateRow] = []
+    pending_refs: dict[str, set[str]] = {}
+    for n, (cells, sid) in enumerate(zip(body, ids, strict=True), start=1):
+        row = UpdateRow(n, sid)
+        if not _SYSID.match(sid):
+            row.errors.append("sys_id 32 haneli küçük harf onaltılık olmalı")
+            out.append(row)
+            continue
+        if sid in seen:
+            row.errors.append("Aynı CI dosyada ikinci kez geçiyor")
+            out.append(row)
+            continue
+        seen.add(sid)
+        if sid not in found:
+            row.errors.append("CI bulunamadı")
+            out.append(row)
+            continue
+        cls, name, doc = found[sid]
+        row.cls, row.name = cls, name or "(adsız)"
+        grant = grant_for(cls, sid, None)
+        if not grant.allowed:
+            row.errors.append("Bu CI'ı düzenleme izniniz yok")
+            out.append(row)
+            continue
+        raw: dict[str, Any] = {}
+        for col in fields:
+            if col.index >= len(cells) or not cells[col.index].strip():
+                continue
+            value = cells[col.index].strip()
+            if cells[col.index].startswith(FORMULA_START) or value.startswith(FORMULA_START):
+                row.errors.append(f"{col.label or col.header}: formül olabilecek değer (=, +, @ ile başlıyor) kabul "
+                                  "edilmez")
+                continue
+            try:
+                raw[col.field] = _pre_coerce(conn, policy, cls, col.field or "", value)  # type: ignore[index]
+            except ValueError as exc:
+                row.errors.append(f"{col.label or col.header}: {exc}")
+        if row.errors or not raw:
+            out.append(row)
+            continue
+        try:
+            values = policy.validate(conn, cls, grant, raw)
+        except ApiError as exc:
+            labels = {c.field: c.label or c.header for c in columns if c.field}
+            row.errors += [f"{labels.get(d.get('alan'), d.get('alan'))}: {d.get('hata')}" for d in exc.details] \
+                or [exc.message]
+            out.append(row)
+            continue
+        specs = policy._all(cls)
+        current = {k: (doc.get(k) if k in doc else (doc.get("class_attributes") or {}).get(k)) for k in values}
+        changed = {k: v for k, v in values.items()
+                   if str(v if v is not None else "") != str(current[k] if current[k] is not None else "")
+                   and not (isinstance(v, int | float) and current[k] is not None and _same_number(v, current[k]))}
+        if changed and not grant_for(cls, sid, changed).allowed:
+            row.errors.append("Değişiklikten sonra CI yetkinizin dışında kalır (koşullu yazma)")
+            out.append(row)
+            continue
+        row.values = changed
+        for k in changed:
+            spec = specs.get(k)
+            if spec is not None and spec.reference:
+                pending_refs.setdefault(spec.reference, set()).update(
+                    str(x) for x in (current[k], changed[k]) if x)
+        out.append(row)
+    refs = _ref_names(conn, pending_refs)
+    for row in out:
+        specs = policy._all(row.cls) if row.cls else {}
+        doc = found.get(row.sys_id, (None, None, {}))[2]
+        for k, v in row.values.items():
+            spec = specs.get(k)
+            before = doc.get(k) if k in doc else (doc.get("class_attributes") or {}).get(k)
+            row.changes.append({"field": k, "label": spec.label if spec else k, "before": _shown(spec, before, refs),
+                                "after": _shown(spec, v, refs)})
+    return UpdatePreview(delimiter, columns, out)
+
+
+def _same_number(a: Any, b: Any) -> bool:
+    try:
+        return float(a) == float(b)
+    except (TypeError, ValueError):
+        return False

@@ -286,6 +286,18 @@ export async function commitImport({ cls, csv, fileName, note }) {
   });
 }
 
+/** Toplu güncelleme (Z1.4b, ADR-0069): sys_id sütunlu CSV; önizleme yazmaz, onay CI başına elle düzenleme isteği açar. */
+export async function previewBulkEdit({ csv, fileName }) {
+  return api('/api/v1/bulk-edits/preview', { method: 'POST', body: JSON.stringify({ csv, file_name: fileName || null }) });
+}
+
+export async function commitBulkEdit({ csv, fileName, note }) {
+  return api('/api/v1/bulk-edits', {
+    method: 'POST',
+    body: JSON.stringify({ csv, file_name: fileName || null, note: note || null, idempotency_key: `ui-${crypto.randomUUID()}` }),
+  });
+}
+
 export async function importStatus(id, status = '') {
   const p = new URLSearchParams(status ? { status } : {});
   return api(`/api/v1/imports/${encodeURIComponent(id)}${status ? `?${p}` : ''}`);
@@ -449,6 +461,9 @@ export function scenarioRun({ cis = [], location = null }) {
 }
 export const ciSpof = (id) => api(`/api/v1/ci/${encodeURIComponent(id)}/spof`);
 export const lifecycleRadar = () => api('/api/v1/lifecycle');
+/** Hizmet ve birim bazında maliyet (Z1.4b, ADR-0069); eksik maliyet dosyasının adresi (CSV, toplu güncelleme biçimi). */
+export const costView = () => api('/api/v1/cost');
+export const costTemplateUrl = (scope = 'maliyet-eksik') => `/api/v1/cost/template?${new URLSearchParams({ scope })}`;
 
 // Kurum politikaları (Z1.3, ADR-0067): yürürlükteki değer ve bekleyen setler; değişiklik değişiklik setiyle (set_policy)
 export const policyList = () => api('/api/v1/policies');

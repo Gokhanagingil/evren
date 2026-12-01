@@ -68,6 +68,11 @@ classes:
       # ServiceNow'da onayın asıl durumu attestation_status'tur (Attested / Rejected / Not Yet Reviewed);
       # attested boole alanı eski ve onaydan sonra güncellenmez (F0-07 kanıt defteri).
       - {name: attestation_status, type: string, max_length: 40, choice: true, label_tr: Sahiplik onayı durumu, storage: column, verify: true}
+      # Maliyet (Z1.4b, göç 0067, ADR-0069): ServiceNow cmdb_ci "Cost" (yerel para biriminde finansal değer) ve
+      # "Cost currency". Anlamı (aylık işletim maliyeti) metadata/cost.yaml'da; keşif araçları ezemez (yönetişim alanı).
+      - {name: cost, type: decimal, min: 0, label_tr: Maliyet, storage: column, verify: true}
+      - {name: cost_cc, type: string, max_length: 3, format: currency, label_tr: Maliyet para birimi, storage: column,
+         verify: true}
 
   # --- Donanım ------------------------------------------------------------
   - name: cmdb_ci_hardware

@@ -38,6 +38,7 @@ SYSTEM_MANAGED = frozenset({"discovery_source", "first_discovered", "last_discov
 SUPPORTED_TYPES = frozenset({"string", "integer", "decimal", "boolean", "reference", "glide_date", "glide_date_time"})
 _IDENT = re.compile(r"^[a-z_][a-z0-9_]{0,79}$")
 _SYSID = re.compile(r"^[0-9a-f]{32}$")
+_CURRENCY = re.compile(r"^[A-Z]{3}$")
 MAX_ATTRIBUTES = 50
 
 
@@ -52,6 +53,8 @@ class EditableField:
     reference: str | None
     governed: bool
     authority: tuple[str, ...]  # öncelik sırasıyla yetkili roller (boş: kural yok, en güncel gözlem kazanır)
+    minimum: float | None = None  # sayı alanında en küçük değer (metadata ``min``)
+    format: str | None = None     # metin biçimi (metadata ``format``: ``currency`` → ISO 4217 kodu)
 
     def as_json(self) -> dict[str, Any]:
         return {"attribute": self.name, "label": self.label, "type": self.type, "max_length": self.max_length,
@@ -86,7 +89,8 @@ class EditPolicy:
             out[name] = EditableField(
                 name=name, label=f.get("label_tr", name), type=ftype, max_length=int(f.get("max_length") or 255),
                 sensitivity=f.get("sensitivity", "internal"), choices=choices, reference=f.get("reference"),
-                governed=bool(order) and order[0] == "Manual", authority=order)
+                governed=bool(order) and order[0] == "Manual", authority=order,
+                minimum=float(f["min"]) if f.get("min") is not None else None, format=f.get("format"))
         self._cache[cls] = out
         return out
 
@@ -138,6 +142,10 @@ class EditPolicy:
             if not isinstance(value, str):
                 raise ValueError("Metin bekleniyor")
             text = value.strip()
+            if spec.format == "currency":
+                text = text.upper()
+                if not _CURRENCY.match(text):
+                    raise ValueError("Üç harfli para birimi kodu bekleniyor (ISO 4217, ör. TRY)")
             if len(text) > spec.max_length:
                 raise ValueError(f"En fazla {spec.max_length} karakter")
             if any(ord(ch) < 32 and ch not in "\t\n" for ch in text):
@@ -153,10 +161,18 @@ class EditPolicy:
         if spec.type == "decimal":
             if isinstance(value, bool):
                 raise ValueError("Sayı bekleniyor")
+            text = str(value).strip()
+            if isinstance(value, str) and "," in text and "." not in text:
+                text = text.replace(",", ".")  # Türkçe ondalık virgülü ("1250,50")
             try:
-                return float(Decimal(str(value)))
+                number = Decimal(text)
             except InvalidOperation:
                 raise ValueError("Sayı bekleniyor") from None
+            if not number.is_finite():
+                raise ValueError("Sayı bekleniyor")
+            if spec.minimum is not None and number < Decimal(str(spec.minimum)):
+                raise ValueError(f"En az {spec.minimum:g} olmalı")
+            return float(number)
         if spec.type == "boolean":
             if not isinstance(value, bool):
                 raise ValueError("Evet/hayır bekleniyor")

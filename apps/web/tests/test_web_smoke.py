@@ -451,7 +451,7 @@ def test_app_bar_hubs_tabs_and_account_panel_work_with_keyboard(page, base_url):
     page.keyboard.press("Enter")
     page.wait_for_function("location.hash === '#/ci'")
     playwright.expect(page.locator("#subnav a.subtab")).to_have_text(["Öğeler", "İlişki haritası", "Değişiklikler", "Senaryo", "Sağlık",
-                                                                         "Eskime", "Yaşam sonu", "Veri modeli"])
+                                                                         "Eskime", "Yaşam sonu", "Maliyet", "Veri modeli"])
     playwright.expect(page.locator("#subnav a[data-route=ci]")).to_have_attribute("aria-current", "page")
     page.locator("#subnav a[data-route=eskime]").focus()
     page.keyboard.press("Enter")

@@ -24,7 +24,7 @@ version: 2
 # elle giriş, ITSM ve platform türündeki rollere izin verir. Liste değişiklik setiyle değiştirilemez; yalnızca
 # bu dosyada, kod incelemesiyle değişir (K1.2, ADR-0047).
 governance_attributes: [owned_by, managed_by, assigned_to, support_group, assignment_group, change_control,
-                        used_for, company, department, cost_center, life_cycle_stage, life_cycle_stage_status,
+                        used_for, company, department, cost_center, cost, cost_cc, life_cycle_stage, life_cycle_stage_status,
                         operational_status, install_status, attested, attested_by, attested_date, attestation_status]
 
 rules:
@@ -32,7 +32,7 @@ rules:
     description: Yönetişim öznitelikleri
     attributes: [support_group, assignment_group, change_control, owned_by, managed_by, assigned_to,
                  used_for, location, company, department, short_description, comments,
-                 life_cycle_stage, life_cycle_stage_status, category, subcategory, asset_tag, cost_center]
+                 life_cycle_stage, life_cycle_stage_status, category, subcategory, asset_tag, cost_center, cost, cost_cc]
     priorities: {Manual: 10, ITSM: 50, Provisioning: 60}
 
   - applies_to: cmdb_ci

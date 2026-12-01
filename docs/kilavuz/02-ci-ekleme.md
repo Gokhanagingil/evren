@@ -16,6 +16,12 @@ Evren benzer bir kayıt bulursa sorar: aynı şey ise var olana bağlayın, değ
 2. Satır satır sonucu inceleyin: açılacak, var olanla eşleşen, karar gereken.
 3. **İçe aktar** ile onaylayın. Karar gereken satırlar tek tek açılır.
 
+## Birçok CI'ı birden güncellemek
+
+1. CI listesinde **Toplu güncelle…** ile `sys_id` sütunlu bir CSV seçin. Öteki sütunlar alan adı (`cost`) ya da Türkçe etiket (Maliyet) olabilir.
+2. **Önizle**: her CI için değişecek alanlar önce → sonra görünür. Boş hücre değişiklik değildir; hiçbir şey yazılmaz.
+3. **Güncelle** ile onaylayın. Değerler elle giriş olarak uzlaştırmadan geçer.
+
 ## Bir değeri düzeltmek
 
 CI panelinde **Düzenle…** ile değiştirin. Elle girilen değer de bir kaynak gibi uzlaştırılır: yönetişim alanlarında (sahip, destek grubu) elle giriş önceliklidir. Keşfin gördüğü teknik alanlarda ise keşif önceliklidir.

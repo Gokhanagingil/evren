@@ -335,7 +335,7 @@ Yalnız okur. Yetki: CI okuma (kök sınıfta ya da bir alt sınıfta, koşullu 
 
 ### Kurum politikaları (ADR-0067)
 
-Politika değişikliği değişiklik seti akışıyla yapılır (`/api/v1/schema/change-sets`): işlem `set_policy`, `table` politika (`change_risk`, `priority`, `exposure`, `trust`, `redundancy`, `attestation`, `retention`, `lifecycle`, `alerts`), `element` bölüm (değişiklik riskinde `freeze`, `approval`, `base`, `unknown`, `no_window`, `type_shift`, `collision`, `history`, `stale_days`; ötekilerde `GET /api/v1/policies/{politika}` yanıtındaki `sections_view[].id`), `payload` `{"value": …}` ya da `{"remove": true}`. Politika seti başka işlem içeremez (422 `karisik_set`). Hazırlama `policy/policy_draft`, onay ve yayın `policy/policy_approve`; hazırlayan onaylayamaz. Yayın yanıtında `family: "policy"`; politika hemen yürürlüktedir (`deploy.state`: `in_force`).
+Politika değişikliği değişiklik seti akışıyla yapılır (`/api/v1/schema/change-sets`): işlem `set_policy`, `table` politika (`change_risk`, `priority`, `exposure`, `trust`, `redundancy`, `attestation`, `retention`, `lifecycle`, `cost`, `alerts`), `element` bölüm (değişiklik riskinde `freeze`, `approval`, `base`, `unknown`, `no_window`, `type_shift`, `collision`, `history`, `stale_days`; ötekilerde `GET /api/v1/policies/{politika}` yanıtındaki `sections_view[].id`), `payload` `{"value": …}` ya da `{"remove": true}`. Politika seti başka işlem içeremez (422 `karisik_set`). Hazırlama `policy/policy_draft`, onay ve yayın `policy/policy_approve`; hazırlayan onaylayamaz. Yayın yanıtında `family: "policy"`; politika hemen yürürlüktedir (`deploy.state`: `in_force`).
 
 - `POST /api/v1/schema/policy-preview` (`{"changes": [...]}`, yalnız `set_policy`): doğrulama ve etki provası. `dry_run`: `checked`, `changed`, `transitions` (düzeyden düzeye sayı), `approval_missing` (`before`, `after`), `samples` (görülebilen değişiklik numaraları), `diff` (öteki politikalarda değişen değerler: `policy`, `section`, `label`, `before`, `after`), `affected`, `policies` (değişen politikalar), `high`, `notes`.
 - `GET /api/v1/policies`: düzenlenebilen politikalar (`label`, `effect`, `sections`, `open_sets` bekleyen set sayısı, `in_force_undeployed`: yürürlükteki değer dağıtılmış dosyadan farklı) ve yetki (`can.draft`, `can.approve`).
@@ -350,6 +350,20 @@ Politika değişikliği değişiklik seti akışıyla yapılır (`/api/v1/schema
 - CI listesi kapsamları: `scope=yasam-sonu-bitti`, `scope=yasam-sonu-bitiyor`, `scope=yasam-sonu.<ürün kimliği>`.
 - Kalite kuralı türü `lifecycle_risk`: `params` `states` (`ended`, `ending`, `extended`; varsayılan ilk ikisi), `kinds` (`os`, `software`, `hardware`). Bulgu ayrıntısı `product`, `label`, `kind`, `state`, `end`, `vendor_end`, `text`.
 - Katalog politika olarak düzenlenir: `set_policy`, `table: "lifecycle"`, bölümler `warn_months`, `products` (ADR-0067).
+
+### Hizmet ve birim bazında maliyet (ADR-0069)
+
+- `GET /api/v1/cost` (CI okuma): `summary`, `currency`, `period` (`monthly` | `yearly`) ve `period_tr`, `totals` (`total`, `allocated`, `unallocated`, `unallocated_cis`, `hidden` (görme yetkisi dışındaki hizmetlere düşen), `costed_cis`), `coverage` (`pct`, `expected`, `costed`, `missing`, `classes`), `other_currency` (`currency`, `cis`; toplamlara girmeyen), `services` (`sys_id`, `name`, `class_label`, `criticality`, `impact`, `department`, `department_name`, `own`, `shared`, `total`, `cis`, `expected`, `costed`, `coverage`, `missing`, `top`; büyükten küçüğe, en çok 50), `services_total`, `services_hidden`, `departments` (`id`, `name`, `amount`, `services`), `cost_centers` (`id`, `name`, `amount`, `cis`), `can` (`policy`, `edit`). Maliyetler kişinin okuyabildiği CI'lardan.
+- `GET /api/v1/cost/template?scope=maliyet-eksik[.<hizmet>]|maliyet-dagitilmayan`: toplu güncelleme biçiminde CSV (`;`, UTF-8 BOM, en çok 2000 satır): `sys_id`, `Ad (bilgi)`, `Sınıf (bilgi)`, `cost`, `cost_cc`. Denetim izine `cost_template`.
+- CI listesi kapsamları: `scope=maliyet-eksik`, `scope=maliyet-eksik.<hizmet sys_id>`, `scope=maliyet-dagitilmayan`.
+- CI alanları `cost` (sayı, ≥ 0) ve `cost_cc` (ISO 4217, ör. `TRY`); yönetişim alanıdır, keşif ezemez.
+- Politika: `set_policy`, `table: "cost"`, bölümler `currency`, `period`, `expected` (ADR-0067).
+
+### Toplu güncelleme (ADR-0069)
+
+- `POST /api/v1/bulk-edits/preview` `{csv, file_name?}` (CSRF; `cmdb_ci` yazma ya da koşullu yazma): `delimiter`, `columns` (`header`, `field`, `label`, `status`: `ok` | `unknown` | `duplicate`; `sys_id` kimlik sütunu), `rows` (`row`, `sys_id`, `name`, `class`, `class_label`, `state`: `change` | `same` | `error`, `changes` (`field`, `label`, `before`, `after`), `errors`), `counts`, `total`, `max_rows` (2000). Yazmaz.
+- `POST /api/v1/bulk-edits` `{csv, file_name?, note?, idempotency_key}` → `202` `{requests, skipped, fields, status: "pending", message}`. Dosya yeniden doğrulanır; değişen her CI için `ingest.manual_edit` isteği ve `evren.ci.edit.requested.v1` olayı; denetim izine tek `ci_bulk_edit`. Hatalar: `sys_id_sutunu_yok`, `alan_sutunu_yok`, `cok_satir`, `degisiklik_yok`, `idempotency_key_yok`, `403 yetki_yok`.
+- Kural: boş hücre değişiklik değildir; sınıf değişmez; aynı CI iki kez geçemez; formül olabilecek hücre reddedilir; satır başına yetki ve doğrulama tek CI düzenlemesiyle aynı.
 
 ## ServiceNow uyumlu Table API (ADR-0044)
 

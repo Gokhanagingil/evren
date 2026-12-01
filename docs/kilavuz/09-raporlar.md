@@ -64,6 +64,12 @@ Destek bitişleri [yaşam sonu kataloğundadır](#/politikalar/lifecycle). Kurum
 
 Sahiplerine görev açmak için Sağlık → Kurallar'da "Desteği biten veya bitmek üzere olan bileşen" şablonuyla kural oluşturun. Bileşen yükseltilince bulgu kendiliğinden kapanır.
 
+## Maliyet
+
+[Maliyet](#/maliyet) sekmesi her hizmetin aylık maliyetini gösterir: kendi maliyeti ve dayandığı altyapının payı. Ortak bir sunucunun maliyeti ona dayanan hizmetlere eşit bölünür. Birimler ve maliyet merkezleri altta toplanır.
+
+**Kapsama** eksikse toplam da eksiktir. **Eksik maliyet dosyasını indir** ile maliyeti olmayan CI'ları alın, `cost` sütununu doldurun ve **Toplu güncelle…** ile yükleyin. Para birimi ve maliyetin anlamı (aylık ya da yıllık) [politikadadır](#/politikalar/cost).
+
 ## Ya şöyle olursa?
 
 [Senaryo](#/senaryo) sekmesinde bir veya birkaç CI ya da bir konum seçip **Simüle et**'e basın. Evren hangi hizmetlerin kesileceğini, hangilerinin yalnız kapasite kaybedeceğini gösterir. Bir kümenin bir düğümü düşerse küme ve ona bağlı hizmet çalışmaya devam eder; kümenin bütün düğümleri düşerse hizmet kesilir.
@@ -84,4 +90,5 @@ Onaylı bir değişiklik kaydı olmadan yapılan değişiklikler CI listesinde *
 - [Ya şöyle olursa? (karar kaydı)](belge:adr/0066-ya-soyle-olursa)
 - [Politikaların panelden yönetimi (karar kaydı)](belge:adr/0067-politikalarin-panelden-yonetimi)
 - [Yaşam sonu radarı (karar kaydı)](belge:adr/0068-yasam-sonu-radari)
+- [Hizmet ve birim bazında maliyet (karar kaydı)](belge:adr/0069-hizmet-ve-birim-bazinda-maliyet)
 - [GRC Platformu entegrasyonu (karar kaydı)](belge:adr/0061-grc-platformu-entegrasyonu)

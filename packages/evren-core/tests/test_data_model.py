@@ -258,7 +258,7 @@ def test_model_view_tree_is_complete_ordered_and_deterministic(metadata):
             assert pos[c["parent"]] < pos[c["name"]]  # ebeveyn önce (derinlik öncelikli)
         assert c["field_count"] == len(metadata.fields_of(c["name"]))
     assert model_view(metadata) == doc
-    assert doc["stats"]["core_columns"] == 40 and doc["stats"]["to_verify"] == sum(len(v) for v in doc["backlog"].values())
+    assert doc["stats"]["core_columns"] == 42 and doc["stats"]["to_verify"] == sum(len(v) for v in doc["backlog"].values())
 
 
 def test_model_view_identification_shows_inheritance_and_context(metadata):

@@ -296,8 +296,36 @@ def _lifecycle_notes(ctx: Ctx, before: Any, after: Any, out: dict[str, Any]) -> 
         out["notes"].append("Bugünkü CI'ların yaşam sonu durumu değişmez.")
 
 
+def _cost_counts(ctx: Ctx, md: Any) -> tuple[int, int]:
+    """Toplama giren ve başka para biriminde olduğu için girmeyen maliyetli CI sayısı."""
+    from evren_core.governance import NOT_RETIRED_SQL
+
+    cur = md.cost_policy.currency
+    row = ctx.conn.execute(
+        "SELECT count(*) FILTER (WHERE c.cost_cc IS NULL OR c.cost_cc = %s), count(*) FILTER (WHERE c.cost_cc <> %s) "  # noqa: S608  # nosec B608
+        f"FROM cmdb.cmdb_ci c WHERE c.cost IS NOT NULL AND {NOT_RETIRED_SQL}", (cur, cur)).fetchone()
+    return int(row[0]), int(row[1])
+
+
+def _cost_notes(ctx: Ctx, before: Any, after: Any, out: dict[str, Any]) -> None:
+    pb, pa = before.cost_policy, after.cost_policy
+    start = len(out["notes"])
+    if pb.currency != pa.currency:
+        (old_in, _o), (new_in, new_out) = _cost_counts(ctx, before), _cost_counts(ctx, after)
+        out["notes"].append(f"Para birimi {pb.currency} → {pa.currency}: toplamlara giren maliyetli CI {old_in} → "
+                            f"{new_in}; {new_out} CI başka para biriminde kalır (çevrim yapılmaz, sayısı gösterilir).")
+        out["affected"] += abs(new_in - old_in)
+    if pb.period != pa.period:
+        out["notes"].append(f"Maliyet alanındaki değerler artık {pa.period_tr.lower()} kabul edilir; değerler "
+                            "değişmez, yalnız anlamı ve ekrandaki etiket değişir.")
+    if pb.expected != pa.expected:
+        out["notes"].append("Kapsama oranının paydası değişir (maliyeti beklenen sınıflar); toplamlar değişmez.")
+    if len(out["notes"]) == start:
+        out["notes"].append("Maliyet toplamları değişmez.")
+
+
 _NOTES = {"priority": _priority_notes, "exposure": _exposure_notes, "attestation": _attestation_notes,
-          "retention": _retention_notes, "alerts": _alert_notes, "lifecycle": _lifecycle_notes}
+          "retention": _retention_notes, "alerts": _alert_notes, "lifecycle": _lifecycle_notes, "cost": _cost_notes}
 _EFFECT_ONLY = {
     "trust": "Güven düzeyleri okuma anında hesaplanır: CI ayrıntısı ve Table API'nin \"yalnız doğrulanmış veri\" "
              "süzgeci yayından hemen sonra yeni değerle çalışır.",
