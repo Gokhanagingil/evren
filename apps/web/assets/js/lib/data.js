@@ -440,6 +440,15 @@ export function changesView({ view = 'upcoming', q = '' }) {
 export const changeDetail = (number) => api(`/api/v1/changes/${encodeURIComponent(number)}`);
 export const ciRecentChanges = (id, hours = 72) => api(`/api/v1/ci/${encodeURIComponent(id)}/recent-changes?hours=${hours}`);
 
+// "Ya şöyle olursa?" (Z1.2, ADR-0066): kesinti senaryosu ve hizmetin tek hata noktaları (yalnız okur)
+export function scenarioRun({ cis = [], location = null }) {
+  const p = new URLSearchParams();
+  cis.forEach((c) => p.append('ci', c));
+  if (location) p.set('location', location);
+  return api(`/api/v1/scenario?${p}`);
+}
+export const ciSpof = (id) => api(`/api/v1/ci/${encodeURIComponent(id)}/spof`);
+
 // Ad/IP çakışma denetimi (A1.8, ADR-0064): önerilen ad veya IP Evren'de kullanımda mı? Görülemeyen CI yalnız sayıyla.
 export function nameCheck({ names = [], ips = [] }) {
   const p = new URLSearchParams();

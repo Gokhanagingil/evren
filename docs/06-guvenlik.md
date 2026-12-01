@@ -415,6 +415,16 @@ Yeni okuma uçları: `/api/v1/changes`, `/api/v1/changes/{number}`, `/api/v1/cha
 | T | Taslak risk sorgusuyla başkasının CI'ı hakkında bilgi toplama | Her CI'da kayda göre okuma yetkisi (403); en çok 20 CI; belirteçli istemciye istek sınırı (ADR-0064) | `routers/changes.draft_risk` |
 | D | Çok sayıda değişiklik ve CI ile pahalı hesaplama | Liste 200, çakışma adayı 1000 etkin değişiklikle sınırlı; hizmet zinciri tek toplu sorgu (P1.4) | `change_view.py` |
 
+### "Ya şöyle olursa?" (ADR-0066)
+
+Yeni okuma uçları: `/api/v1/scenario`, `/api/v1/ci/{sys_id}/spof`. Yazma yok.
+
+| Tehdit | Senaryo | Denetim | Nerede |
+| --- | --- | --- | --- |
+| I | Konum senaryosuyla görme yetkisi dışındaki CI, hizmet veya kümenin adının öğrenilmesi | Görülemeyen düğüm yalnız sayıyla; en kritik kesilen hizmet görülemiyorsa adı yazılmaz; adıyla eklenen CI'da kayda göre okuma (403) (testli) | `routers/scenario.py`, test_api_scenario |
+| I | Sonucun görülemeyen kritik bir hizmetin varlığını sezdirmesi | Bilinçli takas (ADR-0065 ile aynı): etkinin olduğundan küçük gösterilmesi daha zararlı | `evren_core.scenario` |
+| D | Büyük konum ya da derin grafla pahalı hesaplama | Senaryoda en çok 2000 CI, yayılımda 5000 CI ve 10 adım, tek hata noktasında 300 bağımlılık; adımlar toplu sorgu; belirteçli istemciye istek sınırı (ADR-0064) | `metadata/redundancy.yaml`, `routers/scenario.py` |
+
 ## Açık işler
 
 - Kurum sır kasası entegrasyonu ve SIEM ürününe özgü teslim (konu sözleşmesi hazır: `evren.audit.v1`; HEC veya Syslog/CEF ürün seçilince) — açık soru.

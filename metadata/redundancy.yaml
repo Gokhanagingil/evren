@@ -1,0 +1,15 @@
+# Yedeklilik (Z1.2, F3-08, ADR-0066): "ya şöyle olursa?" senaryosunda hangi CI'lar yedekli gruptur.
+#
+# Yedekli grup, bağımlı olduğu üyelerden en az ``min_up`` tanesi çalıştıkça çalışır; daha azı kalırsa düşer, bir kısmı
+# düşerse kapasite kaybıyla çalışır. Üyeler grubun etki yönündeki bağımlılıklarıdır (relationship_types.yaml →
+# impact): sunucu "Kümesi" küme, sanallaştırma kümesi "Üyeleri" ESXi. Sınıf alt sınıflarıyla birlikte geçerlidir.
+# Grup olmayan CI, bağımlılıklarından biri düşerse düşer (tek yol varsayımı). Kurumun küme çoğunluk (quorum) kuralı
+# farklıysa min_up değiştirilir; değişiklik setiyle yayınlanır (panelden yönetim F3-10).
+version: 1
+groups:
+  - {class: cmdb_ci_cluster, min_up: 1}        # işletim sistemi kümesi, Kubernetes kümesi
+  - {class: cmdb_ci_host_cluster, min_up: 1}   # sanallaştırma (host) kümesi
+max_scenario_cis: 2000    # senaryodaki en çok CI (konum seçilince konumdaki bütün CI'lar)
+max_nodes: 5000           # yayılımda en çok CI
+max_depth: 10             # en çok ilişki adımı
+spof_nodes: 300           # tek hata noktası aramasında en çok bağımlılık

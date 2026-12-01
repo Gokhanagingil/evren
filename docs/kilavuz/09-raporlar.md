@@ -32,6 +32,12 @@ Satırın panelinde şunları görürsünüz:
 
 Bir olayı incelerken CI panelindeki **Ne değişti?** bölümüne bakın: CI'da ve bağımlı olduğu CI'larda son 72 saatte ne değiştiği orada.
 
+## Ya şöyle olursa?
+
+[Senaryo](#/senaryo) sekmesinde bir veya birkaç CI ya da bir konum seçip **Simüle et**'e basın. Evren hangi hizmetlerin kesileceğini, hangilerinin yalnız kapasite kaybedeceğini gösterir. Bir kümenin bir düğümü düşerse küme ve ona bağlı hizmet çalışmaya devam eder; kümenin bütün düğümleri düşerse hizmet kesilir.
+
+Bir hizmetin panelinde **Tek hata noktaları** bölümü, tek başına düştüğünde hizmeti kesen CI'ları gösterir. Bölüm "yedeklilik modellenmemiş olabilir" diyorsa CMDB'de küme bilgisi eksik olabilir.
+
 ## Yetkisiz değişiklikler
 
 Onaylı bir değişiklik kaydı olmadan yapılan değişiklikler CI listesinde **Yetkisiz değişiklik** kapsamında görünür. Veri sorumlusu inceleyip kapatır veya **Yanlış alarm…** olarak işaretler.
@@ -41,4 +47,5 @@ Onaylı bir değişiklik kaydı olmadan yapılan değişiklikler CI listesinde *
 - [Gölge mod raporu (karar kaydı)](belge:adr/0014-golge-mod-raporu-ve-kanit)
 - [Yetkisiz değişiklik tespiti (karar kaydı)](belge:adr/0025-yetkisiz-degisiklik-tespiti)
 - [Değişiklik zekâsı (karar kaydı)](belge:adr/0065-degisiklik-zekasi)
+- [Ya şöyle olursa? (karar kaydı)](belge:adr/0066-ya-soyle-olursa)
 - [GRC Platformu entegrasyonu (karar kaydı)](belge:adr/0061-grc-platformu-entegrasyonu)

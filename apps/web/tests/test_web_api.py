@@ -3332,3 +3332,73 @@ def test_changes_page_explains_risk_collisions_and_planned_vs_observed_by_keyboa
     mp.wait_for_selector("#changeCards .metric")
     assert mp.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
     mobile.close()
+
+
+def test_what_if_scenario_degrades_through_cluster_and_shows_single_points_by_keyboard(page, browser, base_url):
+    """Z1.2 (ADR-0066): Senaryo sekmesi. Kümenin bir üyesi düşünce hizmet kapasite kaybıyla çalışır; konum seçilince iki
+    üye de düşer ve hizmet kesilir. CI aramasında Enter ekler, Esc temizler. Hizmet panelinde tek hata noktaları (küme;
+    yedeksiz hizmette "yedeklilik modellenmemiş olabilir"); CI panelinden senaryo açılır; mobilde yatay taşma yok."""
+    import uuid
+
+    import psycopg
+
+    tag = uuid.uuid4().hex[:6]
+    ids = {k: uuid.uuid4().hex for k in ("loc", "s1", "s2", "s3", "cluster", "svc", "svc2")}
+    with psycopg.connect(autocommit=True) as c:
+        c.execute("INSERT INTO ref.cmn_location (sys_id, name) VALUES (%s, %s)", (ids["loc"], f"000-sen-dc-{tag}"))
+        for key, cls in (("s1", "cmdb_ci_linux_server"), ("s2", "cmdb_ci_linux_server"), ("s3", "cmdb_ci_linux_server"),
+                         ("cluster", "cmdb_ci_cluster"), ("svc", "cmdb_ci_service"), ("svc2", "cmdb_ci_service")):
+            c.execute("""INSERT INTO cmdb.cmdb_ci (sys_id, sys_class_name, name, used_for, location, last_discovered,
+                                                   class_attributes)
+                         VALUES (%s, %s, %s, %s, %s, now(), %s)""",
+                      (ids[key], cls, f"000-sen-{tag}-{key}", "Production" if key.startswith("svc") else None,
+                       ids["loc"] if key in ("s1", "s2") else None,
+                       '{"busines_criticality": "1 - most critical"}' if key == "svc" else "{}"))
+        for parent, child, rel in (("s1", "cluster", "Cluster of::Cluster"), ("s2", "cluster", "Cluster of::Cluster"),
+                                   ("svc", "cluster", "Depends on::Used by"), ("svc2", "s3", "Depends on::Used by")):
+            c.execute("""INSERT INTO cmdb.cmdb_rel_ci (parent, child, type) SELECT %s, %s, sys_id FROM cmdb.cmdb_rel_type
+                          WHERE name = %s""", (ids[parent], ids[child], rel))
+    page.goto(base_url + "/#/senaryo")
+    expect(page.locator('#subnav a[data-route="senaryo"]')).to_have_attribute("aria-current", "page")
+    page.locator("#scenarioSearch").fill(f"000-sen-{tag}-s1")
+    expect(page.locator("#scenarioSearchResults")).to_contain_text(f"000-sen-{tag}-s1")
+    page.locator("#scenarioSearch").press("Enter")
+    expect(page.locator("#scenarioChosen")).to_contain_text(f"000-sen-{tag}-s1")
+    page.locator("#scenarioRun").focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("#scenarioSummary")).to_contain_text("1 hizmet kapasite kaybıyla çalışır")
+    expect(page.locator("#scenarioServices")).to_contain_text(f"000-sen-{tag}-svc")
+    expect(page.locator("#scenarioGroups")).to_contain_text("2 üyeden 1 tanesi düşüyor")
+    expect(page.locator("#scenarioResult")).not_to_contain_text("null")  # boş öğe metne dönüşmez
+    shot(page, "web_api_scenario_degraded")
+    # Esc arama kutusunu temizler; seçilen CI çıkarılır, yerine konum seçilir
+    page.locator("#scenarioSearch").fill("000-sen")
+    expect(page.locator("#scenarioSearchResults li").first).to_be_visible()
+    page.locator("#scenarioSearch").press("Escape")
+    expect(page.locator("#scenarioSearchResults li")).to_have_count(0)
+    page.get_by_role("button", name=f"000-sen-{tag}-s1 senaryodan çıkar").click()
+    page.locator("#scenarioLocation").fill(f"000-sen-dc-{tag}")
+    expect(page.locator("#scenarioLocationResults")).to_contain_text(f"000-sen-dc-{tag}")
+    page.locator("#scenarioLocation").press("Enter")
+    expect(page.locator("#scenarioPlace")).to_contain_text(f"Konum: 000-sen-dc-{tag}")
+    page.locator("#scenarioRun").click()
+    expect(page.locator("#scenarioSummary")).to_contain_text("hizmet kesilir")
+    expect(page.locator("#scenarioSummary")).to_contain_text(f"En kritik kesilen hizmet: 000-sen-{tag}-svc")
+    shot(page, "web_api_scenario_location")
+    # Hizmet paneli: tek hata noktası kümedir (üyelerden biri tek başına kesmez)
+    page.goto(base_url + f"/#/ci/{ids['svc']}")
+    expect(page.locator("#ciSpof")).to_contain_text(f"000-sen-{tag}-cluster")
+    expect(page.locator("#ciSpof")).not_to_contain_text(f"000-sen-{tag}-s1")
+    page.goto(base_url + f"/#/ci/{ids['svc2']}")
+    expect(page.locator("#ciSpofText")).to_contain_text("yedeklilik CMDB'de modellenmemiş olabilir")
+    # Sunucu panelinden senaryo: CI önceden eklenmiş, sonuç hemen
+    page.goto(base_url + f"/#/ci/{ids['s3']}")
+    expect(page.locator("#ciSpofBox")).to_be_empty()
+    page.locator("#ciScenario").click()
+    expect(page.locator("#scenarioSummary")).to_contain_text("1 hizmet kesilir (1 tanesi üretimde)")
+    mobile = browser.new_context(viewport={"width": 390, "height": 844}, locale="tr-TR")
+    mp = mobile.new_page()
+    mp.goto(base_url + f"/#/senaryo/{ids['s3']}")
+    mp.wait_for_selector("#scenarioSummary")
+    assert mp.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+    mobile.close()

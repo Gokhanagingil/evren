@@ -207,6 +207,8 @@ packages/evren-core/      Saf alan mantığı + testler
   name_check.py           ad ve IP çakışma denetimi: girdi → kimlik anahtarı (kimlik motorunun normalleştirmesi), durum
                           (kullanımda, ayrılmış, kuyrukta, emekli, boş), görülemeyen CI yalnız sayıyla (ADR-0064)
   ratelimit.py            istek sınırı: kimlik başına jeton kovası, aşımın bir kez işaretlenmesi (ADR-0064)
+  scenario.py             "ya şöyle olursa?": senaryonun yukarı yayılımı, yedekli grup (metadata/redundancy.yaml; en az
+                          çalışan üye, kapasite kaybı), tek hata noktaları, tek cümle özet (ADR-0066)
   timeline.py             zaman içinde sorgu: geçmiş bir andaki öznitelik ve ilişkiler, zaman çizelgesi anları (ADR-0031)
   model_view.py           Veri Modeli sayfasının görünümü (API ve model.json aynı kaynaktan)
   schedule.py             5 alanlı cron zamanlaması (çalıştırıcı servisi, metadata doğrulaması; ADR-0021)
@@ -231,7 +233,8 @@ services/                 api, reconciler (çalışan + alım tüketicisi + outb
                           Evren MCP sunucusu ayrı servis değil, API'de POST /mcp (araçlar çağıranın rolleriyle; öneriler
                           ai.proposal, insan karar verir; ADR-0043); /api/v1 taşıyıcı belirteçle yalnız okunur, belirteçli
                           istemciye istek sınırı, ad/IP çakışma denetimi GET /api/v1/identity/check (self-service, ADR-0064);
-                          değişiklik zekâsı /api/v1/changes, /change-risk, /ci/{id}/recent-changes (change_view.py, ADR-0065)
+                          değişiklik zekâsı /api/v1/changes, /change-risk, /ci/{id}/recent-changes (change_view.py, ADR-0065);
+                          "ya şöyle olursa?" /api/v1/scenario, /ci/{id}/spof (ADR-0066)
 deploy/                   tek imaj (Dockerfile, evren.py giriş noktası), compose geliştirme yığını, Kafka konuları, connectors.dev.yaml
 docs/                     mimari belgeler, ADR'ler; kilavuz/ kullanım kılavuzu (kilavuz.yaml + konu başına Markdown, ADR-0033)
 tools/                    yükleyici, harita/büyük resim/plan/demo üreticileri, SN dışa aktarım, geliştirme sunucusu, yedek aracı (backup.py)

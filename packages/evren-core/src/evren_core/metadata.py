@@ -31,6 +31,7 @@ from .priority import PriorityPolicy, validate_priority
 from .relations import ENFORCEMENT_MODES, RelationRules
 from .replica import validate_sn_sync
 from .retention import RetentionPolicy, load_retention, validate_retention
+from .scenario import RedundancyPolicy, validate_redundancy
 from .schedule import CronError, CronSchedule
 from .sources import SourceRegistry, SourceRegistryError
 from .staleness import StalenessPolicy, validate_staleness
@@ -123,6 +124,8 @@ class Metadata:
     trust: dict[str, Any] = field(default_factory=dict)
     #: Değişiklik riski (Z1.1, ADR-0065): ``metadata/change_risk.yaml``
     change_risk: dict[str, Any] = field(default_factory=dict)
+    #: Yedeklilik (Z1.2, ADR-0066): ``metadata/redundancy.yaml``
+    redundancy: dict[str, Any] = field(default_factory=dict)
     #: ``load_metadata`` ile uygulanan değişiklik dosyaları (ad sırasıyla; K1.5 dağıtım sonrası uygulama)
     applied_changes: tuple[str, ...] = ()
     hierarchy: ClassHierarchy = field(init=False)
@@ -169,6 +172,11 @@ class Metadata:
     def change_risk_policy(self) -> ChangeRiskPolicy:
         """Değişiklik riski (Z1.1): temel düzey eşlemesi, kaydırmalar, dondurma takvimi; dosya yoksa varsayılanlar."""
         return ChangeRiskPolicy.from_document(self.change_risk or None)
+
+    @property
+    def redundancy_policy(self) -> RedundancyPolicy:
+        """Yedeklilik (Z1.2): yedekli grup sınıfları ve en az çalışan üye; senaryo sınırları."""
+        return RedundancyPolicy.from_document(self.redundancy or None)
 
     @property
     def impact_directions(self) -> dict[str, str]:
@@ -253,6 +261,7 @@ def _load_base(d: Path) -> Metadata:
         exposure=_read(d / "exposure.yaml") if (d / "exposure.yaml").exists() else {},
         trust=_read(d / "trust.yaml") if (d / "trust.yaml").exists() else {},
         change_risk=_read(d / "change_risk.yaml") if (d / "change_risk.yaml").exists() else {},
+        redundancy=_read(d / "redundancy.yaml") if (d / "redundancy.yaml").exists() else {},
     )
 
 
@@ -544,6 +553,7 @@ def validate(md: Metadata) -> ValidationReport:
                                       posture_roles=lambda name: _reg.roles[name].posture_source))
     r.errors.extend(validate_trust(md.trust, fields={f["name"] for c in md.classes for f in c.get("fields") or []}))
     r.errors.extend(validate_change_risk(md.change_risk))
+    r.errors.extend(validate_redundancy(md.redundancy, hierarchy=md.hierarchy))
     r.errors.extend(validate_sn_sync(md.sn_sync, classes=set(md.class_map),
                                      fields={f["name"] for c in md.classes for f in c.get("fields") or []},
                                      data_sources={d["name"]: d.get("role") for d in md.data_sources}))

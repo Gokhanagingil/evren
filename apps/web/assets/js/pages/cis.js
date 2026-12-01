@@ -2,7 +2,8 @@
 // ("bu değer nereden geldi?"), API modunda zaman çizelgesi, geçmiş bir an ve ilişki haritası bağlantısı (U7.4).
 import { h, clear, dataTable, formatDateTime, fromIstanbulInput, kv, pill, section, toIstanbulInput } from '../lib/dom.js';
 import { closeDetail, closeOverlay, dialog, openDetail, setHeader, toast } from '../lib/shell.js';
-import { OUTCOME, ROLE_TR, attest, backend, ciAsOf, ciDetail, ciFacets, ciImpact, ciRecentChanges, ciSearch, ciTimeline, reviewAnomaly, splitCi, srcChip } from '../lib/data.js';
+import { spofView } from './scenario.js';
+import { OUTCOME, ROLE_TR, attest, backend, ciAsOf, ciDetail, ciFacets, ciImpact, ciRecentChanges, ciSearch, ciSpof, ciTimeline, reviewAnomaly, splitCi, srcChip } from '../lib/data.js';
 import { STATE_TONE, openRejectDialog, waitForRequests } from './attestation.js';
 import { STAGE_TONE, observationList, openDecisionDialog, sendDecision } from './staleness.js';
 import { openEditDialog } from './ci-edit.js';
@@ -645,6 +646,7 @@ export async function renderCis(view, param) {
     const historyBox = h('div', { id: 'ciHistory' }, h('p', { class: 'muted small' }, 'Yükleniyor…'));
     const impactBox = h('div', { id: 'ciImpact' }, h('p', { class: 'muted small' }, 'Yükleniyor…'));
     const recentBox = h('div', { id: 'ciRecent' }, h('p', { class: 'muted small' }, 'Yükleniyor…'));
+    const spofBox = h('div', { id: 'ciSpofBox' });
     openDetail({
       kicker: `Konfigürasyon öğesi · ${c.class_label}`, title: c.name, opener,
       onClose: () => { openSeq += 1; selected = null; history.replaceState(null, '', '#/ci'); table?.refreshSelection(); },
@@ -652,7 +654,8 @@ export async function renderCis(view, param) {
         mode === 'api' ? h('div', { class: 'panel-actions' },
           c.can_edit ? h('button', { class: 'btn secondary small', type: 'button', id: 'ciEdit',
             onclick: (ev) => openEditDialog(c, ev.currentTarget, () => open(c.sys_id, opener)) }, 'Düzenle…') : null,
-          h('a', { class: 'btn ghost small', id: 'ciMap', href: `#/iliski-haritasi/${c.sys_id}` }, 'İlişki haritası')) : null,
+          h('a', { class: 'btn ghost small', id: 'ciMap', href: `#/iliski-haritasi/${c.sys_id}` }, 'İlişki haritası'),
+          h('a', { class: 'btn ghost small', id: 'ciScenario', href: `#/senaryo/${c.sys_id}` }, 'Ya şöyle olursa?')) : null,
         h('div', { class: 'pills' }, pill(c.class_label, 'neutral'), c.used_for ? pill(c.used_for_label || c.used_for, c.used_for === 'Production' ? 'good' : 'neutral') : null,
           c.operational_status ? pill(c.operational_status, 'info') : null),
         // API modunda kapsam dosyası (P1.5) tazelikle değerlendirir; şerit yalnız bağ olup olmadığına baktığı için
@@ -674,6 +677,7 @@ export async function renderCis(view, param) {
         snEditSection(c.sn_edits),
         intentSection(c.intent),
         mode === 'api' ? section('Etki', impactBox) : null,
+        mode === 'api' ? spofBox : null,
         stalenessSection(c, opener),
         attestationSection(c, opener),
         relationSection(c, opener),
@@ -696,6 +700,9 @@ export async function renderCis(view, param) {
         .catch(() => clear(impactBox).append(h('p', { class: 'muted small' }, 'Etki analizi yüklenemedi.')));
       ciRecentChanges(id).then((doc) => { if (recentBox.isConnected) clear(recentBox).append(...recentView(doc, id)); })
         .catch(() => clear(recentBox).append(h('p', { class: 'muted small' }, 'Son değişiklikler yüklenemedi.')));
+      // Tek hata noktaları (Z1.2, ADR-0066): yalnız hizmet ve iş uygulamalarında görünür
+      ciSpof(id).then((doc) => { if (doc.applicable && spofBox.isConnected) spofBox.append(section('Tek hata noktaları', ...spofView(doc))); })
+        .catch(() => {});
       loadTimeline(id, historyBox);
     }
   }

@@ -320,6 +320,18 @@ Yalnız okur; ServiceNow'daki kayıt değişmez. Yetki: CI okuma (koşullu da ol
 - `GET /api/v1/ci/{sys_id}/recent-changes?hours=72` (1–720): CI'da ve bağımlı olduğu CI'larda (3 düzey) gözlenen değişiklikler ve değişiklik kayıtları; `summary` tek cümle, `hidden` görülemeyen bağımlılık sayısı. Değişiklik–olay bağına hazırlık (olay verisi E1).
 - Politika `metadata/change_risk.yaml`: temel düzey, tür kaydırması, çakışma (durumlar, tolerans), geçmiş eşiği, bayat gün, dondurma takvimi.
 
+### "Ya şöyle olursa?" (ADR-0066)
+
+Yalnız okur. Yetki: CI okuma (kök sınıfta ya da bir alt sınıfta, koşullu da olur). Sonuç bütün graftan hesaplanır; görülemeyen CI'ın, hizmetin ve yedekli grubun adı yanıta girmez, sayısı girer.
+
+- `GET /api/v1/scenario?ci=<sys_id>&ci=…&location=<sys_id>`: seçilen CI'lar (en çok 50, her biri kayda göre okunabilir olmalı) ve/veya konumdaki bütün çalışan CI'lar düşerse.
+  - `summary` tek cümle; `services` (görülebilen; `state`: `down` | `degraded`, `state_tr`, iş kritikliği, üretim, sahip, destek grubu, düzey) ve `services_hidden`.
+  - `groups`: yedekli grupların durumu (`members_down`, `members_total`, `min_up`); `counts` (senaryodaki, etkilenen, kesilen ve kapasite kaybıyla çalışan hizmet, görülemeyen, hizmete bağsız).
+  - `redundancy_known` (yayılımda yedekli grup var mı), `truncated` (sınıra ulaşıldı), `note` (kullanıcı sayısı tahmin edilmez).
+  - 400: boş senaryo (`senaryo_bos`), çok büyük senaryo (`senaryo_buyuk`), geçersiz sys_id; 404: CI ya da konum yok.
+- `GET /api/v1/ci/{sys_id}/spof`: hizmetin ya da iş uygulamasının tek hata noktaları (`items`, `hidden`, `dependencies`, `redundancy_known`, `text`). Başka sınıfta `applicable: false`.
+- Politika `metadata/redundancy.yaml`: yedekli grup sınıfları ve en az çalışan üye (`min_up`), senaryo, yayılım ve tek hata noktası sınırları.
+
 ## ServiceNow uyumlu Table API (ADR-0044)
 
 ServiceNow CMDB'sini Table API ile okuyan betik ve entegrasyonlar yalnızca adres ve kimlik değiştirerek Evren'i okur. Yeni entegrasyonlar `/api/v1`'i kullanmalıdır.
