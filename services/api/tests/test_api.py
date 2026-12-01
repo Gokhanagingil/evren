@@ -122,7 +122,7 @@ def test_sources_and_controls(client):
     assert src["NNMi"]["breaker"] == "open" and src["NNMi"]["runs"][0]["completed"] is False
     controls = {c["id"]: c for c in client.get("/api/v1/controls").json()}
     assert controls["CMDB-01"]["provenance"]["depends_on"] == "Zabbix"
-    assert all(c["status"] in ("pass", "fail", "inconclusive") for c in controls.values())
+    assert all(c["status"] in ("pass", "fail", "inconclusive", "not_applicable") for c in controls.values())
     rules = client.get("/api/v1/rules").json()
     assert all(set(g["priorities"]) <= {"Discovery", "Virtualization", "Network", "Monitoring", "EndpointSecurity",
                                         "ITSM", "Provisioning", "Manual", "Platform"} for g in rules["reconciliation"])
