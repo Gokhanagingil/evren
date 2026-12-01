@@ -173,6 +173,16 @@ def test_what_changed_around_a_ci(world):
     assert bad.status_code == 422
 
 
+def test_what_changed_works_for_a_ci_not_yet_pushed_to_servicenow(world):
+    """Önizlemede bulundu: replika eşlemesinde ServiceNow sys_id'si henüz boş olan CI'da "ne değişti?" 500 dönüyordu."""
+    with owner() as o:
+        o.execute("INSERT INTO sync.sn_ci_map (evren_sys_id, state) VALUES (%s, 'pending_push') ON CONFLICT DO NOTHING",
+                  (world["srv3"],))
+    with make_client(("evren_reader",), "degisiklik-okur") as c:
+        r = c.get(f"/api/v1/ci/{world['srv3']}/recent-changes")
+    assert r.status_code == 200, r.text
+
+
 def test_negative_paths(world):
     role = f"degisiklik_yetkisiz_{world['tag']}"
     with owner() as o:

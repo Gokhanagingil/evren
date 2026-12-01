@@ -232,7 +232,10 @@ def recent_changes(sys_id: str, ctx: Ctx = Depends(context), hours: int = Query(
                 WHERE ci_sys_id = ANY(%s::bpchar[]) AND observed_at >= %s ORDER BY observed_at DESC LIMIT 200""",
             (ids, since)).fetchall()
         if field_visible(ctx, cis[c]["class"], a)]
-    sn = dict(ctx.conn.execute("SELECT sn_sys_id, evren_sys_id FROM sync.sn_ci_map WHERE evren_sys_id = ANY(%s::bpchar[])",
+    # ServiceNow'a henüz itilmemiş CI'ın eşleme satırında sn_sys_id boştur (önizlemede bulundu: None anahtarı sıralamayı
+    # bozuyordu)
+    sn = dict(ctx.conn.execute("""SELECT sn_sys_id, evren_sys_id FROM sync.sn_ci_map
+                                   WHERE evren_sys_id = ANY(%s::bpchar[]) AND sn_sys_id IS NOT NULL""",
                                (ids,)).fetchall())
     lookup = {**{c: c for c in ids}, **sn}
     changes_rows = ctx.conn.execute(_RECENT_CHANGES, {"ids": sorted(lookup), "since": since}).fetchall()
