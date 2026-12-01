@@ -133,8 +133,10 @@ def cost_view(ctx: Ctx = Depends(context)) -> dict[str, Any]:
         summary = ("Henüz maliyet girilmemiş. Maliyeti eksik CI'ların dosyasını indirip doldurun ve \"Toplu güncelle…\" "
                    "ile yükleyin.")
     else:
-        summary = (f"{pol.period_tr} toplam {money(alloc.total)} {pol.currency}: {money(alloc.allocated)} "
-                   f"{len(alloc.services)} hizmete dağıtıldı, {money(alloc.unallocated)} hiçbir hizmete bağlı değil.")
+        carrying = sum(1 for s in alloc.services.values() if s.total > 0)
+        summary = (f"{pol.period_tr} toplam {money(alloc.total)} {pol.currency}. {carrying} hizmete "
+                   f"{money(alloc.allocated)} {pol.currency} dağıtıldı; {money(alloc.unallocated)} {pol.currency} "
+                   "hiçbir hizmete bağlı değil.")
         if coverage is not None and coverage < 100:
             summary += (f" Hizmet zincirlerinde maliyeti beklenen CI'ların %{coverage}'inde maliyet var; toplamlar "
                         "eksik olabilir.")

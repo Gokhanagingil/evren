@@ -83,7 +83,8 @@ def test_equal_share_units_cost_centers_and_coverage(reader, world):
     assert t["unallocated"] >= 30 and t["total"] >= 1030 and t["total"] == pytest.approx(
         t["allocated"] + t["unallocated"] + t["hidden"], abs=0.05)
     assert any(o["currency"] == "USD" and o["cis"] >= 1 for o in doc["other_currency"])
-    assert "toplam" in doc["summary"] and doc["coverage"]["missing"] >= 1
+    assert doc["summary"].startswith("Aylık toplam ") and " TRY dağıtıldı; " in doc["summary"]
+    assert doc["coverage"]["missing"] >= 1
 
 
 def test_drill_down_scopes_and_template(reader, world):
