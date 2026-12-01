@@ -3682,27 +3682,30 @@ def test_cost_page_shares_infrastructure_and_bulk_update_by_keyboard(browser, ba
     with pg.expect_download() as dl:
         pg.locator("#costTemplate").click()
     assert "sys_id;Ad (bilgi)" in Path(dl.value.path()).read_text(encoding="utf-8-sig")
-    pg.locator("#costBulk").focus()
-    pg.keyboard.press("Enter")
-    expect(pg.locator("#bulkFile")).to_be_focused()
-    pg.locator("#bulkFile").set_input_files(files=[{"name": "maliyet.csv", "mimeType": "text/csv",
-                                                    "buffer": f"sys_id;cost;cost_cc\n{missing};75,5;TRY\n".encode()}])
-    pg.locator("#bulkPreview").click()
-    expect(pg.locator("#bulkPreviewBox")).to_contain_text("Maliyet: boş → 75.5")
-    expect(pg.locator("#bulkCommit")).to_be_focused()
-    shot(pg, "web_api_bulk_edit_preview")
-    pg.keyboard.press("Enter")
-    expect(pg.locator("#bulkDone")).to_contain_text("1 CI için düzenleme kaydedildi")
-    pg.keyboard.press("Escape")
-    expect(pg.locator("#costBulk")).to_be_focused()
-    assert not problems, problems
-    context.close()
-    with psycopg.connect() as conn:
-        assert conn.execute("SELECT attributes->>'cost' FROM ingest.manual_edit WHERE ci_sys_id = %s",
-                            (missing,)).fetchone()[0] == "75.5"
+    try:
+        pg.locator("#costBulk").focus()
+        pg.keyboard.press("Enter")
+        expect(pg.locator("#bulkFile")).to_be_focused()
+        pg.locator("#bulkFile").set_input_files(files=[{"name": "maliyet.csv", "mimeType": "text/csv",
+                                                        "buffer": f"sys_id;cost;cost_cc\n{missing};75,5;TRY\n".encode()}])
+        pg.locator("#bulkPreview").click()
+        expect(pg.locator("#bulkPreviewBox")).to_contain_text("Maliyet: boş → 75.5")
+        expect(pg.locator("#bulkCommit")).to_be_focused()
+        shot(pg, "web_api_bulk_edit_preview")
+        pg.keyboard.press("Enter")
+        expect(pg.locator("#bulkDone")).to_contain_text("1 CI için düzenleme kaydedildi")
+        pg.keyboard.press("Escape")
+        expect(pg.locator("#costBulk")).to_be_focused()  # sayfa yenilense de odak düğmeye döner
+        assert not problems, problems
+        with psycopg.connect() as conn:
+            assert conn.execute("SELECT attributes->>'cost' FROM ingest.manual_edit WHERE ci_sys_id = %s",
+                                (missing,)).fetchone()[0] == "75.5"
+    finally:
+        context.close()
         # Bekleyen istek sonraki testlerin uzlaştırma turuna karışmasın (uygulama API testinde sınanıyor)
-        conn.execute("UPDATE ingest.manual_edit SET status = 'rejected', result_note = 'Test sonu: uygulanmadı', "
-                     "applied_at = now() WHERE ci_sys_id = %s AND status = 'pending'", (missing,))
+        with psycopg.connect(autocommit=True) as conn:
+            conn.execute("UPDATE ingest.manual_edit SET status = 'rejected', result_note = 'Test sonu: uygulanmadı', "
+                         "applied_at = now() WHERE ci_sys_id = %s AND status = 'pending'", (missing,))
     mobile = browser.new_context(viewport={"width": 390, "height": 844}, locale="tr-TR")
     mp = mobile.new_page()
     mp.goto(base_url + "/#/maliyet")

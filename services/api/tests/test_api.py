@@ -48,6 +48,7 @@ def test_me_reports_roles_and_capabilities(client, reader):
     me = client.get("/api/v1/me").json()
     assert {r["name"] for r in me["roles"]} == {"evren_reader", "evren_match_reviewer"}
     assert me["can"] == {"review_match": True, "read_ci": True, "create_ci": False,  # CI açma: Konfigürasyon analisti
+                         "edit_ci": False,  # toplu güncelleme: CI yazma (Z1.4b)
                          "attest": False,  # sahiplik onayı: CI sahibi rolü (ADR-0027)
                          "retire": False,  # eskime kararı: Veri sorumlusu (ADR-0028)
                          "system": False,  # sistem durumu: Platform operatörü (ADR-0032)

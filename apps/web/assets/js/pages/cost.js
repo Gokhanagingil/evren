@@ -63,6 +63,8 @@ export async function renderCost(view) {
   view.append(box);
 
   async function load() {
+    // Yeniden çizimde odak kaybolmasın: odaktaki öğe aynı kimlikle yeniden odaklanır
+    const focusedId = box.contains(document.activeElement) ? document.activeElement.id : '';
     let d;
     try {
       d = await costView();
@@ -102,6 +104,7 @@ export async function renderCost(view) {
         section('Maliyet merkezleri (CI\'ın maliyet merkezi)', groupTable('Maliyet merkezlerine göre maliyet', d.cost_centers, d.currency, 'CI', 'cis', 'Maliyet merkezi girilmemiş'))),
       h('p', { class: 'muted small' }, d.note),
     ]);
+    if (focusedId) document.getElementById(focusedId)?.focus();
   }
 
   await load();

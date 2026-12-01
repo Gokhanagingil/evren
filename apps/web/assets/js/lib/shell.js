@@ -123,7 +123,9 @@ function openOverlay(dialog, onClose) {
   const opener = document.activeElement;
   const el = h('div', { class: 'overlay', onclick: (ev) => { if (ev.target === el) closeOverlay(); } }, dialog);
   document.body.append(el);
-  overlay = { el, close: () => { el.remove(); onClose?.(); if (opener && document.contains(opener)) opener.focus(); } };
+  // Odak açan öğeye döner; sayfa bu arada yeniden çizildiyse aynı kimlikli yeni öğeye (ör. onaydan sonra yenilenen liste)
+  const back = () => (opener && document.contains(opener) ? opener : opener?.id ? document.getElementById(opener.id) : null);
+  overlay = { el, close: () => { el.remove(); onClose?.(); back()?.focus(); } };
   return overlay;
 }
 
