@@ -32,6 +32,12 @@ Satırın panelinde şunları görürsünüz:
 
 Bir olayı incelerken CI panelindeki **Ne değişti?** bölümüne bakın: CI'da ve bağımlı olduğu CI'larda son 72 saatte ne değiştiği orada.
 
+## Dondurma takvimi ve onay kuralları
+
+[Politikalar](#/politikalar) sayfasında dondurma dönemi ekler, değiştirir veya kaldırırsınız; risk düzeyine göre onay gerekip gerekmediğini ve hangi grubun onaylayacağını, risk eşiklerini belirlersiniz. **Etkiyi gör** yaklaşan değişikliklerin riskinin nasıl değişeceğini gösterir; **Taslak oluştur** değişiklik seti açar. Seti onaya gönderin: başka bir politika yöneticisi onaylayıp yayınlayınca hemen geçerli olur.
+
+Evren değişikliği onaylamaz. ServiceNow'daki onay bu kurallarla karşılaştırılır; onay gerekirken onaysız planlanan değişiklik Değişiklikler sekmesinde **Onay eksik** olarak görünür.
+
 ## Ya şöyle olursa?
 
 [Senaryo](#/senaryo) sekmesinde bir veya birkaç CI ya da bir konum seçip **Simüle et**'e basın. Evren hangi hizmetlerin kesileceğini, hangilerinin yalnız kapasite kaybedeceğini gösterir. Bir kümenin bir düğümü düşerse küme ve ona bağlı hizmet çalışmaya devam eder; kümenin bütün düğümleri düşerse hizmet kesilir.
@@ -48,4 +54,5 @@ Onaylı bir değişiklik kaydı olmadan yapılan değişiklikler CI listesinde *
 - [Yetkisiz değişiklik tespiti (karar kaydı)](belge:adr/0025-yetkisiz-degisiklik-tespiti)
 - [Değişiklik zekâsı (karar kaydı)](belge:adr/0065-degisiklik-zekasi)
 - [Ya şöyle olursa? (karar kaydı)](belge:adr/0066-ya-soyle-olursa)
+- [Politikaların panelden yönetimi (karar kaydı)](belge:adr/0067-politikalarin-panelden-yonetimi)
 - [GRC Platformu entegrasyonu (karar kaydı)](belge:adr/0061-grc-platformu-entegrasyonu)

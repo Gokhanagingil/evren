@@ -53,7 +53,8 @@ def test_me_reports_roles_and_capabilities(client, reader):
                          "system": False,  # sistem durumu: Platform operatörü (ADR-0032)
                          "ops_admin": False,  # olay abonelikleri ve platform ayarları: Platform operatörü (ADR-0059)
                          "replica": False, "replica_admin": False,  # ServiceNow replikası (ADR-0042)
-                         "relate": False, "schema_draft": False, "schema_approve": False, "connector_read": False,
+                         "relate": False, "schema_draft": False, "schema_approve": False,
+                         "policy_draft": False, "policy_approve": False, "connector_read": False,
                          "connector_admin": False, "anomaly_review": False, "iam_admin": False, "audit_read": False,
                          "iam_read": False, "task_admin": False,
                          "exposure": False}  # maruziyet listesi: kısıtlı veri okuyucusu (ADR-0062)

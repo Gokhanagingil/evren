@@ -332,6 +332,15 @@ Yalnız okur. Yetki: CI okuma (kök sınıfta ya da bir alt sınıfta, koşullu 
 - `GET /api/v1/ci/{sys_id}/spof`: hizmetin ya da iş uygulamasının tek hata noktaları (`items`, `hidden`, `dependencies`, `redundancy_known`, `text`). Başka sınıfta `applicable: false`.
 - Politika `metadata/redundancy.yaml`: yedekli grup sınıfları ve en az çalışan üye (`min_up`), senaryo, yayılım ve tek hata noktası sınırları.
 
+### Kurum politikaları (ADR-0067)
+
+Politika değişikliği değişiklik seti akışıyla yapılır (`/api/v1/schema/change-sets`): işlem `set_policy`, `table` politika (`change_risk`), `element` bölüm (`freeze`, `approval`, `base`, `unknown`, `no_window`, `type_shift`, `collision`, `history`, `stale_days`), `payload` `{"value": …}` ya da `{"remove": true}`. Politika seti başka işlem içeremez (422 `karisik_set`). Hazırlama `policy/policy_draft`, onay ve yayın `policy/policy_approve`; hazırlayan onaylayamaz. Yayın yanıtında `family: "policy"`; politika hemen yürürlüktedir (`deploy.state`: `in_force`).
+
+- `POST /api/v1/schema/policy-preview` (`{"changes": [...]}`, yalnız `set_policy`): doğrulama ve etki provası. `dry_run`: `checked`, `changed`, `transitions` (düzeyden düzeye sayı), `approval_missing` (`before`, `after`), `samples` (görülebilen değişiklik numaraları), `high`, `notes`.
+- `GET /api/v1/policies`: düzenlenebilen politikalar ve yetki (`can.draft`, `can.approve`).
+- `GET /api/v1/policies/change_risk`: yürürlükteki değer. `freeze` (ad, saat dilimli başlangıç/bitiş, düzey, `state`: `active` | `upcoming` | `past`), `approval` (`levels`: düzey, `required`, `groups` adlarıyla; `preapproved_types`), `thresholds`, düzenleme için `raw`; `open_sets` (bekleyen politika setleri), `in_force_undeployed` (yayınlanmış, dosyası dağıtılmamış).
+- Değişiklikler: liste ve ayrıntıda `approval` (`status`: `not_required` | `preapproved` | `approved` | `waiting` | `rejected` | `missing`, `status_tr`, `text`, `groups`, `sn_approval`); `counts.approval_missing`. `/change-risk` yanıtında `approval` (`required`, `groups`, `text`).
+
 ## ServiceNow uyumlu Table API (ADR-0044)
 
 ServiceNow CMDB'sini Table API ile okuyan betik ve entegrasyonlar yalnızca adres ve kimlik değiştirerek Evren'i okur. Yeni entegrasyonlar `/api/v1`'i kullanmalıdır.

@@ -10,6 +10,10 @@ dosyasını üretir; dağıtımda ``load_metadata`` uygular (YAML doğruluk kayn
 Önceki sürüme dönüş (K1.4, ADR-0047): yalnız kural işlemlerinden oluşan setin tersi yayında saklanır; "geri alma
 taslağı" bu ters işlemlerden yeni bir taslak açar (yine prova, dört göz, yayın). Aynı kurala daha sonra yayımlanan
 başka bir set dokunduysa geri alma reddedilir: en yeniden eskiye geri alınır.
+Politika setleri (Z1.3, ADR-0067): yalnız ``set_policy`` işlemlerinden oluşur (başka işlemle karışmaz); hazırlama
+``policy/policy_draft``, onay ve yayın ``policy/policy_approve`` (Politika yöneticisi, Konfigürasyon yöneticisi). Şema
+izinleri politika setini, politika izinleri şema setini açmaz. Yayınlanan politika hemen yürürlüğe girer
+(``policy_state``); dosya yine PR ile eklenir.
 """
 from __future__ import annotations
 
@@ -28,6 +32,7 @@ from evren_core.changeset import (
     LIFECYCLE_TR,
     OP_TR,
     OPERATIONS,
+    POLICY_OPERATIONS,
     RELATION_OPERATIONS,
     RULE_OPERATIONS,
     SENSITIVITIES,
@@ -48,6 +53,7 @@ from evren_core.relations import RelationRules
 from ..deps import Ctx, context, require_csrf
 from ..errors import ApiError
 from ..idempotency import remember, replay, request_hash
+from ..policy_view import policy_dry_run
 from ..rule_preview import rule_dry_run
 
 router = APIRouter(prefix="/api/v1/schema", tags=["şema"])
@@ -87,6 +93,41 @@ def _changes_of(cur: Any, set_id: str) -> list[Change]:
     cur.execute("""SELECT operation, target_table, target_element, payload FROM meta.schema_change
                     WHERE change_set = %s ORDER BY sequence""", (set_id,))
     return [Change(op, t, e, p) for op, t, e, p in cur.fetchall()]
+
+
+def _family(changes: list[Change]) -> str:
+    """``policy``: yalnız politika işlemi; ``schema``: öteki işlemler. Karışık set reddedilir (yetki ayrımı)."""
+    policy = [c.op in POLICY_OPERATIONS for c in changes]
+    if policy and all(policy):
+        return "policy"
+    if any(policy):
+        raise ApiError(422, "karisik_set", "Politika değişikliği başka işlemlerle aynı sete konamaz; ayrı set açın.")
+    return "schema"
+
+
+def _perm(family: str, step: str) -> tuple[str, str]:
+    return ("policy", f"policy_{step}") if family == "policy" else ("schema", f"schema_{step}")
+
+
+def _need(ctx: Ctx, family: str, step: str) -> None:
+    ctx.require(*_perm(family, step))
+
+
+def _can(ctx: Ctx, family: str, step: str) -> bool:
+    return ctx.grant(*_perm(family, step)).allowed
+
+
+def _need_some_draft(ctx: Ctx) -> None:
+    """İçerik okunmadan önce: hazırlama izninin hiçbiri yoksa 403 (doğrulama iletisi de verilmez)."""
+    if not (_can(ctx, "schema", "draft") or _can(ctx, "policy", "draft")):
+        ctx.require("schema", "schema_draft")
+
+
+def _set_family(ctx: Ctx, set_id: str) -> str:
+    _valid_id(set_id)
+    ops = [r[0] for r in ctx.conn.execute("SELECT operation FROM meta.schema_change WHERE change_set = %s",
+                                          (set_id,)).fetchall()]
+    return "policy" if ops and all(op in POLICY_OPERATIONS for op in ops) else "schema"
 
 
 def _effective_metadata(ctx: Ctx, cur: Any, *, exclude: str | None = None) -> Any:
@@ -151,6 +192,12 @@ def _impact(ctx: Ctx, cur: Any, changes: list[Change]) -> list[dict[str, Any]]:
         if c.op in RELATION_OPERATIONS:
             item.update(_relation_impact(ctx, cur, c))
         out.append(item)
+    if any(c.op in POLICY_OPERATIONS for c in changes):
+        # Politika değişikliği (Z1.3): yaklaşan değişikliklerin risk düzeyi ve onay durumu eski/yeni politikayla
+        base = _effective_metadata(ctx, cur)
+        dry = policy_dry_run(ctx, base, apply_changes(base, changes))
+        out.append({"change": "Politika değişikliğinin etki provası", "notes": dry["notes"], "high": dry["high"],
+                    "policy_dry_run": dry})
     if any(c.op in RULE_OPERATIONS for c in changes):
         # Kural değişikliği (K1.2): bugünkü kaynak kayıtları üzerinde eski/yeni kuralla kuru çalıştırma
         base = _effective_metadata(ctx, cur)
@@ -234,10 +281,10 @@ def _high_impact(row: dict[str, Any]) -> bool:
     return any(bool(i.get("high")) for i in (row.get("impact") or []))
 
 
-def _caps(ctx: Ctx, row: dict[str, Any]) -> dict[str, bool]:
+def _caps(ctx: Ctx, row: dict[str, Any], family: str = "schema") -> dict[str, bool]:
     me = ctx.principal.audit_id
-    can_draft = ctx.grant("schema", "schema_draft").allowed
-    can_approve = ctx.grant("schema", "schema_approve").allowed
+    can_draft = _can(ctx, family, "draft")
+    can_approve = _can(ctx, family, "approve")
     mine = row["created_by"] == me
     return {"can_submit": can_draft and mine and row["state"] == "draft",
             "can_approve": can_approve and not mine and row["state"] == "in_review",
@@ -306,6 +353,7 @@ def _set_by_id(cur: Any, set_id: str) -> dict[str, Any] | None:
 
 def _present(ctx: Ctx, cur: Any, row: dict[str, Any]) -> dict[str, Any]:
     changes = _changes_of(cur, row["id"])
+    family = "policy" if changes and all(c.op in POLICY_OPERATIONS for c in changes) else "schema"
     rollback, reverts = row.pop("rollback"), row.pop("reverts")
     out = {k: (v.isoformat() if isinstance(v, datetime) else v) for k, v in row.items()}
     reverted_by = _reverted_by(cur, row["id"])
@@ -315,11 +363,14 @@ def _present(ctx: Ctx, cur: Any, row: dict[str, Any]) -> dict[str, Any]:
               "reverted_by": reverted_by,
               "reverts": _set_by_id(cur, reverts) if reverts else None,
               "can": bool(rollback is not None and row["state"] == "published" and reverted_by is None
-                          and ctx.grant("schema", "schema_draft").allowed)}
+                          and _can(ctx, family, "draft"))}
     deploy = _deploy_status(cur, [row["artifact_name"]]).get(row["artifact_name"]) if row["artifact_name"] else None
-    return {**out, "state_label": STATE_TR[row["state"]],
+    if family == "policy" and deploy and deploy["state"] == "pending":
+        # Politika yayından beri yürürlükte (policy_state); dosya kalıcı kayıt için dağıtım bekliyor
+        deploy = {**deploy, "state": "in_force", "label": "Yürürlükte (yayından beri); dosya dağıtım bekliyor"}
+    return {**out, "state_label": STATE_TR[row["state"]], "family": family,
             "changes": [{**c.as_dict(), "label": OP_TR.get(c.op, c.op), "description": describe(c)} for c in changes],
-            "revert": revert, "deploy": deploy, **_caps(ctx, row)}
+            "revert": revert, "deploy": deploy, **_caps(ctx, row, family)}
 
 
 def _event(ctx: Ctx, cur: Any, action: str, set_id: str, detail: dict[str, Any]) -> None:
@@ -353,7 +404,7 @@ def catalog(ctx: Ctx = Depends(context)) -> dict[str, Any]:
         # Kural işlemleri Kural merkezi'nden (etki provasıyla), ilişki işlemleri Veri modeli → İlişki kuralları'ndan
         # hazırlanır; gelişmiş formda yer almaz (K1.2, F1-22)
         "operations": [{"op": op, "label": OP_TR[op]} for op in OPERATIONS
-                       if op not in RULE_OPERATIONS and op not in RELATION_OPERATIONS],
+                       if op not in RULE_OPERATIONS and op not in RELATION_OPERATIONS and op not in POLICY_OPERATIONS],
         "field_types": list(FIELD_TYPES), "sensitivities": list(SENSITIVITIES),
         "can_draft": ctx.grant("schema", "schema_draft").allowed,
         "can_approve": ctx.grant("schema", "schema_approve").allowed,
@@ -388,15 +439,22 @@ def list_sets(ctx: Ctx = Depends(context)) -> dict[str, Any]:
                               (SELECT count(*) FROM meta.schema_change c WHERE c.change_set = s.sys_id), s.artifact_name,
                               s.rollback IS NOT NULL, s.reverts,
                               (SELECT r.sys_id FROM meta.schema_change_set r WHERE r.reverts = s.sys_id
-                                 AND r.state <> 'rejected' LIMIT 1)
-                         FROM meta.schema_change_set s ORDER BY s.created_on DESC, s.sys_id LIMIT 200""")
+                                 AND r.state <> 'rejected' LIMIT 1),
+                              EXISTS (SELECT 1 FROM meta.schema_change c WHERE c.change_set = s.sys_id
+                                         AND c.operation = ANY(%s))
+                         FROM meta.schema_change_set s ORDER BY s.created_on DESC, s.sys_id LIMIT 200""",
+                    (list(POLICY_OPERATIONS),))
         items = [{"id": i, "name": n, "state": st, "state_label": STATE_TR[st], "created_by": by,
                   "created_on": on.isoformat(), "approved_by": ab, "published_on": po.isoformat() if po else None,
-                  "change_count": cnt, "artifact_name": an, "rule_set": rule_set, "reverts": rev, "reverted_by": rby}
-                 for i, n, st, by, on, ab, po, cnt, an, rule_set, rev, rby in cur.fetchall()]
+                  "change_count": cnt, "artifact_name": an, "rule_set": rule_set, "reverts": rev, "reverted_by": rby,
+                  "family": "policy" if pol else "schema"}
+                 for i, n, st, by, on, ab, po, cnt, an, rule_set, rev, rby, pol in cur.fetchall()]
         deploy = _deploy_status(cur, [i["artifact_name"] for i in items if i["artifact_name"]])
         for i in items:
             i["deploy"] = deploy.get(i["artifact_name"]) if i["artifact_name"] else None
+            if i["family"] == "policy" and i["deploy"] and i["deploy"]["state"] == "pending":
+                i["deploy"] = {**i["deploy"], "state": "in_force",
+                               "label": "Yürürlükte (yayından beri); dosya dağıtım bekliyor"}
     return {"items": items, "can_draft": ctx.grant("schema", "schema_draft").allowed,
             "can_approve": ctx.grant("schema", "schema_approve").allowed}
 
@@ -417,11 +475,12 @@ class ChangeSetCheck(BaseModel):
 @router.post("/change-sets/validate", dependencies=[Depends(require_csrf)])
 def validate_set(body: ChangeSetCheck, ctx: Ctx = Depends(context)) -> dict[str, Any]:
     """Sihirbazın gözden geçirme adımı (U8.7, ADR-0038): kaydetmeden doğrulama ve etki. Hata 200 ile ``ok: false``."""
-    ctx.require("schema", "schema_draft")
+    _need_some_draft(ctx)
     try:
         changes = parse_changes([c.model_dump() for c in body.changes])
     except ChangeError as exc:
         return {"ok": False, "errors": exc.errors, "impact": [], "changes": []}
+    _need(ctx, _family(changes), "draft")
     with ctx.conn.cursor() as cur:
         _result, validation = _validate(ctx, cur, changes)
         impact = _impact(ctx, cur, changes) if validation["ok"] else []
@@ -454,14 +513,35 @@ def rule_preview(body: RulePreview, ctx: Ctx = Depends(context)) -> dict[str, An
     return {"ok": True, "errors": [], "changes": [describe(c) for c in changes], "dry_run": dry}
 
 
+@router.post("/policy-preview", dependencies=[Depends(require_csrf)])
+def policy_preview(body: RulePreview, ctx: Ctx = Depends(context)) -> dict[str, Any]:
+    """Politika değişikliğinin etki provası (Z1.3, ADR-0067): doğrulama ve yaklaşan değişikliklerin eski/yeni risk
+    düzeyi ile onay durumu. Yazmaz; yalnız sayı ve görülebilen değişiklik numarası."""
+    ctx.require("policy", "policy_draft")
+    try:
+        changes = parse_changes([c.model_dump() for c in body.changes])
+    except ChangeError as exc:
+        raise ApiError(422, "gecersiz_degisiklik", "Değişiklik doğrulanamadı.", [{"hata": e} for e in exc.errors]) from None
+    if _family(changes) != "policy":
+        raise ApiError(422, "gecersiz_degisiklik", "Önizleme yalnızca politika işlemleri içindir.")
+    with ctx.conn.cursor() as cur:
+        result, validation = _validate(ctx, cur, changes)
+        if not validation["ok"]:
+            return {"ok": False, "errors": validation["errors"], "changes": [describe(c) for c in changes]}
+        dry = policy_dry_run(ctx, _effective_metadata(ctx, cur), result)
+    return {"ok": True, "errors": [], "changes": [describe(c) for c in changes], "dry_run": dry}
+
+
 @router.post("/change-sets", dependencies=[Depends(require_csrf)], status_code=201)
 def create_set(body: ChangeSetCreate, ctx: Ctx = Depends(context)) -> JSONResponse:
-    ctx.require("schema", "schema_draft")
+    _need_some_draft(ctx)
     p = ctx.principal
     try:
         changes = parse_changes([c.model_dump() for c in body.changes])
     except ChangeError as exc:
         raise ApiError(422, "gecersiz_degisiklik", "Değişiklik seti doğrulanamadı.", [{"hata": e} for e in exc.errors]) from None
+    family = _family(changes)
+    _need(ctx, family, "draft")
     digest = request_hash("change-set", body.model_dump(exclude={"idempotency_key"}))
     with ctx.conn.transaction(), ctx.conn.cursor() as cur:
         if (prior := replay(cur, p.audit_id, body.idempotency_key, digest)) is not None:
@@ -480,7 +560,7 @@ def create_set(body: ChangeSetCreate, ctx: Ctx = Depends(context)) -> JSONRespon
                         (set_id, seq, c.op, c.table, c.element, Jsonb(dict(c.payload))))
         _event(ctx, cur, "schema_draft", set_id, {"changes": len(changes)})
         response = {"id": set_id, "state": "draft", "state_label": STATE_TR["draft"], "replayed": False,
-                    "message": "Taslak kaydedildi. Onaya göndermek için 'Onaya gönder'."}
+                    "family": family, "message": "Taslak kaydedildi. Onaya göndermek için 'Onaya gönder'."}
         remember(cur, p.audit_id, body.idempotency_key, "/api/v1/schema/change-sets", digest, 201, response)
     return JSONResponse(response, status_code=201)
 
@@ -552,30 +632,33 @@ def _transition(ctx: Ctx, set_id: str, action: str, body: Decision | None = None
                 "reject": "Reddedildi.",
                 "publish": "Yayınlandı. Değişiklik dosyasını metadata/changes/ altına PR ile ekleyin; dağıtımda "
                            "load_metadata uygular."}
+    if action == "publish" and result.get("family") == "policy":
+        return {**result, "message": "Yayınlandı ve hemen yürürlükte. Kalıcı kayıt için değişiklik dosyasını "
+                                     "metadata/changes/ altına PR ile ekleyin."}
     return {**result, "message": messages[action]}
 
 
 @router.post("/change-sets/{set_id}/submit", dependencies=[Depends(require_csrf)])
 def submit_set(set_id: str, ctx: Ctx = Depends(context)) -> dict[str, Any]:
-    ctx.require("schema", "schema_draft")
+    _need(ctx, _set_family(ctx, set_id), "draft")
     return _transition(ctx, set_id, "submit")
 
 
 @router.post("/change-sets/{set_id}/approve", dependencies=[Depends(require_csrf)])
 def approve_set(set_id: str, body: Decision, ctx: Ctx = Depends(context)) -> dict[str, Any]:
-    ctx.require("schema", "schema_approve")
+    _need(ctx, _set_family(ctx, set_id), "approve")
     return _transition(ctx, set_id, "approve", body)
 
 
 @router.post("/change-sets/{set_id}/reject", dependencies=[Depends(require_csrf)])
 def reject_set(set_id: str, body: Decision, ctx: Ctx = Depends(context)) -> dict[str, Any]:
-    ctx.require("schema", "schema_approve")
+    _need(ctx, _set_family(ctx, set_id), "approve")
     return _transition(ctx, set_id, "reject", body)
 
 
 @router.post("/change-sets/{set_id}/publish", dependencies=[Depends(require_csrf)])
 def publish_set(set_id: str, ctx: Ctx = Depends(context)) -> dict[str, Any]:
-    ctx.require("schema", "schema_approve")
+    _need(ctx, _set_family(ctx, set_id), "approve")
     return _transition(ctx, set_id, "publish")
 
 
@@ -588,8 +671,7 @@ class RevertRequest(BaseModel):
 def revert_set(set_id: str, body: RevertRequest, ctx: Ctx = Depends(context)) -> JSONResponse:
     """Önceki sürüme dönüş (K1.4): yayımlanmış kural setinin ters işlemlerinden geri alma taslağı açar. Taslak her
     set gibi onaya gönderilir: etki provası, dört göz ve yayın yine geçerlidir; bu uç nokta kuralı değiştirmez."""
-    ctx.require("schema", "schema_draft")
-    _valid_id(set_id)
+    _need(ctx, _set_family(ctx, set_id), "draft")
     p = ctx.principal
     digest = request_hash("change-set-revert", set_id)
     with ctx.conn.transaction(), ctx.conn.cursor() as cur:

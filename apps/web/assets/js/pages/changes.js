@@ -13,6 +13,19 @@ const EFFECT_TONE = { base: 'info', up: 'bad', down: 'good', floor: 'warn', info
 const VIEWS = [['upcoming', 'Yaklaşan ve süren'], ['recent', 'Son 30 günde kapanan']];
 
 const riskPill = (r) => pill(`Risk ${r.level_tr.toLocaleLowerCase('tr')}`, RISK_TONE[r.level] || 'neutral');
+// Onay karşılaştırması (Z1.3, ADR-0067): Evren'in onay kuralı ↔ ServiceNow'daki onay
+const APPROVAL_TONE = { missing: 'bad', waiting: 'info', rejected: 'warn', approved: 'good', not_required: 'neutral',
+  preapproved: 'neutral' };
+
+function approvalSection(a) {
+  if (!a) return null;
+  return section('Onay',
+    h('div', { class: 'pills' }, pill(a.status_tr, APPROVAL_TONE[a.status] || 'neutral'),
+      a.sn_approval_tr ? pill(`ServiceNow: ${a.sn_approval_tr}`, 'neutral') : null),
+    h('p', { class: `notice ${a.status === 'missing' ? 'bad' : ''}`.trim(), id: 'changeApproval' }, a.text),
+    h('p', { class: 'muted small' }, 'Onay kuralı risk düzeyine göre ', h('a', { href: '#/politikalar' }, 'Politikalar'),
+      ' sayfasındadır. Evren onay vermez; ServiceNow\'daki onayla karşılaştırır.'));
+}
 
 function factorList(factors) {
   return h('ul', { class: 'mini', id: 'changeFactors', 'aria-label': 'Riskin gerekçeleri' }, factors.map((f) => h('li', {},
@@ -96,6 +109,7 @@ export async function renderChanges(view, param) {
         h('div', { class: 'pills' }, riskPill(x.risk), pill(`Onay: ${x.approval_label}`, x.approval === 'approved' ? 'good' : 'neutral')),
         h('p', { class: `notice ${x.risk.level === 'high' ? 'warn' : ''}`.trim(), id: 'changeRiskText' }, x.risk.text),
         section('Riskin gerekçeleri', factorList(x.risk.factors)),
+        approvalSection(x.approval),
         section('Pencere', h('p', {}, x.window ? x.window.text : 'Planlı pencere yok.')),
         section('Etkilenen hizmetler', serviceList(x)),
         x.collisions.length ? section('Çakışan değişiklikler', h('ul', { class: 'mini', id: 'changeCollisions' }, x.collisions.map((c) => h('li', {},
@@ -121,7 +135,8 @@ export async function renderChanges(view, param) {
       cards.append(
         metric({ label: 'Yüksek risk', value: c.high, tone: c.high ? 'bad' : 'good', foot: 'Değişiklik kurulunun önceliği' }),
         metric({ label: 'Orta risk', value: c.medium, tone: c.medium ? 'warn' : 'good' }),
-        metric({ label: 'Düşük risk', value: c.low }),
+        metric({ label: 'Onay eksik', value: c.approval_missing || 0, tone: c.approval_missing ? 'bad' : 'good',
+          foot: 'Onay gerekirken onaysız planlanmış' }),
         metric({ label: 'Çakışan', value: c.collisions, tone: c.collisions ? 'warn' : 'good', foot: 'Aynı CI veya hizmet, örtüşen pencere' }),
         metric({ label: 'Dondurma döneminde', value: c.freeze, tone: c.freeze ? 'bad' : 'good' }));
     } else {
@@ -135,7 +150,9 @@ export async function renderChanges(view, param) {
     const columns = [
       { key: 'number', label: 'Değişiklik', render: (r) => h('span', {}, h('span', { class: 'cell-primary' }, r.number), h('div', { class: 'cell-sub' }, r.short_description || '—')) },
       { key: 'window', label: 'Pencere', sortValue: (r) => r.window?.start || '', render: (r) => (r.window ? r.window.text : h('span', { class: 'muted' }, 'yok')) },
-      { key: 'risk', label: 'Risk', sortValue: (r) => String(['high', 'medium', 'low'].indexOf(r.risk.level)), render: (r) => riskPill(r.risk) },
+      { key: 'risk', label: 'Risk', sortValue: (r) => String(['high', 'medium', 'low'].indexOf(r.risk.level)),
+        render: (r) => h('div', { class: 'pills' }, riskPill(r.risk),
+          r.approval?.status === 'missing' ? pill('Onay eksik', 'bad') : null) },
       d.view === 'upcoming'
         ? { key: 'collisions', label: 'Çakışma', sortValue: (r) => String(9 - r.collisions), render: (r) => (r.collisions ? pill(`${r.collisions} değişiklik`, 'warn') : '—') }
         : { key: 'verification', label: 'Planlanan ↔ gözlenen', sortValue: (r) => r.verification?.status || '', render: (r) => (r.verification ? pill(r.verification.status_tr, VERIFY_TONE[r.verification.status] || 'neutral') : '—') },
@@ -145,9 +162,10 @@ export async function renderChanges(view, param) {
       onOpen: (r, tr) => open(r.number, tr), empty: d.view === 'upcoming' ? 'Yaklaşan değişiklik yok.' : 'Son 30 günde kapanan değişiklik yok.', columns });
     clear(listBox).append(table);
     status.textContent = `${d.items.length} değişiklik${d.truncated ? ' (ilk 200; aramayla daraltın)' : ''}.`;
-    freezeBox.textContent = d.policy.freeze.length
-      ? `Dondurma takvimi: ${d.policy.freeze.map((f) => `${f.name} (${f.text}, en az ${f.level_tr.toLocaleLowerCase('tr')})`).join('; ')}. Takvim metadata/change_risk.yaml dosyasındadır.`
-      : 'Dondurma takvimi tanımlı değil (metadata/change_risk.yaml).';
+    clear(freezeBox).append(d.policy.freeze.length
+      ? `Dondurma takvimi: ${d.policy.freeze.map((f) => `${f.name} (${f.text}, en az ${f.level_tr.toLocaleLowerCase('tr')})`).join('; ')}. `
+      : 'Dondurma takvimi tanımlı değil. ',
+    h('a', { href: '#/politikalar', id: 'changePolicyLink' }, 'Takvimi ve onay kurallarını düzenle'));
   }
 
   async function load() {

@@ -870,3 +870,16 @@ ul.handover-findings { margin: 6px 0 0; padding-left: 18px; }
 .grc-actions.top { margin: 0 0 12px; }
 #grcHistory { margin-top: 6px; }
 @media (max-width: 640px) { .grc-actions .btn { flex: 1 1 auto; text-align: center; } }
+
+/* Politikalar (Z1.3, ADR-0067): eşik formu iki sütun (mobilde tek), onay kuralı düzeyleri çerçeveli */
+.form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
+.field-block { min-width: 0; }
+.field-block input, .field-block select { width: 100%; }
+.field-block p.small { margin: 4px 0 0; }
+fieldset.approval-level { border: 1px solid var(--stroke); border-radius: 8px; padding: 8px 12px 12px; margin: 0 0 10px; min-width: 0; }
+fieldset.approval-level legend { font-weight: 700; padding: 0 4px; font-size: 13.5px; }
+.group-picker { display: grid; gap: 6px; margin-top: 8px; }
+.group-picker[hidden] { display: none; }
+.group-picker input { width: 100%; }
+td.actions { white-space: nowrap; text-align: right; }
+@media (max-width: 720px) { .form-grid { grid-template-columns: 1fr; } }

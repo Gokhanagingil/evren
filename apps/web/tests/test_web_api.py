@@ -1103,7 +1103,9 @@ def test_admin_panel_guides_tasks_by_permission_and_deep_links(page, base_url):
         assert page.locator("#adminTodo li:visible").count() == total
         more.click()
         assert page.locator("#adminTodo li:visible").count() == 4
-    expect(page.locator(".task-group")).to_have_count(7)
+    expect(page.locator(".task-group")).to_have_count(8)
+    # Kurum politikaları (Z1.3): bu oturumda Politika yöneticisi yok, görev gereken rolü söyler
+    expect(page.locator("#task-dondurma .task-locked")).to_contain_text("Politika yöneticisi veya Konfigürasyon yöneticisi")
     # Bu oturumda Şema onaylayıcı yok: görev açılmaz, hangi rolün gerektiğini söyler
     expect(page.locator("#task-sema-onay .task-locked")).to_contain_text("Şema onaylayıcı rolü gerekir")
     expect(page.locator("#task-kullanici .task-locked")).to_contain_text("Yetki yöneticisi rolü gerekir")
@@ -3400,5 +3402,100 @@ def test_what_if_scenario_degrades_through_cluster_and_shows_single_points_by_ke
     mp = mobile.new_page()
     mp.goto(base_url + f"/#/senaryo/{ids['s3']}")
     mp.wait_for_selector("#scenarioSummary")
+    assert mp.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+    mobile.close()
+
+
+@pytest.fixture(scope="module")
+def policy_manager_url():
+    """Politika yöneticisi oturumu (Z1.3, ADR-0067)."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    settings = Settings.from_env({"EVREN_AUTH_MODE": "dev", "EVREN_DEV_ROLES": "evren_policy_manager,evren_reader",
+                                  "EVREN_DEV_USER": "politika-arayuz", "EVREN_DEV_NAME": "Politika Arayüz",
+                                  "EVREN_DB_POOL_SIZE": "3"})
+    server = uvicorn.Server(uvicorn.Config(create_app(settings), host="127.0.0.1", port=port, log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    for _ in range(100):
+        if server.started:
+            break
+        time.sleep(0.05)
+    yield f"http://127.0.0.1:{port}"
+    server.should_exit = True
+    thread.join(timeout=5)
+
+
+def test_policy_page_adds_freeze_period_with_preview_and_draft_by_keyboard(browser, policy_manager_url):
+    """Z1.3 (ADR-0067): Politikalar sayfası. Dönem ekle → "Etkiyi gör" (yaklaşan değişikliklerin riski) → taslak; taslak
+    bekleyen değişiklik olarak görünür. Onay kuralları ve eşik pencereleri prova yapar ve Esc ile kapanır; yayın yok.
+    Değişiklikler sayfasında takvimi düzenleme bağlantısı. Konsol hatası ve mobilde yatay taşma yok."""
+    import uuid as _uuid
+
+    tag = _uuid.uuid4().hex[:6]
+    context = browser.new_context(viewport={"width": 1440, "height": 900}, locale="tr-TR")
+    pg = context.new_page()
+    problems: list[str] = []
+    pg.on("console", lambda m: problems.append(m.text) if m.type in ("error", "warning") else None)
+    pg.on("pageerror", lambda e: problems.append(str(e)))
+    pg.goto(policy_manager_url + "/#/politikalar")
+    expect(pg.locator('#subnav a[data-route="politikalar"]')).to_have_attribute("aria-current", "page")
+    expect(pg.locator("#policyTitle")).to_have_text("Değişiklik politikası")
+    expect(pg.locator("#policyFreeze")).to_contain_text("Yıl sonu dondurması")
+    expect(pg.locator("#policyApproval")).to_contain_text("Gerekir")
+    # Dönem ekle: klavyeyle aç, doldur, prova, taslak
+    pg.locator("#freezeAdd").focus()
+    pg.keyboard.press("Enter")
+    expect(pg.locator("#freezeName")).to_be_focused()
+    pg.keyboard.type(f"Test dönemi {tag}")
+    pg.locator("#freezeStart").fill("2031-07-01T00:00")
+    pg.locator("#freezeEnd").fill("2031-07-05T00:00")
+    expect(pg.locator("#ruleCreate")).to_be_disabled()
+    pg.locator("#ruleImpactBtn").click()
+    expect(pg.locator("#policyPreviewNotes")).to_contain_text("Yayınlanınca hemen geçerli olur")
+    shot(pg, "web_api_policy_preview")
+    expect(pg.locator("#ruleCreate")).to_be_enabled()
+    pg.locator("#freezeEnd").fill("2031-07-06T00:00")  # girdi değişince prova yeniden istenir
+    expect(pg.locator("#ruleCreate")).to_be_disabled()
+    pg.locator("#ruleImpactBtn").click()
+    expect(pg.locator("#ruleCreate")).to_be_enabled()
+    pg.locator("#ruleCreate").click()
+    expect(pg.locator("#ruleDraftDone")).to_contain_text("Taslak oluşturuldu")
+    pg.keyboard.press("Escape")
+    expect(pg.locator("#policyPending")).to_contain_text(f"Dondurma takvimi: Test dönemi {tag} eklenir")
+    # Hatalı girdi: bitiş başlangıçtan önce → prova yapılmaz, açıklama
+    pg.locator("#freezeAdd").click()
+    pg.locator("#freezeName").fill("Ters dönem")
+    pg.locator("#freezeStart").fill("2031-08-05T00:00")
+    pg.locator("#freezeEnd").fill("2031-08-01T00:00")
+    pg.locator("#ruleImpactBtn").click()
+    expect(pg.locator("#rulePreviewBox")).to_contain_text("Bitiş başlangıçtan sonra olmalı")
+    pg.keyboard.press("Escape")
+    # Onay kuralları: Orta riskte onayı kaldır → prova
+    pg.locator("#approvalEdit").click()
+    expect(pg.locator("#approvalRequired-high")).to_be_focused()
+    pg.locator("#approvalRequired-medium").uncheck()
+    expect(pg.locator("#approvalGroupSearch-medium")).to_be_hidden()
+    pg.locator("#ruleImpactBtn").click()
+    expect(pg.locator("#policyPreviewNotes")).to_be_visible()
+    shot(pg, "web_api_policy_approval")
+    pg.keyboard.press("Escape")
+    # Eşikler: değişiklik yoksa uyarı; bayat gün değişince prova
+    pg.locator("#thresholdEdit").click()
+    pg.locator("#ruleImpactBtn").click()
+    expect(pg.locator("#rulePreviewBox")).to_contain_text("Hiçbir eşik değişmedi")
+    pg.locator("#thStaleDays").fill("45")
+    pg.locator("#ruleImpactBtn").click()
+    expect(pg.locator("#policyPreviewNotes")).to_be_visible()
+    pg.keyboard.press("Escape")
+    pg.goto(policy_manager_url + "/#/degisiklikler")
+    expect(pg.locator("#changePolicyLink")).to_have_attribute("href", "#/politikalar")
+    assert not problems, problems
+    context.close()
+    mobile = browser.new_context(viewport={"width": 390, "height": 844}, locale="tr-TR")
+    mp = mobile.new_page()
+    mp.goto(policy_manager_url + "/#/politikalar")
+    mp.wait_for_selector("#policyFreeze")
     assert mp.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
     mobile.close()

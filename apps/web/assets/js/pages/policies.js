@@ -1,0 +1,294 @@
+// Kurum politikaları (Z1.3, F3-10, ADR-0067): değişiklik dondurma takvimi, risk düzeyine göre onay kuralları ve risk
+// eşikleri. Değişiklik değişiklik setiyle yapılır: düzenle → "Etkiyi gör" (yaklaşan değişikliklerin riski ve onay
+// durumu nasıl değişir; yazmaz) → "Taslak oluştur" → onaya gönder; başka bir politika yöneticisi onaylar ve yayınlar.
+// Yayınlanan politika hemen yürürlüğe girer. Evren değişikliği onaylamaz: ServiceNow'daki onay bu kurallarla karşılaştırılır.
+import { h, append, clear, kv, pill, section, toIstanbulInput } from '../lib/dom.js';
+import { setHeader } from '../lib/shell.js';
+import { backend, policyPreview, policyView, refSearch } from '../lib/data.js';
+import { openFlow } from './rule-edit.js';
+
+const LEVELS = [['high', 'Yüksek'], ['medium', 'Orta'], ['low', 'Düşük']];
+const LEVEL_TONE = { high: 'bad', medium: 'warn', low: 'neutral' };
+const FREEZE_STATE = { active: ['Sürüyor', 'bad'], upcoming: ['Yaklaşan', 'info'], past: ['Geçti', 'neutral'] };
+const SET_TONE = { draft: 'neutral', in_review: 'info', approved: 'warn' };
+
+/** datetime-local (İstanbul) → saat dilimli ISO; politika dosyasında yerel saatle okunur. */
+const istanbulIso = (v) => (v ? `${v.length === 16 ? `${v}:00` : v}+03:00` : null);
+const change = (element, value) => ({ op: 'set_policy', table: 'change_risk', element, payload: { value } });
+
+function levelSelect(id, value, label) {
+  return h('select', { id, 'aria-label': label }, LEVELS.map(([v, t]) => h('option', { value: v, selected: v === value }, t)));
+}
+
+function numberField(id, value, min, max, label) {
+  return h('input', { type: 'number', id, min: String(min), max: String(max), step: '1', inputmode: 'numeric',
+    value: String(value), 'aria-label': label });
+}
+
+function labelled(text, control, hint) {
+  return h('div', { class: 'field-block' }, h('label', { class: 'field', for: control.id }, text), control,
+    hint ? h('p', { class: 'muted small' }, hint) : null);
+}
+
+/** Etki provasının sonucu: notlar, düzey geçişleri ve örnek değişiklikler (yalnız görülebilenler). */
+function policyPreviewBox(res) {
+  if (!res.ok) {
+    return h('div', { class: 'notice bad', role: 'alert', id: 'rulePreviewErrors' },
+      h('strong', {}, 'Bu değer politikaya uymuyor. '), h('ul', {}, res.errors.map((e) => h('li', {}, e))));
+  }
+  const d = res.dry_run;
+  return h('div', { class: d.high ? 'notice warn' : 'notice', id: 'rulePreviewResult', role: 'status' },
+    h('ul', { class: 'mini', id: 'policyPreviewNotes' }, d.notes.map((n) => h('li', {}, n))),
+    d.samples.length ? h('p', { class: 'small' }, 'Örnek: ', d.samples.map((x, i) => [i ? ', ' : '',
+      h('a', { href: `#/degisiklikler/${encodeURIComponent(x.number)}` }, x.number), ` (${x.from_tr} → ${x.to_tr})`])) : null,
+    d.high ? h('p', { class: 'small' }, 'Etki yüksek: onaylayan kişi gerekçe yazmalı.') : null);
+}
+
+function flow(spec, opener, reload) {
+  openFlow({ preview: policyPreview, render: policyPreviewBox, after: reload,
+    done: 'Politika değişikliği taslak olarak kaydedildi.', ...spec }, {}, opener);
+}
+
+// ------------------------------------------------------------------------------------------------ dondurma takvimi
+function editFreeze(doc, index, opener, reload) {
+  const all = doc.raw.freeze || [];
+  const cur = index === null ? null : all[index];
+  const name = h('input', { type: 'text', id: 'freezeName', maxlength: '80', value: cur?.name || '',
+    placeholder: 'ör. Yıl sonu dondurması', autocomplete: 'off' });
+  const start = h('input', { type: 'datetime-local', id: 'freezeStart', value: cur ? toIstanbulInput(cur.start, { seconds: false }) : '' });
+  const end = h('input', { type: 'datetime-local', id: 'freezeEnd', value: cur ? toIstanbulInput(cur.end, { seconds: false }) : '' });
+  const level = levelSelect('freezeLevel', cur?.level || 'high', 'En az risk düzeyi');
+  flow({
+    title: cur ? 'Dondurma dönemini düzenle' : 'Dondurma dönemi ekle',
+    intro: 'Bu dönemle örtüşen her değişiklik en az seçilen risk düzeyinde olur. Saatler İstanbul saatidir.',
+    fields: [labelled('Ad', name), labelled('Başlangıç', start), labelled('Bitiş', end),
+      labelled('En az risk', level, 'Genellikle Yüksek: değişiklik kurulunun onayı gerekir.')],
+    focus: name,
+    read: () => {
+      const n = name.value.trim();
+      if (n.length < 3) return { error: 'Dönemin adını yazın (en az 3 karakter).' };
+      if (!start.value || !end.value) return { error: 'Başlangıç ve bitişi seçin.' };
+      if (end.value <= start.value) return { error: 'Bitiş başlangıçtan sonra olmalı.' };
+      const item = { name: n, start: istanbulIso(start.value), end: istanbulIso(end.value), level: level.value };
+      const next = cur ? all.map((f, i) => (i === index ? item : f)) : [...all, item];
+      return { change: change('freeze', next), name: `Dondurma takvimi: ${n} ${cur ? 'değişir' : 'eklenir'}` };
+    },
+  }, opener, reload);
+}
+
+function removeFreeze(doc, index, opener, reload) {
+  const all = doc.raw.freeze || [];
+  const cur = all[index];
+  flow({
+    title: 'Dondurma dönemini kaldır',
+    intro: `"${cur.name}" takvimden kaldırılır. Bu dönemle örtüşen değişikliklerin riski yeniden hesaplanır.`,
+    fields: [],
+    read: () => ({ change: change('freeze', all.filter((_f, i) => i !== index)), name: `Dondurma takvimi: ${cur.name} kaldırılır` }),
+  }, opener, reload);
+}
+
+function freezeSection(doc, can, reload) {
+  const rows = doc.freeze;
+  const table = rows.length ? h('div', { class: 'tablewrap' }, h('table', { id: 'policyFreeze', 'aria-label': 'Dondurma takvimi' },
+    h('thead', {}, h('tr', {}, h('th', {}, 'Ad'), h('th', {}, 'Dönem'), h('th', {}, 'En az risk'), h('th', {}, 'Durum'),
+      can ? h('th', {}, h('span', { class: 'sr-only' }, 'İşlemler')) : null)),
+    h('tbody', {}, rows.map((f) => {
+      const i = (doc.raw.freeze || []).findIndex((x) => x.name === f.name);
+      const [st, tone] = FREEZE_STATE[f.state];
+      return h('tr', {}, h('td', {}, f.name), h('td', {}, f.text), h('td', {}, pill(f.level_tr, LEVEL_TONE[f.level])),
+        h('td', {}, pill(st, tone)),
+        can ? h('td', { class: 'actions' },
+          h('button', { class: 'btn ghost small', type: 'button', 'aria-label': `${f.name} dönemini düzenle`,
+            onclick: (ev) => editFreeze(doc, i, ev.currentTarget, reload) }, 'Düzenle…'),
+          h('button', { class: 'btn ghost small', type: 'button', 'aria-label': `${f.name} dönemini kaldır`,
+            onclick: (ev) => removeFreeze(doc, i, ev.currentTarget, reload) }, 'Kaldır…')) : null);
+    })))) : h('p', { class: 'muted' }, 'Takvimde dondurma dönemi yok.');
+  return section('Dondurma takvimi', table,
+    can ? h('p', {}, h('button', { class: 'btn secondary small', type: 'button', id: 'freezeAdd',
+      onclick: (ev) => editFreeze(doc, null, ev.currentTarget, reload) }, 'Dönem ekle…')) : null);
+}
+
+// ------------------------------------------------------------------------------------------------ onay kuralları
+function groupPicker(level, initial) {
+  const chosen = new Map(initial.map((g) => [g.sys_id, g.name]));
+  const chips = h('div', { class: 'pills', id: `approvalGroups-${level}`, 'aria-live': 'polite' });
+  const input = h('input', { type: 'search', id: `approvalGroupSearch-${level}`, placeholder: 'Grup ara (en az 2 harf)',
+    autocomplete: 'off', 'aria-label': `${level} risk için onaylayan grup ara` });
+  const list = h('ul', { class: 'mini', id: `approvalGroupResults-${level}` });
+  const paint = () => {
+    clear(chips);
+    chosen.forEach((name, id) => chips.append(h('button', { class: 'btn secondary small', type: 'button',
+      'aria-label': `${name} grubunu çıkar`, onclick: () => { chosen.delete(id); paint(); input.focus(); } }, `${name} ×`)));
+    if (!chosen.size) chips.append(h('span', { class: 'muted small' }, 'Grup seçilmedi.'));
+  };
+  let typing = null;
+  input.addEventListener('input', () => {
+    clearTimeout(typing);
+    typing = setTimeout(async () => {
+      const q = input.value.trim();
+      if (q.length < 2) { clear(list); return; }
+      const res = await refSearch('sys_user_group', q, 8).catch(() => ({ items: [] }));
+      clear(list).append(...res.items.map((g) => h('li', {}, h('button', { class: 'btn ghost small', type: 'button',
+        disabled: chosen.has(g.sys_id) || chosen.size >= 5,
+        onclick: () => { chosen.set(g.sys_id, g.name); clear(list); input.value = ''; paint(); input.focus(); } }, g.name))));
+      if (!res.items.length) list.append(h('li', { class: 'muted' }, 'Eşleşen grup yok.'));
+    }, 250);
+  });
+  input.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter') { ev.preventDefault(); list.querySelector('button:not([disabled])')?.click(); }
+    if (ev.key === 'Escape' && input.value) { ev.stopPropagation(); input.value = ''; clear(list); }
+  });
+  paint();
+  return { node: h('div', { class: 'group-picker' }, chips, input, list), ids: () => [...chosen.keys()] };
+}
+
+function editApproval(doc, opener, reload) {
+  const rows = LEVELS.map(([lv, label]) => {
+    const rule = doc.approval.levels.find((r) => r.level === lv);
+    const req = h('input', { type: 'checkbox', id: `approvalRequired-${lv}`, checked: rule.required });
+    const picker = groupPicker(lv, rule.groups);
+    const box = h('fieldset', { class: 'approval-level' }, h('legend', {}, `${label} risk`),
+      h('label', { class: 'check', for: req.id }, req, 'Onay gerekir'), picker.node);
+    const sync = () => { picker.node.hidden = !req.checked; };
+    req.addEventListener('change', sync);
+    sync();
+    return { lv, req, picker, box };
+  });
+  const pre = h('input', { type: 'checkbox', id: 'approvalPreapproved', checked: doc.approval.preapproved_types.includes('standard') });
+  flow({
+    title: 'Onay kurallarını düzenle',
+    intro: 'Risk düzeyine göre onay gerekip gerekmediği ve kimin onaylayacağı. Evren onay vermez: ServiceNow\'daki onay '
+      + 'bu kurallarla karşılaştırılır; onay gerekirken onaysız planlanan değişiklik "Onay eksik" olur.',
+    fields: [...rows.map((r) => r.box), h('label', { class: 'check', for: pre.id }, pre,
+      'Standart değişiklik önceden onaylıdır (ayrıca onay aranmaz)')],
+    focus: rows[0].req,
+    read: () => {
+      const value = { preapproved_types: pre.checked ? ['standard'] : [] };
+      for (const r of rows) {
+        value[r.lv] = r.req.checked ? { required: true, ...(r.picker.ids().length ? { groups: r.picker.ids() } : {}) } : { required: false };
+      }
+      return { change: change('approval', value), name: 'Onay kuralları değişir' };
+    },
+  }, opener, reload);
+}
+
+function approvalSection(doc, can, reload) {
+  const a = doc.approval;
+  return section('Onay kuralları',
+    h('div', { class: 'tablewrap' }, h('table', { id: 'policyApproval', 'aria-label': 'Onay kuralları' },
+      h('thead', {}, h('tr', {}, h('th', {}, 'Risk'), h('th', {}, 'Onay'), h('th', {}, 'Onaylaması gereken'))),
+      h('tbody', {}, a.levels.map((r) => h('tr', {}, h('td', {}, pill(r.level_tr, LEVEL_TONE[r.level])),
+        h('td', {}, r.required ? 'Gerekir' : 'Gerekmez'),
+        h('td', {}, r.required ? (r.groups.map((g) => g.name).join(', ') || h('span', { class: 'muted' }, 'Grup belirtilmedi')) : '—')))))),
+    h('p', { class: 'muted small' }, a.preapproved_tr.length
+      ? `Önceden onaylı (onay aranmaz): ${a.preapproved_tr.join(', ')} değişiklik.` : 'Önceden onaylı değişiklik türü yok.',
+    ' ServiceNow\'daki onay bu kurallarla karşılaştırılır; kimin onayladığı henüz denetlenmez.'),
+    can ? h('p', {}, h('button', { class: 'btn secondary small', type: 'button', id: 'approvalEdit',
+      onclick: (ev) => editApproval(doc, ev.currentTarget, reload) }, 'Onay kurallarını düzenle…')) : null);
+}
+
+// ------------------------------------------------------------------------------------------------ risk eşikleri
+function editThresholds(doc, opener, reload) {
+  const t = doc.thresholds;
+  const raw = doc.raw;
+  const f = {
+    histDays: numberField('thHistoryDays', t.history_days, 1, 730, 'Yakın geçmiş (gün)'),
+    histCount: numberField('thHistoryCount', t.history_unauthorized, 1, 100, 'Yetkisiz değişiklik sayısı'),
+    stale: numberField('thStaleDays', t.stale_days, 1, 730, 'Bayat CI verisi (gün)'),
+    tol: numberField('thTolerance', t.tolerance_minutes, 0, 1440, 'Çakışma payı (dakika)'),
+    emergency: h('select', { id: 'thEmergency', 'aria-label': 'Acil değişikliğin etkisi' },
+      [[0, 'Etkisiz'], [1, 'Bir düzey yukarı'], [2, 'İki düzey yukarı']].map(([v, l]) =>
+        h('option', { value: String(v), selected: (t.type_shift.emergency || 0) === v }, l))),
+    standard: h('select', { id: 'thStandard', 'aria-label': 'Standart değişikliğin etkisi' },
+      [[0, 'Etkisiz'], [-1, 'Bir düzey aşağı'], [-2, 'İki düzey aşağı']].map(([v, l]) =>
+        h('option', { value: String(v), selected: (t.type_shift.standard || 0) === v }, l))),
+    unknown: levelSelect('thUnknown', t.unknown, 'Etki bilinmiyorsa düzey'),
+    noWindow: levelSelect('thNoWindow', t.no_window, 'Planlı pencere yoksa en az düzey'),
+  };
+  const int = (el) => Number.parseInt(el.value, 10);
+  flow({
+    title: 'Risk eşiklerini düzenle',
+    intro: 'Riskin temel düzeyi değişikliğin dokunduğu en kritik hizmetten gelir; bu eşikler düzeyi yükseltir, düşürür '
+      + 'veya en az düzeyi belirler. Yalnız değiştirdiğiniz eşikler sete girer.',
+    fields: [
+      h('div', { class: 'form-grid' },
+        labelled('Yakın geçmiş (gün)', f.histDays), labelled('Bu kadar yetkisiz değişiklik → bir düzey yukarı', f.histCount),
+        labelled('Bayat CI verisi (gün)', f.stale, 'Bu süredir hiçbir kaynakta görülmeyen CI: en az Orta.'),
+        labelled('Çakışma payı (dakika)', f.tol, 'Pencerelerin iki ucuna eklenir.'),
+        labelled('Acil değişiklik', f.emergency), labelled('Standart değişiklik', f.standard),
+        labelled('Etki bilinmiyorsa', f.unknown, 'Hizmet bağı yok ya da iş kritikliği girilmemiş.'),
+        labelled('Planlı pencere yoksa en az', f.noWindow))],
+    focus: f.histDays,
+    read: () => {
+      const nums = [f.histDays, f.histCount, f.stale, f.tol].map(int);
+      if (nums.some((n) => Number.isNaN(n))) return { error: 'Sayı alanlarını doldurun.' };
+      const out = [];
+      const hist = { ...(raw.history || {}), days: nums[0], unauthorized: nums[1] };
+      if (nums[0] !== t.history_days || nums[1] !== t.history_unauthorized) out.push(change('history', hist));
+      if (nums[2] !== t.stale_days) out.push(change('stale_days', nums[2]));
+      if (nums[3] !== t.tolerance_minutes) out.push(change('collision', { ...(raw.collision || {}), tolerance_minutes: nums[3] }));
+      const shift = { ...(raw.type_shift || {}), emergency: int(f.emergency), standard: int(f.standard) };
+      if (shift.emergency !== (t.type_shift.emergency || 0) || shift.standard !== (t.type_shift.standard || 0)) {
+        out.push(change('type_shift', shift));
+      }
+      if (f.unknown.value !== t.unknown) out.push(change('unknown', f.unknown.value));
+      if (f.noWindow.value !== t.no_window) out.push(change('no_window', f.noWindow.value));
+      if (!out.length) return { error: 'Hiçbir eşik değişmedi.' };
+      return { changes: out, name: 'Değişiklik riski eşikleri değişir' };
+    },
+  }, opener, reload);
+}
+
+function thresholdSection(doc, can, reload) {
+  const t = doc.thresholds;
+  const shift = (v) => (v > 0 ? `${v} düzey yukarı` : v < 0 ? `${-v} düzey aşağı` : 'etkisiz');
+  return section('Risk eşikleri', kv([
+    ['Temel düzey', 'Değişikliğin dokunduğu en kritik hizmetin iş kritikliği (1 Yüksek, 2 Orta, 3 Düşük)'],
+    ['Yakın geçmiş', `${t.history_days} günde ${t.history_unauthorized} yetkisiz değişiklik → ${shift(t.history_shift)}`],
+    ['Çakışan değişiklik', `Aynı CI'da veya hizmette, ${t.tolerance_minutes} dk payla örtüşen → ${shift(t.collision_shift)}`],
+    ['Değişiklik türü', `Acil: ${shift(t.type_shift.emergency || 0)} · Standart: ${shift(t.type_shift.standard || 0)}`],
+    ['Bayat CI verisi', `${t.stale_days} gündür görülmeyen CI → en az Orta`],
+    ['Etki bilinmiyorsa', t.unknown_tr], ['Planlı pencere yoksa en az', t.no_window_tr],
+  ]), can ? h('p', {}, h('button', { class: 'btn secondary small', type: 'button', id: 'thresholdEdit',
+    onclick: (ev) => editThresholds(doc, ev.currentTarget, reload) }, 'Eşikleri düzenle…')) : null);
+}
+
+function pendingNotice(doc) {
+  if (!doc.open_sets.length) return null;
+  return h('div', { class: 'notice', role: 'note', id: 'policyPending' }, h('strong', {}, 'Bekleyen değişiklikler. '),
+    'Onaylanıp yayınlanınca yürürlüğe girer.',
+    h('ul', { class: 'mini' }, doc.open_sets.map((s) => h('li', {}, pill(s.state_label, SET_TONE[s.state] || 'neutral'), ' ',
+      h('a', { href: `#/sema/${s.id}` }, s.name), h('span', { class: 'cell-sub' }, ` ${s.sections.join(', ')}${s.mine ? ' · sizin' : ''}`)))));
+}
+
+export async function renderPolicies(view) {
+  setHeader({ title: 'Politikalar', sub: 'Dondurma takvimi, onay kuralları ve risk eşikleri.', crumbs: [['Politikalar']] });
+  const { mode } = await backend();
+  if (mode !== 'api') {
+    view.append(h('div', { class: 'notice', role: 'note' }, h('strong', {}, 'Demo modu. '),
+      'Politikalar canlı API\'de değişiklik setiyle yönetilir.'));
+    return {};
+  }
+  const box = h('div', { id: 'policyPage' });
+  append(view, [h('p', { class: 'muted' }, 'Kurumun karar verdiği değerler. Değiştirdiğinizde taslak açılır; başka bir '
+    + 'politika yöneticisi onaylayıp yayınlayınca hemen geçerli olur. Etkisini kaydetmeden önce görürsünüz.'), box]);
+  async function load() {
+    let doc;
+    try {
+      doc = await policyView('change_risk');
+    } catch (err) {
+      clear(box).append(h('div', { class: 'notice bad', role: 'alert' }, err.message));
+      return;
+    }
+    const can = doc.can.draft;
+    clear(box);
+    append(box, [pendingNotice(doc),
+      can ? null : h('p', { class: 'muted small' }, 'Değiştirmek için Politika yöneticisi rolü gerekir.'),
+      h('section', { class: 'panel', 'aria-labelledby': 'policyTitle' },
+        h('div', { class: 'panel-title' }, h('h2', { id: 'policyTitle' }, doc.label),
+          h('a', { class: 'small', href: '#/degisiklikler' }, 'Değişiklikler ve riskleri →')),
+        freezeSection(doc, can, load), approvalSection(doc, can, load), thresholdSection(doc, can, load))]);
+  }
+  await load();
+  return {};
+}

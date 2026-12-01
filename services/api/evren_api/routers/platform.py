@@ -58,6 +58,9 @@ def me(ctx: Ctx = Depends(context)) -> dict[str, Any]:
                     "relate": ctx.grant("cmdb_rel_ci", "create").allowed,
                     "schema_draft": ctx.grant("schema", "schema_draft").allowed,
                     "schema_approve": ctx.grant("schema", "schema_approve").allowed,
+                    # Kurum politikaları (Z1.3, ADR-0067): dondurma takvimi, risk eşikleri, onay kuralları
+                    "policy_draft": ctx.grant("policy", "policy_draft").allowed,
+                    "policy_approve": ctx.grant("policy", "policy_approve").allowed,
                     "connector_read": ctx.grant("data_source", "connector_read").allowed,
                     "connector_admin": ctx.grant("data_source", "connector_admin").allowed,
                     "anomaly_review": ctx.grant("anomaly", "anomaly_review").allowed,

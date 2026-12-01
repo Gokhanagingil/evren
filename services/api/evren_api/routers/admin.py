@@ -63,17 +63,39 @@ def attention(ctx: Ctx = Depends(context)) -> dict[str, Any]:
                                    "Kaynak bu CI'ları büyük olasılıkla tanıyor ama eşleşmemiş; kuyruk kararı verilince "
                                    "bulgu kendiliğinden kapanır."))
         if ctx.grant("schema", "schema_approve").allowed:
-            cur.execute("SELECT count(*) FROM meta.schema_change_set WHERE state = 'in_review' AND created_by <> %s",
-                        (me,))
+            cur.execute("SELECT count(*) FROM meta.schema_change_set s WHERE state = 'in_review' AND created_by <> %s "
+                        "AND NOT "
+                        "EXISTS (SELECT 1 FROM meta.schema_change c WHERE c.change_set = s.sys_id "
+                        "AND c.operation = 'set_policy')", (me,))
             n = cur.fetchone()[0]
             if n:
                 items.append(_item("schema_review", "Onayınızı bekleyen değişiklik seti", n, "#/sema",
                                    "Veri modeli değişikliği; hazırlayan kişi kendi setini onaylayamaz."))
-            cur.execute("SELECT count(*) FROM meta.schema_change_set WHERE state = 'approved'")
+            cur.execute("SELECT count(*) FROM meta.schema_change_set s WHERE state = 'approved' AND NOT "
+                        "EXISTS (SELECT 1 FROM meta.schema_change c WHERE c.change_set = s.sys_id "
+                        "AND c.operation = 'set_policy')")
             n = cur.fetchone()[0]
             if n:
                 items.append(_item("schema_publish", "Yayımlanmayı bekleyen onaylı değişiklik seti", n, "#/sema",
                                    "Yayın, sürüm kontrolüne eklenecek değişiklik dosyasını üretir.", "info"))
+        if ctx.grant("policy", "policy_approve").allowed:
+            # Kurum politikaları (Z1.3, ADR-0067): onay bekleyen ve yayımlanmayı bekleyen politika setleri
+            cur.execute("SELECT count(*) FROM meta.schema_change_set s WHERE state = 'in_review' AND created_by <> %s "
+                        "AND "
+                        "EXISTS (SELECT 1 FROM meta.schema_change c WHERE c.change_set = s.sys_id "
+                        "AND c.operation = 'set_policy')", (me,))
+            n = cur.fetchone()[0]
+            if n:
+                items.append(_item("policy_review", "Onayınızı bekleyen politika değişikliği", n, "#/sema",
+                                   "Dondurma takvimi, risk eşiği veya onay kuralı; hazırlayan kişi kendi setini "
+                                   "onaylayamaz."))
+            cur.execute("SELECT count(*) FROM meta.schema_change_set s WHERE state = 'approved' AND "
+                        "EXISTS (SELECT 1 FROM meta.schema_change c WHERE c.change_set = s.sys_id "
+                        "AND c.operation = 'set_policy')")
+            n = cur.fetchone()[0]
+            if n:
+                items.append(_item("policy_publish", "Yayımlanmayı bekleyen onaylı politika değişikliği", n, "#/sema",
+                                   "Yayınlanınca hemen yürürlüğe girer.", "info"))
         if ctx.grant("schema", "schema_draft").allowed:
             cur.execute("SELECT count(*) FROM meta.schema_change_set WHERE state = 'draft' AND created_by = %s", (me,))
             n = cur.fetchone()[0]

@@ -15,6 +15,7 @@ from evren_core.change_risk import (
     Collision,
     Observation,
     RiskInput,
+    approval_check,
     assess,
     collisions,
     recent_summary,
@@ -134,9 +135,67 @@ def test_recent_summary_sentence():
     ({"collision": {"states": ["approved"]}}, "collision.states"),
     ({"history": {"days": 0}}, "history.days"),
     ({"freeze": [{"name": "X", "start": "2026-12-24", "end": "2027-01-01"}]}, "saat dilimli"),
-    ({"freeze": [{"name": "", "start": "2026-12-24T00:00:00+03:00", "end": "2026-12-20T00:00:00+03:00"}]}, "adı yok"),
+    ({"freeze": [{"name": "", "start": "2026-12-24T00:00:00+03:00", "end": "2026-12-20T00:00:00+03:00"}]}, "adı 3–80"),
     ({"surprise": 1}, "bilinmeyen anahtar"),
+    # Panelden gelen değer (Z1.3): tür hatası istisna değil, hata iletisi
+    ({"history": {"days": "doksan"}}, "history.days"),
+    ({"stale_days": True}, "stale_days"),
+    ({"collision": {"tolerance_minutes": "60"}}, "tolerance_minutes"),
+    ({"freeze": "yıl sonu"}, "freeze liste"),
+    ({"freeze": [{"name": "Yıl sonu", "start": "2026-12-24T00:00:00+03:00", "end": "2028-01-04T00:00:00+03:00"}]},
+     "bir yıldan uzun"),
+    ({"freeze": [{"name": "Aynı", "start": "2026-12-24T00:00:00+03:00", "end": "2026-12-25T00:00:00+03:00"},
+                 {"name": "aynı", "start": "2027-12-24T00:00:00+03:00", "end": "2027-12-25T00:00:00+03:00"}]},
+     "başka bir dönemde"),
+    ({"freeze": [{"name": "Yıl sonu", "start": "2026-12-24T00:00:00+03:00", "end": "2026-12-25T00:00:00+03:00",
+                  "note": "x"}]}, "bilinmeyen anahtar"),
+    ({"approval": {"high": {"required": "evet"}}}, "approval.high yalnız"),
+    ({"approval": {"high": {"required": True, "groups": ["grup-adi"]}}}, "approval.high.groups"),
+    ({"approval": {"low": {"required": False, "groups": ["a" * 32]}}}, "onay gerekmiyorsa"),
+    ({"approval": {"high": {"required": True, "groups": ["a" * 32, "a" * 32]}}}, "yinelenen"),
+    ({"approval": {"preapproved_types": ["urgent"]}}, "preapproved_types"),
+    ({"approval": {"critical": {"required": True}}}, "yalnız low, medium, high"),
 ])
 def test_policy_validation_rejects_bad_documents(patch, fragment):
     doc = {**DOC, **patch}
     assert any(fragment in e for e in validate_change_risk(doc)), validate_change_risk(doc)
+
+
+# ------------------------------------------------------------------ onay kuralları (Z1.3, ADR-0067)
+APPROVAL_DOC = {**DOC, "approval": {"low": {"required": False}, "medium": {"required": True},
+                                    "high": {"required": True, "groups": ["c" * 32]},
+                                    "preapproved_types": ["standard"]}}
+
+
+def test_approval_rules_parse_and_default():
+    pol = ChangeRiskPolicy.from_document(APPROVAL_DOC)
+    assert pol.approval["high"].groups == ("c" * 32,) and pol.approval["low"].required is False
+    assert validate_change_risk(APPROVAL_DOC) == []
+    default = ChangeRiskPolicy.from_document(DOC)  # belge onay kuralı vermezse: Orta ve Yüksek onay ister
+    assert default.approval["medium"].required and not default.approval["low"].required
+    assert default.preapproved_types == ("standard",)
+
+
+@pytest.mark.parametrize(("level", "ctype", "state", "sn", "status"), [
+    ("high", "standard", "scheduled", "not_required", "preapproved"),
+    ("low", "normal", "scheduled", None, "not_required"),
+    ("high", "normal", "implement", "approved", "approved"),
+    ("high", "normal", "scheduled", "not_requested", "missing"),
+    ("medium", "emergency", "closed", "requested", "missing"),
+    ("high", "normal", "authorize", "requested", "waiting"),
+    ("high", "normal", "assess", "rejected", "rejected"),
+    ("high", "normal", "implement", "rejected", "missing"),
+])
+def test_approval_check_compares_required_approval_with_servicenow(level, ctype, state, sn, status):
+    pol = ChangeRiskPolicy.from_document(APPROVAL_DOC)
+    chk = approval_check(level, ctype, state, sn, pol, group_names=["Değişiklik Danışma Kurulu"])
+    assert chk.status == status, chk.text
+
+
+def test_approval_check_text_names_required_group_and_states_limit():
+    pol = ChangeRiskPolicy.from_document(APPROVAL_DOC)
+    missing = approval_check("high", "normal", "scheduled", "not_requested", pol, group_names=["DDK"])
+    assert missing.text == "Yüksek risk onay gerektirir, ServiceNow'da onay istenmedi; değişiklik planlandı. " \
+                           "Onaylaması gereken: DDK."
+    ok = approval_check("high", "normal", "implement", "approved", pol, group_names=["DDK"])
+    assert "onaylayanın kim olduğu Evren'de denetlenmiyor" in ok.text and ok.to_json()["status_tr"] == "Onaylı"

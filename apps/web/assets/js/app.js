@@ -6,6 +6,7 @@ import { backend, globalSearch, guide, overview, queueCounts, queueView, sources
 import { closeDetail, closeOverlay, dialog, isDetailOpen, isOverlayOpen, palette, setHeader } from './lib/shell.js';
 import { renderChanges } from './pages/changes.js';
 import { renderScenario } from './pages/scenario.js';
+import { renderPolicies } from './pages/policies.js';
 import { renderOverview } from './pages/overview.js';
 import { renderQueue } from './pages/queue.js';
 import { renderCis } from './pages/cis.js';
@@ -68,6 +69,8 @@ const ROUTES = {
     help: 'Dış sistemleri (ITSM, izleme, GRC) CI değişikliklerine abone edin: CI oluşturuldu, değişti, birleştirme ayrıldı. Her teslim imzalıdır (HMAC-SHA256); alıcı imzayı abonelik sırrıyla doğrular, olay kimliğiyle tekrarı ayıklar. Alıcı yalnız bağlı makine rolünün okuyabildiği sınıfları ve alanları alır. Alıcı hata verirse üstel aralıklarla yeniden denenir; 10 başarısızlıktan sonra abonelik askıya alınır ve uyarı açılır. Bir aboneliğe tıklayın: sınama, duraklatma, sır yenileme ve teslim geçmişi. Platform operatörü yönetir.' },
   kaynaklar: { title: 'Veri Kaynakları', tab: 'Veri kaynakları', icon: 'plug', render: renderSources,
     help: 'Her veri kaynağı bir rolü doldurur. Kurallar role bağlı olduğu için ürün değiştiğinde kurallar değişmez. Devre kesici kısmi çalışmada yıkıcı işlemleri durdurur.' },
+  politikalar: { title: 'Politikalar', icon: 'flag', render: renderPolicies,
+    help: 'Kurumun karar verdiği değerler: değişiklik dondurma takvimi, risk düzeyine göre onay kuralları ve risk eşikleri. Bir değeri değiştirdiğinizde "Etkiyi gör" yaklaşan değişikliklerin riskinin ve onay durumunun nasıl değişeceğini gösterir (hiçbir şey kaydetmez); "Taslak oluştur" değişiklik seti açar. Seti onaya gönderin; başka bir Politika yöneticisi onaylayıp yayınlayınca hemen yürürlüğe girer. Evren değişikliği onaylamaz: ServiceNow\'daki onay bu kurallarla karşılaştırılır, onay gerekirken onaysız planlanan değişiklik Değişiklikler sekmesinde "Onay eksik" olur.' },
   sema: { title: 'Şema ve Değişiklikler', tab: 'Şema', icon: 'key', render: renderSchema,
     help: 'Sınıf, alan, seçim listesi ve veri kaynağı yaşam döngüsü değişiklikleri taslak → onay → yayın akışıyla yapılır. Hazırlayan onaylayamaz. Yayınlanan set metadata/changes/ altına değişiklik dosyası olarak PR ile eklenir.' },
   kurallar: { title: 'Kural merkezi', tab: 'Kural merkezi', icon: 'sliders', render: renderRules,
@@ -101,7 +104,7 @@ const HUBS = [
   { id: 'islerim', label: 'İşlerim', icon: 'inbox', routes: ['gorevler', 'kuyruk', 'sahiplik-onayi', 'oneriler'] },
   { id: 'cmdb', label: 'CMDB', icon: 'server', routes: ['ci', 'iliski-haritasi', 'degisiklikler', 'senaryo', 'saglik', 'eskime', 'maruziyet', 'veri-modeli'] },
   { id: 'kaynaklar', label: 'Kaynaklar', icon: 'plug', routes: ['kaynaklar', 'kurallar', 'golge-mod', 'replika', 'olay-abonelikleri', 'kontroller'] },
-  { id: 'yonetim', label: 'Yönetim', icon: 'gear', routes: ['yonetim', 'kullanicilar', 'sema', 'denetim', 'sistem-durumu'] },
+  { id: 'yonetim', label: 'Yönetim', icon: 'gear', routes: ['yonetim', 'kullanicilar', 'politikalar', 'sema', 'denetim', 'sistem-durumu'] },
   { id: 'kilavuz', label: 'Kılavuz', icon: 'book', routes: ['kilavuz', 'buyuk-resim', 'mimari', 'yol-haritasi'], also: ['belge'] },
 ];
 const HUB_OF = Object.fromEntries(HUBS.flatMap((hb) => [...hb.routes, ...(hb.also || [])].map((r) => [r, hb])));

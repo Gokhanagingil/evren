@@ -57,8 +57,9 @@ function previewBox(res, roleLabel) {
 }
 
 /**
- * ``spec``: { title, intro, fields: Node[], read(): {change, name} | {error}, focus, preview?, render?, done? }.
- * Ortak akış: prova → taslak. ``preview(changes)`` ve ``render(res)`` verilmezse kural provası (kuru çalıştırma).
+ * ``spec``: { title, intro, fields: Node[], read(): {change | changes, name} | {error}, focus, preview?, render?, done?,
+ * after? }. Ortak akış: prova → taslak. ``preview(changes)`` ve ``render(res)`` verilmezse kural provası (kuru
+ * çalıştırma). ``changes`` birden çok işlemi tek sette taşır (ör. politika eşikleri); ``after(res)`` taslaktan sonra.
  */
 export function openFlow(spec, roleLabel, opener) {
   const preview = spec.preview || ruleChangePreview;
@@ -68,10 +69,11 @@ export function openFlow(spec, roleLabel, opener) {
   const previewBtn = h('button', { class: 'btn secondary', type: 'button', id: 'ruleImpactBtn' }, 'Etkiyi gör');
   const createBtn = h('button', { class: 'btn', type: 'button', id: 'ruleCreate', disabled: true,
     title: 'Önce "Etkiyi gör" ile provayı çalıştırın' }, 'Taslak oluştur');
-  const keyOf = (x) => JSON.stringify(x.change);
+  const listOf = (x) => x.changes || (x.change ? [x.change] : []);
+  const keyOf = (x) => JSON.stringify(listOf(x));
   const invalidate = () => {
     const r = spec.read();
-    if (!r.change || keyOf(r) !== previewedKey) { createBtn.disabled = true; }
+    if (!listOf(r).length || keyOf(r) !== previewedKey) { createBtn.disabled = true; }
   };
   const form = h('div', { class: 'rule-form' }, spec.fields);
   form.addEventListener('input', invalidate);
@@ -83,7 +85,7 @@ export function openFlow(spec, roleLabel, opener) {
     previewBtn.disabled = true;
     clear(result).append(h('p', { class: 'muted small' }, 'Prova çalışıyor…'));
     try {
-      const res = await preview([r.change]);
+      const res = await preview(listOf(r));
       clear(result).append(render(res));
       previewedKey = res.ok ? keyOf(r) : null;
       createBtn.disabled = !res.ok;
@@ -100,12 +102,13 @@ export function openFlow(spec, roleLabel, opener) {
     if (r.error || keyOf(r) !== previewedKey) { createBtn.disabled = true; return; }
     createBtn.disabled = true;
     try {
-      const res = await createChangeSet({ name: r.name, description: r.description || null, changes: [r.change] });
+      const res = await createChangeSet({ name: r.name, description: r.description || null, changes: listOf(r) });
       clear(result).append(h('div', { class: 'notice success', role: 'status', id: 'ruleDraftDone' },
         h('strong', {}, 'Taslak oluşturuldu. '),
         'Onaya göndermek için değişiklik setini açın; hazırlayan dışında biri onaylar ve yayınlar. ',
         h('a', { href: `#/sema/${res.id}`, id: 'ruleDraftLink', onclick: () => closeOverlay() }, 'Değişiklik setini aç')));
       toast(spec.done || 'Kural değişikliği taslak olarak kaydedildi.');
+      spec.after?.(res);
       document.getElementById('ruleDraftLink')?.focus();
     } catch (err) {
       clear(result).append(h('div', { class: 'notice bad', role: 'alert' }, err.message,

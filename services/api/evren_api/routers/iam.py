@@ -51,7 +51,8 @@ MIN_TEXT = 10
 OPERATIONS = {
     "read": "Okuma", "create": "Oluşturma", "write": "Düzenleme", "delete": "Silme", "merge": "Birleştirme",
     "split": "Ayırma", "review_match": "Eşleştirme kararı", "ingest": "Veri gönderme", "schema_draft": "Şema taslağı",
-    "schema_approve": "Şema onayı", "rules_admin": "Kural yönetimi", "iam_admin": "Yetki yönetimi",
+    "schema_approve": "Şema onayı", "policy_draft": "Politika hazırlama", "policy_approve": "Politika onayı",
+    "rules_admin": "Kural yönetimi", "iam_admin": "Yetki yönetimi",
     "audit_read": "Denetim izi okuma", "connector_read": "Bağlayıcı görme", "connector_admin": "Bağlayıcı yönetimi",
     "anomaly_review": "Anomali inceleme", "attest": "Sahiplik onayı", "retire": "Emekliye ayırma",
     "task_admin": "Yönetişim görevi yönetimi",

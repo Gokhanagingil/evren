@@ -14,7 +14,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, Query
 
 from evren_core.change_control import TYPE_TR, VERDICT_TR, fmt_local
-from evren_core.change_risk import LEVEL_TR, LEVELS, VERIFY_TR, recent_summary
+from evren_core.change_risk import APPROVAL_STATUS_TR, LEVEL_TR, LEVELS, SN_APPROVAL_TR, VERIFY_TR, approval_check, recent_summary
 
 from ..change_view import (
     MAX_CHANGES,
@@ -35,6 +35,8 @@ from ..change_view import (
 )
 from ..deps import Ctx, context, field_visible
 from ..errors import ApiError
+from ..policy_state import current_metadata
+from ..policy_view import approval_groups
 from .impact import _walk
 
 router = APIRouter(prefix="/api/v1", tags=["degisiklikler"])
@@ -54,7 +56,8 @@ def _like(text: str) -> str:
 
 
 def _analyze(ctx: Ctx, changes: list[Change], now: datetime) -> tuple[Any, Any, Any, set[str], list[Change]]:
-    policy = ctx.state.metadata.change_risk_policy
+    # Yürürlükteki politika: panelden yayınlanan dondurma takvimi, eşik ve onay kuralları hemen geçerli (Z1.3)
+    policy = current_metadata(ctx).change_risk_policy
     actives = active_changes(ctx, policy, now)
     gc = gather(ctx, {c for ch in [*changes, *actives] for c in ch.cis}, policy)
     shown = {a.number for a in [*actives, *changes] if visible(a, gc, ctx)}
@@ -66,6 +69,13 @@ def _policy_json(policy: Any) -> dict[str, Any]:
             "stale_days": policy.stale_days,
             "freeze": [{"name": f.name, "text": f"{fmt_local(f.start)} – {fmt_local(f.end)}",
                         "level_tr": LEVEL_TR[f.level]} for f in policy.freeze]}
+
+
+def _approval(ch: Change, level: str, policy: Any, groups: dict[str, list[str]]) -> dict[str, Any]:
+    """Evren'in onay kuralı ↔ ServiceNow'daki onay (Z1.3, ADR-0067)."""
+    chk = approval_check(level, ch.type, ch.state, ch.approval, policy, group_names=groups.get(level, []))
+    return {**chk.to_json(), "groups": groups.get(level, []) if chk.required else [],
+            "sn_approval": ch.approval, "sn_approval_tr": SN_APPROVAL_TR.get(ch.approval or "", "bilinmiyor")}
 
 
 @router.get("/changes")
@@ -93,22 +103,25 @@ def list_changes(ctx: Ctx = Depends(context), view: Literal["upcoming", "recent"
     resolve_cis(ctx, changes)
     policy, gc, aw, shown, vis = _analyze(ctx, changes, now)
     ver = verifications(ctx, vis, now, policy.tolerance) if view == "recent" else {}
+    groups = approval_groups(ctx, policy)
     items = []
     for ch in vis:
         a, cols, svcs = risk(ch, gc, aw, policy, ctx, now, shown)
         item = {**head(ch, now), "risk": {"level": a.level, "level_tr": a.level_tr, "text": a.text},
-                "collisions": len(cols), "services": len(svcs), "freeze": any(f.key == "freeze" for f in a.factors)}
+                "collisions": len(cols), "services": len(svcs), "freeze": any(f.key == "freeze" for f in a.factors),
+                "approval": _approval(ch, a.level, policy, groups)}
         if ch.sys_id in ver:
             v = ver[ch.sys_id][0]
             item["verification"] = {"status": v["status"], "status_tr": v["status_tr"], "text": v["text"]}
         items.append(item)
     levels = Counter(i["risk"]["level"] for i in items)
     counts = {**{lv: levels.get(lv, 0) for lv in LEVELS}, "collisions": sum(1 for i in items if i["collisions"]),
-              "freeze": sum(1 for i in items if i["freeze"])}
+              "freeze": sum(1 for i in items if i["freeze"]),
+              "approval_missing": sum(1 for i in items if i["approval"]["status"] == "missing")}
     if view == "recent":
         counts.update(Counter(i["verification"]["status"] for i in items if "verification" in i))
     return {"view": view, "items": items, "counts": counts, "truncated": truncated, "policy": _policy_json(policy),
-            "verify_labels": VERIFY_TR}
+            "verify_labels": VERIFY_TR, "approval_labels": APPROVAL_STATUS_TR}
 
 
 def _names(ctx: Ctx, ids: set[str]) -> dict[str, dict[str, Any]]:
@@ -144,8 +157,18 @@ def _detail(ctx: Ctx, ch: Change, now: datetime, *, draft: bool = False) -> dict
                            "reason_tr": REASON_TR[c.reason], "shared": c.shared,
                            "window": window_json((c.start, c.end)) if c.start and c.end else None} for c in cols],
            "policy": _policy_json(policy)}
+    groups = approval_groups(ctx, policy)
     if draft:
+        # Taslak: ServiceNow'da kayıt yok; bu riskte onay gerekip gerekmediği ve kimin onaylayacağı
+        rule = policy.approval[a.level]
+        pre = ch.type in policy.preapproved_types
+        out["approval"] = {"required": rule.required and not pre, "groups": groups[a.level] if rule.required else [],
+                           "text": "Önceden onaylı model: ayrıca onay aranmaz." if pre else
+                           (f"{LEVEL_TR[a.level]} riskte onay gerekir" + (f": {', '.join(groups[a.level])}."
+                                                                          if groups[a.level] else ".")
+                            if rule.required else f"{LEVEL_TR[a.level]} riskte onay gerekmiyor.")}
         return out
+    out["approval"] = _approval(ch, a.level, policy, groups)
     ver, obs = verifications(ctx, [ch], now, policy.tolerance)[ch.sys_id]
     obs_readable = ctx.readable_cis({o.ci for o in obs})
     obs_names = _names(ctx, obs_readable)

@@ -100,7 +100,8 @@ _CI_TR = {"reconciliation": "uzlaştırma", "manual": "elle düzenleme", "merge"
           "sn_pull": "ServiceNow'dan çekme", "attestation": "sahiplik onayı", "exception": "kural istisnası"}
 _OPS_TR = {"read": "okuma", "create": "oluşturma", "write": "yazma", "delete": "silme", "merge": "birleştirme",
            "split": "ayırma", "review_match": "eşleştirme kararı", "schema_draft": "şema taslağı",
-           "schema_approve": "şema onayı", "iam_admin": "yetki yönetimi", "audit_read": "denetim izi okuma",
+           "schema_approve": "şema onayı", "policy_draft": "politika hazırlama", "policy_approve": "politika onayı",
+           "iam_admin": "yetki yönetimi", "audit_read": "denetim izi okuma",
            "connector_admin": "bağlayıcı yönetimi", "anomaly_review": "anomali kararı", "attest": "sahiplik onayı",
            "retire": "emekliye ayırma", "task_admin": "görev yönetimi", "audit_review": "denetim incelemesi",
            "ops_admin": "işletim yönetimi", "replica_admin": "replika yönetimi",

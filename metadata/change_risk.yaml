@@ -32,3 +32,13 @@ stale_days: 30                        # hiçbir kaynakta bu süreden uzun süred
 # Kurumun dondurma takvimi: örtüşen değişiklik en az bu düzeyde. Kurumca onaylanır (örnek).
 freeze:
   - {name: Yıl sonu dondurması, start: "2026-12-24T00:00:00+03:00", end: "2027-01-04T00:00:00+03:00", level: high}
+
+# Risk düzeyine göre gereken onay (Z1.3, ADR-0067). Evren onaylamaz ve ServiceNow'a yazmaz: değişikliğin
+# ServiceNow'daki onay durumu bu kuralla karşılaştırılır ("onay eksik": onay gerekirken onaysız planlanmış/uygulanmış).
+# groups: onaylaması gereken ServiceNow grupları (sys_user_group sys_id; panelden adla seçilir). Kimin onayladığı
+# henüz denetlenmez (onaylayan bilgisi alınmıyor). Panelden değişiklik setiyle düzenlenir (Yönetim → Politikalar).
+approval:
+  low: {required: false}
+  medium: {required: true}
+  high: {required: true}
+  preapproved_types: [standard]       # önceden onaylı model: standart değişiklikte ayrıca onay aranmaz

@@ -51,6 +51,7 @@ from .routers import (
     name_check,
     notifications,
     platform,
+    policies,
     proposals,
     quality,
     queue,
@@ -228,6 +229,7 @@ def create_app(settings: Settings, *, pool: Any | None = None, entra: Entra | No
               timeline.router, graph.router, system.router, admin.router, iam.router, tasks.router, campaigns.router,
               quality.router, integrations.router, audit.router, notifications.router, replica.router, proposals.router, mcp.router,
               rule_exceptions.router, webhooks.router, grc.router, exposure.router, name_check.router, changes.router, scenario.router,
+              policies.router,
               sn_table.router, auth.router):
         app.include_router(r)
 

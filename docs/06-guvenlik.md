@@ -425,6 +425,18 @@ Yeni okuma uçları: `/api/v1/scenario`, `/api/v1/ci/{sys_id}/spof`. Yazma yok.
 | I | Sonucun görülemeyen kritik bir hizmetin varlığını sezdirmesi | Bilinçli takas (ADR-0065 ile aynı): etkinin olduğundan küçük gösterilmesi daha zararlı | `evren_core.scenario` |
 | D | Büyük konum ya da derin grafla pahalı hesaplama | Senaryoda en çok 2000 CI, yayılımda 5000 CI ve 10 adım, tek hata noktasında 300 bağımlılık; adımlar toplu sorgu; belirteçli istemciye istek sınırı (ADR-0064) | `metadata/redundancy.yaml`, `routers/scenario.py` |
 
+### Kurum politikaları (ADR-0067)
+
+Yeni uçlar: `POST /api/v1/schema/policy-preview` (yazmaz), `GET /api/v1/policies`, `GET /api/v1/policies/{politika}`. Değişiklik mevcut değişiklik seti uçlarıyla.
+
+| Tehdit | Senaryo | Denetim | Nerede |
+| --- | --- | --- | --- |
+| E | Değişiklik yöneticisinin politika izniyle sınıf/alan değiştirmesi ya da şema tasarımcısının dondurma takvimine dokunması | İşlem ailesine göre izin: politika seti yalnız `policy_*`, öteki setler yalnız `schema_*`; karışık set 422; set üzerindeki her geçişte aile setin kendi işlemlerinden okunur (testli) | `routers/schema.py` `_family`, `_set_family` |
+| R/E | Tek kişinin takvimi değiştirip kendisi yayınlaması | Hazırlayan onaylayamaz/yayınlayamaz (API + veritabanı kısıtı, göç 0011); yayın ve onay denetim izinde | göç 0011, 0064 |
+| T | Panelden bozuk değerle politikanın çalışmaz hâle getirilmesi | Değer politikanın doğrulayıcısından geçer (tür, aralık, en çok 50 dönem, 32 KB); set onayda ve yayında yeniden doğrulanır | `evren_core.policy_edit`, `change_risk.validate_change_risk` |
+| I | Etki provasıyla görülemeyen değişiklik numaralarının öğrenilmesi | Sayılar bütün değişikliklerden, örnek numara yalnız hazırlayanın görebildiklerinden | `policy_view.policy_dry_run` |
+| D | Çok sayıda yayınlanmış politika setinin her istekte uygulanması | Bekleyen set kimlikleriyle önbellek; dağıtılan set katmandan düşer | `policy_state.current_metadata` |
+
 ## Açık işler
 
 - Kurum sır kasası entegrasyonu ve SIEM ürününe özgü teslim (konu sözleşmesi hazır: `evren.audit.v1`; HEC veya Syslog/CEF ürün seçilince) — açık soru.

@@ -54,6 +54,7 @@ ENTRA_ROLE_MAP: dict[str, str] = {
     "Evren.IAMAdmin": "evren_iam_admin",
     "Evren.Admin": "evren_admin",
     "Evren.Requester": "evren_requester",
+    "Evren.PolicyManager": "evren_policy_manager",
 }
 
 

@@ -1126,3 +1126,22 @@ def test_webhook_subscription_binds_only_machine_roles():
         psql("INSERT INTO events.webhook_subscription (name, url, event_types, role, secret_enc, secret_fingerprint, "
              "created_by) VALUES ('düz http', 'http://x.test/', '{cmdb.ci.changed.v1}', 'evren_integration', "
              "'\\x00', '0123456789ab', 'test')")
+
+
+def test_policy_role_and_operation_are_seeded():
+    """Z1.3 (ADR-0067): Politika yöneticisi okuyucuyu içerir, politika hazırlar ve onaylar; şema izni yoktur.
+    Değişiklik setinde set_policy işlemi kabul edilir, tanımsız işlem reddedilir; dört göz kısıtı aynen geçerli."""
+    perms = psql("SELECT string_agg(resource || ':' || operation, ',' ORDER BY operation) FROM iam.permission "
+                 "WHERE role = 'evren_policy_manager'")
+    assert perms == "policy:policy_approve,policy:policy_draft"
+    assert psql("SELECT contains FROM iam.role_contains WHERE role = 'evren_policy_manager'") == "evren_reader"
+    assert psql("SELECT count(*) FROM iam.permission WHERE role = 'evren_config_manager' AND resource = 'policy'") == "2"
+    sid = psql("INSERT INTO meta.schema_change_set (name, created_by) VALUES ('politika', 'p1') RETURNING sys_id")
+    psql("INSERT INTO meta.schema_change (change_set, sequence, operation, target_table, target_element, payload) "
+         f"VALUES ('{sid}', 1, 'set_policy', 'change_risk', 'stale_days', '{{\"value\": 45}}')")
+    with pytest.raises(SqlError, match="check"):
+        psql("INSERT INTO meta.schema_change (change_set, sequence, operation, target_table, payload) "
+             f"VALUES ('{sid}', 2, 'drop_policy', 'change_risk', '{{}}')")
+    with pytest.raises(SqlError, match="check"):
+        psql("INSERT INTO iam.permission (role, resource, operation, max_sensitivity) "
+             "VALUES ('evren_reader', 'policy', 'policy_delete', 'internal')")

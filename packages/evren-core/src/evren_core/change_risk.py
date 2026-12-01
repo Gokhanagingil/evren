@@ -26,9 +26,9 @@ from typing import Any
 
 from .change_control import fmt_local
 
-__all__ = ["LEVELS", "LEVEL_TR", "VERIFY_TR", "ChangeRiskPolicy", "ChangeWindow", "Collision", "Factor", "FreezeWindow",
-           "Observation", "RiskAssessment", "RiskInput", "assess", "collisions", "recent_summary",
-           "validate_change_risk", "verify"]
+__all__ = ["APPROVAL_STATUS_TR", "LEVELS", "LEVEL_TR", "VERIFY_TR", "ApprovalCheck", "ApprovalRule",
+           "ChangeRiskPolicy", "ChangeWindow", "Collision", "Factor", "FreezeWindow", "Observation", "RiskAssessment",
+           "RiskInput", "approval_check", "assess", "collisions", "recent_summary", "validate_change_risk", "verify"]
 
 LEVELS = ("low", "medium", "high")
 LEVEL_TR = {"low": "Düşük", "medium": "Orta", "high": "Yüksek"}
@@ -36,8 +36,20 @@ IMPACT_TR = {1: "yüksek", 2: "orta", 3: "düşük"}
 VERIFY_TR = {"not_started": "Henüz uygulanmadı", "in_progress": "Uygulamada", "as_planned": "Plana uygun",
              "unplanned": "Planda olmayan değişiklik", "not_observed": "Değişiklik gözlenmedi",
              "no_window": "Pencere yok"}
+#: Onay karşılaştırması (Z1.3, ADR-0067): Evren'in onay kuralı ↔ ServiceNow'daki onay durumu
+APPROVAL_STATUS_TR = {"not_required": "Onay gerekmiyor", "preapproved": "Önceden onaylı", "approved": "Onaylı",
+                      "waiting": "Onay bekleniyor", "rejected": "Reddedildi", "missing": "Onay eksik"}
+SN_APPROVAL_TR = {"not_requested": "istenmedi", "requested": "istendi", "approved": "verildi", "rejected": "reddedildi",
+                  "cancelled": "iptal edildi", "not_required": "gerekmiyor", "skipped": "atlandı", "other": "diğer"}
+STATE_TR = {"new": "yeni", "assess": "değerlendirmede", "authorize": "onayda", "scheduled": "planlandı",
+            "implement": "uygulamada", "review": "gözden geçirmede", "closed": "kapandı", "canceled": "iptal edildi"}
 NOT_STARTED = ("new", "assess", "authorize", "scheduled")
-_TOP_KEYS = {"version", "base", "unknown", "no_window", "type_shift", "collision", "history", "stale_days", "freeze"}
+#: Onaydan sonra gelen durumlar: onay gerekirken bu durumlardaki değişikliğin onayı yoksa "onay eksik"
+COMMITTED = ("scheduled", "implement", "review", "closed")
+MAX_FREEZE = 50
+MAX_APPROVER_GROUPS = 5
+_TOP_KEYS = {"version", "base", "unknown", "no_window", "type_shift", "collision", "history", "stale_days", "freeze",
+             "approval"}
 _TYPES = ("standard", "normal", "emergency")
 _STATES = ("new", "assess", "authorize", "scheduled", "implement", "review", "closed", "canceled")
 MAX_LISTED = 5
@@ -62,6 +74,16 @@ class FreezeWindow:
 
 
 @dataclass(frozen=True)
+class ApprovalRule:
+    """Bir risk düzeyinde gereken onay: gerekli mi, kim onaylar (ServiceNow destek grubu sys_id'leri)."""
+    required: bool = False
+    groups: tuple[str, ...] = ()
+
+
+DEFAULT_APPROVAL = {"low": ApprovalRule(False), "medium": ApprovalRule(True), "high": ApprovalRule(True)}
+
+
+@dataclass(frozen=True)
 class ChangeRiskPolicy:
     base: Mapping[int, str] = field(default_factory=lambda: {1: "high", 2: "medium", 3: "low"})
     unknown: str = "medium"
@@ -75,6 +97,8 @@ class ChangeRiskPolicy:
     history_shift: int = 1
     stale_days: int = 30
     freeze: tuple[FreezeWindow, ...] = ()
+    approval: Mapping[str, ApprovalRule] = field(default_factory=lambda: dict(DEFAULT_APPROVAL))
+    preapproved_types: tuple[str, ...] = ("standard",)
 
     @property
     def tolerance(self) -> timedelta:
@@ -96,50 +120,179 @@ class ChangeRiskPolicy:
             history_shift=int(hist.get("shift", 1)), stale_days=int(doc.get("stale_days", 30)),
             freeze=tuple(FreezeWindow(str(f["name"]), _parse_time(f["start"]), _parse_time(f["end"]),  # type: ignore[arg-type]
                                       str(f.get("level", "high"))) for f in doc.get("freeze") or ()),
+            approval=_approval_rules(doc.get("approval")),
+            preapproved_types=tuple((doc.get("approval") or {}).get("preapproved_types", ("standard",)) or ()),
         )
 
 
+def _approval_rules(doc: Mapping[str, Any] | None) -> dict[str, ApprovalRule]:
+    out = dict(DEFAULT_APPROVAL)
+    for level in LEVELS:
+        rule = (doc or {}).get(level)
+        if isinstance(rule, Mapping):
+            out[level] = ApprovalRule(bool(rule.get("required", False)), tuple(str(g) for g in rule.get("groups") or ()))
+    return out
+
+
+def _int(value: Any, lo: int, hi: int) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and lo <= value <= hi
+
+
 def validate_change_risk(doc: Mapping[str, Any] | None) -> list[str]:
-    """Belge hataları (Türkçe). Belge yoksa hata yok (varsayılanlar)."""
+    """Belge hataları (Türkçe). Belge yoksa hata yok (varsayılanlar). Panelden gelen değer de buradan geçer (Z1.3):
+    tür denetlenir, istisna fırlatılmaz."""
     if not doc:
         return []
+    if not isinstance(doc, Mapping):
+        return ["change_risk.yaml: belge sözlük olmalı"]
     err: list[str] = []
     where = "change_risk.yaml"
     unknown = set(doc) - _TOP_KEYS
     if unknown:
-        err.append(f"{where}: bilinmeyen anahtar {sorted(unknown)}")
+        err.append(f"{where}: bilinmeyen anahtar {sorted(map(str, unknown))}")
     if doc.get("version") != 1:
         err.append(f"{where}: version 1 olmalı")
     base = doc.get("base") or {}
-    if not isinstance(base, Mapping) or sorted(int(k) for k in base) != [1, 2, 3]:
+    keys = sorted(str(k) for k in base) if isinstance(base, Mapping) else []
+    if keys != ["1", "2", "3"]:
         err.append(f"{where}: base 1, 2 ve 3 etkisi için düzey vermeli")
     elif any(v not in LEVELS for v in base.values()):
         err.append(f"{where}: base düzeyi low, medium veya high olmalı")
     for key in ("unknown", "no_window"):
         if doc.get(key, "medium") not in LEVELS:
             err.append(f"{where}: {key} low, medium veya high olmalı")
-    for t, v in (doc.get("type_shift") or {}).items():
-        if t not in _TYPES or not isinstance(v, int) or abs(v) > 2:
-            err.append(f"{where}: type_shift.{t} geçersiz (tür: {', '.join(_TYPES)}; kaydırma −2…2)")
+    shifts = doc.get("type_shift") or {}
+    if not isinstance(shifts, Mapping):
+        err.append(f"{where}: type_shift sözlük olmalı")
+    else:
+        for t, v in shifts.items():
+            if t not in _TYPES or not _int(v, -2, 2):
+                err.append(f"{where}: type_shift.{t} geçersiz (tür: {', '.join(_TYPES)}; kaydırma −2…2)")
     col = doc.get("collision") or {}
-    if any(s not in _STATES for s in col.get("states") or ()):
-        err.append(f"{where}: collision.states Evren değişiklik sözlüğünde olmalı")
-    if not 0 <= int(col.get("tolerance_minutes", 60)) <= 1440:
-        err.append(f"{where}: collision.tolerance_minutes 0–1440 olmalı")
+    if not isinstance(col, Mapping):
+        err.append(f"{where}: collision sözlük olmalı")
+    else:
+        states = col.get("states") or ()
+        if not isinstance(states, list | tuple) or any(st not in _STATES for st in states):
+            err.append(f"{where}: collision.states Evren değişiklik sözlüğünde olmalı")
+        if not _int(col.get("tolerance_minutes", 60), 0, 1440):
+            err.append(f"{where}: collision.tolerance_minutes 0–1440 olmalı")
+        if not _int(col.get("shift", 1), 0, 2):
+            err.append(f"{where}: collision.shift 0–2 olmalı")
     hist = doc.get("history") or {}
-    if not 1 <= int(hist.get("days", 90)) <= 730 or int(hist.get("unauthorized", 2)) < 1:
-        err.append(f"{where}: history.days 1–730, history.unauthorized en az 1 olmalı")
-    if not 1 <= int(doc.get("stale_days", 30)) <= 730:
+    if not isinstance(hist, Mapping) or not _int(hist.get("days", 90), 1, 730) \
+            or not _int(hist.get("unauthorized", 2), 1, 100) or not _int(hist.get("shift", 1), 0, 2):
+        err.append(f"{where}: history.days 1–730, history.unauthorized 1–100, history.shift 0–2 olmalı")
+    if not _int(doc.get("stale_days", 30), 1, 730):
         err.append(f"{where}: stale_days 1–730 olmalı")
-    for i, f in enumerate(doc.get("freeze") or (), 1):
+    err.extend(_validate_freeze(doc.get("freeze"), where))
+    err.extend(_validate_approval(doc.get("approval"), where))
+    return err
+
+
+def _validate_freeze(items: Any, where: str) -> list[str]:
+    if items is None:
+        return []
+    if not isinstance(items, list | tuple):
+        return [f"{where}: freeze liste olmalı"]
+    err: list[str] = []
+    if len(items) > MAX_FREEZE:
+        err.append(f"{where}: en çok {MAX_FREEZE} dondurma dönemi")
+    names: set[str] = set()
+    for i, f in enumerate(items, 1):
+        if not isinstance(f, Mapping):
+            err.append(f"{where}: freeze[{i}] sözlük olmalı")
+            continue
+        name = str(f.get("name") or "").strip()
+        if not 3 <= len(name) <= 80:
+            err.append(f"{where}: freeze[{i}] adı 3–80 karakter olmalı")
+        elif name.casefold() in names:
+            err.append(f"{where}: freeze[{i}] adı başka bir dönemde de var")
+        names.add(name.casefold())
         start, end = _parse_time(f.get("start")), _parse_time(f.get("end"))
-        if not str(f.get("name") or "").strip():
-            err.append(f"{where}: freeze[{i}] adı yok")
         if start is None or end is None or end <= start:
             err.append(f"{where}: freeze[{i}] başlangıç ve bitiş saat dilimli ISO zaman olmalı, bitiş sonra")
+        elif end - start > timedelta(days=366):
+            err.append(f"{where}: freeze[{i}] bir yıldan uzun olamaz")
         if f.get("level", "high") not in LEVELS:
             err.append(f"{where}: freeze[{i}].level low, medium veya high olmalı")
+        if set(f) - {"name", "start", "end", "level"}:
+            err.append(f"{where}: freeze[{i}] bilinmeyen anahtar")
     return err
+
+
+def _validate_approval(doc: Any, where: str) -> list[str]:
+    if doc is None:
+        return []
+    if not isinstance(doc, Mapping):
+        return [f"{where}: approval sözlük olmalı"]
+    err: list[str] = []
+    if set(doc) - {*LEVELS, "preapproved_types"}:
+        err.append(f"{where}: approval yalnız low, medium, high ve preapproved_types içerir")
+    pre = doc.get("preapproved_types", ["standard"])
+    if not isinstance(pre, list | tuple) or any(t not in _TYPES for t in pre):
+        err.append(f"{where}: approval.preapproved_types değişiklik türü olmalı ({', '.join(_TYPES)})")
+    for level in LEVELS:
+        rule = doc.get(level)
+        if rule is None:
+            continue
+        if not isinstance(rule, Mapping) or set(rule) - {"required", "groups"} \
+                or not isinstance(rule.get("required", False), bool):
+            err.append(f"{where}: approval.{level} yalnız required (evet/hayır) ve groups içerir")
+            continue
+        groups = rule.get("groups") or []
+        if not isinstance(groups, list | tuple) or len(groups) > MAX_APPROVER_GROUPS or any(
+                not isinstance(g, str) or len(g) != 32 or any(ch not in "0123456789abcdef" for ch in g) for g in groups):
+            err.append(f"{where}: approval.{level}.groups en çok {MAX_APPROVER_GROUPS} grup sys_id'si olmalı")
+        elif groups and not rule.get("required", False):
+            err.append(f"{where}: approval.{level}: onay gerekmiyorsa onaylayan grup verilmez")
+        elif len(set(groups)) != len(groups):
+            err.append(f"{where}: approval.{level}.groups yinelenen grup içeriyor")
+    return err
+
+
+@dataclass(frozen=True)
+class ApprovalCheck:
+    status: str
+    text: str
+    required: bool
+    groups: tuple[str, ...] = ()
+
+    @property
+    def status_tr(self) -> str:
+        return APPROVAL_STATUS_TR[self.status]
+
+    def to_json(self) -> dict[str, Any]:
+        return {"status": self.status, "status_tr": self.status_tr, "text": self.text, "required": self.required}
+
+
+def approval_check(level: str, change_type: str | None, state: str | None, sn_approval: str | None,
+                   policy: ChangeRiskPolicy, *, group_names: Sequence[str] = ()) -> ApprovalCheck:
+    """Evren'in risk düzeyine göre gereken onay ↔ ServiceNow'daki onay durumu (Z1.3, ADR-0067).
+
+    Evren onaylamaz ve ServiceNow'a yazmaz; yalnız karşılaştırır. "Onay eksik": onay gerekirken ServiceNow'da onay
+    verilmemiş ama değişiklik planlanmış, uygulanıyor ya da kapanmış (ServiceNow'un kendi riski düşük kalmış olabilir).
+    Kimin onayladığı karşılaştırılmaz (onaylayan bilgisi alınmıyor); gereken grup yalnız gösterilir."""
+    rule = policy.approval.get(level, ApprovalRule())
+    who = f" Onaylaması gereken: {', '.join(group_names)}." if group_names else ""
+    sn = SN_APPROVAL_TR.get(sn_approval or "", "bilinmiyor")
+    st = STATE_TR.get(state or "", "durumu bilinmiyor")
+    if change_type in policy.preapproved_types:
+        return ApprovalCheck("preapproved", "Önceden onaylı model (standart değişiklik): ayrıca onay aranmaz.", False)
+    if not rule.required:
+        return ApprovalCheck("not_required", f"{LEVEL_TR.get(level, level)} riskte onay gerekmiyor.", False)
+    if sn_approval == "approved":
+        text = f"{LEVEL_TR[level]} risk onay gerektirir; ServiceNow'da onay verilmiş."
+        if group_names:
+            text += f" Onaylaması gereken: {', '.join(group_names)} (onaylayanın kim olduğu Evren'de denetlenmiyor)."
+        return ApprovalCheck("approved", text, True, rule.groups)
+    if state in COMMITTED:
+        return ApprovalCheck("missing", f"{LEVEL_TR[level]} risk onay gerektirir, ServiceNow'da onay {sn}; değişiklik "
+                                        f"{st}.{who}", True, rule.groups)
+    if sn_approval == "rejected":
+        return ApprovalCheck("rejected", f"ServiceNow'da onay reddedildi; değişiklik {st}.", True, rule.groups)
+    return ApprovalCheck("waiting", f"{LEVEL_TR[level]} risk onay gerektirir; ServiceNow'da onay {sn}.{who}", True,
+                         rule.groups)
 
 
 # ---------------------------------------------------------------------------------------------------- risk

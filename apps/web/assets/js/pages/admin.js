@@ -21,6 +21,7 @@ const ROLE_FOR = {
   ops_admin: 'Platform operatörü',
   iam_admin: 'Yetki yöneticisi', audit_read: 'Denetçi', iam_read: 'Yetki yöneticisi veya Denetçi',
   task_admin: 'Konfigürasyon yöneticisi', replica_admin: 'Konfigürasyon yöneticisi veya Platform yöneticisi',
+  policy_draft: 'Politika yöneticisi veya Konfigürasyon yöneticisi',
 };
 
 /** CI seçici: ilişki eklemek gibi bir CI üzerinde yapılan işler için. */
@@ -84,6 +85,13 @@ function tasks(goCi) {
         href: '#/sema', desc: 'Başkasının hazırladığı değişiklik setini inceleyin, onaylayın veya reddedin.' },
       { id: 'model', title: 'Veri modelini incele', icon: 'tree', guide: 'veri-modeli', href: '#/veri-modeli',
         desc: 'Sınıf ağacı, alanlar, kimlik kuralları ve izinli ilişkiler.' },
+    ] },
+    { group: 'Kurum politikaları', desc: 'Kurumun karar verdiği değerler; değişiklik setiyle, dört gözle.', items: [
+      { id: 'dondurma', title: 'Değişiklik dondurma takvimini düzenle', icon: 'clock', cap: 'policy_draft', guide: 'raporlar',
+        href: '#/politikalar', desc: 'Dönem ekleyin, değiştirin veya kaldırın; örtüşen değişikliklerin riski hemen yeniden hesaplanır.' },
+      { id: 'onay-kurallari', title: 'Onay kurallarını ve risk eşiklerini düzenle', icon: 'shield', cap: 'policy_draft',
+        guide: 'raporlar', href: '#/politikalar',
+        desc: 'Risk düzeyine göre kim onaylar; ServiceNow\'daki onayla karşılaştırılır.' },
     ] },
     { group: 'Kullanıcılar ve yetkiler', desc: 'Kim ne yapabilir; roller ve görevler ayrılığı.', items: [
       { id: 'kullanici', title: 'Kişi ekle', icon: 'key', cap: 'iam_admin', guide: 'kullanicilar', href: '#/kullanicilar/yeni',

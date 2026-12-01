@@ -43,20 +43,23 @@ from typing import Any
 
 import yaml
 
-__all__ = ["OPERATIONS", "PRIORITY_RANGE", "RELATION_OPERATIONS", "RULE_OPERATIONS", "TRANSITIONS", "Change",
+__all__ = ["OPERATIONS", "POLICY_OPERATIONS", "PRIORITY_RANGE", "RELATION_OPERATIONS", "RULE_OPERATIONS", "TRANSITIONS", "Change",
            "ChangeError", "apply_changes", "describe", "inverse_changes", "load_change_files", "parse_changes",
            "render_change_file", "rule_target"]
 
 OPERATIONS = ("add_class", "add_field", "modify_field", "deprecate_field", "add_choice", "add_data_source",
               "set_source_lifecycle", "set_reconciliation_rule", "set_refresh_rule", "set_staleness_rule",
               "set_identification_rule", "add_relationship_type", "modify_relationship_type", "add_relation_rule",
-              "remove_relation_rule")
+              "remove_relation_rule", "set_policy")
+#: Politika işlemi (Z1.3, ADR-0067): kurum politikasının bir bölümü (dondurma takvimi, onay kuralları, eşikler)
+POLICY_OPERATIONS = ("set_policy",)
 #: Kural işlemleri: değişiklik seti ekranında ve Kural merkezi'nde etki provası bunlar için yapılır.
 RULE_OPERATIONS = ("set_reconciliation_rule", "set_refresh_rule", "set_staleness_rule", "set_identification_rule")
 #: İlişki modeli işlemleri (F1-22): Veri modeli → İlişki kuralları'ndan hazırlanır; etki, ilişki sayımıyla.
 RELATION_OPERATIONS = ("add_relationship_type", "modify_relationship_type", "add_relation_rule", "remove_relation_rule")
 #: Geri alınabilen işlemler (K1.4): tip eklemenin tersi yok (tip ServiceNow anahtarıdır, ilişkiler ona bağlanır).
-_INVERTIBLE = (*RULE_OPERATIONS, "modify_relationship_type", "add_relation_rule", "remove_relation_rule")
+_INVERTIBLE = (*RULE_OPERATIONS, "modify_relationship_type", "add_relation_rule", "remove_relation_rule",
+               *POLICY_OPERATIONS)
 #: Uzlaştırma önceliği aralığı (küçük kazanır) ve kural açıklaması üst sınırı.
 PRIORITY_RANGE = (1, 999)
 FIELD_TYPES = ("string", "integer", "decimal", "boolean", "reference", "glide_date", "glide_date_time")
@@ -71,7 +74,8 @@ OP_TR = {"add_class": "Sınıf ekle", "add_field": "Alan ekle", "modify_field": 
          "set_reconciliation_rule": "Uzlaştırma kuralı", "set_refresh_rule": "Veri tazeleme kuralı",
          "set_staleness_rule": "Eskime kuralı", "set_identification_rule": "Tanımlama kuralı",
          "add_relationship_type": "İlişki tipi ekle", "modify_relationship_type": "İlişki tipini değiştir",
-         "add_relation_rule": "İzinli ilişki kuralı ekle", "remove_relation_rule": "İzinli ilişki kuralını kaldır"}
+         "add_relation_rule": "İzinli ilişki kuralı ekle", "remove_relation_rule": "İzinli ilişki kuralını kaldır",
+         "set_policy": "Politika değişikliği"}
 IMPACT_TR = {"parent": "ebeveyn çocuğa bağımlı", "child": "çocuk ebeveyne bağımlı", "none": "bağımlılık yok"}
 _CUSTOM = re.compile(r"^u_[a-z][a-z0-9_]{0,60}$")
 _SOURCE = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{1,63}$")
@@ -180,6 +184,9 @@ def describe(c: Change) -> str:
         return f"İzinli ilişki eklenir: {p.get('parent')} --{p.get('type')}--> {p.get('child')}"
     if c.op == "remove_relation_rule":
         return f"İzinli ilişki kaldırılır: {p.get('parent')} --{p.get('type')}--> {p.get('child')}"
+    if c.op == "set_policy":
+        from .policy_edit import policy_summary  # döngüsel içe aktarmayı önler
+        return policy_summary(c.table, c.element, p)
     return c.op  # pragma: no cover
 
 
@@ -338,6 +345,12 @@ def apply_changes(md: Any, changes: Iterable[Change]) -> Any:
                 _apply_rule(cur, c, p, where)
             elif c.op in RELATION_OPERATIONS:
                 _apply_relation(cur, c, p, where)
+            elif c.op in POLICY_OPERATIONS:
+                from .policy_edit import apply_policy  # döngüsel içe aktarmayı önler
+                try:
+                    apply_policy(cur, c.table, c.element, p)
+                except ValueError as exc:
+                    raise ChangeError([f"{where}: {e}" for e in exc.args[0]]) from None
         except ChangeError as exc:
             errors.extend(exc.errors)
     if errors:
@@ -620,6 +633,8 @@ def rule_target(c: Change) -> tuple[str, ...] | None:
         return ("relation_rule", str(p.get("parent")), str(p.get("type")), str(p.get("child")))
     if c.op in ("add_relationship_type", "modify_relationship_type"):
         return ("relation_type", str(c.element))
+    if c.op in POLICY_OPERATIONS:
+        return ("policy", c.table, str(c.element))
     return None
 
 
@@ -635,6 +650,9 @@ def _inverse(md: Any, c: Change) -> Change:
         return t
 
     p = c.payload
+    if c.op in POLICY_OPERATIONS:
+        from .policy_edit import policy_inverse
+        return Change(c.op, c.table, c.element, policy_inverse(md, c.table, c.element))
     if c.op == "add_relation_rule":
         return Change("remove_relation_rule", "cmdb_rel_rule", None,
                       {"parent": p["parent"], "type": p["type"], "child": p["child"]})
