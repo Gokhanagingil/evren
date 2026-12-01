@@ -2,8 +2,6 @@
 şablonları (prompts) ve "operasyon-yardimcisi" kullanımının kapısı. Her test kendi zincirini kurar (sentetik veri)."""
 from __future__ import annotations
 
-import copy
-import dataclasses
 import json
 from datetime import timedelta
 
@@ -14,8 +12,9 @@ from evren_core.change_control import fmt_local
 from evren_core.change_plan import SN_FIELDS
 from evren_core.metadata import load_metadata
 
-from .conftest import make_client
+from .conftest import CSRF, make_client
 from .scenarios import REPO
+from .test_api_ai_gov import _publish
 from .test_api_mcp import call, data, rpc
 from .test_api_scenario import make_redundant_chain
 
@@ -115,24 +114,38 @@ def test_mcp_operations_tools_and_workflow_prompts(chain):
     assert [r[0] for r in rows][:3] == ["mcp:draft_change_plan", "mcp:draft_change_plan", "mcp:what_if"]
 
 
-def test_operations_use_closed_hides_tools_and_refuses_calls(chain):
-    md = load_metadata(REPO / "metadata")
-    doc = copy.deepcopy(md.ai_governance)
-    doc["uses"]["operasyon-yardimcisi"]["state"] = "disabled"
-    with make_client(("evren_reader",), "mcp-kapali") as agent:
-        agent.app.state.metadata = dataclasses.replace(md, ai_governance=doc)
-        tools = {t["name"] for t in rpc(agent, "tools/list").json()["result"]["tools"]}
-        assert "search_ci" in tools and not tools & {"draft_change_plan", "what_if", "recent_changes", "change_risk",
-                                                     "single_points_of_failure"}
-        prompts = {p["name"] for p in rpc(agent, "prompts/list").json()["result"]["prompts"]}
-        assert prompts == {"eslestirme-onerisi"}
-        res = call(agent, "draft_change_plan", {"ci_sys_ids": [chain["s1"]]})
-        assert res["isError"] and "yz_kapisi" in res["content"][0]["text"]
-        assert data(call(agent, "get_ci", {"sys_id": chain["s1"]}))["sys_id"] == chain["s1"]  # kurum asistanı açık
-        # Arayüzdeki taslak modelsizdir: kullanım kapalıyken de çalışır
-        assert agent.get("/api/v1/change-plan", params={"ci": chain["s1"]}).status_code == 200
+def test_operations_use_closed_by_published_policy_hides_tools_and_refuses_calls(chain):
+    """Kullanım panelden (değişiklik setiyle, dört gözle) kapatılır; yayından hemen sonra araçlar ve şablonlar listelenmez,
+    çağrı reddedilir; geri alınınca yeniden açılır. Ekrandaki taslak modelsizdir, kapalıyken de çalışır."""
+    with make_client(("evren_policy_manager",), "ops-hazirlayan") as prep, \
+            make_client(("evren_policy_manager",), "ops-onaylayan") as appr, \
+            make_client(("evren_reader",), "mcp-kapali") as agent:
+        sec = next(x for x in prep.get("/api/v1/policies/ai_governance").json()["sections_view"] if x["id"] == "uses")
+        closed = {**sec["value"], "operasyon-yardimcisi": {**sec["value"]["operasyon-yardimcisi"], "state": "disabled"}}
+        sid = _publish(prep, appr, [{"op": "set_policy", "table": "ai_governance", "element": "uses",
+                                     "payload": {"value": closed}}], "Operasyon yardımcısını kapat")
+        try:
+            tools = {t["name"] for t in rpc(agent, "tools/list").json()["result"]["tools"]}
+            assert "search_ci" in tools and not tools & {"draft_change_plan", "what_if", "recent_changes", "change_risk",
+                                                         "single_points_of_failure"}
+            prompts = {p["name"] for p in rpc(agent, "prompts/list").json()["result"]["prompts"]}
+            assert prompts == {"eslestirme-onerisi"}
+            res = call(agent, "draft_change_plan", {"ci_sys_ids": [chain["s1"]]})
+            assert res["isError"] and "yz_kapisi" in res["content"][0]["text"]
+            assert data(call(agent, "get_ci", {"sys_id": chain["s1"]}))["sys_id"] == chain["s1"]  # kurum asistanı açık
+            assert agent.get("/api/v1/change-plan", params={"ci": chain["s1"]}).status_code == 200
+        finally:
+            rv = prep.post(f"/api/v1/schema/change-sets/{sid}/revert", json={"idempotency_key": f"ops-rv-{sid[:8]}"},
+                           headers=CSRF)
+            assert rv.status_code == 201, rv.text
+            rid = rv.json()["id"]
+            assert prep.post(f"/api/v1/schema/change-sets/{rid}/submit", headers=CSRF).status_code == 200
+            assert appr.post(f"/api/v1/schema/change-sets/{rid}/approve", json={"note": "Test sonu geri alma"},
+                             headers=CSRF).status_code == 200
+            assert appr.post(f"/api/v1/schema/change-sets/{rid}/publish", headers=CSRF).status_code == 200
+        assert "draft_change_plan" in {t["name"] for t in rpc(agent, "tools/list").json()["result"]["tools"]}
     with psycopg.connect() as conn:
         denied = conn.execute("""SELECT resource, detail FROM audit.security_event WHERE action = 'ai_use_denied'
-                                   AND principal = 'dev:mcp-kapali'""").fetchall()
+                                   AND principal = 'dev:mcp-kapali' ORDER BY id DESC LIMIT 1""").fetchall()
     assert [r[0] for r in denied] == ["ai_use:operasyon-yardimcisi"]
     assert denied[0][1]["channel"] == "mcp" and json.dumps(denied[0][1]).count("kullanim_kapali") == 1
