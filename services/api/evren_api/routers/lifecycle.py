@@ -122,6 +122,10 @@ def radar(ctx: Ctx = Depends(context)) -> dict[str, Any]:
         summary = "Yaşam sonu kataloğu boş: Politikalar → Yaşam sonu kataloğuna ürün ekleyin."
     elif risky_n == 0:
         summary = "Desteği biten ya da bitmek üzere olan CI yok."
+    elif len(visible) + hidden == 0:
+        summary = (f"{counts['ended']} CI'ın desteği bitti, {counts['ending']} CI'ın desteği {pol.warn_months} ay "
+                   "içinde bitiyor; bunlara dayanan hizmet bulunamadı (hiçbir hizmete bağlı değiller, etkileri "
+                   "bilinmiyor).")
     else:
         summary = (f"{counts['ended']} CI'ın desteği bitti, {counts['ending']} CI'ın desteği {pol.warn_months} ay "
                    f"içinde bitiyor; {len(visible) + hidden} hizmet bunlara dayanıyor"
