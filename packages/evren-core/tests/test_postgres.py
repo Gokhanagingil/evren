@@ -1183,7 +1183,8 @@ def test_policy_in_force_view_and_retention_apply_only_from_published_set():
     assert out.splitlines() == ["2", "6", "0", "30/10/6"]  # ikinci çağrı değiştirmez (aynı değer)
     # Dağıtılmış sayılan set atlanır: dosyadaki değer kalır
     out = psql("BEGIN; " + ok + "SET ROLE evren_app_api; "
-               "SELECT meta.apply_published_retention(ARRAY['202612010900-ab000000-saklama-sinama.yaml']); RESET ROLE; " + read + " ROLLBACK;")
+               "SELECT meta.apply_published_retention(ARRAY['202612010900-ab000000-saklama-sinama.yaml']); "
+               "RESET ROLE; " + read + " ROLLBACK;")
     assert out.splitlines() == ["0", "24/10/3"]
     # Sınır dışı değer (doğrulayıcıyı atlayan bir yazım) işlevde reddedilir
     short = publish.replace("{payload}", _retention_value(**{"audit.ci_change": {"online_months": 6}}))
