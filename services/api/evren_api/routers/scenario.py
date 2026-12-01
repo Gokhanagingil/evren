@@ -10,14 +10,24 @@ etkilenen hizmeti saklamamalı.
 """
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query
 
 from evren_core.encoded_query import QueryError
 from evren_core.metadata import metadata_field_resolver
-from evren_core.scenario import STATE_TR, simulate, single_points, summary_sentence
+from evren_core.scenario import (
+    STATE_TR,
+    chain,
+    confidence,
+    dependency_path,
+    method_text,
+    propagate,
+    recommendations,
+    single_points,
+    summary_sentence,
+)
 
 from ..deps import Ctx, context
 from ..errors import ApiError
@@ -84,7 +94,7 @@ def _walk(ctx: Ctx, starts: set[str], *, up: bool, max_nodes: int, max_depth: in
     return deps, depth, truncated
 
 
-def _info(ctx: Ctx, ids: list[str]) -> dict[str, dict[str, Any]]:
+def _info(ctx: Ctx, ids: list[str], stale_days: int = 30) -> dict[str, dict[str, Any]]:
     md = ctx.state.metadata
     prio = md.priority_policy
     try:
@@ -93,14 +103,15 @@ def _info(ctx: Ctx, ids: list[str]) -> dict[str, dict[str, Any]]:
         crit = "NULL"
     rows = ctx.conn.execute(
         # Kritiklik alanı sözlükten çözülür, emeklilik koşulu sabit; değerler parametre
-        f"""SELECT c.sys_id, c.name, c.sys_class_name, c.used_for, {crit}, {_RETIRED}, u.name, g.name
+        f"""SELECT c.sys_id, c.name, c.sys_class_name, c.used_for, {crit}, {_RETIRED}, u.name, g.name,
+                   c.last_discovered < now() - make_interval(days => %(stale)s)
               FROM cmdb.cmdb_ci c
               LEFT JOIN ref.sys_user u ON u.sys_id = c.owned_by
               LEFT JOIN ref.sys_user_group g ON g.sys_id = c.support_group
-             WHERE c.sys_id = ANY(%s::bpchar[])""", (ids,)).fetchall()  # noqa: S608  # nosec B608
+             WHERE c.sys_id = ANY(%(ids)s::bpchar[])""", {"ids": ids, "stale": stale_days}).fetchall()  # noqa: S608  # nosec B608
     return {sid: {"sys_id": sid, "name": name or "(adsız)", "class": cls, "used_for": uf, "criticality": cr,
-                  "retired": bool(ret), "owner": own, "support_group": grp}
-            for sid, name, cls, uf, cr, ret, own, grp in rows}
+                  "retired": bool(ret), "owner": own, "support_group": grp, "stale": bool(stale)}
+            for sid, name, cls, uf, cr, ret, own, grp, stale in rows}
 
 
 def _members_total(ctx: Ctx, groups: list[str]) -> dict[str, int]:
@@ -166,13 +177,14 @@ def scenario(ctx: Ctx = Depends(context), ci: list[str] = Query([], max_length=M
     if len(failed) > policy.max_scenario_cis:
         raise ApiError(400, "senaryo_buyuk", f"Senaryo çok büyük (en çok {policy.max_scenario_cis} CI); konumu daraltın.")
     deps, depth, truncated = _walk(ctx, failed, up=True, max_nodes=policy.max_nodes, max_depth=policy.max_depth)
-    info = _info(ctx, sorted(depth))
+    info = _info(ctx, sorted(depth), policy.stale_days)
     live = {n for n in depth if n in info and (n in failed or not info[n]["retired"])}
     deps = {n: {d for d in ds if d in live} for n, ds in deps.items() if n in live}
     groups = policy.group_classes(md.hierarchy)
     group_min = {n: groups[info[n]["class"]] for n in live if info[n]["class"] in groups}
     totals = _members_total(ctx, sorted(group_min))
-    state = simulate(failed, deps, group_min, totals)
+    outcome = propagate(failed, deps, group_min, totals)
+    state = outcome.state
     readable = ctx.readable_cis(set(state))
     svc_classes = _service_classes(ctx)
     prio = md.priority_policy
@@ -185,9 +197,43 @@ def scenario(ctx: Ctx = Depends(context), ci: list[str] = Query([], max_length=M
                 "production": i["used_for"] == "Production", "owner": i["owner"], "support_group": i["support_group"],
                 "depth": depth.get(n, 0)}
 
+    def step(n: str) -> dict[str, Any]:
+        """Gerekçe zincirinin bir halkası; görülemeyen CI'ın adı yazılmaz."""
+        st = "failed" if n in failed else state.get(n)
+        out: dict[str, Any] = {"state": st, "state_tr": "Senaryoda düşüyor" if st == "failed" else STATE_TR.get(st or "", "")}
+        if n in readable and n in info:
+            out.update(sys_id=n, name=info[n]["name"], class_label=pres.class_label(info[n]["class"]))
+        else:
+            out.update(sys_id=None, name="görme yetkiniz dışındaki bir CI", class_label=None)
+        if n in outcome.groups:
+            d, t, m = outcome.groups[n]
+            out["note"] = f"{t} üyeden {d} tanesi düşüyor; en az {m} üye gerekir"
+        return out
+
+    def reason(n: str, path: list[str]) -> str:
+        """Kısa gerekçe: kesilme ya da kapasite kaybının nedeni (zincirin ilk ve belirleyici halkası)."""
+        start = step(path[0])["name"] if path else "senaryodaki bir CI"
+        grp = next((g for g in path if g in outcome.groups), None)
+        if state[n] == "degraded" and grp is not None:
+            d, t, m = outcome.groups[grp]
+            return (f"{step(grp)['name']} kümesinde {t} üyeden {d} tanesi düşüyor; en az {m} üye çalıştığı için hizmet "
+                    "kesilmiyor, kapasitesi azalıyor.")
+        if grp is not None:
+            d, t, m = outcome.groups[grp]
+            return (f"{step(grp)['name']} kümesinde {t} üyeden {d} tanesi düşüyor; en az {m} gerekirken kalan üye "
+                    "yetmiyor.")
+        hops = len(path) - 2
+        return (f"{start} düşüyor ve hizmet ona {'doğrudan' if hops <= 0 else f'{hops} ara CI üzerinden'} bağlı; "
+                "zincirde yedekli grup yok.")
+
     services = [n for n in state if n in info and info[n]["class"] in svc_classes and n not in failed]
-    visible_svc = sorted((row(n) for n in services if n in readable),
-                         key=lambda r: (r["state"] != "down", r["impact"] or 9, r["name"].casefold()))
+    rows_svc = []
+    for n in services:
+        if n not in readable:
+            continue
+        path = chain(n, outcome, failed)
+        rows_svc.append({**row(n), "reason": reason(n, path), "path": [step(x) for x in path]})
+    visible_svc = sorted(rows_svc, key=lambda r: (r["state"] != "down", r["impact"] or 9, r["name"].casefold()))
     down_svc = [n for n in services if state[n] == "down"]
     rated = [(prio.impact_of(info[n]["criticality"]), n) for n in down_svc]
     rated = [(i, n) for i, n in rated if i is not None]
@@ -201,28 +247,54 @@ def scenario(ctx: Ctx = Depends(context), ci: list[str] = Query([], max_length=M
             if d not in with_service:
                 with_service.add(d)
                 stack.append(d)
-    unlinked = len({f for f in failed if f not in with_service and f in info and info[f]["class"] not in svc_classes})
-    group_rows = [{**row(n), "members_down": sum(1 for d in deps.get(n, ()) if state.get(d) == "down"),
-                   "members_total": max(totals.get(n, 0), len(deps.get(n, ()))), "min_up": group_min[n]}
+    failed_infra = [f for f in failed if f in info and info[f]["class"] not in svc_classes]
+    unlinked_ids = [f for f in failed_infra if f not in with_service]
+    unlinked = len(unlinked_ids)
+    group_rows = [{**row(n), "members_down": outcome.groups.get(n, (0, 0, 0))[0],
+                   "members_total": outcome.groups.get(n, (0, max(totals.get(n, 0), len(deps.get(n, ()))), 0))[1],
+                   "min_up": group_min[n]}
                   for n in group_min if n in state and n in readable]
     hidden = sum(1 for n in state if n not in readable)
     affected = [n for n in state if n not in failed]
+    degraded_svc = [n for n in services if state[n] == "degraded"]
+    no_crit = sum(1 for n in services if info[n]["criticality"] is None)
+    stale = sum(1 for n in state if n in info and info[n]["stale"] and info[n]["class"] not in svc_classes)
+    support_groups = {info[n]["support_group"] for n in services if info[n]["support_group"]}
     summary = summary_sentence(
-        failed=len(failed), down=len(down_svc), degraded=sum(1 for n in services if state[n] == "degraded"),
+        failed=len(failed), down=len(down_svc), degraded=len(degraded_svc),
         production_down=sum(1 for n in down_svc if info[n]["used_for"] == "Production"),
         top=info[top]["name"] if top and top in readable else (None if not top else "görme yetkiniz dışındaki bir hizmet"),
         top_criticality=info[top]["criticality"] if top and top in readable else None,
         hidden=hidden, unlinked=unlinked, truncated=truncated)
+    conf = confidence(failed_infra=len(failed_infra), unlinked=unlinked, stale=stale, stale_days=policy.stale_days,
+                      services=len(services), services_no_crit=no_crit, redundancy_known=bool(group_min),
+                      services_down=len(down_svc), truncated=truncated)
+    by_class = Counter(pres.class_label(info[n]["class"]) for n in failed if n in info)
+
+    def brief(ids: list[str]) -> list[dict[str, Any]]:
+        out = [{"sys_id": n, "name": info[n]["name"], "class_label": pres.class_label(info[n]["class"]),
+                "state": state.get(n), "state_tr": STATE_TR.get(state.get(n, ""), "")}
+               for n in ids if n in readable and n in info]
+        return sorted(out, key=lambda r: (r["class_label"], r["name"].casefold()))[:100]
+
+    other = [n for n in affected if n not in set(services) and n not in group_min]
     return {
         "scenario": {"cis": len(failed), "location": loc,
                      "named": [row(n) for n in sorted(failed, key=lambda x: info.get(x, {}).get("name") or "")
-                               if n in readable and n in info][:20]},
-        "summary": summary, "services": visible_svc, "services_hidden": sum(1 for n in services if n not in readable),
+                               if n in readable and n in info][:20],
+                     "by_class": [{"class_label": k, "count": v} for k, v in by_class.most_common()],
+                     "method": method_text(policy.max_depth)},
+        "summary": summary, "confidence": conf.to_json(),
+        "recommendations": recommendations(services_down=len(down_svc), services_degraded=len(degraded_svc),
+                                           support_groups=len(support_groups), unlinked=unlinked,
+                                           services_no_crit=no_crit, redundancy_known=bool(group_min)),
+        "services": visible_svc, "services_hidden": sum(1 for n in services if n not in readable),
         "groups": sorted(group_rows, key=lambda r: (r["state"] != "down", r["name"].casefold())),
+        "affected_other": brief(other), "unlinked_cis": brief(unlinked_ids),
         "counts": {"failed": len(failed), "affected_down": sum(1 for n in affected if state[n] == "down"),
                    "affected_degraded": sum(1 for n in affected if state[n] == "degraded"),
-                   "services_down": len(down_svc), "services_degraded": sum(1 for n in services if state[n] == "degraded"),
-                   "hidden": hidden, "unlinked": unlinked},
+                   "services_down": len(down_svc), "services_degraded": len(degraded_svc),
+                   "hidden": hidden, "unlinked": unlinked, "stale": stale, "services_no_criticality": no_crit},
         "truncated": truncated, "redundancy_known": bool(group_min), "note": NOTE,
     }
 
@@ -249,10 +321,18 @@ def single_points_of_failure(sys_id: str, ctx: Ctx = Depends(context)) -> dict[s
     group_min = {n: groups[info[n]["class"]] for n in live if info[n]["class"] in groups}
     totals = _members_total(ctx, sorted(group_min))
     points = single_points(sys_id, deps, group_min, totals)
-    readable = ctx.readable_cis(set(points))
+    paths = {p: dependency_path(sys_id, p, deps) for p in points}
+    readable = ctx.readable_cis({n for path in paths.values() for n in path} | set(points))
     pres = ctx.state.presenter
+
+    def via(p: str) -> list[str]:
+        """Hizmetten tek hata noktasına yol (ara halkalar; görülemeyen adı yazılmaz)."""
+        return [info[n]["name"] if n in readable and n in info else "görme yetkiniz dışındaki bir CI"
+                for n in paths[p][1:-1]]
+
     items = sorted(({"sys_id": p, "name": info[p]["name"], "class_label": pres.class_label(info[p]["class"]),
-                     "depth": depth.get(p, 0), "group": p in group_min} for p in points if p in readable),
+                     "depth": depth.get(p, 0), "group": p in group_min, "via": via(p)}
+                    for p in points if p in readable),
                    key=lambda r: (r["depth"], r["name"].casefold()))
     hidden = len(points) - len(items)
     if len(live) <= 1:

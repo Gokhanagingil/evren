@@ -328,9 +328,10 @@ Yalnız okur. Yetki: CI okuma (kök sınıfta ya da bir alt sınıfta, koşullu 
   - `summary` tek cümle; `services` (görülebilen; `state`: `down` | `degraded`, `state_tr`, iş kritikliği, üretim, sahip, destek grubu, düzey) ve `services_hidden`.
   - `groups`: yedekli grupların durumu (`members_down`, `members_total`, `min_up`); `counts` (senaryodaki, etkilenen, kesilen ve kapasite kaybıyla çalışan hizmet, görülemeyen, hizmete bağsız).
   - `redundancy_known` (yayılımda yedekli grup var mı), `truncated` (sınıra ulaşıldı), `note` (kullanıcı sayısı tahmin edilmez).
+  - Z1.2b: `scenario.by_class` (senaryodaki CI'ların sınıf dağılımı) ve `scenario.method` (yöntem cümlesi); her hizmette `reason` (kısa gerekçe) ve `path` (senaryodaki CI'dan hizmete zincir: `name`, `state`, `state_tr`, kümede `note`; görülemeyen halka `sys_id: null`); `confidence` (`level`: `high` | `medium` | `low`, `level_tr`, `reasons`, `text`); `recommendations`; `affected_other` ve `unlinked_cis` (görülebilen CI'lar, en çok 100); `counts.stale`, `counts.services_no_criticality`.
   - 400: boş senaryo (`senaryo_bos`), çok büyük senaryo (`senaryo_buyuk`), geçersiz sys_id; 404: CI ya da konum yok.
-- `GET /api/v1/ci/{sys_id}/spof`: hizmetin ya da iş uygulamasının tek hata noktaları (`items`, `hidden`, `dependencies`, `redundancy_known`, `text`). Başka sınıfta `applicable: false`.
-- Politika `metadata/redundancy.yaml`: yedekli grup sınıfları ve en az çalışan üye (`min_up`), senaryo, yayılım ve tek hata noktası sınırları.
+- `GET /api/v1/ci/{sys_id}/spof`: hizmetin ya da iş uygulamasının tek hata noktaları (`items`: her birinde `via` hizmetten tek hata noktasına ara halkalar; `hidden`, `dependencies`, `redundancy_known`, `text`). Başka sınıfta `applicable: false`.
+- Politika `metadata/redundancy.yaml`: yedekli grup sınıfları ve en az çalışan üye (`min_up`), senaryo, yayılım ve tek hata noktası sınırları, güvenilirlikte bayat veri eşiği (`stale_days`).
 
 ### Kurum politikaları (ADR-0067)
 

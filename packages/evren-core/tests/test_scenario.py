@@ -8,7 +8,19 @@ import pytest
 import yaml
 
 from evren_core.metadata import load_metadata
-from evren_core.scenario import RedundancyPolicy, simulate, single_points, summary_sentence, validate_redundancy
+from evren_core.scenario import (
+    RedundancyPolicy,
+    chain,
+    confidence,
+    dependency_path,
+    method_text,
+    propagate,
+    recommendations,
+    simulate,
+    single_points,
+    summary_sentence,
+    validate_redundancy,
+)
 
 REPO = Path(__file__).resolve().parents[3]
 MD = load_metadata(REPO / "metadata")
@@ -77,3 +89,55 @@ def test_summary_sentence_is_honest_about_gaps():
 ])
 def test_policy_validation_rejects_bad_documents(patch, fragment):
     assert any(fragment in e for e in validate_redundancy({**DOC, **patch}, hierarchy=MD.hierarchy))
+
+
+
+# ------------------------------------------------------------------ gerekçe, güvenilirlik, öneri (Z1.2b)
+def test_chain_explains_why_service_is_down_or_degraded():
+    out = propagate(["db"], DEPS, GROUP, TOTAL)
+    assert chain("svc", out, ["db"]) == ["db", "app", "svc"]
+    deg = propagate(["n1"], DEPS, GROUP, TOTAL)
+    assert chain("svc", deg, ["n1"]) == ["n1", "cluster", "app", "svc"]
+    assert deg.groups["cluster"] == (1, 2, 1)  # 2 üyeden 1'i düşüyor, en az 1 gerekir
+    both = propagate(["n1", "n2"], DEPS, GROUP, TOTAL)
+    assert both.state["cluster"] == "down" and both.groups["cluster"] == (2, 2, 1)
+    assert chain("n1", both, ["n1", "n2"]) == ["n1"]  # senaryodaki CI'ın zinciri kendisidir
+
+
+def test_chain_terminates_on_cycles_and_keeps_states():
+    deps = {"a": {"b"}, "b": {"a", "c"}}
+    out = propagate(["c"], deps, {}, {})
+    assert out.state == {"c": "down", "b": "down", "a": "down"}
+    assert chain("a", out, ["c"]) == ["c", "b", "a"]
+    assert simulate(["c"], deps, {}, {}) == out.state
+
+
+def test_dependency_path_from_service_to_single_point():
+    assert dependency_path("svc", "n1", DEPS) == ["svc", "app", "cluster", "n1"]
+    assert dependency_path("svc", "web", DEPS) == []  # web hizmetin bağımlılığı değil
+
+
+def test_confidence_reflects_data_quality():
+    good = confidence(failed_infra=3, unlinked=0, stale=0, stale_days=30, services=2, services_no_crit=0,
+                      redundancy_known=True, services_down=1, truncated=False)
+    assert good.level == "high" and good.to_json()["text"].startswith("Güvenilirlik yüksek")
+    mostly_unknown = confidence(failed_infra=33, unlinked=24, stale=0, stale_days=30, services=2, services_no_crit=0,
+                                redundancy_known=True, services_down=2, truncated=False)
+    assert mostly_unknown.level == "low"
+    assert "33 CI'dan 24 tanesi hiçbir hizmete bağlı değil" in mostly_unknown.reasons[0]
+    mixed = confidence(failed_infra=10, unlinked=2, stale=3, stale_days=30, services=4, services_no_crit=1,
+                       redundancy_known=False, services_down=1, truncated=False)
+    assert mixed.level == "medium" and len(mixed.reasons) == 4
+    assert any("30 günden uzun" in r for r in mixed.reasons) and any("küme kaydı yok" in r for r in mixed.reasons)
+    assert confidence(failed_infra=1, unlinked=0, stale=0, stale_days=30, services=0, services_no_crit=0,
+                      redundancy_known=False, services_down=0, truncated=True).level == "low"
+
+
+def test_recommendations_follow_findings():
+    recs = recommendations(services_down=2, services_degraded=1, support_groups=3, unlinked=5, services_no_crit=1,
+                           redundancy_known=False)
+    assert recs[0] == "Kesilecek 2 hizmetin sahiplerine ve destek gruplarına önceden haber verin (3 destek grubu)."
+    assert len(recs) == 5 and any("5 CI'ın hizmet ilişkilerini" in r for r in recs)
+    assert recommendations(services_down=0, services_degraded=0, support_groups=0, unlinked=0, services_no_crit=0,
+                           redundancy_known=True) == ["Bu senaryo hiçbir hizmeti etkilemiyor; ek önlem gerekmiyor."]
+    assert "en çok 10 adım" in method_text(10)

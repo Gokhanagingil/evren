@@ -168,3 +168,57 @@ def test_requester_role_sees_only_counts_outside_its_scope(chain):
     assert [x["sys_id"] for x in doc["services"]] == [chain["svc_ha"]] and doc["services_hidden"] == 0
     assert doc["scenario"]["named"] == [] and doc["groups"] == [] and doc["counts"]["hidden"] == 3
     assert "sen-kume" not in loc.text and "sen-s1" not in loc.text
+
+
+
+# ------------------------------------------------------------------ gerekçe, güvenilirlik, kapsam (Z1.2b)
+def test_each_service_explains_why_with_a_chain(reader, chain):
+    tag = chain["s1"][:6]
+    doc = reader.get("/api/v1/scenario", params={"ci": [chain["s1"]]}).json()
+    ha = _svc(doc, chain["svc_ha"])
+    assert [x["name"] for x in ha["path"]] == [f"sen-s1-{tag}", f"sen-kume-{tag}", f"sen-hizmet-ha-{tag}"]
+    assert ha["path"][0]["state_tr"] == "Senaryoda düşüyor" and ha["path"][1]["note"] == "2 üyeden 1 tanesi düşüyor; en az 1 üye gerekir"
+    assert "kesilmiyor, kapasitesi azalıyor" in ha["reason"]
+    both = reader.get("/api/v1/scenario", params={"ci": [chain["s3"]]}).json()
+    single = _svc(both, chain["svc_single"])
+    assert single["reason"] == f"sen-s3-{tag} düşüyor ve hizmet ona doğrudan bağlı; zincirde yedekli grup yok."
+    down = reader.get("/api/v1/scenario", params={"ci": [chain["s1"], chain["s2"]]}).json()
+    assert "kalan üye yetmiyor" in _svc(down, chain["svc_ha"])["reason"]
+
+
+def test_scope_confidence_and_recommendations(reader, chain):
+    doc = reader.get("/api/v1/scenario", params={"ci": [chain["s3"], chain["orphan"]]}).json()
+    sc = doc["scenario"]
+    assert sc["by_class"] == [{"class_label": sc["by_class"][0]["class_label"], "count": 2}]
+    assert "yukarı doğru izlendi" in sc["method"]
+    conf = doc["confidence"]
+    assert conf["level"] == "low" and "2 CI'dan 1 tanesi hiçbir hizmete bağlı değil" in conf["text"]
+    assert any("küme kaydı yok" in r for r in conf["reasons"])
+    assert [c["name"] for c in doc["unlinked_cis"]] == [f"sen-yalniz-{chain['s1'][:6]}"]
+    recs = doc["recommendations"]
+    assert recs[0].startswith("Kesilecek 1 hizmetin sahiplerine") and any("hizmet ilişkilerini tamamlayın" in r for r in recs)
+    good = reader.get("/api/v1/scenario", params={"ci": [chain["s1"]]}).json()["confidence"]
+    assert good["level"] == "high", good
+
+
+def test_hidden_links_in_chain_are_not_named(chain):
+    role = f"senaryo_zincir_{uuid.uuid4().hex[:6]}"
+    with psycopg.connect(autocommit=True) as o:
+        o.execute("INSERT INTO iam.role (name, label_tr) VALUES (%s, %s)", (role, role))
+        for res in ("cmdb_ci_linux_server", "cmdb_ci_service"):
+            o.execute("""INSERT INTO iam.permission (role, resource, operation, max_sensitivity)
+                         VALUES (%s, %s, 'read', 'internal')""", (role, res))
+    with make_client((role,), "senaryo-zincir") as c:
+        doc = c.get("/api/v1/scenario", params={"ci": [chain["s1"]]}).json()
+    ha = _svc(doc, chain["svc_ha"])
+    assert ha["path"][1] == {"state": "degraded", "state_tr": "Kapasite kaybıyla çalışır", "sys_id": None,
+                             "name": "görme yetkiniz dışındaki bir CI", "class_label": None,
+                             "note": "2 üyeden 1 tanesi düşüyor; en az 1 üye gerekir"}
+    assert "sen-kume" not in str(doc)
+
+
+def test_single_points_show_the_way_from_service(reader, chain):
+    ha = reader.get(f"/api/v1/ci/{chain['svc_ha']}/spof").json()
+    assert ha["items"][0]["via"] == []  # küme hizmete doğrudan bağlı
+    single = reader.get(f"/api/v1/ci/{chain['svc_single']}/spof").json()
+    assert single["items"][0]["via"] == []

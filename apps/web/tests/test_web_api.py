@@ -3372,6 +3372,13 @@ def test_what_if_scenario_degrades_through_cluster_and_shows_single_points_by_ke
     expect(page.locator("#scenarioServices")).to_contain_text(f"000-sen-{tag}-svc")
     expect(page.locator("#scenarioGroups")).to_contain_text("2 üyeden 1 tanesi düşüyor")
     expect(page.locator("#scenarioResult")).not_to_contain_text("null")  # boş öğe metne dönüşmez
+    # Z1.2b: neden ve zincir, varsayım, güvenilirlik, öneriler
+    expect(page.locator("#scenarioServices")).to_contain_text("kesilmiyor, kapasitesi azalıyor")
+    expect(page.locator("#scenarioServices ol.chain li")).to_have_count(3)
+    expect(page.locator("#scenarioServices")).to_contain_text("2 üyeden 1 tanesi düşüyor; en az 1 üye gerekir")
+    expect(page.locator("#scenarioScope")).to_contain_text("Varsayım: 1 CI aynı anda çalışmıyor")
+    expect(page.locator("#scenarioConfidence")).to_contain_text("Güvenilirlik: Yüksek")
+    expect(page.locator("#scenarioActions")).to_contain_text("kalan üyelerin yükü")
     shot(page, "web_api_scenario_degraded")
     # Esc arama kutusunu temizler; seçilen CI çıkarılır, yerine konum seçilir
     page.locator("#scenarioSearch").fill("000-sen")
@@ -3386,10 +3393,19 @@ def test_what_if_scenario_degrades_through_cluster_and_shows_single_points_by_ke
     page.locator("#scenarioRun").click()
     expect(page.locator("#scenarioSummary")).to_contain_text("hizmet kesilir")
     expect(page.locator("#scenarioSummary")).to_contain_text(f"En kritik kesilen hizmet: 000-sen-{tag}-svc")
+    expect(page.locator("#scenarioServices")).to_contain_text("kalan üye yetmiyor")
     shot(page, "web_api_scenario_location")
+    # Temizle: klavyeyle; seçimler, sonuç ve konum sıfırlanır, odak arama kutusuna döner
+    page.locator("#scenarioClear").focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("#scenarioResult")).to_be_empty()
+    expect(page.locator("#scenarioChosen")).to_contain_text("Henüz CI ya da konum seçilmedi")
+    expect(page.locator("#scenarioSearch")).to_be_focused()
+    expect(page.locator("#scenarioStatus")).to_have_text("Senaryo temizlendi.")
     # Hizmet paneli: tek hata noktası kümedir (üyelerden biri tek başına kesmez)
     page.goto(base_url + f"/#/ci/{ids['svc']}")
     expect(page.locator("#ciSpof")).to_contain_text(f"000-sen-{tag}-cluster")
+    expect(page.locator("#ciSpof")).to_contain_text("Hizmete doğrudan bağlı")
     expect(page.locator("#ciSpof")).not_to_contain_text(f"000-sen-{tag}-s1")
     page.goto(base_url + f"/#/ci/{ids['svc2']}")
     expect(page.locator("#ciSpofText")).to_contain_text("yedeklilik CMDB'de modellenmemiş olabilir")

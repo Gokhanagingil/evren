@@ -13,3 +13,4 @@ max_scenario_cis: 2000    # senaryodaki en çok CI (konum seçilince konumdaki b
 max_nodes: 5000           # yayılımda en çok CI
 max_depth: 10             # en çok ilişki adımı
 spof_nodes: 300           # tek hata noktası aramasında en çok bağımlılık
+stale_days: 30            # bu süreden uzun süredir hiçbir kaynakta görülmeyen CI: ilişkisi bayat olabilir (güvenilirlik)

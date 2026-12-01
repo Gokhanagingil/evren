@@ -59,6 +59,24 @@ Hizmetin altında hiç yedekli grup yoksa sonuç "yedeksiz" diye sunulmaz. "Yede
 - CMDB bölümünde **Senaryo** sekmesi: CI ve konum aranarak seçilir; **Simüle et** sonucu özet, kartlar, etkilenen hizmetler ve yedekli gruplar olarak gösterir. `#/senaryo/<sys_id>` CI'ı önceden ekler.
 - CI panelinde **Ya şöyle olursa?** bağlantısı. Hizmet ve iş uygulamalarında **Tek hata noktaları** bölümü.
 
+### 6. Gerekçe, güvenilirlik ve öneriler (Z1.2b, 01.12.2026)
+
+Proje sahibinin değerlendirmesiyle güçlendirildi. İlk sürüm yalnız sonucu söylüyordu; neyin analiz edildiği, sonucun neden çıktığı ve ne kadar güvenilir olduğu görünmüyordu. Analiz CMDB ilişkileri kadar iyidir. Senaryodaki CI'ların çoğu hiçbir hizmete bağlı değilse "2 hizmet kesilir" sonucu iyimser ve yanıltıcıdır.
+
+- **Varsayım ve yöntem:** kaç CI'ın düştüğü varsayıldı (sınıf dağılımıyla, konumla) ve yayılımın nasıl hesaplandığı yanıtta ve ekranda yazılıdır.
+- **Neden:** yayılım her düğümün durumunu belirleyen bağımlılığı kaydeder (durumlar yalnız kötüleştiği için gerekçe sonuna kadar geçerlidir). Her etkilenen hizmet için senaryodaki CI'dan hizmete gerekçe zinciri ve kısa cümle verilir. Örnek: "küme 2 üyeden 1'i düşüyor; en az 1 üye çalıştığı için kesilmiyor". Zincirdeki görülemeyen halkanın adı yazılmaz.
+- **Güvenilirlik:** Yüksek, Orta ya da Düşük, nedenleriyle (A1.7 güven düzeyiyle aynı dil).
+  - Düşük: senaryodaki hizmet olmayan CI'ların en az yarısı hiçbir hizmete bağlı değilse ya da yayılım sınıra ulaştıysa.
+  - Orta: bağsız CI varsa, CI verisi `stale_days`'ten (30 gün) eskiyse, etkilenen hizmetin iş kritikliği girilmemişse ya da kesilen hizmetin zincirinde küme kaydı yoksa.
+- **Ne yapmalı?:**
+  - kesilecek hizmetlerin sahiplerine ve destek gruplarına haber vermek;
+  - kapasite kaybında kalan üyelerin yükü taşıyıp taşımayacağını doğrulamak;
+  - bağsız CI'ların ilişkilerini tamamlamak, kritikliği girmek;
+  - küme kaydı eksikse işlemek.
+- **Döküm:** etkilenen öteki CI'lar ve hizmete bağlı olmayan CI'lar adlarıyla (açılır liste; görülebilenler).
+- **Tek hata noktası:** hizmetten tek hata noktasına giden yol gösterilir ("Üzerinden: CRM Uygulaması").
+- Ekranda **Temizle** senaryoyu, sonucu ve konumu sıfırlar.
+
 ## Değerlendirilen ve reddedilen seçenekler
 
 - **Etkilenen kullanıcı sayısı:** CMDB'de kullanıcı sayısı yok. Tahmin (ör. hizmet başına sabit bir sayı) yanıltıcı olurdu. Yerine etkilenen hizmetin sahibi ve destek grubu gösterilir, yani kime haber verileceği. Olay ve kullanıcı verisi ESM omurgasıyla gelince (E1) eklenebilir.

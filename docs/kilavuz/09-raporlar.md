@@ -42,6 +42,8 @@ Evren değişikliği onaylamaz. ServiceNow'daki onay bu kurallarla karşılaşt�
 
 [Senaryo](#/senaryo) sekmesinde bir veya birkaç CI ya da bir konum seçip **Simüle et**'e basın. Evren hangi hizmetlerin kesileceğini, hangilerinin yalnız kapasite kaybedeceğini gösterir. Bir kümenin bir düğümü düşerse küme ve ona bağlı hizmet çalışmaya devam eder; kümenin bütün düğümleri düşerse hizmet kesilir.
 
+Her hizmetin altında **Neden** satırı ve zincir vardır: hangi CI düştü, hizmete hangi yoldan ulaştı. **Güvenilirlik** sonucun ne kadar sağlam olduğunu söyler. Senaryodaki CI'ların çoğu hiçbir hizmete bağlı değilse güvenilirlik düşüktür, çünkü onların etkisi bilinmez. **Ne yapmalı?** kime haber vereceğinizi ve hangi veri eksiğini gidereceğinizi gösterir. **Temizle** ekranı sıfırlar.
+
 Bir hizmetin panelinde **Tek hata noktaları** bölümü, tek başına düştüğünde hizmeti kesen CI'ları gösterir. Bölüm "yedeklilik modellenmemiş olabilir" diyorsa CMDB'de küme bilgisi eksik olabilir.
 
 ## Yetkisiz değişiklikler
