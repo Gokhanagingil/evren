@@ -80,6 +80,7 @@ def test_attestation_and_duplicate_sql():
     sql, params = attestation_invalid_sql(md.attestation_policy, md.hierarchy, "ci")
     assert "IS NOT NULL AND NOT" in sql and "ci.attested_by::text = ANY" in sql and len(params) % 2 == 0
     assert attestation_invalid_sql(AttestationPolicy.from_document(None), md.hierarchy) == ("false", [])
-    assert duplicate_sql("ci") == "EXISTS (SELECT 1 FROM ingest.duplicate_candidate d WHERE d.ci_sys_id = ci.sys_id)"
+    # bağıntısız alt sorgu: görünüm bir kez hesaplanır (CI başına yeniden çalışan plan yok)
+    assert duplicate_sql("ci") == "ci.sys_id IN (SELECT d.ci_sys_id FROM ingest.duplicate_candidate d OFFSET 0)"
     with pytest.raises(ValueError):
         duplicate_sql("ci; DROP TABLE x")

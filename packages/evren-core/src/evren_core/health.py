@@ -90,9 +90,13 @@ def _alias(alias: str) -> str:
 
 
 def duplicate_sql(alias: str = "c") -> str:
-    """CI mükerrer adayı mı (görünüm ``ingest.duplicate_candidate``; göç 0055)."""
+    """CI mükerrer adayı mı (görünüm ``ingest.duplicate_candidate``; göç 0055).
+
+    Bağıntısız alt sorgu (``OFFSET 0`` çiti): görünüm bir kez hesaplanır. Bağıntılı ``EXISTS`` biçiminde planlayıcı
+    istatistik eskiyken görünümün aday dizisini açan kolunu her CI için yeniden çalıştıran plan seçebiliyordu; CI listesi
+    5 sn ifade sınırına takılıyordu (A1.5–A1.7'de GitHub CI'da ve bir kez yerelde görülen kararsız test)."""
     a = _alias(alias)
-    return f"EXISTS (SELECT 1 FROM ingest.duplicate_candidate d WHERE d.ci_sys_id = {a}.sys_id)"  # noqa: S608 - sabit
+    return f"{a}.sys_id IN (SELECT d.ci_sys_id FROM ingest.duplicate_candidate d OFFSET 0)"  # noqa: S608 - sabit
 
 
 @dataclass(frozen=True)
