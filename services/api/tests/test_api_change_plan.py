@@ -51,7 +51,7 @@ def test_plan_for_cluster_members_orders_the_work_so_the_service_stays_up(reader
     # Tek üye: hizmet kapasite kaybıyla çalışır, sıra gerekmez ama öteki üye doğrulanır
     one = reader.get("/api/v1/change-plan", params={"ci": [chain["s1"]], **QUIET}).json()
     assert "1 hizmet kapasite kaybıyla çalışır" in one["summary"]
-    assert "birlikte alınabilir" in _section(one, "sira")[0]
+    assert "değişiklikteki üye alınabilir (toplam 2, en az 1" in _section(one, "sira")[0]
 
 
 def test_single_server_freeze_and_nearest_free_window(reader, chain):

@@ -305,9 +305,10 @@ def draft(inp: PlanInput) -> ChangePlan:
                               f"seferde en çok {spare} üye olacak biçimde sırayla alın; alınanlar dönmeden sonrakilere "
                               "geçmeyin.", "warn", True))
         else:
-            order.append(Item(f"{g.name}: değişiklikteki {g.members_in_change} üye birlikte alınabilir (toplam "
-                              f"{g.members_total}, en az {g.min_up} çalışmalı). Başlamadan önce öteki üyelerin çalıştığını "
-                              "doğrulayın.", "info", True))
+            which = ("değişiklikteki üye alınabilir" if g.members_in_change == 1 else
+                     f"değişiklikteki {g.members_in_change} üye birlikte alınabilir")
+            order.append(Item(f"{g.name}: {which} (toplam {g.members_total}, en az {g.min_up} çalışmalı). Başlamadan "
+                              "önce öteki üyelerin çalıştığını doğrulayın.", "info", True))
     if order:
         sections.append(Section("sira", "Uygulama sırası", tuple(order)))
 

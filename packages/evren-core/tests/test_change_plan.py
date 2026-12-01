@@ -46,6 +46,8 @@ def test_redundant_group_gets_an_order_and_avoidable_outage_is_explained():
     roles = {(n["role"], n["name"]) for n in plan.notify}
     assert roles == {("Uygulayan", "DBA"), ("Etkilenen", "Ödeme Ekibi"), ("Etkilenen", "Ali Veli"), ("Onaylayan", "CAB")}
     # Bütün üyeler gerekli: herhangi bir bakım grubu düşürür
+    both = draft(_inp(groups=[Group("d" * 32, "genis-kume", 4, 2, 1)]))
+    assert "değişiklikteki 2 üye birlikte alınabilir" in _sec(both, "sira")[0]
     tight = draft(_inp(groups=[Group("d" * 32, "tek-kume", 2, 1, 2)]))
     assert "hepsi çalışmalı" in _sec(tight, "sira")[0]
 
