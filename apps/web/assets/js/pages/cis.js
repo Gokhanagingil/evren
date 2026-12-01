@@ -3,7 +3,7 @@
 import { h, clear, dataTable, formatDate, formatDateTime, fromIstanbulInput, kv, pill, section, toIstanbulInput } from '../lib/dom.js';
 import { closeDetail, closeOverlay, dialog, openDetail, setHeader, toast } from '../lib/shell.js';
 import { spofView } from './scenario.js';
-import { OUTCOME, ROLE_TR, attest, backend, ciAsOf, ciDetail, ciFacets, ciImpact, ciRecentChanges, ciSearch, ciSpof, ciTimeline, reviewAnomaly, splitCi, srcChip } from '../lib/data.js';
+import { OUTCOME, ROLE_TR, attest, backend, ciAsOf, ciDetail, ciFacets, ciImpact, ciRecentChanges, ciSearch, ciSpof, ciTimeline, interpretQuestion, interpretWithAi, reviewAnomaly, splitCi, srcChip } from '../lib/data.js';
 import { STATE_TONE, openRejectDialog, waitForRequests } from './attestation.js';
 import { STAGE_TONE, observationList, openDecisionDialog, sendDecision } from './staleness.js';
 import { openEditDialog } from './ci-edit.js';
@@ -157,7 +157,7 @@ export async function renderCis(view, param) {
   const { mode, me } = await backend();
   const facets = await ciFacets();
   const roleOf = Object.fromEntries(facets.sources.map((x) => [x.name, x.role]));
-  const state = { q: '', cls: '', src: '', scope: '' };
+  const state = { q: '', cls: '', src: '', scope: '', query: '' };
   let rows = [];
   let nextCursor = null;
   let total = 0;
@@ -756,12 +756,103 @@ export async function renderCis(view, param) {
     }
   }
 
+  // Doğal dille sorgu (Z1.9, ADR-0074): soru → plan; plan önce gösterilir, "Listele" süzgeçlere uygular
+  const askInput = h('input', { type: 'search', class: 'searchbar', id: 'ciAsk', maxlength: '300', 'aria-describedby': 'ciAskHelp',
+    placeholder: 'Sorun: ör. İstanbul\'daki desteği biten Linux sunucular', 'aria-label': 'Doğal dille sor' });
+  const askPlan = h('div', { id: 'ciAskPlan', 'aria-live': 'polite' });
+  const askActive = h('div', { id: 'ciAskActive' });
+  const askGo = h('button', { class: 'btn secondary', type: 'button', id: 'ciAskGo', onclick: () => ask() }, 'Yorumla');
+  askInput.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); ask(); } });
+
+  function ensureScopeOption(sc) {
+    if (sc && !selScope.querySelector(`option[value="${CSS.escape(sc)}"]`)) selScope.append(h('option', { value: sc }, sc));
+  }
+
+  function applyPlan(doc) {
+    const l = doc.list || {};
+    state.cls = l.class || '';
+    state.scope = l.scope || '';
+    state.src = l.source || '';
+    state.q = l.q || '';
+    state.query = l.query || '';
+    selCls.value = state.cls;
+    ensureScopeOption(state.scope);
+    selScope.value = state.scope;
+    selSrc.value = state.src;
+    search.value = state.q;
+    clear(askActive).append(h('div', { class: 'pills ask-active' },
+      h('span', { class: 'small' }, 'Soru süzgeci: '), ...doc.parts.map((p) => pill(p.label, 'info')),
+      h('button', { class: 'btn ghost small', type: 'button', id: 'ciAskClear', onclick: () => {
+        Object.assign(state, { q: '', cls: '', src: '', scope: '', query: '' });
+        selCls.value = ''; selScope.value = ''; selSrc.value = ''; search.value = '';
+        clear(askActive); clear(askPlan); load(); askInput.focus();
+      } }, 'Süzgeci kaldır')));
+    clear(askPlan);
+    load();
+    document.getElementById('ciCount')?.focus?.();
+  }
+
+  function planView(doc) {
+    const box = h('div', { class: 'ask-plan', id: 'ciAskResult', tabindex: '-1' },
+      h('p', { class: 'small' }, doc.engine === 'yapay zekâ' ? `Yapay zekânın planı (model: ${doc.model_id}). ${doc.rationale || ''}` : 'Evren sorunuzu şöyle anladı:'),
+      doc.parts.length ? h('div', { class: 'pills', id: 'ciAskParts' }, doc.parts.map((p) => pill(`${p.kind}: ${p.label}`, 'info'))) : null,
+      doc.unknown.length ? h('p', { class: 'notice warn small', id: 'ciAskUnknown' }, `Anlaşılmayan: ${doc.unknown.join(', ')}. Bu sözcükler süzgece girmez.`) : null,
+      doc.notes.length ? h('ul', { class: 'mini small' }, doc.notes.map((n) => h('li', {}, n))) : null,
+      doc.servicenow_query ? h('p', { class: 'small muted' }, 'Eşdeğer ServiceNow sorgusu: ', h('code', {}, doc.servicenow_query),
+        doc.scope ? ' (kapsam süzgeci Evren\'e özgüdür)' : '') : null);
+    const actions = h('div', { class: 'link-actions' });
+    if (!doc.empty) actions.append(h('button', { class: 'btn', type: 'button', id: 'ciAskRun', onclick: () => applyPlan(doc) }, 'Listele'));
+    const ai = doc.ai;
+    if (doc.engine !== 'yapay zekâ' && ai?.available && (doc.empty || doc.unknown.length)) {
+      const btn = h('button', { class: 'btn secondary', type: 'button', id: 'ciAskAi', onclick: async () => {
+        btn.disabled = true;
+        try {
+          const res = await interpretWithAi(askInput.value.trim());
+          clear(askPlan).append(planView(res));
+          document.getElementById('ciAskResult')?.focus();
+        } catch (err) {
+          toast(`Yapay zekâ yorumlayamadı: ${err.message}`);
+          btn.disabled = false;
+        }
+      } }, 'Yapay zekâya sor');
+      actions.append(btn);
+    }
+    if (actions.childNodes.length) box.append(actions);
+    return box;
+  }
+
+  async function ask() {
+    const text = askInput.value.trim();
+    if (text.length < 2) {
+      askInput.setAttribute('aria-invalid', 'true');
+      toast('Bir soru yazın.');
+      return;
+    }
+    askInput.removeAttribute('aria-invalid');
+    askGo.disabled = true;
+    try {
+      const doc = await interpretQuestion(text);
+      clear(askPlan).append(planView(doc));
+      document.getElementById('ciAskResult')?.focus();
+    } catch (err) {
+      toast(`Soru yorumlanamadı: ${err.message}`);
+    } finally {
+      askGo.disabled = false;
+    }
+  }
+
   let typing = null;
   search.addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(() => { state.q = search.value.trim(); load(); }, mode === 'api' ? 250 : 0); });
-  selCls.addEventListener('change', () => { state.cls = selCls.value; load(); });
-  selSrc.addEventListener('change', () => { state.src = selSrc.value; load(); });
-  selScope.addEventListener('change', () => { state.scope = selScope.value; load(); });
+  const dropAsk = () => { if (state.query) { state.query = ''; clear(askActive); } };
+  selCls.addEventListener('change', () => { dropAsk(); state.cls = selCls.value; load(); });
+  selSrc.addEventListener('change', () => { dropAsk(); state.src = selSrc.value; load(); });
+  selScope.addEventListener('change', () => { dropAsk(); state.scope = selScope.value; load(); });
 
+  if (mode === 'api') {
+    view.append(h('div', { class: 'ask-box' }, h('div', { class: 'filters' }, askInput, askGo),
+      h('p', { class: 'muted small', id: 'ciAskHelp' }, 'Doğal dille sorun; Evren sorunuzu süzgeçlere çevirir ve önce size gösterir. Liste yetkinizle süzülür.'),
+      askPlan, askActive));
+  }
   view.append(h('div', { class: 'toolbar' }, h('div', { class: 'filters' }, search, selCls, selSrc, selScope), count), listBox);
   if (!(param && param.startsWith('kapsam='))) await load();
   await applyParam(param);

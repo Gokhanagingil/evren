@@ -45,6 +45,13 @@ class TemplateModel:
 
         self.calls += 1
         doc = json.loads(user)
+        if "soru" in doc and "sozluk" in doc:  # doğal dille sorgu (ADR-0074): kurallı ayrıştırmanın planı
+            from .nl_query import interpret, vocabulary_from_prompt
+            plan = interpret(str(doc["soru"]), vocabulary_from_prompt(doc["sozluk"]))
+            return json.dumps({"class": plan.cls, "scope": plan.scope, "source": plan.source, "text": plan.text,
+                               "conditions": [{"field": c.field, "op": c.op, "value": c.value} for c in plan.conditions],
+                               "rationale": "Şablon simülatörü (model değil): kurallı ayrıştırmayla aynı plan."},
+                              ensure_ascii=False)
         if "ipuclari" in doc:  # anomali açıklaması (ADR-0073): en güçlü kurallı ipucunu seçer
             hs = doc.get("ipuclari") or []
             if not hs:

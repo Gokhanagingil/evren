@@ -516,6 +516,17 @@ Yeni uçlar: `GET /api/v1/anomalies`, `GET …/{id}/explain` (okur), `POST …/{
 | I | Anomali listesinden ya da ilişkili kayıtlardan görülemeyen CI'ın öğrenilmesi | Koşullu okuyanın göremediği CI'ın anomalisi listelenmez ve açıklaması 404; ilişkili CI adları "Görülemeyen CI"; sayılar da yalnız görülenlerden | `anomalies._row`, `_context`, `list_anomalies` |
 | I | Modele kısıtlı veri gitmesi | Defender duruşu ve maruziyet anomaliye girmez; modele yalnız tür, önem, CI adı ve sınıfı, kaynak, açıklama ve ipuçları gider (iç veri) | `Facts.to_prompt` |
 
+### Doğal dille CI sorgulama (ADR-0074)
+
+Yeni uçlar: `GET /api/v1/query/interpret`, `POST …/interpret/ai` (okur); CI listesinde `query` (encoded query) parametresi.
+
+| Tehdit | Senaryo | Denetim | Nerede |
+| --- | --- | --- | --- |
+| T/I | Sorgu parametresiyle SQL enjeksiyonu ya da görülemeyen alanın sorgulanması | Table API ile aynı derleyici: alan adları sözlükten çözülür, görülemeyen alan sorgulanamaz, değerler parametre, `javascript:` reddedilir; koşullu okumada satır süzgeci | `routers/ci.list_cis`, `sn_table._Plan`, `encoded_query` |
+| T | Model çıktısıyla serbest sorgu ya da istem enjeksiyonu | Model yalnız plan biçiminde yanıt verir; sınıf, kapsam, kaynak, alan, işleç, seçim değeri ve konum sözlükle doğrulanır, metinde `^` yok; sınır dışı yanıt reddedilir ve metni saklanmaz | `nl_query.plan_from_doc`, `routers/nl_query.py` |
+| R/I | Yanlış çevrilen sorunun fark edilmeden çalışması | Plan çalışmadan önce parçaları, anlaşılmayan sözcükleri ve eşdeğer ServiceNow sorgusuyla gösterilir; kişi "Listele" der | `pages/cis.js` |
+| I | Soru metninin (kişisel bilgi taşıyabilir) kayıtlarda kalması | Denetim izinde soru metni değil SHA-256 özeti; modele giden soru 300 karakterle sınırlı | `ai_query_plan` |
+
 ## Açık işler
 
 - Kurum sır kasası entegrasyonu ve SIEM ürününe özgü teslim (konu sözleşmesi hazır: `evren.audit.v1`; HEC veya Syslog/CEF ürün seçilince) — açık soru.

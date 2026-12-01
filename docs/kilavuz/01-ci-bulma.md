@@ -10,6 +10,17 @@ CI (konfigürasyon öğesi), Evren'de kaydı tutulan her şeydir: sunucu, sanal 
 
 Daha ayrıntılı süzmek için [Konfigürasyon Öğeleri](#/ci) sayfasında sınıf, kaynak ve kapsama göre süzün. Kapsam süzgeçleri hazır sorular sunar: izlenmeyen sunucular, korunmayan sunucular, ServiceNow'da kaydı olmayanlar.
 
+## Doğal dille sormak
+
+[Konfigürasyon Öğeleri](#/ci) sayfasının üstündeki kutuya sorunuzu yazıp Enter'a basın. Örnek: "İstanbul'daki desteği biten Linux sunucular".
+
+Evren önce sorunuzu nasıl anladığını gösterir:
+- sınıf, konum, kapsam ve koşullar;
+- anlamadığı sözcükler;
+- eşdeğer ServiceNow sorgusu.
+
+**Listele** deyince liste bu süzgeçlerle, sizin yetkinizle gelir; **Süzgeci kaldır** geri alır. Onaylı bir model varsa anlaşılmayan soruda **Yapay zekâya sor** görünür. Onun planı da önce gösterilir.
+
 ## CI panelinde neler var?
 
 - **Öznitelikler ve kaynakları:** her değerin kaynağı ve güveni. **Doğrulanmış:** başka bir kaynak aynı değeri bildiriyor veya sahibi onayladı. **Zayıf:** değer eski ya da kuralsız. **Çelişkili:** yetkili başka bir kaynak farklı değer bildiriyor. Satırı açınca nedeni yazar. Turuncu nokta, kaynakların farklı değer bildirdiği anlamına gelir.
@@ -31,3 +42,4 @@ Paneldeki **İlişki haritası** bağlantısı CI'ın çevresini çizer: ona ba�
 - [Veri modeli](belge:02-veri-modeli)
 - [İlişki yaşam döngüsü ve zaman içinde sorgu (karar kaydı)](belge:adr/0031-iliski-yasam-dongusu-ve-zaman-icinde-sorgu)
 - [Öznitelik güveni (karar kaydı)](belge:adr/0063-oznitelik-guveni)
+- [Doğal dille CI sorgulama (karar kaydı)](belge:adr/0074-dogal-dille-ci-sorgulama)

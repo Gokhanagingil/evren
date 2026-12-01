@@ -233,6 +233,9 @@ packages/evren-core/      Saf alan mantığı + testler
   anomaly_explain.py      anomali açıklamaları: tür başına kurallı ve ilişkilendirmeli olası nedenler (toplu işlem, ortak
                           altyapı, pencere dışı kayıt, tekrar, dalgalanma, kaynakta kalmış emekli CI, sahiplik; güven, kanıt,
                           ne yapmalı), model istemi ve yanıt sınırı (yalnız ipuçlarından biri; ADR-0073)
+  nl_query.py             doğal dille CI sorgulama: sözlükten dağarcık (sınıf, alan ve seçim değeri adları, konum, kaynak,
+                          kapsam), Türkçe ekli kurallı ayrıştırma, sayılı koşullar, sınıfa uydurma, sorgu planı ve encoded
+                          query; model planının sözlükle doğrulanması (SQL yazamaz; ADR-0074)
   llm.py                  dil modeli istemcileri: şablon simülatörü (evren-sablon, model değil) ve OpenAI uyumlu şirket içi uç
                           (anahtar dosyadan, yalnız HTTPS, yönlendirme yok; çekirdekte modele dokunan tek modül, ADR-0072)
   timeline.py             zaman içinde sorgu: geçmiş bir andaki öznitelik ve ilişkiler, zaman çizelgesi anları (ADR-0031)
@@ -271,6 +274,8 @@ services/                 api, reconciler (çalışan + alım tüketicisi + outb
                           (EVREN_AI_MODEL; öneren yz:eslesme-aciklama, analist karar verir; ADR-0072);
                           anomaliler /api/v1/anomalies, açıklama ve olası nedenler …/{id}/explain, yapay zekâ görüşü
                           …/second-opinion (öneri türü anomaly_review; routers/anomalies.py, ADR-0073); MCP explain_anomaly;
+                          doğal dille sorgu /api/v1/query/interpret (+ /ai), CI listesinde encoded query (query parametresi,
+                          Table API görünürlüğüyle; routers/nl_query.py, ADR-0074);
                           lisans yönetimi /api/v1/licenses, hak girişi, gerekçeli değişiklik, emeklilik, CSV ile yükleme;
                           CI listesinde lisans.<ürün> kapsamı, Table API'de alm_license, LIS-01 kontrolü (ADR-0071);
                           kurum politikaları /api/v1/policies, /schema/policy-preview; yayınlanan politika hemen yürürlükte

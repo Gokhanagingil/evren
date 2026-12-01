@@ -74,8 +74,9 @@ USES: dict[str, dict[str, Any]] = {
         "kinds": ("anomaly_review",), "mcp": False, "plan": None},
     "dogal-dil-sorgu": {
         "label": "Doğal dille CI sorgulama",
-        "purpose": "Doğal dildeki soruyu yetki süzgeçli CMDB sorgusuna çevirir.",
-        "kinds": (), "mcp": False, "plan": "F3-02"},
+        "purpose": "Kurallı yorumun anlamadığı soruyu yetki süzgeçli CI sorgusu planına çevirir. Yanıt yalnız sözlükteki "
+                   "sınıf, alan, değer ve kapsamları kullanabilir; plan çalışmadan kişiye gösterilir (ADR-0074).",
+        "kinds": (), "mcp": False, "plan": None},
     "operasyon-yardimcisi": {
         "label": "Operasyon yardımcısı",
         "purpose": "Etki sorusu, değişiklik planı taslağı ve eşleştirme önerisi; her öneri insan onayıyla.",

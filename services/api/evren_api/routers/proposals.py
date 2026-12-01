@@ -40,12 +40,13 @@ def _audit(ctx: Ctx, action: str, resource: str, detail: dict[str, Any]) -> None
 
 
 def ai_gate(ctx: Ctx, *, kind: str | None = None, model: str | None = None, channel: str,
-            use: str | None = None) -> Decision:
-    """Yapay zekâ kapısı (Z1.5, ADR-0070): kullanım açık, etki değerlendirmesi geçerli, (öneride) model onaylı. Ret
-    denetim izine yazılır ve 403 ``yz_kapisi`` döner; neden cümleleri politikadan gelir (girdi yansıtılmaz)."""
+            use: str | None = None, with_model: bool | None = None) -> Decision:
+    """Yapay zekâ kapısı (Z1.5, ADR-0070): kullanım açık, etki değerlendirmesi geçerli, (öneride ya da Evren'in kendi
+    model çağrısında) model onaylı. Ret denetim izine yazılır ve 403 ``yz_kapisi`` döner; neden cümleleri politikadan
+    gelir (girdi yansıtılmaz)."""
     pol = ctx.policy_md.ai_policy
     use = use or (pol.use_for_kind(kind) if kind else None)
-    with_model = kind is not None
+    with_model = kind is not None if with_model is None else with_model
     if use is None:
         d = Decision(False, "tanimsiz", ("Bu öneri türü için yapay zekâ kullanımı tanımlı değil.",), codes=("kullanim_yok",))
     else:

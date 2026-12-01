@@ -76,6 +76,17 @@ Hepsi aynı yetki modelinden (docs/07) ve aynı golden record'dan geçer.
   - Kabul, inceleme ucundan geçer (`POST /api/v1/anomalies/{id}/review`). Yanlış alarm önerilemez.
   - Hatalar: `502 model_yaniti_gecersiz`, `409 model_yok`, `409 ipucu_yok`, `403 yz_kapisi`.
 
+### Doğal dille CI sorgulama (ADR-0074)
+
+- `GET /api/v1/query/interpret?text=` (okur): soruyu sorgu planına çevirir; **çalıştırmaz**.
+  - Plan alanları: `parts`, `unknown`, `notes`, `list` (`class`, `scope`, `source`, `q`, `query`) ve `servicenow_query`.
+  - Yapay zekânın kullanılabilirliği (`ai`) de döner.
+- `POST /api/v1/query/interpret/ai` (`{"text"}`): onaylı modelle plan; yanıt sözlükle doğrulanır.
+  - Hatalar: `502 model_yaniti_gecersiz`, `409 model_yok`, `403 yz_kapisi`.
+- `GET /api/v1/ci?query=<encoded query>`: CI listesinde alan koşulları; Table API'nin derleyicisi ve görünürlüğüyle.
+  - Görülemeyen ya da sözlükte olmayan alan `400 gecersiz_sorgu` döner.
+  - Planın `list` alanı doğrudan bu uca parametre olarak verilir.
+
 ### Elle düzenleme
 
 `PATCH /api/v1/ci/{sys_id}` (ADR-0012), yetki `cmdb_ci/write`:

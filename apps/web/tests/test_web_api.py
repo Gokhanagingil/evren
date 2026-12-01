@@ -4111,3 +4111,59 @@ def test_anomalies_page_explains_hints_asks_ai_and_reviews(browser, ai_steward_u
     mp.wait_for_selector("#anomalyCards")
     assert mp.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
     mobile.close()
+
+
+def test_ci_page_turns_a_question_into_filters_shown_before_listing(browser, ai_steward_url):
+    """Z1.9 (ADR-0074): CI sayfasında soru klavyeyle yorumlanır; anlaşılan parçalar ve eşdeğer ServiceNow sorgusu
+    gösterilir, "Listele" süzgeçleri uygular; anlaşılmayan soruda yapay zekâya sorulabilir; süzgeç kaldırılır; mobilde
+    yatay taşma yok."""
+    import uuid as _uuid
+
+    import psycopg
+
+    tag = _uuid.uuid4().hex[:6]
+    city = f"Kent{tag}"
+    with psycopg.connect(autocommit=True) as conn:
+        loc = conn.execute("INSERT INTO ref.cmn_location (sys_id, name, city) VALUES (%s, %s, %s) RETURNING sys_id",
+                           (_uuid.uuid4().hex, f"{city} Merkez", city)).fetchone()[0]
+        for suffix, used in (("prod", "Production"), ("test", "Test")):
+            conn.execute("INSERT INTO cmdb.cmdb_ci (sys_class_name, name, used_for, location) "
+                         "VALUES ('cmdb_ci_linux_server', %s, %s, %s)", (f"nl-arayuz-{tag}-{suffix}", used, loc))
+    context = browser.new_context(viewport={"width": 1440, "height": 900}, locale="tr-TR")
+    pg = context.new_page()
+    problems: list[str] = []
+    pg.on("console", lambda m: problems.append(m.text) if m.type in ("error", "warning") else None)
+    pg.on("pageerror", lambda e: problems.append(str(e)))
+    try:
+        pg.goto(ai_steward_url + "/#/ci")
+        pg.wait_for_selector("#view table")
+        pg.locator("#ciAsk").fill(f"{city} Merkez'deki üretim Linux sunucuları")
+        pg.keyboard.press("Enter")
+        expect(pg.locator("#ciAskParts")).to_contain_text("Sınıf: Linux sunucu")
+        expect(pg.locator("#ciAskParts")).to_contain_text("Koşul: Kullanım amacı: Üretim")
+        expect(pg.locator("#ciAskResult")).to_contain_text("sys_class_nameINSTANCEOFcmdb_ci_linux_server")
+        expect(pg.locator("#view table")).not_to_contain_text(f"nl-arayuz-{tag}")  # plan henüz çalışmadı
+        pg.locator("#ciAskRun").focus()
+        pg.keyboard.press("Enter")
+        expect(pg.locator("#view table")).to_contain_text(f"nl-arayuz-{tag}-prod")
+        expect(pg.locator("#view table")).not_to_contain_text(f"nl-arayuz-{tag}-test")
+        expect(pg.locator("#ciAskActive")).to_contain_text("Soru süzgeci")
+        expect(pg.locator("#ciClass")).to_have_value("cmdb_ci_linux_server")
+        shot(pg, "web_api_nl_query")
+        pg.locator("#ciAskClear").click()
+        expect(pg.locator("#ciAskActive")).to_be_empty()
+        pg.locator("#ciAsk").fill("mavi kediler")
+        pg.locator("#ciAskGo").click()
+        expect(pg.locator("#ciAskUnknown")).to_contain_text("mavi, kediler")
+        expect(pg.locator("#ciAskRun")).to_have_count(0)
+        pg.locator("#ciAskAi").click()
+        expect(pg.locator("#ciAskResult")).to_contain_text("Yapay zekânın planı (model: evren-sablon)")
+        assert not problems, problems
+    finally:
+        context.close()
+    mobile = browser.new_context(viewport={"width": 390, "height": 844}, locale="tr-TR")
+    mp = mobile.new_page()
+    mp.goto(ai_steward_url + "/#/ci")
+    mp.wait_for_selector("#ciAsk")
+    assert mp.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+    mobile.close()

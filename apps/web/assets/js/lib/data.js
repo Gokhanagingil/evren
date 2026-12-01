@@ -401,7 +401,7 @@ const SCOPE_TEST = {
 };
 
 /** CI arama: API'de sunucu tarafında sayfalanır (imleç); demoda istemcide süzülür. */
-export async function ciSearch({ q = '', cls = '', src = '', scope = '', cursor = null, limit = 100 } = {}) {
+export async function ciSearch({ q = '', cls = '', src = '', scope = '', query = '', cursor = null, limit = 100 } = {}) {
   if (!(await isApi())) {
     const d = await demo();
     const n = fold(q);
@@ -415,6 +415,7 @@ export async function ciSearch({ q = '', cls = '', src = '', scope = '', cursor 
   if (cls) p.set('class', cls);
   if (src) p.set('source', src);
   if (scope) p.set('scope', scope);
+  if (query) p.set('query', query);
   if (cursor) p.set('cursor', cursor);
   return api(`/api/v1/ci?${p}`);
 }
@@ -469,6 +470,12 @@ export const costTemplateUrl = (scope = 'maliyet-eksik') => `/api/v1/cost/templa
 export const matchExplain = (id) => api(`/api/v1/match-queue/${encodeURIComponent(id)}/explain`);
 export function matchSecondOpinion(id) {
   return api(`/api/v1/match-queue/${encodeURIComponent(id)}/second-opinion`, { method: 'POST' });
+}
+
+/** Doğal dille CI sorgulama (Z1.9, ADR-0074): soru → sorgu planı (kurallı ya da yapay zekâ); plan çalışmaz. */
+export const interpretQuestion = (text) => api(`/api/v1/query/interpret?${new URLSearchParams({ text })}`);
+export function interpretWithAi(text) {
+  return api('/api/v1/query/interpret/ai', { method: 'POST', body: JSON.stringify({ text }) });
 }
 
 /** Anomaliler (Z1.8, ADR-0073): bütün türler, kurallı açıklama ve kök neden ipuçları, yapay zekâdan görüş. */

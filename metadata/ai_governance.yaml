@@ -28,7 +28,7 @@ uses:                     # kullanım → durum (enabled | pilot | disabled), mo
   kurum-asistani: {state: enabled, data_sensitivity: internal, require_model: true}
   eslesme-aciklama: {state: pilot, data_sensitivity: internal, require_model: true}   # F3-03 (Z1.7, ADR-0072)
   anomali-aciklama: {state: pilot, data_sensitivity: internal, require_model: true}   # F3-04 (Z1.8, ADR-0073)
-  dogal-dil-sorgu: {state: disabled}        # F3-02 (Z1.9)
+  dogal-dil-sorgu: {state: pilot, data_sensitivity: internal, require_model: true}   # F3-02 (Z1.9, ADR-0074)
   operasyon-yardimcisi: {state: disabled}   # F3-09 (Z1.10)
 assessments:              # kullanım başına bir etki değerlendirmesi; olasılık ve şiddet 1–3
   - use: kurum-asistani
@@ -74,5 +74,20 @@ assessments:              # kullanım başına bir etki değerlendirmesi; olası
       incelendi kararı geri açılabilir; her istek denetim izinde.
     residual_likelihood: 1
     residual_severity: 2
+    source: İlk değerlendirme Evren ekibince hazırlandı; pilot dönemi sonunda kurumun yapay zekâ yönetişim sorumlusunca
+      gözden geçirilmeli (U10).
+  - use: dogal-dil-sorgu
+    assessed_on: 2026-12-01
+    next_review: 2027-06-01
+    affected: CI arayan bütün CMDB kullanıcıları; dolaylı olarak bu listelerle karar verenler (değişiklik, denetim).
+    harms: Yanlış çevrilen soru eksik ya da fazla CI listeler ve kişi bunu fark etmeden karar verir; sorudaki metinle
+      istem enjeksiyonu; modelin yetki dışı veriye ulaşma girişimi.
+    likelihood: 2
+    severity: 1
+    mitigations: Modele yalnız soru ve sözlük (sınıf, alan, seçim değeri, konum ve kapsam adları; iç veri) gider; yanıt
+      yalnız plan biçiminde ve sözlükle doğrulanır, SQL yazamaz; plan çalışmadan önce parçalarıyla gösterilir, kişi
+      çalıştırır; liste kişinin yetkisiyle süzülür; kurallı yorum her zaman yanında; her istek denetim izinde.
+    residual_likelihood: 1
+    residual_severity: 1
     source: İlk değerlendirme Evren ekibince hazırlandı; pilot dönemi sonunda kurumun yapay zekâ yönetişim sorumlusunca
       gözden geçirilmeli (U10).

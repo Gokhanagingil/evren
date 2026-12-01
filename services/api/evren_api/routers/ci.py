@@ -139,6 +139,7 @@ def _like(q: str) -> str:
 def list_cis(ctx: Ctx = Depends(context), q: str | None = Query(None, max_length=200),
              cls: str | None = Query(None, alias="class", max_length=80),
              source: str | None = Query(None, max_length=64), scope: str | None = Query(None, max_length=80),
+             query: str | None = Query(None, max_length=2000),
              cursor: str | None = Query(None, max_length=512), limit: int = Query(100, ge=1, le=1000)) -> dict[str, Any]:
     md = ctx.state.metadata
     if cls and cls not in md.hierarchy:  # girdi doğrulaması yetki denetiminden önce: yazım hatası "ret" kaydı üretmez
@@ -183,6 +184,19 @@ def list_cis(ctx: Ctx = Depends(context), q: str | None = Query(None, max_length
                                                "lisans.<ürün>"])}])
         else:
             where.append(SCOPES[scope])
+    if query:
+        # Alan koşulları (ServiceNow encoded query; doğal dille sorgunun planı da bu yoldan, Z1.9 ADR-0074): Table API ile
+        # aynı derleyici ve görünürlük — alan adları sözlükten, görülemeyen alan sorgulanamaz, değerler parametre
+        from evren_core.encoded_query import QueryError, compile_sql, parse
+
+        from .sn_table import _Plan
+        try:
+            qplan = _Plan(ctx, cls or "cmdb_ci")
+            q_sql, q_params, _order = compile_sql(parse(query), qplan.resolver, qplan.descendants)
+        except QueryError as exc:
+            raise ApiError(400, "gecersiz_sorgu", f"Sorgu geçersiz: {exc}") from None
+        where.append(sql.SQL("ci.sys_id IN (SELECT c.sys_id FROM cmdb.cmdb_ci c WHERE {})").format(sql.SQL(q_sql)))
+        params += q_params
     if q:
         where.append(sql.SQL("(lower(coalesce(ci.name, '')) LIKE %s OR lower(coalesce(ci.fqdn, '')) LIKE %s "
                              "OR coalesce(ci.ip_address, '') LIKE %s OR ci.sys_id = %s)"))

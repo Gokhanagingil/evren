@@ -815,7 +815,7 @@
       "kind_label": "İnsan kararı / arayüz",
       "chapter": "consume",
       "phase": "F0",
-      "text": "Türkçe arayüz, GRC Platformu ile aynı görsel dil. Gezinme dar uygulama çubuğundaki altı bölümle, bölüm sayfaları üst çubukta sekmeyle yapılır (mobilde alt çubuk); ekranlar aşamalı açıklamayla sade tutulur (ADR-0041). Yönetim işleri görev odaklı tek panelden yapılır; yetkisi olmayan iş gerektirdiği rolle görünür, kişiye düşen işler panelin başındadır. Katmanlı kullanım kılavuzu ve teknik belgeler uygulama içindedir (ADR-0033). Derleme adımı ve üçüncü taraf çalışma zamanı kodu yoktur. Sıkı içerik güvenlik politikasıyla dış kaynak yüklenmez.",
+      "text": "Türkçe arayüz, GRC Platformu ile aynı görsel dil. Gezinme dar uygulama çubuğundaki altı bölümle, bölüm sayfaları üst çubukta sekmeyle yapılır (mobilde alt çubuk); ekranlar aşamalı açıklamayla sade tutulur (ADR-0041). Yönetim işleri görev odaklı tek panelden yapılır; yetkisi olmayan iş gerektirdiği rolle görünür, kişiye düşen işler panelin başındadır. Katmanlı kullanım kılavuzu ve teknik belgeler uygulama içindedir (ADR-0033). Derleme adımı ve üçüncü taraf çalışma zamanı kodu yoktur. Sıkı içerik güvenlik politikasıyla dış kaynak yüklenmez. Z1.9 (ADR-0074) ile Konfigürasyon Öğeleri sayfasında doğal dille soru — soru sözlükten kurulan dağarcıkla sorgu planına çevrilir (sınıf, konum, kapsam, kaynak, koşullar; Türkçe ekler ve sayılı koşullar), plan anlaşılmayan sözcüklerle ve eşdeğer ServiceNow sorgusuyla önce gösterilir, kişi Listele der; anlaşılmayan soruda onaylı model yalnız sözlükle doğrulanan plan önerir.",
       "tech": [
         "Web Components",
         "ES modülleri",
