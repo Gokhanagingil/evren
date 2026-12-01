@@ -1,0 +1,158 @@
+# Yaşam sonu kataloğu (Z1.4, F3-07, ADR-0068)
+#
+# Ürün başına destek bitişi ve CI ile eşleme. Kurum politikasıdır: üreticinin ilan ettiği tarih kurumun sözleşmesiyle
+# değişebilir (uzatılmış güvenlik güncellemesi, uzatılmış yaşam döngüsü desteği). Değişiklik panelden (Yönetim →
+# Politikalar → Yaşam sonu kataloğu) değişiklik setiyle yapılır; yayınlanınca hemen geçerlidir (ADR-0067).
+#
+# - kind: os (işletim sistemi; aranan alan os, sürüm alanı os_version), software (yazılım; ad ve version),
+#   hardware (donanım modeli; model adı).
+# - match: aranan metin (contains) değerin harf ve rakamlarında aranır, büyük/küçük harf ve boşluk önemsizdir
+#   ("Microsoft Windows Server 2012 R2 Standard" = "WindowsServer2012R2"). version_prefix sürümün başıdır
+#   ("13" → "13", "13.0.6300"; "130" değil). Satırlar sırayla denenir; daha özel satır önce gelir.
+# - support_end: üreticinin destek bitişi (güvenlik güncellemesi biter). mainstream_end: ana destek bitişi (yalnız
+#   güvenlik desteği başlar). extended_until: kurumun ek sözleşmesiyle geçerli bitiş (varsa).
+# - Tarihler herkese açık üretici sayfalarından alındı (01.12.2026); kurumun sözleşmesiyle doğrulanmalıdır (U10).
+version: 1
+warn_months: 12            # destek bitişine bu kadar ay kala "Desteği bitiyor"
+
+products:
+  # --- İşletim sistemleri ----------------------------------------------------------------------------------------
+  - id: windows-server-2012-r2
+    label: Windows Server 2012 R2
+    kind: os
+    match: [{contains: "windows server 2012 r2"}]
+    mainstream_end: 2018-10-09
+    support_end: 2023-10-10
+    source: Microsoft Lifecycle (ESU programı 13.10.2026'da sona erdi)
+  - id: windows-server-2012
+    label: Windows Server 2012
+    kind: os
+    match: [{contains: "windows server 2012"}]
+    mainstream_end: 2018-10-09
+    support_end: 2023-10-10
+    source: Microsoft Lifecycle (ESU programı 13.10.2026'da sona erdi)
+  - id: windows-server-2016
+    label: Windows Server 2016
+    kind: os
+    match: [{contains: "windows server 2016"}]
+    mainstream_end: 2022-01-11
+    support_end: 2027-01-12
+    source: Microsoft Lifecycle
+  - id: windows-server-2019
+    label: Windows Server 2019
+    kind: os
+    match: [{contains: "windows server 2019"}]
+    mainstream_end: 2024-01-09
+    support_end: 2029-01-09
+    source: Microsoft Lifecycle
+  - id: windows-server-2022
+    label: Windows Server 2022
+    kind: os
+    match: [{contains: "windows server 2022"}]
+    mainstream_end: 2026-10-13
+    support_end: 2031-10-14
+    source: Microsoft Lifecycle
+  - id: rhel-7
+    label: Red Hat Enterprise Linux 7
+    kind: os
+    match: [{contains: "red hat enterprise linux 7"}, {contains: "red hat enterprise linux", version_prefix: "7"}]
+    mainstream_end: 2019-08-06
+    support_end: 2024-06-30
+    source: Red Hat ürün yaşam döngüsü (bakım desteği; ELS ayrıca satın alınır)
+  - id: rhel-8
+    label: Red Hat Enterprise Linux 8
+    kind: os
+    match: [{contains: "red hat enterprise linux 8"}, {contains: "red hat enterprise linux", version_prefix: "8"}]
+    mainstream_end: 2024-05-31
+    support_end: 2029-05-31
+    source: Red Hat ürün yaşam döngüsü
+  - id: rhel-9
+    label: Red Hat Enterprise Linux 9
+    kind: os
+    match: [{contains: "red hat enterprise linux 9"}, {contains: "red hat enterprise linux", version_prefix: "9"}]
+    mainstream_end: 2027-05-31
+    support_end: 2032-05-31
+    source: Red Hat ürün yaşam döngüsü
+
+  # --- Veritabanı ve ara katman ----------------------------------------------------------------------------------
+  - id: sql-server-2016
+    label: SQL Server 2016
+    kind: software
+    classes: [cmdb_ci_db_mssql_instance]
+    match: [{version_prefix: "13"}]
+    mainstream_end: 2021-07-13
+    support_end: 2026-07-14
+    source: Microsoft Lifecycle (ücretli ESU ile en geç 2029)
+  - id: sql-server-2019
+    label: SQL Server 2019
+    kind: software
+    classes: [cmdb_ci_db_mssql_instance]
+    match: [{version_prefix: "15"}]
+    mainstream_end: 2025-02-28
+    support_end: 2030-01-08
+    source: Microsoft Lifecycle
+  - id: sql-server-2022
+    label: SQL Server 2022
+    kind: software
+    classes: [cmdb_ci_db_mssql_instance]
+    match: [{version_prefix: "16"}]
+    mainstream_end: 2028-01-11
+    support_end: 2033-01-11
+    source: Microsoft Lifecycle
+  - id: oracle-database-19c
+    label: Oracle Database 19c
+    kind: software
+    classes: [cmdb_ci_db_ora_instance]
+    match: [{version_prefix: "19"}]
+    mainstream_end: 2029-12-31
+    support_end: 2032-12-31
+    source: Oracle Lifetime Support Policy (Premier 2029, Extended 2032; Extended ücretli)
+  - id: postgresql-13
+    label: PostgreSQL 13
+    kind: software
+    classes: [cmdb_ci_db_postgresql_instance]
+    match: [{version_prefix: "13"}]
+    support_end: 2025-11-13
+    source: PostgreSQL topluluğu sürüm politikası (5 yıl)
+  - id: postgresql-14
+    label: PostgreSQL 14
+    kind: software
+    classes: [cmdb_ci_db_postgresql_instance]
+    match: [{version_prefix: "14"}]
+    support_end: 2026-11-12
+    source: PostgreSQL topluluğu sürüm politikası (5 yıl)
+  - id: postgresql-15
+    label: PostgreSQL 15
+    kind: software
+    classes: [cmdb_ci_db_postgresql_instance]
+    match: [{version_prefix: "15"}]
+    support_end: 2027-11-11
+    source: PostgreSQL topluluğu sürüm politikası (5 yıl)
+  - id: postgresql-16
+    label: PostgreSQL 16
+    kind: software
+    classes: [cmdb_ci_db_postgresql_instance]
+    match: [{version_prefix: "16"}]
+    support_end: 2028-11-09
+    source: PostgreSQL topluluğu sürüm politikası (5 yıl)
+  - id: postgresql-17
+    label: PostgreSQL 17
+    kind: software
+    classes: [cmdb_ci_db_postgresql_instance]
+    match: [{version_prefix: "17"}]
+    support_end: 2029-11-08
+    source: PostgreSQL topluluğu sürüm politikası (5 yıl)
+  - id: tomcat-8-5
+    label: Apache Tomcat 8.5
+    kind: software
+    classes: [cmdb_ci_app_server_tomcat]
+    match: [{version_prefix: "8.5"}]
+    support_end: 2024-03-31
+    source: Apache Tomcat (8.5 ömür sonu)
+  - id: tomcat-9
+    label: Apache Tomcat 9
+    kind: software
+    classes: [cmdb_ci_app_server_tomcat]
+    match: [{version_prefix: "9"}]
+    support_end: 2027-03-31
+    source: Apache Tomcat (beklenen, en erken 31.03.2027)

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Iterable
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from evren_core.change_control import fmt_local
@@ -52,7 +52,7 @@ def _json_safe(value: Any) -> Any:
         return {str(k): _json_safe(v) for k, v in value.items()}
     if isinstance(value, list | tuple):
         return [_json_safe(v) for v in value]
-    if isinstance(value, datetime):
+    if isinstance(value, datetime | date):
         return value.isoformat()
     return value
 
@@ -147,9 +147,33 @@ def policy_sections(md: Any, policy: str) -> list[dict[str, Any]]:
     for sec, label in spec.sections.items():
         value = doc.get(sec)
         out.append({"id": sec, "label": label, "editable": sec in spec.form, "default": sec not in doc,
-                    "form": _json_safe(spec.form.get(sec)), "value": _json_safe(value),
+                    "form": _resolve_form(md, _json_safe(spec.form.get(sec))), "value": _json_safe(value),
                     "text": section_text(policy, sec, value, label_of=names),
                     "items": section_items(policy, sec, value, label_of=names)})
+    return out
+
+
+def _resolve_form(md: Any, form: Any) -> Any:
+    """Form alanlarında ``class`` türü: sınıf seçimi (kökün alt sınıfları, Türkçe adlarıyla) seçim listesine çevrilir."""
+    if not isinstance(form, dict):
+        return form
+
+    def fix(f: dict[str, Any]) -> dict[str, Any]:
+        if f.get("type") != "class":
+            return f
+        root = f.get("root") or "cmdb_ci"
+        names = sorted(md.hierarchy.descendants(root) | {root}) if root in md.hierarchy else []
+        labels = {c["name"]: c.get("label_tr") or c["name"] for c in md.classes}
+        return {**f, "type": "choice", "options": sorted(([n, labels.get(n, n)] for n in names),
+                                                         key=lambda o: o[1].casefold())}
+    out = dict(form)
+    for key in ("fields",):
+        if isinstance(out.get(key), list):
+            out[key] = [fix(f) for f in out[key]]
+    if isinstance(out.get("add"), dict):
+        out["add"] = {**out["add"], "fields": [fix(f) for f in out["add"].get("fields", [])]}
+    if isinstance(out.get("field"), dict):
+        out["field"] = fix(out["field"])
     return out
 
 
@@ -236,8 +260,44 @@ def _alert_notes(ctx: Ctx, before: Any, after: Any, out: dict[str, Any]) -> None
         out["affected"] += n
 
 
+def _lifecycle_counts(ctx: Ctx, md: Any) -> dict[str, int]:
+    from evren_core.governance import NOT_RETIRED_SQL
+    from evren_core.lifecycle import classify_sql
+
+    pol = md.lifecycle_policy
+    if not pol.enabled:
+        return {}
+    today = datetime.now().date()
+    classes = sorted({d for c in pol.classes() if c in md.hierarchy for d in md.hierarchy.descendants(c) | {c}})
+    cls_sql, params = classify_sql(md, pol.products)
+    states = {p.id: p.state(today, pol.warn_months) for p in pol.products}
+    out: Counter[str] = Counter()
+    for pid, n in ctx.conn.execute(
+            f"SELECT p, count(*) FROM (SELECT {cls_sql} AS p FROM cmdb.cmdb_ci c WHERE c.sys_class_name = ANY(%s) "  # noqa: S608  # nosec B608
+            f"AND {NOT_RETIRED_SQL}) x GROUP BY p", [*params, classes]).fetchall():
+        out[states.get(pid, "unknown") if pid else "unknown"] += n
+    return dict(out)
+
+
+def _lifecycle_notes(ctx: Ctx, before: Any, after: Any, out: dict[str, Any]) -> None:
+    from evren_core.lifecycle import STATE_TR
+
+    def _tr_lower(text: str) -> str:
+        return text.replace("I", "ı").replace("İ", "i").lower()
+    old, new = _lifecycle_counts(ctx, before), _lifecycle_counts(ctx, after)
+    moved = [f"{_tr_lower(STATE_TR[k])} {old.get(k, 0)} → {new.get(k, 0)}" for k in ("ended", "ending", "extended",
+                                                                                  "supported", "unknown")
+             if old.get(k, 0) != new.get(k, 0)]
+    if moved:
+        out["notes"].append("CI sayıları: " + ", ".join(moved) + ". Yaşam sonu kalite kuralı bir sonraki turda "
+                            "bulguları buna göre açar veya kapatır.")
+        out["affected"] += abs(new.get("ended", 0) + new.get("ending", 0) - old.get("ended", 0) - old.get("ending", 0))
+    else:
+        out["notes"].append("Bugünkü CI'ların yaşam sonu durumu değişmez.")
+
+
 _NOTES = {"priority": _priority_notes, "exposure": _exposure_notes, "attestation": _attestation_notes,
-          "retention": _retention_notes, "alerts": _alert_notes}
+          "retention": _retention_notes, "alerts": _alert_notes, "lifecycle": _lifecycle_notes}
 _EFFECT_ONLY = {
     "trust": "Güven düzeyleri okuma anında hesaplanır: CI ayrıntısı ve Table API'nin \"yalnız doğrulanmış veri\" "
              "süzgeci yayından hemen sonra yeni değerle çalışır.",

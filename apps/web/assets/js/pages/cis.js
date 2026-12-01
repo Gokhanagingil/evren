@@ -1,6 +1,6 @@
 // Konfigürasyon öğeleri: arama ve filtreli liste (API'de sunucu tarafı, imleçli); CI 360° paneli
 // ("bu değer nereden geldi?"), API modunda zaman çizelgesi, geçmiş bir an ve ilişki haritası bağlantısı (U7.4).
-import { h, clear, dataTable, formatDateTime, fromIstanbulInput, kv, pill, section, toIstanbulInput } from '../lib/dom.js';
+import { h, clear, dataTable, formatDate, formatDateTime, fromIstanbulInput, kv, pill, section, toIstanbulInput } from '../lib/dom.js';
 import { closeDetail, closeOverlay, dialog, openDetail, setHeader, toast } from '../lib/shell.js';
 import { spofView } from './scenario.js';
 import { OUTCOME, ROLE_TR, attest, backend, ciAsOf, ciDetail, ciFacets, ciImpact, ciRecentChanges, ciSearch, ciSpof, ciTimeline, reviewAnomaly, splitCi, srcChip } from '../lib/data.js';
@@ -42,7 +42,21 @@ const SCOPES = {
   'mukerrer-adayi': 'Mükerrer adayı',
   'kopuk-referans': 'Kopuk başvurusu olan',
   'onay-gecersiz': 'Sahiplik onayı geçerli olmayan',
+  // Yaşam sonu radarından ayrıntıya iniş (Z1.4); ürün kapsamı (yasam-sonu.<ürün>) radardan gelir
+  'yasam-sonu-bitti': 'Desteği bitmiş',
+  'yasam-sonu-bitiyor': 'Desteği bitiyor',
 };
+const LIFE_TONE = { ended: 'bad', ending: 'warn', extended: 'info' };
+
+/** CI ayrıntısında yaşam sonu satırı (Z1.4): yalnız risk varsa; destekteki ve kataloğa eşlenmeyen CI'da gösterilmez. */
+function lifecycleLine(l) {
+  if (!l || !LIFE_TONE[l.state]) return null;
+  const text = l.state === 'extended' ? `yalnız güvenlik desteği var (${formatDate(l.end)} tarihine kadar)`
+    : `${l.state_tr.toLocaleLowerCase('tr')} (${formatDate(l.end)})`;
+  return h('div', { class: `notice ${l.state === 'ended' ? 'bad' : l.state === 'ending' ? 'warn' : ''}`.trim(), id: 'ciLifecycle', role: 'note' },
+    h('strong', {}, 'Yaşam sonu. '), `${l.label}: ${text}`, l.extended_until ? ' · kurumun ek sözleşmesiyle' : '', '. ',
+    h('a', { href: '#/yasam-sonu' }, 'Yaşam sonu radarı →'));
+}
 
 // Değişiklik denetimi (ADR-0025): gözlenen değişiklikler onaylı değişiklik penceresine göre değerlendirilir.
 const VERDICT_TONE = { pending: 'neutral', authorized: 'good', unauthorized: 'bad', suppressed: 'warn' };
@@ -658,6 +672,7 @@ export async function renderCis(view, param) {
           h('a', { class: 'btn ghost small', id: 'ciScenario', href: `#/senaryo/${c.sys_id}` }, 'Ya şöyle olursa?')) : null,
         h('div', { class: 'pills' }, pill(c.class_label, 'neutral'), c.used_for ? pill(c.used_for_label || c.used_for, c.used_for === 'Production' ? 'good' : 'neutral') : null,
           c.operational_status ? pill(c.operational_status, 'info') : null),
+        lifecycleLine(c.lifecycle),
         // API modunda kapsam dosyası (P1.5) tazelikle değerlendirir; şerit yalnız bağ olup olmadığına baktığı için
         // ("Var" ama 10 gündür görmüyor) yalnız demo modunda kalır
         mode === 'api' ? coverageFileSection(c.sys_id)
@@ -709,7 +724,12 @@ export async function renderCis(view, param) {
 
   async function applyParam(p) {
     if (p && p.startsWith('kapsam=')) {
-      state.scope = p.slice(7) in SCOPES ? p.slice(7) : '';
+      const sc = p.slice(7);
+      // Ürün kapsamı (yasam-sonu.<ürün>) listede yoksa geçici seçenek olarak eklenir
+      if (sc.startsWith('yasam-sonu.') && !selScope.querySelector(`option[value="${CSS.escape(sc)}"]`)) {
+        selScope.append(h('option', { value: sc }, `Yaşam sonu: ${sc.slice(11)}`));
+      }
+      state.scope = sc in SCOPES || sc.startsWith('yasam-sonu.') ? sc : '';
       selScope.value = state.scope;
       await load();
       closeDetail({ silent: true });

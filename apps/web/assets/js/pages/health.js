@@ -10,6 +10,9 @@ import {
   qualityRules, ruleCreate, rulePreview, ruleRun, ruleUpdate, taskChannels,
 } from '../lib/data.js';
 
+const LIFE_STATES = [['ended', 'Desteği bitti'], ['ending', 'Desteği bitiyor'], ['extended', 'Yalnız güvenlik desteği']];
+const LIFE_KINDS = [['os', 'İşletim sistemi'], ['software', 'Yazılım'], ['hardware', 'Donanım modeli']];
+
 const SYSID = /^[0-9a-f]{32}$/;
 const MIN_TEXT = 10;
 const GRADE = { good: ['İyi', 'good'], warn: ['Dikkat', 'warn'], bad: ['Zayıf', 'bad'], unknown: ['Ölçülemedi', 'neutral'] };
@@ -394,6 +397,16 @@ export async function openRuleDialog(meta, onDone, existing = null) {
         if (NEED[c].includes('obs')) { out.observed_by = picked(obs); out.fresh_days = Number(fresh.value); }
         return out;
       };
+    } else if (k === 'lifecycle_risk') {
+      // Yaşam sonu (Z1.4, ADR-0068): ürünler ve destek bitişleri katalogdadır (Politikalar → Yaşam sonu kataloğu)
+      const st = multiSelect('ruleLifeStates', LIFE_STATES.map(([name, label]) => ({ name, label })), params.states || ['ended', 'ending'], 'Hangi durumlar bulgu olsun?');
+      const kd = multiSelect('ruleLifeKinds', LIFE_KINDS.map(([name, label]) => ({ name, label })), params.kinds || LIFE_KINDS.map(([v]) => v), 'Hangi bileşenler?');
+      paramBox.append(h('label', { class: 'field', for: 'ruleLifeStates' }, 'Hangi durumlar bulgu olsun?'), st,
+        h('label', { class: 'field', for: 'ruleLifeKinds' }, 'Hangi bileşenler?'), kd,
+        h('p', { class: 'muted small' }, 'Bulgu ürünü ve destek bitişini yazar. Ürünler ve tarihler ', h('a', { href: '#/politikalar/lifecycle' }, 'yaşam sonu kataloğundadır'),
+          '; kurum ek destek sözleşmesi aldıysa tarih orada güncellenir ve bulgu kendiliğinden kapanır.'));
+      for (const el of [st, kd]) el.addEventListener('change', reset);
+      readParams = () => ({ states: picked(st), kinds: picked(kd) });
     } else if (k === 'matches_condition') {
       const cond = h('input', { type: 'text', id: 'ruleCondition', class: 'mono', maxlength: '2000', value: params.condition || '',
         placeholder: 'Ör. install_status=7^operational_status=1' });
@@ -595,6 +608,7 @@ async function rulesTab(body, { onRoute }) {
         : x.check_kind === 'not_seen_by_role' ? `Görmesi gereken rol: ${meta.roles.find((r2) => r2.id === p.role)?.label || p.role}`
           : x.check_kind === 'coverage_gap' ? `Görmesi gereken roller: ${(p.roles || []).map(roleLabel).join(', ')} (son ${p.fresh_days ?? 7} gün)${p.observed_by?.length ? ` · çalıştığını gösteren: ${p.observed_by.map(roleLabel).join(', ')} (son ${p.observed_within_hours ?? 48} saat)` : ''}`
           : x.check_kind === 'provisioning_gap' ? provisioningText(p, roleLabel)
+          : x.check_kind === 'lifecycle_risk' ? `Yaşam sonu: ${(p.states || ['ended', 'ending']).map((v) => LIFE_STATES.find(([k2]) => k2 === v)?.[1] || v).join(', ')} · ${(p.kinds || LIFE_KINDS.map(([v]) => v)).map((v) => LIFE_KINDS.find(([k2]) => k2 === v)?.[1] || v).join(', ')}`
           : x.check_kind === 'matches_condition' ? `Koşul: ${p.condition}` : 'İzinli ilişki kuralları';
     const lastBad = x.runs[0] && ['failed', 'inconclusive'].includes(x.runs[0].status) ? x.runs[0] : null;
     openDetail({

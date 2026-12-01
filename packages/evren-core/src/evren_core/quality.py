@@ -9,6 +9,7 @@ hiyerarşiden, roller kaynak rolü kaydından; değerler her zaman parametredir.
 """
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -71,6 +72,13 @@ CHECK_KINDS: dict[str, dict[str, str]] = {
                 "tarihten sonra keşfedilen CI'ın talebi yok), istenen boyuttan sapma (gözlenen CPU veya bellek istenenden "
                 "farklı) ve talebi kalmayan kurulum bekliyor CI'ı (talep artık bildirilmiyor; ör. onaydan sonra iptal). "
                 "Hazırlama veya gözlemci rolün kaynağı sağlıklı değilse kural sonuç vermez.",
+    },
+    "lifecycle_risk": {
+        "label": "Yaşam sonu (desteği biten bileşen)",
+        "help": "İşletim sistemi, yazılım sürümü veya donanım modeli yaşam sonu kataloğuna göre desteği bitmiş ya da "
+                "bitmek üzereyse bulgu olur; bulgu ürünü ve destek bitişini yazar. Katalog Politikalar → Yaşam sonu "
+                "kataloğundadır; kurum ek destek sözleşmesi aldıysa bitiş tarihi orada güncellenir ve bulgu kendiliğinden "
+                "kapanır.",
     },
     "relation_not_allowed": {
         "label": "İzinli olmayan ilişki",
@@ -166,6 +174,16 @@ TEMPLATES: list[dict[str, Any]] = [
      "task_title": "Kurulmayacak CI'ı emekliye ayırın",
      "task_instructions": "Talep iptal edildiyse CI'ı emekliye ayırın (yaşam döngüsü: Ömür sonu). Talep sürüyorsa "
                           "self-service kaydını kontrol edin."},
+    {"id": "yasam-sonu", "name": "Desteği biten veya bitmek üzere olan bileşen",
+     "description": "İşletim sistemi, veritabanı veya ara katman sürümünün desteği bitmiş ya da 12 ay içinde bitiyor: "
+                    "güvenlik güncellemesi gelmez, olayda üretici destek vermez. Bulgu ürünü ve destek bitişini yazar; "
+                    "öncelik CI'ın taşıdığı hizmetin kritikliğinden gelir.",
+     "check_kind": "lifecycle_risk", "scope_class": "cmdb_ci", "scope_query": "",
+     "params": {"states": ["ended", "ending"]}, "dimension": "compliance", "severity": "high",
+     "task_title": "Desteği biten bileşeni yükseltin veya planlayın",
+     "task_instructions": "Bulgu ürünü ve destek bitişini yazar. Yükseltmeyi planlayıp değişiklik kaydı açın. Kurum "
+                          "ek destek sözleşmesi aldıysa Politika yöneticisi yaşam sonu kataloğuna bitiş tarihini "
+                          "girsin; bulgu kendiliğinden kapanır. Bileşen kullanılmıyorsa emekliye ayırın."},
     {"id": "izinsiz-iliski", "name": "İzinli olmayan ilişki",
      "description": "CI'ın bir ilişkisi izinli ilişki kurallarına uymuyor (tip izinsiz veya yön ters).",
      "check_kind": "relation_not_allowed", "scope_class": "cmdb_ci", "scope_query": "", "params": {},
@@ -251,7 +269,8 @@ def compile_rule(md: Any, scope_class: str, scope_query: str, check_kind: str, p
     allowed = {"no_relation": {"related_classes", "exclude_classes", "rel_types"}, "missing_fields": {"fields"},
                "not_seen_by_role": {"role"}, "matches_condition": {"condition"}, "relation_not_allowed": set(),
                "coverage_gap": {"roles", "fresh_days", "observed_by", "observed_within_hours"},
-               "provisioning_gap": {"check", "after_days", "observed_by", "fresh_days", "since", "tolerance_pct"}}
+               "provisioning_gap": {"check", "after_days", "observed_by", "fresh_days", "since", "tolerance_pct"},
+               "lifecycle_risk": {"states", "kinds"}}
     unknown = set(params) - allowed[check_kind]
     if unknown:
         raise ValueError(f"Bu kural türünde olmayan parametre: {', '.join(sorted(unknown))}")
@@ -316,6 +335,9 @@ def compile_rule(md: Any, scope_class: str, scope_query: str, check_kind: str, p
 
     if check_kind == "provisioning_gap":
         return _provisioning_plan(md, scope_sql, scope_params, params)
+
+    if check_kind == "lifecycle_risk":
+        return _lifecycle_plan(md, scope_sql, scope_params, params)
 
     if check_kind == "matches_condition":
         cond = params.get("condition")
@@ -407,6 +429,36 @@ def _coverage_plan(md: Any, scope_sql: str, scope_params: list[Any], params: Map
     return RulePlan(scope_sql, scope_params, match, mparams, detail, dparams,
                     depends_on_roles=tuple(dict.fromkeys((*required, *observers))),
                     summary=f"{_join_or(labels)} rolünde son {fresh} günde görülmüyor{seen_by}")
+
+
+LIFECYCLE_STATES = ("ended", "ending", "extended")
+
+
+def _lifecycle_plan(md: Any, scope_sql: str, scope_params: list[Any], params: Mapping[str, Any]) -> RulePlan:
+    """Yaşam sonu (Z1.4, ADR-0068): CI'ın kataloğa göre ürünü (ilk eşleşen satır) seçilen durumlardaysa bulgu.
+    Durum değerlendirme günü hesaplanır (görev çalışanı her turda derler). Ayrıntı: ürün, tür, durum, bitiş."""
+    from .lifecycle import KIND_TR, KINDS, STATE_TR, classify_sql
+
+    pol = md.lifecycle_policy
+    states = _str_list(params.get("states") or ["ended", "ending"], "Durumlar")
+    if not states or set(states) - set(LIFECYCLE_STATES):
+        raise ValueError("Durumlar: desteği bitti (ended), bitiyor (ending) ya da yalnız güvenlik desteği (extended).")
+    kinds = _str_list(params.get("kinds") or list(KINDS), "Türler")
+    if set(kinds) - set(KINDS):
+        raise ValueError("Türler: os, software, hardware.")
+    if not pol.enabled:
+        raise ValueError("Yaşam sonu kataloğu boş: önce Politikalar → Yaşam sonu kataloğuna ürün ekleyin.")
+    today = datetime.now(UTC).date()
+    risky = [p.id for p in pol.in_states(states, today) if p.kind in kinds]
+    cls_sql, cls_params = classify_sql(md, pol.products)
+    info = {p.id: {"product": p.id, "label": p.label, "kind": p.kind, "state": p.state(today, pol.warn_months),
+                   "end": p.end.isoformat(), "vendor_end": p.support_end.isoformat()} for p in pol.products}
+    detail, dparams = classify_sql(md, pol.products, value=lambda p: json.dumps(info[p.id], ensure_ascii=False),
+                                   cast="jsonb")
+    what = _join_or([_tr_lower(STATE_TR[s]) for s in states])
+    scope = "" if set(kinds) == set(KINDS) else f" ({', '.join(_tr_lower(KIND_TR[k]) for k in kinds)})"
+    return RulePlan(scope_sql, scope_params, f"{cls_sql} = ANY(%s)", [*cls_params, risky], detail, dparams,
+                    summary=f"Yaşam sonu: {what}{scope}")
 
 
 #: Talep ile keşif karşılaştırması (S1.5b, ADR-0053): denetim → Türkçe ad
@@ -717,6 +769,15 @@ def describe_details(check_kind: str, details: Mapping[str, Any], field_labels: 
         return _tr_capital("; ".join(parts)) if parts else str(details.get("summary") or "")
     if check_kind == "provisioning_gap":
         return _describe_provisioning(details)
+    if check_kind == "lifecycle_risk" and details.get("label"):
+        end = _as_time(details.get("end"))
+        when = end.strftime("%d.%m.%Y") if end else str(details.get("end"))
+        text = {"ended": f"desteği bitti ({when})", "ending": f"desteği bitiyor ({when})",
+                "extended": f"yalnız güvenlik desteği var ({when} tarihine kadar)"}.get(str(details.get("state")),
+                                                                                        f"destek bitişi {when}")
+        if details.get("vendor_end") and details.get("vendor_end") != details.get("end"):
+            text += " · kurumun ek sözleşmesiyle"
+        return f"{details['label']}: {text}"
     if check_kind == "missing_fields":
         names = [str((field_labels or {}).get(f, f)) for f in details.get("empty", [])]
         return "Boş alan: " + ", ".join(names) if names else "Alanlar boş."

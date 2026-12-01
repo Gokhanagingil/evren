@@ -275,30 +275,49 @@ const clone = (v) => JSON.parse(JSON.stringify(v ?? null));
 
 function setPath(obj, path, value) {
   let cur = obj;
-  path.slice(0, -1).forEach((k) => { cur = cur[k]; });
-  cur[path[path.length - 1]] = value;
+  path.slice(0, -1).forEach((k, i) => {
+    if (cur[k] === undefined || cur[k] === null) cur[k] = /^\d+$/.test(String(path[i + 1])) ? [] : {};
+    cur = cur[k];
+  });
+  const last = path[path.length - 1];
+  if (value !== EMPTY) cur[last] = value;
+  else if (Array.isArray(cur)) cur.splice(Number(last), 1);
+  else delete cur[last];
 }
 
 const getPath = (obj, path) => path.reduce((cur, k) => (cur && typeof cur === 'object' ? cur[k] : undefined), obj);
 
 /** Form alanından denetim öğesi; ``read`` → değer ya da { error }. */
+/** Boş bırakılan isteğe bağlı alan: değer yok (anahtar kaldırılır). */
+const EMPTY = Symbol('empty');
+
 function control(f, value, id) {
-  const label = `${f.label}${f.unit ? ` (${f.unit})` : ''}`;
+  const label = `${f.label}${f.unit ? ` (${f.unit})` : ''}${f.optional ? ' (isteğe bağlı)' : ''}`;
+  if (f.type === 'date') {
+    const el = h('input', { type: 'date', id, value: value ? String(value).slice(0, 10) : '' });
+    return { el: labelled(label, el, 'Gün.Ay.Yıl'), focus: el, read: () => {
+      if (!el.value) return f.optional ? EMPTY : { error: `${f.label}: tarih seçin.` };
+      return el.value;
+    } };
+  }
   if (f.type === 'choice') {
-    const el = h('select', { id }, f.options.map(([v, t]) => h('option', { value: String(v), selected: String(v) === String(value) }, t)));
+    const el = h('select', { id }, f.optional ? h('option', { value: '' }, '—') : null,
+      f.options.map(([v, t]) => h('option', { value: String(v), selected: String(v) === String(value) }, t)));
     const opt = (raw) => f.options.find(([v]) => String(v) === raw)?.[0];
-    return { el: labelled(label, el), focus: el, read: () => opt(el.value) };
+    return { el: labelled(label, el), focus: el, read: () => (el.value === '' && f.optional ? EMPTY : opt(el.value)) };
   }
   if (f.type === 'text') {
     const attrs = { id, maxlength: String(f.max), value: f.multiline ? undefined : String(value ?? '') };
     const el = f.multiline ? h('textarea', { ...attrs, rows: '4' }, String(value ?? '')) : h('input', { type: 'text', ...attrs });
     return { el: labelled(label, el, `${f.min}–${f.max} karakter.`), focus: el, read: () => {
       const v = el.value.trim().replace(/\s+/g, ' ');
+      if (!v && f.optional) return EMPTY;
       return v.length < f.min ? { error: `${f.label}: en az ${f.min} karakter yazın.` } : v;
     } };
   }
   const el = numberField(id, value ?? '', f.min, f.max, label);
   return { el: labelled(label, el, `${f.min}–${f.max}${f.unit ? ` ${f.unit}` : ''}`), focus: el, read: () => {
+    if (el.value === '' && f.optional) return EMPTY;
     const n = Number.parseInt(el.value, 10);
     if (Number.isNaN(n) || n < f.min || n > f.max) return { error: `${f.label}: ${f.min} ile ${f.max} arasında bir sayı girin.` };
     return n;
@@ -322,7 +341,7 @@ function editSection(doc, sec, opener, reload) {
   } else {
     fields = (base || []).map((row, i) => {
       const label = sec.items[i]?.label || String(row[form.key]);
-      const mine = form.fields.filter((f) => !f.optional || getPath(row, f.path) !== undefined)
+      const mine = form.fields.filter((f) => !f.optional || f.always || getPath(row, f.path) !== undefined)
         .map((f) => ({ path: [i, ...f.path], c: control(f, getPath(row, f.path), fid(i, ...f.path)) }));
       controls.push(...mine);
       return h('fieldset', { class: 'policy-row' }, h('legend', {}, label), h('div', { class: 'form-grid' }, mine.map((x) => x.c.el)));
@@ -336,10 +355,12 @@ function editSection(doc, sec, opener, reload) {
     read: () => {
       const next = form.kind === 'scalar' ? null : clone(base);
       let value = next;
-      for (const { path, c } of controls) {
-        const v = c.read();
-        if (v && typeof v === 'object' && v.error) return { error: v.error };
-        if (form.kind === 'scalar') value = v; else setPath(next, path, v);
+      if (form.kind === 'scalar') {
+        value = controls[0].c.read();
+        if (value && typeof value === 'object' && value.error) return { error: value.error };
+      } else {
+        const err = readInto(next, controls);
+        if (err) return { error: err };
       }
       if (JSON.stringify(value) === JSON.stringify(base)) return { error: 'Hiçbir değer değişmedi.' };
       return { change: { op: 'set_policy', table: doc.id, element: sec.id, payload: { value } },
@@ -348,7 +369,100 @@ function editSection(doc, sec, opener, reload) {
   }, opener, reload);
 }
 
+/** Denetimlerin değerlerini nesneye yazar; ilk hata iletisini döndürür. */
+function readInto(target, controls) {
+  for (const { path, c } of controls) {
+    const v = c.read();
+    if (v && typeof v === 'object' && v.error) return v.error;
+    setPath(target, path, v);
+  }
+  return null;
+}
+
+/** Ad → kimlik (küçük harf, Türkçe harfler sadeleşir, tire): "SQL Server 2017" → "sql-server-2017". */
+function slug(text) {
+  const map = { ç: 'c', ğ: 'g', ı: 'i', ö: 'o', ş: 's', ü: 'u', â: 'a', î: 'i', û: 'u' };
+  return String(text || '').toLocaleLowerCase('tr').replace(/[çğıöşüâîû]/g, (ch) => map[ch])
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+}
+
+const rowFid = (sec, ...parts) => `pf-${sec.id}-${parts.join('-')}`.replace(/[^A-Za-z0-9_-]/g, '_');
+
+/** Tek satırı düzenleme (ürün başına; per_row): yalnız bu satır değişir, değer bütün liste olarak sete girer. */
+function editRow(doc, sec, index, opener, reload) {
+  const form = sec.form;
+  const row = sec.value[index];
+  const label = sec.items[index]?.label || String(row[form.key]);
+  const controls = form.fields.filter((f) => !f.optional || f.always || getPath(row, f.path) !== undefined)
+    .map((f) => ({ path: [index, ...f.path], c: control(f, getPath(row, f.path), rowFid(sec, index, ...f.path)) }));
+  flow({
+    title: `${label} · düzenle`,
+    intro: `${doc.label}: ${doc.effect} Boş bıraktığınız isteğe bağlı alan kaldırılır.`,
+    fields: [h('div', { class: 'form-grid' }, controls.map((x) => x.c.el))],
+    focus: controls[0]?.c.focus,
+    read: () => {
+      const next = clone(sec.value);
+      const err = readInto(next, controls);
+      if (err) return { error: err };
+      if (JSON.stringify(next) === JSON.stringify(sec.value)) return { error: 'Hiçbir değer değişmedi.' };
+      return { change: { op: 'set_policy', table: doc.id, element: sec.id, payload: { value: next } },
+        name: `${doc.label}: ${label} değişir` };
+    },
+  }, opener, reload);
+}
+
+/** Yeni satır (ör. kataloğa ürün): kimlik addan üretilir; yeni satır listenin başına girer (daha özel satır önce). */
+function addRow(doc, sec, opener, reload) {
+  const form = sec.form;
+  const controls = form.add.fields.map((f) => ({ path: f.path, c: control(f, undefined, rowFid(sec, 'yeni', ...f.path)) }));
+  flow({
+    title: `${sec.label} · ekle`,
+    intro: `${doc.label}: ${doc.effect} Satırlar sırayla denenir; yeni satır başa eklenir.`,
+    fields: [h('div', { class: 'form-grid' }, controls.map((x) => x.c.el))],
+    focus: controls[0]?.c.focus,
+    read: () => {
+      const row = {};
+      const err = readInto(row, controls);
+      if (err) return { error: err };
+      if (form.add.key_from) row[form.key] = slug(row[form.add.key_from]);
+      if (!row[form.key] || row[form.key].length < 2) return { error: 'Adı yazın (kimlik addan üretilir).' };
+      if ((sec.value || []).some((r) => r[form.key] === row[form.key])) return { error: 'Bu adla bir kayıt zaten var.' };
+      return { change: { op: 'set_policy', table: doc.id, element: sec.id, payload: { value: [row, ...(sec.value || [])] } },
+        name: `${doc.label}: ${row.label || row[form.key]} eklenir` };
+    },
+  }, opener, reload);
+}
+
+function removeRow(doc, sec, index, opener, reload) {
+  const label = sec.items[index]?.label || String(sec.value[index][sec.form.key]);
+  flow({
+    title: `${label} · kaldır`,
+    intro: `"${label}" ${doc.label.toLocaleLowerCase('tr')} içinden kaldırılır. Etkisini görmek için "Etkiyi gör".`,
+    fields: [],
+    read: () => ({ change: { op: 'set_policy', table: doc.id, element: sec.id,
+      payload: { value: sec.value.filter((_r, i) => i !== index) } }, name: `${doc.label}: ${label} kaldırılır` }),
+  }, opener, reload);
+}
+
+/** Satır başına düzenlenen bölüm (per_row): satır listesi, satır başına Düzenle ve Kaldır, Ekle. */
+function perRowSection(doc, sec, can, reload) {
+  const form = sec.form;
+  return h('li', { class: 'policy-section', id: `policySection-${sec.id}` },
+    h('div', { class: 'policy-section-head' },
+      h('div', {}, h('strong', {}, sec.label), h('p', { class: 'small muted' }, `${sec.items.length} kayıt`)),
+      can && form.add ? h('button', { class: 'btn secondary small', type: 'button', id: `policyAdd-${sec.id}`,
+        onclick: (ev) => addRow(doc, sec, ev.currentTarget, reload) }, 'Ekle…') : null),
+    h('ul', { class: 'policy-rows', id: `policyRows-${sec.id}` }, sec.items.map((it, i) => h('li', {},
+      h('div', {}, h('strong', {}, it.label), h('div', { class: 'cell-sub' }, it.text)),
+      can ? h('div', { class: 'row-actions' },
+        h('button', { class: 'btn ghost small', type: 'button', id: `policyRowEdit-${sec.id}-${i}`, 'aria-label': `${it.label}: düzenle`,
+          onclick: (ev) => editRow(doc, sec, i, ev.currentTarget, reload) }, 'Düzenle…'),
+        form.removable ? h('button', { class: 'btn ghost small', type: 'button', id: `policyRowRemove-${sec.id}-${i}`, 'aria-label': `${it.label}: kaldır`,
+          onclick: (ev) => removeRow(doc, sec, i, ev.currentTarget, reload) }, 'Kaldır…') : null) : null))));
+}
+
 function sectionRow(doc, sec, can, reload) {
+  if (sec.form?.per_row) return perRowSection(doc, sec, can, reload);
   const many = sec.items.length > 1;
   return h('li', { class: 'policy-section', id: `policySection-${sec.id}` },
     h('div', { class: 'policy-section-head' },

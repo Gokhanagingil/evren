@@ -30,6 +30,9 @@ from ..present import COVERAGE_ROLES
 from ..trust_view import assess_cis
 from .attestation import ci_attestation
 from .insight import ANOMALY_STATUS
+from .lifecycle import SCOPES as LIFECYCLE_SCOPES
+from .lifecycle import ci_lifecycle
+from .lifecycle import scope_sql as lifecycle_scope
 from .manual import manual_relation_keys
 from .platform import _SERVER, _and, _coverage_sql, _not
 from .quality import ci_findings
@@ -132,7 +135,7 @@ def _like(q: str) -> str:
 @router.get("/ci")
 def list_cis(ctx: Ctx = Depends(context), q: str | None = Query(None, max_length=200),
              cls: str | None = Query(None, alias="class", max_length=80),
-             source: str | None = Query(None, max_length=64), scope: str | None = Query(None, max_length=20),
+             source: str | None = Query(None, max_length=64), scope: str | None = Query(None, max_length=80),
              cursor: str | None = Query(None, max_length=512), limit: int = Query(100, ge=1, le=1000)) -> dict[str, Any]:
     md = ctx.state.metadata
     if cls and cls not in md.hierarchy:  # girdi doğrulaması yetki denetiminden önce: yazım hatası "ret" kaydı üretmez
@@ -158,9 +161,13 @@ def list_cis(ctx: Ctx = Depends(context), q: str | None = Query(None, max_length
             scope_sql, scope_params = _health_scope(ctx, scope)
             where.append(sql.SQL(scope_sql))
             params += scope_params
+        elif scope.startswith("yasam-sonu") and (lc := lifecycle_scope(ctx, scope)) is not None:
+            # Yaşam sonu radarından ayrıntıya iniş (Z1.4, ADR-0068): durum ya da ürün
+            where.append(sql.SQL(lc[0]))
+            params += lc[1]
         elif scope not in SCOPES:
             raise ApiError(400, "gecersiz_kapsam", "Kapsam filtresi tanımsız.",
-                           [{"izinli": sorted([*SCOPES, *HEALTH_SCOPES])}])
+                           [{"izinli": sorted([*SCOPES, *HEALTH_SCOPES, *LIFECYCLE_SCOPES, "yasam-sonu.<ürün>"])}])
         else:
             where.append(SCOPES[scope])
     if q:
@@ -430,6 +437,7 @@ def get_ci(sys_id: str, ctx: Ctx = Depends(context)) -> dict[str, Any]:
         "owned_by": refs.get(doc.get("owned_by") or "", doc.get("owned_by")) if doc.get("owned_by") else None,
         "operational_status": pres.choice("operational_status", doc.get("operational_status")),
         "sources": sorted(roles), "attributes": attrs, "trust_summary": trust_summary, "rejected": rejected,
+        "lifecycle": ci_lifecycle(ctx, sys_id, cls),
         "relations": relations,
         "pending_relations": pending_relations, "can_relate": ctx.grant("cmdb_rel_ci", "create").allowed,
         "can_unrelate": ctx.grant("cmdb_rel_ci", "delete").allowed,

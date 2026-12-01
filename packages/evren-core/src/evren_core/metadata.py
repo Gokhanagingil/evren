@@ -26,6 +26,7 @@ from .change_risk import ChangeRiskPolicy, validate_change_risk
 from .classes import ClassHierarchy
 from .exposure import ExposurePolicy, validate_exposure
 from .identity.rules import ATTRIBUTE_KEY_TYPES
+from .lifecycle import LifecyclePolicy, load_lifecycle, validate_lifecycle
 from .ops import validate_alerts
 from .priority import PriorityPolicy, validate_priority
 from .relations import ENFORCEMENT_MODES, RelationRules
@@ -126,6 +127,8 @@ class Metadata:
     change_risk: dict[str, Any] = field(default_factory=dict)
     #: Yedeklilik (Z1.2, ADR-0066): ``metadata/redundancy.yaml``
     redundancy: dict[str, Any] = field(default_factory=dict)
+    #: Yaşam sonu kataloğu (Z1.4, ADR-0068): ``metadata/lifecycle.yaml``
+    lifecycle: dict[str, Any] = field(default_factory=dict)
     #: ``load_metadata`` ile uygulanan değişiklik dosyaları (ad sırasıyla; K1.5 dağıtım sonrası uygulama)
     applied_changes: tuple[str, ...] = ()
     hierarchy: ClassHierarchy = field(init=False)
@@ -177,6 +180,11 @@ class Metadata:
     def redundancy_policy(self) -> RedundancyPolicy:
         """Yedeklilik (Z1.2): yedekli grup sınıfları ve en az çalışan üye; senaryo sınırları."""
         return RedundancyPolicy.from_document(self.redundancy or None)
+
+    @property
+    def lifecycle_policy(self) -> LifecyclePolicy:
+        """Yaşam sonu kataloğu (Z1.4): ürünler, eşleme ve destek bitişleri; dosya yoksa boş."""
+        return load_lifecycle(self.lifecycle or None)
 
     @property
     def impact_directions(self) -> dict[str, str]:
@@ -262,6 +270,7 @@ def _load_base(d: Path) -> Metadata:
         trust=_read(d / "trust.yaml") if (d / "trust.yaml").exists() else {},
         change_risk=_read(d / "change_risk.yaml") if (d / "change_risk.yaml").exists() else {},
         redundancy=_read(d / "redundancy.yaml") if (d / "redundancy.yaml").exists() else {},
+        lifecycle=_read(d / "lifecycle.yaml") if (d / "lifecycle.yaml").exists() else {},
     )
 
 
@@ -550,6 +559,7 @@ def validate(md: Metadata) -> ValidationReport:
     r.errors.extend(validate_trust(md.trust, fields={f["name"] for c in md.classes for f in c.get("fields") or []}))
     r.errors.extend(validate_change_risk(md.change_risk))
     r.errors.extend(validate_redundancy(md.redundancy, hierarchy=md.hierarchy))
+    r.errors.extend(validate_lifecycle(md.lifecycle, hierarchy=md.hierarchy, fields_of=md.fields_of))
     r.errors.extend(validate_sn_sync(md.sn_sync, classes=set(md.class_map),
                                      fields={f["name"] for c in md.classes for f in c.get("fields") or []},
                                      data_sources={d["name"]: d.get("role") for d in md.data_sources}))

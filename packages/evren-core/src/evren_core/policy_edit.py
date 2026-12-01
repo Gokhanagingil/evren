@@ -79,6 +79,11 @@ def _v_retention(doc: Mapping[str, Any], md: Any) -> list[str]:
     return validate_retention(doc)
 
 
+def _v_lifecycle(doc: Mapping[str, Any], md: Any) -> list[str]:
+    from .lifecycle import validate_lifecycle
+    return validate_lifecycle(doc, hierarchy=md.hierarchy, fields_of=md.fields_of)
+
+
 def _v_alerts(doc: Mapping[str, Any], md: Any) -> list[str]:
     from .ops import validate_alerts
     return validate_alerts(doc, products=_products(md))
@@ -96,10 +101,15 @@ def _text(label: str, lo: int, hi: int, *path: str, multiline: bool = False) -> 
     return {"path": list(path), "label": label, "type": "text", "min": lo, "max": hi, "multiline": multiline}
 
 
+def _date(label: str, *path: str) -> dict[str, Any]:
+    return {"path": list(path), "label": label, "type": "date"}
+
+
 _IMPACT = [(1, "1 · Yüksek"), (2, "2 · Orta"), (3, "3 · Düşük")]
 _PRIO = [(n, f"Öncelik {n}") for n in range(1, 6)]
 _BANDS = [("critical", "Kritik"), ("high", "Yüksek"), ("medium", "Orta")]
 _SEV = [("critical", "Kritik"), ("warning", "Uyarı"), ("info", "Bilgi")]
+_KIND = [("os", "İşletim sistemi"), ("software", "Yazılım"), ("hardware", "Donanım modeli")]
 
 POLICIES: dict[str, PolicySpec] = {
     "change_risk": PolicySpec(
@@ -180,6 +190,33 @@ POLICIES: dict[str, PolicySpec] = {
                                _int("Arşiv", 1, 30, "yıl", "archive_years") | {"optional": True}]},
          "partitions": {"kind": "fields", "fields": [_int("Bölümler şu kadar ay önceden açılır", 1, 24, "ay",
                                                          "months_ahead")]}}),
+    "lifecycle": PolicySpec(
+        "lifecycle", "Yaşam sonu kataloğu",
+        "Desteği biten veya bitmek üzere olan işletim sistemi, yazılım ve donanım modelleri: Yaşam sonu sekmesi, kalite "
+        "kuralı ve sahibine görev. Kurum ek destek sözleşmesi aldıysa geçerli bitiş buraya girilir.",
+        {"warn_months": "Uyarı süresi", "products": "Ürünler"},
+        _v_lifecycle,
+        {"warn_months": {"kind": "scalar", "field": _int("Destek bitişine bu kadar ay kala uyar", 1, 60, "ay")},
+         # Ürün başına düzenleme (per_row); yeni ürün eklenebilir, ürün kaldırılabilir. Eşleme metni ve sürüm öneki
+         # yalnız eklerken girilir; değiştirmek için ürün kaldırılıp yeniden eklenir (kimlik değişmez kalır).
+         "products": {"kind": "rows", "key": "id", "label": "label", "per_row": True, "removable": True,
+                      "fields": [_date("Destek bitişi (üretici)", "support_end"),
+                                 _date("Ana destek bitişi", "mainstream_end") | {"optional": True, "always": True},
+                                 _date("Kurumun ek sözleşmesiyle bitiş", "extended_until")
+                                 | {"optional": True, "always": True},
+                                 _text("Bilginin kaynağı", 0, 200, "source") | {"optional": True, "always": True}],
+                      "add": {"key_from": "label", "fields": [
+                          _text("Ürün adı", 2, 80, "label"),
+                          _choice("Tür", _KIND, "kind"),
+                          {"path": ["classes", "0"], "label": "Sınıf (yazılımda gerekli)", "type": "class",
+                           "root": "cmdb_ci_appl", "optional": True},
+                          _text("Aranan metin (işletim sistemi veya model adında)", 2, 80, "match", "0", "contains")
+                          | {"optional": True},
+                          _text("Sürüm öneki (ör. 13 ya da 8.5)", 1, 20, "match", "0", "version_prefix")
+                          | {"optional": True},
+                          _date("Destek bitişi (üretici)", "support_end"),
+                          _date("Ana destek bitişi", "mainstream_end") | {"optional": True},
+                          _text("Bilginin kaynağı", 0, 200, "source") | {"optional": True}]}}}),
     "alerts": PolicySpec(
         "alerts", "Platform uyarıları",
         "Platform sağlığı uyarıları: önem, eşik ve koşulun ne kadar sürmesi gerektiği (görev çalışanı her turda "
@@ -261,6 +298,9 @@ def _fmt(f: Mapping[str, Any], v: Any) -> str:
         return next((t for val, t in f["options"] if str(val) == str(v)), str(v))
     if f["type"] == "int":
         return f"{v} {f['unit']}".strip()
+    if f["type"] == "date":
+        text = str(v)
+        return f"{text[8:10]}.{text[5:7]}.{text[0:4]}" if len(text) >= 10 and text[4] == "-" else text
     text = " ".join(str(v).split())
     return f"\u201c{text[:57]}…\u201d" if len(text) > 60 else f"\u201c{text}\u201d"
 

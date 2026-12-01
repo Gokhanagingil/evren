@@ -3457,8 +3457,8 @@ def test_policy_page_adds_freeze_period_with_preview_and_draft_by_keyboard(brows
     pg.on("pageerror", lambda e: problems.append(str(e)))
     pg.goto(policy_manager_url + "/#/politikalar")
     expect(pg.locator('#subnav a[data-route="politikalar"]')).to_have_attribute("aria-current", "page")
-    # Genel bakış (Z1.3b): panelden düzenlenebilen 8 politika; kart klavyeyle açılır
-    expect(pg.locator("#policyCards article")).to_have_count(8)
+    # Genel bakış (Z1.3b, Z1.4): panelden düzenlenebilen 9 politika; kart klavyeyle açılır
+    expect(pg.locator("#policyCards article")).to_have_count(9)
     expect(pg.locator("#policyCard-retention")).to_contain_text("geri alınamaz")
     shot(pg, "web_api_policy_overview")
     pg.locator("#policyOpen-change_risk").focus()
@@ -3553,6 +3553,81 @@ def test_policy_page_adds_freeze_period_with_preview_and_draft_by_keyboard(brows
     mp = mobile.new_page()
     for route, ready in (("politikalar", "#policyCards"), ("politikalar/change_risk", "#policyFreeze"),
                          ("politikalar/alerts", "#policySections")):
+        mp.goto(policy_manager_url + f"/#/{route}")
+        mp.wait_for_selector(ready)
+        assert mp.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), route
+    mobile.close()
+
+
+def test_lifecycle_radar_drills_down_and_catalog_row_is_edited_by_keyboard(browser, policy_manager_url):
+    """Z1.4 (ADR-0068): radar desteği biten sunucuyu ve dayandığı kritik hizmeti gösterir; ürün satırından CI listesine,
+    CI ayrıntısında yaşam sonu satırı; katalogda ürün başına düzenleme (ek sözleşme tarihi) ve yeni ürün ekleme
+    klavyeyle, provalı; mobilde yatay taşma yok."""
+    import uuid as _uuid
+
+    import psycopg
+    from psycopg.types.json import Jsonb
+
+    tag = _uuid.uuid4().hex[:6]
+    with psycopg.connect(autocommit=True) as conn:
+        srv = conn.execute("""INSERT INTO cmdb.cmdb_ci (sys_class_name, name, class_attributes)
+                              VALUES ('cmdb_ci_win_server', %s, %s) RETURNING sys_id""",
+                           (f"web-ys-{tag}", Jsonb({"os": "Windows Server 2012 R2 Standard"}))).fetchone()[0]
+        svc = conn.execute("""INSERT INTO cmdb.cmdb_ci (sys_class_name, name, used_for, class_attributes)
+                              VALUES ('cmdb_ci_service_auto', %s, 'Production', %s) RETURNING sys_id""",
+                           (f"web-ys-hizmet-{tag}", Jsonb({"busines_criticality": "1 - most critical"}))).fetchone()[0]
+        conn.execute("""INSERT INTO cmdb.cmdb_rel_ci (parent, child, type)
+                        SELECT %s, %s, sys_id FROM cmdb.cmdb_rel_type WHERE name = 'Depends on::Used by'""", (svc, srv))
+    context = browser.new_context(viewport={"width": 1440, "height": 900}, locale="tr-TR")
+    pg = context.new_page()
+    problems: list[str] = []
+    pg.on("console", lambda m: problems.append(m.text) if m.type in ("error", "warning") else None)
+    pg.on("pageerror", lambda e: problems.append(str(e)))
+    pg.goto(policy_manager_url + "/#/yasam-sonu")
+    expect(pg.locator('#subnav a[data-route="yasam-sonu"]')).to_have_attribute("aria-current", "page")
+    expect(pg.locator("#lifecycleSummary")).to_contain_text("desteği bitti")
+    expect(pg.locator("#lifecycleCards")).to_contain_text("Desteği bitti")
+    expect(pg.locator("#lifecycleServices")).to_contain_text(f"web-ys-hizmet-{tag}")
+    expect(pg.locator("#lifecycleServices")).to_contain_text("Windows Server 2012 R2")
+    shot(pg, "web_api_lifecycle_radar")
+    # Ürün satırından CI listesine (klavyeyle)
+    link = pg.get_by_role("link", name="Windows Server 2012 R2:", exact=False).first
+    link.focus()
+    pg.keyboard.press("Enter")
+    pg.wait_for_function("location.hash.startsWith('#/ci/kapsam=yasam-sonu.windows-server-2012-r2')")
+    expect(pg.locator("#view")).to_contain_text(f"web-ys-{tag}")
+    pg.goto(policy_manager_url + f"/#/ci/{srv}")
+    expect(pg.locator("#ciLifecycle")).to_contain_text("Windows Server 2012 R2: desteği bitti (10.10.2023)")
+    # Katalog: ürün başına düzenleme — ek sözleşme tarihi, prova, taslak
+    pg.goto(policy_manager_url + "/#/politikalar/lifecycle")
+    expect(pg.locator("#policyTitle")).to_have_text("Yaşam sonu kataloğu")
+    expect(pg.locator("#policyRows-products")).to_contain_text("Windows Server 2012 R2")
+    pg.locator("#policyRowEdit-products-0").focus()
+    pg.keyboard.press("Enter")
+    expect(pg.locator("#pf-products-0-support_end")).to_be_focused()
+    pg.locator("#pf-products-0-extended_until").fill("2029-12-31")
+    pg.locator("#ruleImpactBtn").click()
+    expect(pg.locator("#policyPreviewDiff")).to_contain_text("31.12.2029")
+    expect(pg.locator("#policyPreviewNotes")).to_contain_text("CI sayıları")
+    shot(pg, "web_api_lifecycle_catalog_preview")
+    pg.keyboard.press("Escape")
+    expect(pg.locator("#policyRowEdit-products-0")).to_be_focused()
+    # Yeni ürün: ad, tür, aranan metin, tarih; prova; eksik bilgide açıklama
+    pg.locator("#policyAdd-products").click()
+    pg.locator("#pf-products-yeni-label").fill(f"Ubuntu 18.04 {tag}")
+    pg.locator("#pf-products-yeni-support_end").fill("2023-05-31")
+    pg.locator("#ruleImpactBtn").click()
+    expect(pg.locator("#rulePreviewBox")).to_contain_text("aranan metin ya da sürüm öneki")
+    pg.locator("#pf-products-yeni-match-0-contains").fill(f"ubuntu 18 04 {tag}")
+    pg.locator("#ruleImpactBtn").click()
+    expect(pg.locator("#policyPreviewDiff")).to_contain_text(f"Ubuntu 18.04 {tag}")
+    expect(pg.locator("#ruleCreate")).to_be_enabled()
+    pg.keyboard.press("Escape")
+    assert not problems, problems
+    context.close()
+    mobile = browser.new_context(viewport={"width": 390, "height": 844}, locale="tr-TR")
+    mp = mobile.new_page()
+    for route, ready in (("yasam-sonu", "#lifecycleCards"), ("politikalar/lifecycle", "#policyRows-products")):
         mp.goto(policy_manager_url + f"/#/{route}")
         mp.wait_for_selector(ready)
         assert mp.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), route

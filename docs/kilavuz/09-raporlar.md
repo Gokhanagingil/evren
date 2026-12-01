@@ -56,6 +56,14 @@ Sınıf eşlemesi, onay kapsamı ve hukuki dayanak gibi yapısal alanlar panelde
 
 Evren değişikliği onaylamaz. ServiceNow'daki onay bu kurallarla karşılaştırılır; onay gerekirken onaysız planlanan değişiklik Değişiklikler sekmesinde **Onay eksik** olarak görünür.
 
+## Yaşam sonu
+
+[Yaşam sonu](#/yasam-sonu) sekmesi desteği biten veya bitmek üzere olan işletim sistemi, veritabanı ve ara katman sürümlerini gösterir. **Risk taşıyan hizmetler** listesi bunlara dayanan hizmetleri en kritik olandan başlayarak sıralar. Bir ürünün CI sayısına tıklayınca o CI'ların listesi açılır.
+
+Destek bitişleri [yaşam sonu kataloğundadır](#/politikalar/lifecycle). Kurum ek destek sözleşmesi aldıysa, Politika yöneticisi ürünün **Düzenle…** penceresinde "Kurumun ek sözleşmesiyle bitiş" tarihini girer. Katalogda olmayan bir ürünü **Ekle…** ile ekleyin: ad, tür, aranan metin (ör. "ubuntu 18.04") ya da sürüm öneki (ör. 13) ve destek bitişi.
+
+Sahiplerine görev açmak için Sağlık → Kurallar'da "Desteği biten veya bitmek üzere olan bileşen" şablonuyla kural oluşturun. Bileşen yükseltilince bulgu kendiliğinden kapanır.
+
 ## Ya şöyle olursa?
 
 [Senaryo](#/senaryo) sekmesinde bir veya birkaç CI ya da bir konum seçip **Simüle et**'e basın. Evren hangi hizmetlerin kesileceğini, hangilerinin yalnız kapasite kaybedeceğini gösterir. Bir kümenin bir düğümü düşerse küme ve ona bağlı hizmet çalışmaya devam eder; kümenin bütün düğümleri düşerse hizmet kesilir.
@@ -75,4 +83,5 @@ Onaylı bir değişiklik kaydı olmadan yapılan değişiklikler CI listesinde *
 - [Değişiklik zekâsı (karar kaydı)](belge:adr/0065-degisiklik-zekasi)
 - [Ya şöyle olursa? (karar kaydı)](belge:adr/0066-ya-soyle-olursa)
 - [Politikaların panelden yönetimi (karar kaydı)](belge:adr/0067-politikalarin-panelden-yonetimi)
+- [Yaşam sonu radarı (karar kaydı)](belge:adr/0068-yasam-sonu-radari)
 - [GRC Platformu entegrasyonu (karar kaydı)](belge:adr/0061-grc-platformu-entegrasyonu)

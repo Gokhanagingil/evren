@@ -448,6 +448,7 @@ export function scenarioRun({ cis = [], location = null }) {
   return api(`/api/v1/scenario?${p}`);
 }
 export const ciSpof = (id) => api(`/api/v1/ci/${encodeURIComponent(id)}/spof`);
+export const lifecycleRadar = () => api('/api/v1/lifecycle');
 
 // Kurum politikaları (Z1.3, ADR-0067): yürürlükteki değer ve bekleyen setler; değişiklik değişiklik setiyle (set_policy)
 export const policyList = () => api('/api/v1/policies');

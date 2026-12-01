@@ -209,7 +209,7 @@ class PreviewIn(BaseModel):
 def preview(body: PreviewIn, ctx: Ctx = Depends(context)) -> dict[str, Any]:
     """Kural etkinleşse kaç CI bulgu olur, görevler kime gider; geçersiz kural 200 ile ``valid: false``."""
     ctx.require("governance", "task_admin")
-    md = ctx.state.metadata
+    md = ctx.policy_md  # yürürlükteki politika (yaşam sonu kataloğu, öncelik; ADR-0067)
     try:
         plan = compile_rule(md, body.scope_class, body.scope_query, body.check_kind, body.params)
     except ValueError as exc:
@@ -261,7 +261,7 @@ class RuleIn(BaseModel):
     name: str = Field(min_length=3, max_length=120)
     description: str = Field(default="", max_length=2000)
     check_kind: Literal["no_relation", "missing_fields", "not_seen_by_role", "matches_condition", "relation_not_allowed",
-                        "coverage_gap", "provisioning_gap"]
+                        "coverage_gap", "provisioning_gap", "lifecycle_risk"]
     params: dict[str, Any] = Field(default_factory=dict)
     scope_class: str = Field(pattern=r"^[a-z][a-z0-9_]{1,79}$")
     scope_query: str = Field(default="", max_length=2000)
@@ -281,7 +281,7 @@ class RuleIn(BaseModel):
 
 def _validate(ctx: Ctx, kind: str, params: dict[str, Any], scope_class: str, scope_query: str) -> None:
     try:
-        compile_rule(ctx.state.metadata, scope_class, scope_query, kind, params)
+        compile_rule(ctx.policy_md, scope_class, scope_query, kind, params)
     except ValueError as exc:
         raise ApiError(422, "kural_gecersiz", str(exc)) from None
 

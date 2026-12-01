@@ -440,6 +440,16 @@ Yeni uçlar: `POST /api/v1/schema/policy-preview` (yazmaz), `GET /api/v1/policie
 | T | Panelden yapısal alanın (sınıf eşlemesi, onay kapsamı, hukuki dayanak, uyarı alıcıları) değiştirilmesi | Panel yalnız form tanımındaki alanları üretir; değer politikanın doğrulayıcısından geçer (ürün adı, kısıtlı bilgi ipucu, sınıf ve alan varlığı); yapısal alan değişikliği dosyada, PR ile (Z1.3b) | `evren_core.policy_edit.POLICIES` |
 | I | Maruziyet politikasının provasıyla kısıtlı duruşun öğrenilmesi | Prova kademe görünümünden yalnız sayı döner; CI adı, puan, zafiyet yok (Z1.3b) | `policy_view._exposure_notes` |
 
+### Yaşam sonu radarı (ADR-0068)
+
+Yeni uç: `GET /api/v1/lifecycle` (yalnız okur). Katalog politika işlemiyle değişir (ADR-0067).
+
+| Tehdit | Senaryo | Denetim | Nerede |
+| --- | --- | --- | --- |
+| T/D | Katalogdaki eşleme metniyle SQL enjeksiyonu ya da pahalı düzenli ifade | Düzenli ifade alınmaz: normalleştirilmiş metin (`[a-z0-9]`, 2–80) ve sürüm öneki (harf, rakam, nokta; 20) parametre olarak `LIKE`'a gider; alanlar sözlükten; en çok 300 ürün, satır başına 5 koşul (testli) | `evren_core.lifecycle` |
+| I | Radarla görülemeyen hizmetin ya da CI'ın öğrenilmesi | Sayılar okuma süzgeciyle (`read_filter`); görülemeyen hizmetin adı yazılmaz, yalnız sayılır; CI listesine iniş aynı yetkiyle | `routers/lifecycle.py`, `routers/ci.py` |
+| T/R | Tek kişinin destek bitişini değiştirip bulguları kapatması | Katalog değişikliği değişiklik seti: hazırlayan onaylayamaz, prova önce ve sonra CI sayılarını gösterir, değişiklik denetim izinde (ADR-0067) | `policy_edit.POLICIES["lifecycle"]` |
+
 ## Açık işler
 
 - Kurum sır kasası entegrasyonu ve SIEM ürününe özgü teslim (konu sözleşmesi hazır: `evren.audit.v1`; HEC veya Syslog/CEF ürün seçilince) — açık soru.

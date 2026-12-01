@@ -851,3 +851,36 @@ def test_health_ignores_empty_inputs_without_failing(worker):
     for dim in h["dimensions"].values():
         for m in dim["metrics"]:
             assert (m["pct"] is None) == (m["total"] == 0)
+
+
+def test_lifecycle_rule_names_product_and_resolves_after_upgrade(worker):
+    """Z1.4 (ADR-0068): yaşam sonu kuralı desteği biten işletim sistemi ve veritabanı sürümünü bulur, bulgu ürünü ve
+    bitişi yazar, sahibine görev açar; yükseltilince bulgu kapanır. Destekteki sistem bulgu olmaz."""
+    tag = f"kys{uuid.uuid4().hex[:6]}"
+    sahip = person()
+    with owner() as c:
+        def add(name: str, cls: str, attrs: dict) -> str:
+            return c.execute("""INSERT INTO cmdb.cmdb_ci (sys_class_name, name, owned_by, class_attributes)
+                                VALUES (%s, %s, %s, %s) RETURNING sys_id""", (cls, name, sahip, Jsonb(attrs))).fetchone()[0]
+        old = add(f"{tag}-eski", "cmdb_ci_win_server", {"os": "Microsoft Windows Server 2012 R2 Standard"})
+        add(f"{tag}-guncel", "cmdb_ci_linux_server", {"os": "Red Hat Enterprise Linux 9.4"})
+        add(f"{tag}-vt", "cmdb_ci_db_mssql_instance", {"version": "13.0.6300.2"})
+    rid = rule(tag, "lifecycle_risk", {"states": ["ended", "ending"]}, scope_class="cmdb_ci", dimension="compliance")
+    cycle(worker)
+    found = findings(rid)
+    assert [f["ci_name"] for f in found] == [f"{tag}-eski", f"{tag}-vt"], last_run(rid)
+    texts = {f["ci_name"]: f["details"]["text"] for f in found}
+    assert texts[f"{tag}-eski"] == "Windows Server 2012 R2: desteği bitti (10.10.2023)"
+    assert texts[f"{tag}-vt"] == "SQL Server 2016: desteği bitti (14.07.2026)"
+    eski = next(f for f in found if f["ci_name"] == f"{tag}-eski")
+    assert eski["details"]["product"] == "windows-server-2012-r2" and eski["details"]["state"] == "ended"
+    t = tasks(eski["sys_id"])
+    assert len(t) == 1 and t[0]["assignee_user"] == sahip
+    # Yükseltme: işletim sistemi değişti → sonraki çalışmada bulgu kapanır
+    with owner() as c:
+        c.execute("UPDATE cmdb.cmdb_ci SET class_attributes = class_attributes || %s WHERE sys_id = %s",
+                  (Jsonb({"os": "Microsoft Windows Server 2022 Standard"}), old))
+    request_run(rid)
+    cycle(worker)
+    states = {f["ci_name"]: f["state"] for f in findings(rid)}
+    assert states[f"{tag}-eski"] == "resolved" and states[f"{tag}-vt"] != "resolved"
