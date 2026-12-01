@@ -48,8 +48,7 @@ def _iso(v: datetime | None) -> str | None:
 
 def _titles(ctx: Ctx) -> dict[str, tuple[str, str]]:
     """Bağlanabilen kontroller: anahtar → (başlık, tür). Kalite kuralı ve kampanya adları veritabanından."""
-    out = {cid: (c.title, "builtin") for cid, c in ctl.BUILTIN.items()}
-    out[ctl.ATTESTATION.id] = (ctl.ATTESTATION.title, "builtin")
+    out = {cid: (c.title, "builtin") for cid, c in ctl.CATALOG.items()}
     for sid, name, state in ctx.conn.execute("SELECT sys_id, name, state FROM insight.quality_rule").fetchall():
         out[f"quality:{sid}"] = (name + ("" if state == "active" else f" ({state})"), "quality")
     for sid, title, name, state in ctx.conn.execute("SELECT sys_id, title, name, state FROM gov.campaign").fetchall():

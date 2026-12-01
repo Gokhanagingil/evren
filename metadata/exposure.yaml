@@ -1,0 +1,21 @@
+# Maruziyet yönetimi (A1.6, F2-12, ADR-0062): zafiyet × CI kritikliği × etkilediği iş hizmeti.
+#
+# Kademe uç nokta güvenliği duruşundan hesaplanır (kısıtlı veri, ADR-0023; yalnız cmdb.ci_security_posture):
+#   kritik  — kritik zafiyet var ve maruziyet ya da risk yüksek
+#   yüksek  — maruziyet ya da risk yüksek, ya da kritik zafiyet var
+#   orta    — maruziyet ya da risk orta, ya da yüksek zafiyet var
+#   düşük / yok / bilinmiyor
+# Öncelik P1.4 matrisinden gelir (metadata/priority.yaml): taşıdığı hizmetin iş kritikliği × kademe.
+# Görev metni genel kalır: düzey, puan, sayı veya CVE yazılmaz (görev ServiceNow'a, e-postaya ve Teams'e gidebilir).
+version: 1
+posture_role: EndpointSecurity     # duruşu yazan rol; son çalışması sağlıklı değilse görev açılmaz ve kapanmaz
+task_band: high                    # bu kademe ve üstündeki CI'ın sahibine görev
+max_age_days: 7                    # duruş gözlemi bundan eskiyse karar verilmez (kademe bilinmiyor sayılır)
+due_days: {critical: 7, high: 14, medium: 30}   # kademenin en uzun süresi; öncelik süresiyle kısalır
+task_title: Güvenlik bakımı gerekiyor
+task_instructions: >-
+  Güvenlik ekibinin uç nokta güvenliği verisine göre bu CI bakım (yama veya yapılandırma) gerektiriyor. Ayrıntı güvenlik
+  ekibinde ve uç nokta güvenliği konsolundadır; bu görevde kısıtlı bilgi yer almaz. Bakım tamamlanınca bir sonraki
+  taramada görev kendiliğinden kapanır.
+max_tasks_per_cycle: 200
+# channel: evren                   # isteğe bağlı: maruziyet görevleri yalnız bu kanala (boşsa varsayılan kanal)

@@ -318,13 +318,20 @@ def zabbix_host(h: Host, hostid: int) -> dict:
 
 
 def defender_machine(g: Gen, h: Host) -> dict:
-    return {
+    m = {
         "id": g.hex(40), "computerDnsName": h.fqdn, "osPlatform": OS[h.family][3],
         "version": OS[h.family][2], "lastIpAddress": h.ip, "aadDeviceId": g.uuid().lower(),
         "healthStatus": "Active", "riskScore": g.rng.choice(["Low", "Low", "Medium", "High"]),
         "exposureLevel": g.rng.choice(["Low", "Medium", "Medium", "High"]),
         "ipAddresses": [{"ipAddress": h.ip, "macAddress": h.mac.replace(":", "").upper(), "operationalStatus": "Up"}],
     }
+    # A1.6 (ADR-0062): istemcinin makine başına zafiyet özeti (kritik/yüksek sayısı). Addan türetilir; rastgele sayı
+    # akışını değiştirmez (öteki demo kayıtları aynı kalır).
+    seed = sum(map(ord, h.name))
+    level = m["exposureLevel"]
+    m["evrenVulnerabilities"] = {"critical": (1 + seed % 2) if level == "High" and seed % 3 else 0,
+                                 "high": seed % 4 if level != "Low" else 0}
+    return m
 
 
 def nnmi_node(g: Gen, name: str, category: str, firmware: str, serial: str, ip: str) -> dict:

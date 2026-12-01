@@ -65,7 +65,9 @@ def me(ctx: Ctx = Depends(context)) -> dict[str, Any]:
                     # Kullanıcılar ve roller (U8.3): Yetki yöneticisi yönetir, Denetçi görür
                     "iam_read": ctx.grant("iam", "iam_admin").allowed or ctx.grant("audit", "audit_read").allowed,
                     "task_admin": ctx.grant("governance", "task_admin").allowed,
-                    "audit_read": ctx.grant("audit", "audit_read").allowed},
+                    "audit_read": ctx.grant("audit", "audit_read").allowed,
+                    # Maruziyet listesi (ADR-0062): kısıtlı veri okuyucusu (Güvenlik okuyucu, Denetçi)
+                    "exposure": ctx.grant("cmdb_ci", "read").can_see("restricted")},
             "sys_user": (lambda u: {"mapped": u is not None, "name": u["name"] if u else None})(ctx.sys_user())}
 
 
@@ -305,7 +307,7 @@ def controls(ctx: Ctx = Depends(context)) -> list[dict[str, Any]]:
     ctx.require("cmdb_ci", "read")
     md = ctx.state.metadata
     states = ctl.breaker_states(ctx.conn)
-    out = [ctl.evaluate_builtin(ctx.conn, md, cid, states=states).to_dict() for cid in (*ctl.BUILTIN, "CMDB-06")]
+    out = [ctl.evaluate_builtin(ctx.conn, md, cid, states=states).to_dict() for cid in ctl.CATALOG]
     linked = ctx.conn.execute("SELECT control FROM gov.grc_link WHERE control !~ '^CMDB-' AND state <> 'retired' "
                               "ORDER BY control").fetchall()
     for (key,) in linked:

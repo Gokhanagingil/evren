@@ -29,6 +29,7 @@ import { renderRoadmap } from './pages/roadmap.js';
 import { renderReplica } from './pages/replica.js';
 import { renderProposals } from './pages/proposals.js';
 import { renderWebhooks } from './pages/webhooks.js';
+import { renderExposure } from './pages/exposure.js';
 
 const ROUTES = {
   'genel-bakis': { title: 'Genel Bakış', icon: 'home', render: renderOverview,
@@ -47,6 +48,8 @@ const ROUTES = {
     help: 'Gözlemci kaynakların (keşif, sanallaştırma, ağ, izleme, uç nokta) hiçbirinin uzun süredir görmediği CI\'lar. Kaynakların son çalışması sağlıklı değilse öneri ilerlemez. Emekliye ayırma veya koruma Veri sorumlusunun gerekçeli kararıdır; CI silinmez.' },
   saglik: { title: 'CMDB Sağlığı', tab: 'Sağlık', icon: 'heart', render: renderHealth,
     help: 'Genel puan ve dört boyut: tamlık, doğruluk, uyum, kapsam. Kurallar sekmesinde Konfigürasyon yöneticisi kural tanımlar (şablondan başlayarak) ve bulguları önizler; görev çalışanı kuralı düzenli değerlendirir, bulgunun sorumlusuna görev açar, düzeltilince görev kendiliğinden kapanır. Bulgular sekmesinde neden, sorumlu ve istisna.' },
+  maruziyet: { title: 'Maruziyet', icon: 'shield', render: renderExposure, need: 'exposure',
+    help: 'Zafiyet × CI kritikliği × etkilediği iş hizmeti. Uç nokta güvenliği verisinden her CI için bir kademe (kritik, yüksek, orta, düşük) hesaplanır; liste kademeye, sonra taşıdığı hizmetin iş kritikliğine göre önceliğe sıralıdır. Bir satıra tıklayın: duruş, iş etkisi, sahip ve görev. Görev eşiğin üstündeki CI\'ın sahibine "Güvenlik bakımı gerekiyor" başlığıyla, ayrıntısız açılır; kademe düşünce kendiliğinden kapanır. Kaynağın son çalışması sağlıklı değilse görev açılmaz ve kapanmaz. Kısıtlı veridir: yalnız Güvenlik okuyucu ve Denetçi görür, her açılış denetim izine yazılır.' },
   kontroller: { title: 'GRC Kontrolleri', tab: 'GRC kontrolleri', icon: 'shield', render: renderControls,
     help: 'GRC Platformu\'na giden CMDB tabanlı kontrol sonuçları. Kaynak verisi kısmi toplandıysa sonuç "kesin değil" olur.' },
   'golge-mod': { title: 'Gölge Mod Raporu', tab: 'Gölge mod', icon: 'layers', render: renderShadow,
@@ -90,7 +93,7 @@ const ROUTES = {
 const HUBS = [
   { id: 'ana', label: 'Ana sayfa', icon: 'home', routes: ['genel-bakis'] },
   { id: 'islerim', label: 'İşlerim', icon: 'inbox', routes: ['gorevler', 'kuyruk', 'sahiplik-onayi', 'oneriler'] },
-  { id: 'cmdb', label: 'CMDB', icon: 'server', routes: ['ci', 'iliski-haritasi', 'saglik', 'eskime', 'veri-modeli'] },
+  { id: 'cmdb', label: 'CMDB', icon: 'server', routes: ['ci', 'iliski-haritasi', 'saglik', 'eskime', 'maruziyet', 'veri-modeli'] },
   { id: 'kaynaklar', label: 'Kaynaklar', icon: 'plug', routes: ['kaynaklar', 'kurallar', 'golge-mod', 'replika', 'olay-abonelikleri', 'kontroller'] },
   { id: 'yonetim', label: 'Yönetim', icon: 'gear', routes: ['yonetim', 'kullanicilar', 'sema', 'denetim', 'sistem-durumu'] },
   { id: 'kilavuz', label: 'Kılavuz', icon: 'book', routes: ['kilavuz', 'buyuk-resim', 'mimari', 'yol-haritasi'], also: ['belge'] },
@@ -98,6 +101,8 @@ const HUBS = [
 const HUB_OF = Object.fromEntries(HUBS.flatMap((hb) => [...hb.routes, ...(hb.also || [])].map((r) => [r, hb])));
 const lastRoute = {};
 let queuePending = 0;
+let caps = null; // /me yetenekleri; yalnız yetkisi olana görünen sekmeler (ör. kısıtlı veri: Maruziyet)
+const visible = (r) => !ROUTES[r].need || Boolean(caps?.[ROUTES[r].need]);
 
 function buildNav(queueCount = queuePending) {
   queuePending = queueCount;
@@ -121,9 +126,10 @@ function markNav(route) {
     a.setAttribute('href', `#/${lastRoute[h0.id] || h0.routes[0]}`);
   });
   const sub = clear(document.getElementById('subnav'));
-  sub.hidden = !hub || hub.routes.length < 2;
+  const shown = hub ? hub.routes.filter((r) => visible(r) || r === route) : [];
+  sub.hidden = !hub || shown.length < 2;
   if (sub.hidden) return;
-  for (const r of hub.routes) {
+  for (const r of shown) {
     sub.append(h('a', { class: 'subtab', href: `#/${r}`, dataset: { route: r }, 'aria-current': r === route ? 'page' : null },
       ROUTES[r].tab || ROUTES[r].title,
       r === 'kuyruk' && queuePending ? h('span', { class: 'nav-count', 'aria-label': `${queuePending} bekleyen` }, String(queuePending)) : null));
@@ -179,7 +185,8 @@ async function navigate() {
 }
 
 async function searchItems(query = '') {
-  const items = Object.entries(ROUTES).map(([id, r]) => ({ group: 'Sayfalar', label: r.title, kind: 'Sayfa', href: `#/${id}` }));
+  const items = Object.entries(ROUTES).filter(([id]) => visible(id))
+    .map(([id, r]) => ({ group: 'Sayfalar', label: r.title, kind: 'Sayfa', href: `#/${id}` }));
   try {
     const [cis, src, queue] = await Promise.all([
       query ? globalSearch(query, 25) : Promise.resolve({ items: [] }), sourcesView(), queueView('open')]);
@@ -246,6 +253,8 @@ function setupShell() {
 async function setupIdentity() {
   const { mode, me } = await backend();
   document.body.dataset.mode = mode;
+  caps = me?.can || null;
+  markNav(parseHash().route);
   const flag = document.querySelector('.demo-flag');
   const box = document.querySelector('.identity');
   if (mode === 'api') {

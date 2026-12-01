@@ -32,3 +32,6 @@ posture:
   exposure_level: {from: exposureLevel, map: {None: None, Low: Low, Medium: Medium, High: High, "*": null}}
   risk_score: {from: riskScore, map: {None: None, Informational: Informational, Low: Low, Medium: Medium, High: High, "*": null}}
   last_seen: {from: lastSeen}
+  # Zafiyet sayıları istemcinin makine başına toplamıdır (A1.6, ADR-0062); izin yoksa alan yoktur (bilinmiyor)
+  vulnerabilities_critical: {from: evrenVulnerabilities.critical}
+  vulnerabilities_high: {from: evrenVulnerabilities.high}

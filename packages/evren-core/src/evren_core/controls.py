@@ -3,8 +3,9 @@
 Üç sonuç kaynağı aynı biçimde değerlendirilir (``ControlResult``); API'deki GRC Kontrolleri sayfası ile görev
 çalışanındaki GRC teslimi aynı kodu kullanır, sayfada görülen sonuç GRC'ye gidenle aynıdır:
 
-* **Hazır kontroller** (``CMDB-01`` … ``CMDB-06``): kapsam (izleme, uç nokta koruması, mevcut CMDB), sahiplik, onaysız
-  yapılandırma değişikliği ve sahiplik onayı.
+* **Hazır kontroller** (``CMDB-01`` … ``CMDB-07``): kapsam (izleme, uç nokta koruması, mevcut CMDB), sahiplik, onaysız
+  yapılandırma değişikliği, sahiplik onayı ve yüksek maruziyet (ADR-0062). ``CMDB-07`` kısıtlı veriden türetilir:
+  yalnız sayılar gider, CI listesi kanıta girmez (``restricted``); ayrıntı güvenlik okuyucularının Maruziyet sayfasında.
 * **Kalite ve uyum kuralları** (``quality:<sys_id>``, ADR-0037): kuralın son çalışması; açık bulgular istisnadır.
 * **Kampanyalar** (``campaign:<sys_id>``, ADR-0036): sonuçlanmış son çalışma (görevlerin hepsi kapandı veya süre
   doldu); doğrulanmamış her CI istisnadır. Her çalışma GRC'ye bir kez gider (``period``).
@@ -24,7 +25,7 @@ from typing import Any
 
 from psycopg import sql
 
-__all__ = ["ATTESTATION", "BUILTIN", "EVIDENCE_LIMIT", "OK_OUTCOMES", "RESULT_TR", "BuiltinControl", "ControlResult",
+__all__ = ["ATTESTATION", "BUILTIN", "CATALOG", "EVIDENCE_LIMIT", "EXPOSURE", "OK_OUTCOMES", "RESULT_TR", "BuiltinControl", "ControlResult",
            "breaker_states", "evaluate", "evaluate_builtin", "evaluate_campaign", "evaluate_quality_rule",
            "parse_key"]
 
@@ -92,6 +93,13 @@ ATTESTATION = BuiltinControl(
     "CMDB-06", "Sahiplik onayı geçersiz kapsamdaki CI", None,
     "Sorumlusu kaydı onaylamamış, onayın süresi dolmuş veya sorumlu reddetmiş (ADR-0027).",
     "evren.attestation.state IN (not_reviewed, expired, rejected)", "", "")
+EXPOSURE = BuiltinControl(
+    "CMDB-07", "Yüksek maruziyetli sunucu", "EndpointSecurity",
+    "Uç nokta güvenliği verisine göre maruziyet kademesi görev eşiği ve üstünde olan sunucular (zafiyet × maruziyet; "
+    "ADR-0062). Kısıtlı veri: kanıtta CI listesi yoktur, yalnız sayılar; ayrıntı güvenlik ekibindedir.",
+    "sys_class_nameINSTANCEOFcmdb_ci_server^install_status!=7^evren.exposure.observed=fresh", "", "")
+# Bütün hazır kontroller sırasıyla (API sayfası, GRC kataloğu)
+CATALOG: dict[str, BuiltinControl] = {**BUILTIN, ATTESTATION.id: ATTESTATION, EXPOSURE.id: EXPOSURE}
 
 
 @dataclass
@@ -138,7 +146,7 @@ class ControlResult:
 
 def parse_key(key: str) -> tuple[str, str]:
     """``CMDB-01`` → (builtin, CMDB-01); ``quality:<sys_id>``; ``campaign:<sys_id>``. Geçersizse ``ValueError``."""
-    if key in BUILTIN or key == ATTESTATION.id:
+    if key in CATALOG:
         return "builtin", key
     kind, _, ref = key.partition(":")
     if kind in ("quality", "campaign") and len(ref) == 32 and all(c in "0123456789abcdef" for c in ref):
@@ -171,8 +179,10 @@ def evaluate_builtin(conn: Any, md: Any, cid: str, *, states: dict[str, str] | N
     now = now or datetime.now(UTC)
     if cid == ATTESTATION.id:
         return _attestation(conn, md, now)
-    c = BUILTIN[cid]
     states = breaker_states(conn) if states is None else states
+    if cid == EXPOSURE.id:
+        return _exposure(conn, md, states, now)
+    c = BUILTIN[cid]
     collection, deps = _collection(md, c.role, states)
     # koşullar sabit katalogdan (kullanıcı girdisi yok)
     cur = conn.execute(f"""SELECT count(*), count(*) FILTER (WHERE {c.exception})
@@ -212,6 +222,30 @@ def _attestation(conn: Any, md: Any, now: datetime) -> ControlResult:
         exceptions, sample if pol.enabled else 0, exceptions,
         {"source_system": "Evren", "query_reference": c.query_reference, "collection_status": "complete",
          "depends_on": None, "evaluated_at": now.isoformat()})
+
+
+def _exposure(conn: Any, md: Any, states: dict[str, str], now: datetime) -> ControlResult:
+    """CMDB-07: taze duruş gözlemi olan canlı sunuculardan kademesi görev eşiği ve üstünde olanlar. Yalnız kademe
+    görünümü okunur (düzey, puan, sayı değil); kanıt listesi boştur (kısıtlı veri, ADR-0023). Duruş kaynağı rolünün
+    son çalışması sağlıklı değilse ``inconclusive``."""
+    pol = md.exposure_policy
+    collection, deps = _collection(md, pol.posture_role, states)
+    row = conn.execute(
+        f"""SELECT count(*), count(*) FILTER (WHERE gov.exposure_rank(b.band) <= gov.exposure_rank(%(band)s)),
+                   count(t.sys_id), count(t.sys_id) FILTER (WHERE t.due_at < %(now)s)
+              FROM cmdb.cmdb_ci ci JOIN cmdb.ci_exposure_band b ON b.ci_sys_id = ci.sys_id
+              LEFT JOIN gov.task t ON t.ci_sys_id = ci.sys_id AND t.source = 'exposure' AND t.state = 'open'
+             WHERE {_SERVER} AND {_LIVE} AND b.band IS NOT NULL
+               AND b.observed_at > %(now)s - make_interval(days => %(age)s)""",  # noqa: S608  # nosec B608 - sabit
+        {"band": pol.task_band, "age": pol.max_age_days, "now": now}).fetchone()
+    sample, exceptions, open_tasks, overdue = (int(x) for x in row)
+    c = EXPOSURE
+    return ControlResult(
+        c.id, c.title, "builtin", _status(collection, exceptions, sample), c.why, [], exceptions, sample, exceptions,
+        {"source_system": "Evren", "query_reference": f"{c.query_reference}^evren.exposure.band>={pol.task_band}",
+         "collection_status": collection, "depends_on": ", ".join(deps) or None, "evaluated_at": now.isoformat(),
+         "restricted": True, "counts": {"open_tasks": open_tasks, "overdue_tasks": overdue},
+         "threshold": pol.task_band, "max_age_days": pol.max_age_days})
 
 
 def evaluate_quality_rule(conn: Any, md: Any, rule: str, *, states: dict[str, str] | None = None,

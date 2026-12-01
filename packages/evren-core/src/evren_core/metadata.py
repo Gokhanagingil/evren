@@ -23,6 +23,7 @@ import yaml
 from .attestation import AttestationPolicy, validate_attestation
 from .change_control import ChangePolicy, validate_change_control
 from .classes import ClassHierarchy
+from .exposure import ExposurePolicy, validate_exposure
 from .identity.rules import ATTRIBUTE_KEY_TYPES
 from .ops import validate_alerts
 from .priority import PriorityPolicy, validate_priority
@@ -114,6 +115,8 @@ class Metadata:
     priority: dict[str, Any] = field(default_factory=dict)
     #: Değişim geçmişinin saklanması ve arşivi (A1.2, ADR-0058): ``metadata/retention.yaml``
     retention: dict[str, Any] = field(default_factory=dict)
+    #: Maruziyet yönetimi (A1.6, ADR-0062): ``metadata/exposure.yaml``
+    exposure: dict[str, Any] = field(default_factory=dict)
     #: ``load_metadata`` ile uygulanan değişiklik dosyaları (ad sırasıyla; K1.5 dağıtım sonrası uygulama)
     applied_changes: tuple[str, ...] = ()
     hierarchy: ClassHierarchy = field(init=False)
@@ -145,6 +148,11 @@ class Metadata:
     def priority_policy(self) -> PriorityPolicy:
         """Görev önceliği (P1.4): hizmet kritikliği × kural önemi; dosya yoksa kapalı."""
         return PriorityPolicy.from_document(self.priority or None)
+
+    @property
+    def exposure_policy(self) -> ExposurePolicy:
+        """Maruziyet yönetimi (A1.6): görev kademesi, gözlem tazeliği, süreler; dosya yoksa görevler kapalı."""
+        return ExposurePolicy.from_document(self.exposure or None)
 
     @property
     def impact_directions(self) -> dict[str, str]:
@@ -226,6 +234,7 @@ def _load_base(d: Path) -> Metadata:
         sn_sync=_read(d / "sn_sync.yaml") if (d / "sn_sync.yaml").exists() else {},
         priority=_read(d / "priority.yaml") if (d / "priority.yaml").exists() else {},
         retention=_read(d / "retention.yaml") if (d / "retention.yaml").exists() else {},
+        exposure=_read(d / "exposure.yaml") if (d / "exposure.yaml").exists() else {},
     )
 
 
@@ -512,6 +521,9 @@ def validate(md: Metadata) -> ValidationReport:
     r.errors.extend(validate_retention(md.retention))
     r.errors.extend(validate_priority(md.priority, hierarchy=md.hierarchy, fields_of=md.fields_of,
                                       products=sorted(_product_words(md))))
+    _reg = md.sources
+    r.errors.extend(validate_exposure(md.exposure, roles=_reg.roles, products=sorted(_product_words(md)),
+                                      posture_roles=lambda name: _reg.roles[name].posture_source))
     r.errors.extend(validate_sn_sync(md.sn_sync, classes=set(md.class_map),
                                      fields={f["name"] for c in md.classes for f in c.get("fields") or []},
                                      data_sources={d["name"]: d.get("role") for d in md.data_sources}))

@@ -182,7 +182,11 @@ def get_task(sys_id: str, ctx: Ctx = Depends(context)) -> dict[str, Any]:
     open_ = item["state"] == "open"
     item["can_complete"] = open_ and (who["mine"] or _admin(ctx))
     item["can_cancel"] = open_ and _admin(ctx)
-    if item["kind"] == "finding":
+    if item["source"] == "exposure":
+        # Maruziyet görevi (ADR-0062): risk kabulü Evren'de değil, zafiyet yönetimi aracındadır (geçerli değil yok).
+        # Bakım yapıldı denince bir sonraki tarama doğrular; hâlâ gerekiyorsa yeni görev açılır.
+        item["outcomes"] = [{"id": k, "label": v} for k, v in EXPOSURE_OUTCOMES.items()]
+    elif item["kind"] == "finding":
         # Kural görevi (ADR-0037): karar bulguya döner — istisna veya sorumlu ayıklaması
         item["outcomes"] = [{"id": "corrected", "label": "Düzeltildi (kural sonraki değerlendirmede doğrular)"},
                             {"id": "not_applicable", "label": "Geçerli değil (süreli istisna)"},
@@ -286,6 +290,10 @@ def create_task(body: TaskIn, ctx: Ctx = Depends(context)) -> JSONResponse:
     return JSONResponse({**response, "replayed": False}, status_code=201)
 
 
+EXPOSURE_OUTCOMES = {"corrected": "Bakım yapıldı (sonraki tarama doğrular; hâlâ gerekiyorsa görev yeniden açılır)",
+                     "rejected": "Reddedildi (sorumlusu ben değilim)"}
+
+
 class CompleteIn(BaseModel):
     outcome: Literal["confirmed", "corrected", "not_applicable", "rejected"]
     note: str = Field(default="", max_length=2000)
@@ -299,6 +307,8 @@ def complete_task(sys_id: str, body: CompleteIn, ctx: Ctx = Depends(context)) ->
         ctx.require("governance", "task_admin")
     if item["state"] != "open":
         raise ApiError(409, "kapali", "Görev zaten kapalı.")
+    if item["source"] == "exposure" and body.outcome not in EXPOSURE_OUTCOMES:
+        raise ApiError(422, "gecersiz_karar", "Güvenlik bakımı görevinde karar: bakım yapıldı veya reddedildi.")
     note = body.note.strip()
     if body.outcome != "confirmed" and len(note) < MIN_TEXT:
         raise ApiError(422, "aciklama_gerekli", f"Bu karar için en az {MIN_TEXT} karakterlik açıklama yazın.")

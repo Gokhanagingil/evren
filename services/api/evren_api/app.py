@@ -37,6 +37,7 @@ from .routers import (
     ci,
     connectors,
     coverage,
+    exposure,
     graph,
     grc,
     iam,
@@ -219,7 +220,7 @@ def create_app(settings: Settings, *, pool: Any | None = None, entra: Entra | No
               connectors.router, insight.router, manual.router, attestation.router, staleness.router, impact.router,
               timeline.router, graph.router, system.router, admin.router, iam.router, tasks.router, campaigns.router,
               quality.router, integrations.router, audit.router, notifications.router, replica.router, proposals.router, mcp.router,
-              rule_exceptions.router, webhooks.router, grc.router,
+              rule_exceptions.router, webhooks.router, grc.router, exposure.router,
               sn_table.router, auth.router):
         app.include_router(r)
 

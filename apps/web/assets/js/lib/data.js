@@ -138,6 +138,13 @@ export const grcLinkCreate = (body) => api('/api/v1/grc/links', { method: 'POST'
 export const grcLinkUpdate = (id, body) => api(grcPath(id), { method: 'PATCH', body: JSON.stringify(body) });
 export const grcSend = (id, reason) => api(`${grcPath(id)}/send`, { method: 'POST', body: JSON.stringify({ reason }) });
 
+/** Maruziyet listesi (A1.6, ADR-0062): yalnız kısıtlı okuyuculara; her çağrı denetim izine yazılır. */
+export function exposureView({ band = 'medium', q = '', limit = 200 } = {}) {
+  const p = new URLSearchParams({ band, limit: String(limit) });
+  if (q) p.set('q', q);
+  return api(`/api/v1/exposure?${p}`);
+}
+
 const demoDecisions = new Map(); // demo modunda kararlar yalnızca oturumluk
 
 export async function queueView(status = 'open', assigned = '') {

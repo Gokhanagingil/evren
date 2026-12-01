@@ -48,6 +48,7 @@ from evren_core.ops import AlertRule, load_rules
 from .audit_seal import seal_streams, verify_recent
 from .config import GovernanceConfig
 from .delivery import EmailChannel, MemoryEmail, MemoryTeams, SmtpEmail, TeamsChannel, WebhookTeams
+from .exposure import ExposureTasks
 from .grc import GrcExporter
 from .history import HistoryKeeper
 from .notifier import Notifier
@@ -93,6 +94,7 @@ class GovernanceWorker:
         self.history = HistoryKeeper()              # bölümler ve olay kaydı temizliği (ADR-0058)
         self._webhooks: WebhookDispatcher | None = None
         self._grc: GrcExporter | None = None
+        self.exposure = ExposureTasks(self.metadata, self._event)  # maruziyet görevleri (ADR-0062)
 
     @staticmethod
     def _email_channel(config: GovernanceConfig) -> EmailChannel | None:
@@ -167,6 +169,10 @@ class GovernanceWorker:
             return totals
         self.campaigns(conn, totals)
         evaluated = RuleEvaluator(self.metadata, self._event).cycle(conn, totals)
+        try:
+            self.exposure.cycle(conn, totals)
+        except psycopg.Error as exc:
+            log.warning("maruziyet turu tamamlanamadı (%s)", type(exc).__name__)
         self.due_events(conn, totals)
         totals["health_measured"] = int(snapshot_health(conn, self.metadata, force=evaluated > 0))
         self.history.run(conn, totals)  # mühürlemeden önce: yeni ayın bölümü hazır olsun
@@ -469,6 +475,7 @@ class GovernanceWorker:
                                 FROM gov.task WHERE state = 'open'""").fetchone()
         details = {"channel": self.channel_mode, "pending": row[0], "failed": row[1],
                    "external_closed": row[2], "role": self.leader.role, "webhooks": self.webhooks.mode, "grc": self.grc.mode,
+                   "exposure": self.exposure.last,
                    "notify": {"email": self.config.email_mode, "teams": self.config.teams_mode,
                               # Teams hedef adları sır değildir (adres sır dosyasında); yönlendirme seçimi için
                               "teams_targets": sorted(self.config.teams_webhooks),

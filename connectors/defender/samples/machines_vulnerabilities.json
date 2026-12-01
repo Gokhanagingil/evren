@@ -1,0 +1,65 @@
+{
+ "_aciklama": "SENTETİK örnek veri — Microsoft Defender for Endpoint 'List vulnerabilities by machine and software' (GET /api/vulnerabilities/machinesVulnerabilities) yanıt biçiminde. CVE kimlikleri uydurmadır; gerçek kurum verisi değildir. Evren yalnızca makine başına Critical ve High sayılarını alır.",
+ "value": [
+  {
+   "id": "4a0b3d52e18f6c7b9d0e1f2a3b4c5d6e7f809102_ornek_sunucu_CVE-2026-1001",
+   "cveId": "CVE-2026-1001",
+   "machineId": "4a0b3d52e18f6c7b9d0e1f2a3b4c5d6e7f809102",
+   "fixingKbId": "5001001",
+   "productName": "ornek_sunucu",
+   "productVendor": "ornek",
+   "productVersion": "1.0",
+   "severity": "Critical"
+  },
+  {
+   "id": "4a0b3d52e18f6c7b9d0e1f2a3b4c5d6e7f809102_ornek_sunucu_CVE-2026-1002",
+   "cveId": "CVE-2026-1002",
+   "machineId": "4a0b3d52e18f6c7b9d0e1f2a3b4c5d6e7f809102",
+   "fixingKbId": "5001002",
+   "productName": "ornek_sunucu",
+   "productVendor": "ornek",
+   "productVersion": "1.0",
+   "severity": "High"
+  },
+  {
+   "id": "4a0b3d52e18f6c7b9d0e1f2a3b4c5d6e7f809102_ornek_kutuphane_CVE-2026-1003",
+   "cveId": "CVE-2026-1003",
+   "machineId": "4a0b3d52e18f6c7b9d0e1f2a3b4c5d6e7f809102",
+   "fixingKbId": null,
+   "productName": "ornek_kutuphane",
+   "productVendor": "ornek",
+   "productVersion": "1.0",
+   "severity": "High"
+  },
+  {
+   "id": "4a0b3d52e18f6c7b9d0e1f2a3b4c5d6e7f809102_ornek_kutuphane_CVE-2026-1004",
+   "cveId": "CVE-2026-1004",
+   "machineId": "4a0b3d52e18f6c7b9d0e1f2a3b4c5d6e7f809102",
+   "fixingKbId": null,
+   "productName": "ornek_kutuphane",
+   "productVendor": "ornek",
+   "productVersion": "1.0",
+   "severity": "Medium"
+  },
+  {
+   "id": "3f9a2c41d07e5b6a8c9d0e1f2a3b4c5d6e7f8091_ornek_web_CVE-2026-2001",
+   "cveId": "CVE-2026-2001",
+   "machineId": "3f9a2c41d07e5b6a8c9d0e1f2a3b4c5d6e7f8091",
+   "fixingKbId": null,
+   "productName": "ornek_web",
+   "productVendor": "ornek",
+   "productVersion": "1.0",
+   "severity": "High"
+  },
+  {
+   "id": "3f9a2c41d07e5b6a8c9d0e1f2a3b4c5d6e7f8091_ornek_web_CVE-2026-2002",
+   "cveId": "CVE-2026-2002",
+   "machineId": "3f9a2c41d07e5b6a8c9d0e1f2a3b4c5d6e7f8091",
+   "fixingKbId": null,
+   "productName": "ornek_web",
+   "productVendor": "ornek",
+   "productVersion": "1.0",
+   "severity": "Low"
+  }
+ ]
+}

@@ -305,7 +305,7 @@ function openChannelDialog(c, onDone) {
 }
 
 export async function renderTasks(view, param) {
-  const { mode } = await backend();
+  const { mode, me } = await backend();
   const head = { title: 'Görevler', crumbs: [['Görevler']],
     sub: 'Size ve grubunuza atanan görevler.' };
   if (mode !== 'api') {
@@ -452,6 +452,9 @@ export async function renderTasks(view, param) {
           kv([['Kural', t.finding.rule.name], ['Neden önemli', t.finding.rule.why || '—'],
             ['Bulgu', h('a', { href: `#/saglik/bulgular/${t.finding.sys_id}` }, t.finding.state === 'resolved' ? 'Giderildi' : 'Bulguyu aç')]]),
           t.state === 'open' ? h('p', { class: 'muted small' }, `Düzeltince kural bir sonraki değerlendirmede bulguyu kapatır, görev de kendiliğinden kapanır. "Geçerli değil" bulguyu ${t.finding.exception_days} gün istisna yapar; "Reddedildi" sorumlusu siz değilseniz.`) : null) : null,
+        t.source === 'exposure' ? h('p', { class: 'notice', id: 'taskExposure' },
+          'Güvenlik ekibinin uç nokta güvenliği verisine göre bu CI bakım (yama veya yapılandırma) gerektiriyor. Ayrıntı güvenlik ekibinde; görevde kısıtlı bilgi yer almaz. Bakım tamamlanınca bir sonraki taramada görev kendiliğinden kapanır.',
+          me?.can?.exposure && t.ci ? [' ', h('a', { href: `#/maruziyet/${t.ci.sys_id}` }, 'Maruziyet ayrıntısını aç')] : null) : null,
         t.kind === 'attestation' && t.state === 'open' && t.can_complete ? h('p', { class: 'notice', id: 'taskAttest' },
           'Kayıt doğruysa ', h('a', { href: '#/sahiplik-onayi' }, 'Sahiplik Onayı'), ' sayfasında onaylayın; görev kendiliğinden kapanır. Düzeltme gerekiyorsa CI\'ı düzenleyip kararı burada verin.') : null,
         section('Görev', kv([

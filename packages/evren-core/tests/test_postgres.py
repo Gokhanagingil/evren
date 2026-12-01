@@ -622,6 +622,18 @@ def test_segregation_of_duties_enforced():
         ("evren_readonly", "SELECT count(*) FROM gov.grc_delivery"),
         ("evren_app_mcp", "SELECT count(*) FROM gov.grc_link"),
         ("evren_app_reconciler", "SELECT count(*) FROM gov.grc_delivery"),
+        # 0061 (ADR-0062): görev çalışanı kısıtlı duruşu okuyamaz, yalnız kademe görünümünü; görevi yalnız işlevle
+        # kapatır; okuyucu, MCP, dizinleyici, replika ve bağlayıcı kademe görünümünü de göremez
+        ("evren_app_governance", "SELECT count(*) FROM cmdb.ci_security_posture"),
+        ("evren_app_governance", "UPDATE gov.task SET state = 'done', outcome = 'resolved', closed_by = 'x', "
+                                 "closed_at = now() WHERE false"),
+        ("evren_readonly", "SELECT count(*) FROM cmdb.ci_exposure_band"),
+        ("evren_app_mcp", "SELECT count(*) FROM cmdb.ci_exposure_band"),
+        ("evren_app_indexer", "SELECT count(*) FROM cmdb.ci_exposure_band"),
+        ("evren_app_sync", "SELECT count(*) FROM cmdb.ci_exposure_band"),
+        ("evren_app_connector", "SELECT count(*) FROM cmdb.ci_exposure_band"),
+        ("evren_app_api", "SELECT gov.close_exposure_task(repeat('0', 32), 'high', 7)"),
+        ("evren_auditor_ro", "SELECT gov.close_exposure_task(repeat('0', 32), 'high', 7)"),
     ],
 )
 def test_least_privilege_boundaries(role, statement):
@@ -838,6 +850,10 @@ def test_least_privilege_boundaries(role, statement):
         ("evren_app_governance", "SELECT count(*) FROM insight.anomaly a JOIN meta.class_closure c "
                                  "ON c.descendant = a.kind WHERE a.status = 'open'"),
         ("evren_auditor_ro", "SELECT count(*) FROM gov.grc_link l JOIN gov.grc_delivery d ON d.link = l.sys_id"),
+        # 0061 (ADR-0062): kademe görünümü görev çalışanına ve API'ye; kapatma işlevi yalnız görev çalışanına
+        ("evren_app_governance", "SELECT ci_sys_id, band, observed_at FROM cmdb.ci_exposure_band LIMIT 1"),
+        ("evren_app_api", "SELECT count(*) FROM cmdb.ci_exposure_band WHERE gov.exposure_rank(band) <= 1"),
+        ("evren_app_governance", "SELECT gov.close_exposure_task(repeat('0', 32), 'high', 7)"),
     ],
 )
 def test_allowed_paths_work(role, statement):

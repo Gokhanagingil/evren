@@ -3091,3 +3091,70 @@ def test_grc_control_link_send_now_history_and_pause_with_keyboard(browser, oper
     context.close()
     with psycopg.connect(autocommit=True) as o:
         o.execute("UPDATE gov.grc_link SET state = 'retired' WHERE state <> 'retired'")
+
+
+def test_exposure_page_for_security_reader_with_keyboard_and_mobile(page, browser, base_url):
+    """A1.6 (ADR-0062): Güvenlik okuyucu Maruziyet sekmesini görür; liste kademeye göre sıralı, satır Enter ile
+    açılır (kısıtlı duruş, iş etkisi, görev), Esc kapatır; kademe süzgeci düşüğü de gösterir; açılış denetim izinde;
+    mobilde yatay taşma yok."""
+    import uuid
+
+    import psycopg
+
+    tag = uuid.uuid4().hex[:6]
+    with psycopg.connect(autocommit=True) as conn:
+        ids = []
+        for name, level, crit in (("sicak", "High", 4), ("dusuk", "Low", 0)):
+            sid = conn.execute("""INSERT INTO cmdb.cmdb_ci (sys_class_name, name, install_status)
+                                  VALUES ('cmdb_ci_linux_server', %s, 1) RETURNING sys_id""",
+                               (f"000-mrz-{tag}-{name}",)).fetchone()[0]
+            conn.execute("""INSERT INTO cmdb.ci_security_posture (ci_sys_id, data_source, exposure_level,
+                                                                 vulnerabilities_critical, vulnerabilities_high, observed_at)
+                            VALUES (%s, 'Defender', %s, %s, 0, now())""", (sid, level, crit))
+            ids.append(sid)
+    try:
+        page.goto(base_url + "/#/maruziyet")
+        expect(page.locator('#subnav a[data-route="maruziyet"]')).to_be_visible()
+        expect(page.locator("#exposureCards .metric").first).to_be_visible()
+        page.fill("#exposureSearch", f"000-mrz-{tag}")
+        row = page.locator(f'#exposureList tbody tr[data-id="{ids[0]}"]')
+        expect(row).to_contain_text("Kritik")
+        expect(page.locator(f'#exposureList tbody tr[data-id="{ids[1]}"]')).to_have_count(0)  # varsayılan: orta ve üstü
+        row.focus()
+        page.keyboard.press("Enter")
+        box = page.locator("#detailContent")
+        expect(box).to_contain_text("Uç nokta güvenliği (kısıtlı)")
+        expect(box).to_contain_text("4 kritik")
+        expect(box).to_contain_text("Görev")
+        shot(page, "web_api_exposure_detail")
+        page.keyboard.press("Escape")
+        expect(page.locator("#detail")).not_to_have_class("open")
+        page.select_option("#exposureBand", "none")
+        expect(page.locator(f'#exposureList tbody tr[data-id="{ids[1]}"]')).to_contain_text("Düşük")
+        with psycopg.connect(autocommit=True) as conn:
+            assert conn.execute("""SELECT count(*) FROM audit.security_event WHERE action = 'restricted_read'
+                                    AND resource = 'exposure' AND principal = 'dev:arayuz-testi'""").fetchone()[0] >= 2
+        mobile = browser.new_context(viewport={"width": 390, "height": 844}, locale="tr-TR")
+        mp = mobile.new_page()
+        mp.goto(base_url + "/#/maruziyet")
+        mp.wait_for_selector("#exposureCards .metric")
+        assert mp.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+        mobile.close()
+    finally:
+        with psycopg.connect(autocommit=True) as conn:
+            conn.execute("DELETE FROM cmdb.ci_security_posture WHERE ci_sys_id = ANY(%s)", (ids,))
+
+
+def test_exposure_tab_is_hidden_and_page_refuses_without_restricted_read(browser, operator_url):
+    """A1.6: kısıtlı okuması olmayan kullanıcı sekmeyi görmez; doğrudan bağlantıda açıklama görür, liste istenmez."""
+    context = browser.new_context(viewport={"width": 1440, "height": 900}, locale="tr-TR")
+    pg = context.new_page()
+    requests: list[str] = []
+    pg.on("request", lambda r: requests.append(r.url))
+    pg.goto(operator_url + "/#/ci")
+    expect(pg.locator('#subnav a[data-route="ci"]')).to_be_visible()
+    expect(pg.locator('#subnav a[data-route="maruziyet"]')).to_have_count(0)
+    pg.goto(operator_url + "/#/maruziyet")
+    expect(pg.locator("#exposureDenied")).to_contain_text("Güvenlik okuyucu")
+    assert not any("/api/v1/exposure" in u for u in requests)
+    context.close()
