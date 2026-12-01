@@ -1,0 +1,239 @@
+# Süreç kayıtlarının veri modeli (E1.1, F4-02, ADR-0077): ServiceNow task deseni.
+#
+# task soyağacı: task (soyut taban) → incident, problem, change_request, sc_request, sc_req_item, sc_task.
+# Alan ve tablo adları ServiceNow'dakiyle aynıdır (ör. short_description, assignment_group, cmdb_ci, close_code).
+# Saklama CMDB ile aynı desende: taban alanlar itsm.task'ta sütun (storage: column), sınıf alanları
+# itsm.task.class_attributes JSONB içinde; metadata tip ve değer denetimini uygular. Günlük alanları (journal: true —
+# work_notes, comments) ayrı ve yalnız eklenen itsm.sys_journal_field tablosundadır (ServiceNow'daki gibi).
+# Etkilenen CI'lar itsm.task_ci (task, ci_item) tablosundadır.
+#
+# Durum (state) değerleri sınıfa göre değişir; değer ServiceNow'un saklanan tam sayısıdır, etiket gösterimdir.
+# inactive: true → kayıt kapalıdır (active = false). verify: true → kurum örneğinden doğrulanmalı (sürüme göre farklı
+# olabilir; herkese açık belgelerde yalnız topluluk kaynağı bulundu).
+#
+# Şema değişikliği bu dosyayla yapılır (kural 6); üretimde değişiklik setiyle yayınlanır.
+version: 1
+number_digits: 7          # numara: önek + 7 hane (ör. INC0010001); sayaç önek başına itsm.number_counter'da
+# Öncelik: etki × aciliyet (ServiceNow'un varsayılan öncelik tablosu; kurum örneğinde dl_u_priority ile doğrulanmalı)
+priority_matrix:
+  "1-1": 1
+  "1-2": 2
+  "1-3": 3
+  "2-1": 2
+  "2-2": 3
+  "2-3": 4
+  "3-1": 3
+  "3-2": 4
+  "3-3": 5
+classes:
+  - name: task
+    label: Task
+    label_tr: Görev kaydı
+    extends: null
+    abstract: true
+    prefix: TASK
+    fields:
+      - {name: number, type: string, max_length: 40, label_tr: Numara, storage: column, read_only: true}
+      - {name: short_description, type: string, max_length: 160, label_tr: Kısa açıklama, storage: column, mandatory: true}
+      - {name: description, type: string, max_length: 4000, label_tr: Açıklama, storage: column, multiline: true}
+      - {name: state, type: integer, choice: true, label_tr: Durum, storage: column}
+      - {name: active, type: boolean, label_tr: Etkin, storage: column, read_only: true}
+      - {name: impact, type: integer, choice: true, label_tr: Etki, storage: column}
+      - {name: urgency, type: integer, choice: true, label_tr: Aciliyet, storage: column}
+      - {name: priority, type: integer, choice: true, label_tr: Öncelik, storage: column, read_only: true}
+      - {name: assignment_group, type: reference, reference: sys_user_group, label_tr: Atama grubu, storage: column}
+      - {name: assigned_to, type: reference, reference: sys_user, label_tr: Atanan, storage: column}
+      - {name: cmdb_ci, type: reference, reference: cmdb_ci, label_tr: Konfigürasyon öğesi, storage: column}
+      - {name: parent, type: reference, reference: task, label_tr: Üst kayıt, storage: column}
+      - {name: contact_type, type: string, max_length: 40, choice: true, label_tr: Bildirim kanalı, storage: column}
+      - {name: due_date, type: glide_date_time, label_tr: Bitiş tarihi, storage: column}
+      - {name: opened_by, type: string, max_length: 200, label_tr: Açan, storage: column, read_only: true}
+      - {name: opened_at, type: glide_date_time, label_tr: Açılış, storage: column, read_only: true}
+      - {name: closed_by, type: string, max_length: 200, label_tr: Kapatan, storage: column, read_only: true}
+      - {name: closed_at, type: glide_date_time, label_tr: Kapanış, storage: column, read_only: true}
+      - {name: close_notes, type: string, max_length: 4000, label_tr: Kapanış notu, storage: column, multiline: true}
+      - {name: work_notes, type: journal, label_tr: İş notları, journal: true}
+      - {name: comments, type: journal, label_tr: Ek yorumlar, journal: true}
+    states:
+      - {value: -5, label: Pending, label_tr: Beklemede, verify: true}
+      - {value: 1, label: Open, label_tr: Açık, verify: true}
+      - {value: 2, label: Work in Progress, label_tr: Üzerinde çalışılıyor, verify: true}
+      - {value: 3, label: Closed Complete, label_tr: Tamamlandı, inactive: true, verify: true}
+      - {value: 4, label: Closed Incomplete, label_tr: Tamamlanmadan kapandı, inactive: true, verify: true}
+      - {value: 7, label: Closed Skipped, label_tr: Atlandı, inactive: true, verify: true}
+  - name: incident
+    label: Incident
+    label_tr: Olay
+    extends: task
+    prefix: INC
+    fields:
+      - {name: caller_id, type: reference, reference: sys_user, label_tr: Bildiren}
+      - {name: category, type: string, max_length: 40, choice: true, label_tr: Kategori}
+      - {name: subcategory, type: string, max_length: 40, label_tr: Alt kategori}
+      - {name: business_service, type: reference, reference: cmdb_ci_service, label_tr: Hizmet}
+      - {name: close_code, type: string, max_length: 60, choice: true, label_tr: Çözüm kodu}
+      - {name: resolved_at, type: glide_date_time, label_tr: Çözülme, read_only: true}
+      - {name: resolved_by, type: string, max_length: 200, label_tr: Çözen, read_only: true}
+      - {name: problem_id, type: reference, reference: problem, label_tr: Problem}
+      - {name: caused_by, type: reference, reference: change_request, label_tr: Nedeni olan değişiklik}
+      - {name: rfc, type: reference, reference: change_request, label_tr: Değişiklik talebi}
+    # ServiceNow belgesi: Resolved 6, Closed 7; 8 ve üstü etkin değil (Canceled 8). 1–3 topluluk kaynaklarından.
+    states:
+      - {value: 1, label: New, label_tr: Yeni, verify: true}
+      - {value: 2, label: In Progress, label_tr: Üzerinde çalışılıyor, verify: true}
+      - {value: 3, label: On Hold, label_tr: Beklemede, verify: true}
+      - {value: 6, label: Resolved, label_tr: Çözüldü}
+      - {value: 7, label: Closed, label_tr: Kapandı, inactive: true}
+      - {value: 8, label: Canceled, label_tr: İptal edildi, inactive: true}
+  - name: problem
+    label: Problem
+    label_tr: Problem
+    extends: task
+    prefix: PRB
+    fields:
+      - {name: known_error, type: boolean, label_tr: Bilinen hata}
+      - {name: workaround, type: string, max_length: 4000, label_tr: Geçici çözüm, multiline: true}
+      - {name: cause_notes, type: string, max_length: 4000, label_tr: Kök neden, multiline: true}
+      - {name: fix_notes, type: string, max_length: 4000, label_tr: Kalıcı çözüm, multiline: true}
+      - {name: first_reported_by_task, type: reference, reference: task, label_tr: İlk bildiren kayıt}
+    states:
+      - {value: 101, label: New, label_tr: Yeni, verify: true}
+      - {value: 102, label: Assess, label_tr: Değerlendirme, verify: true}
+      - {value: 103, label: Root Cause Analysis, label_tr: Kök neden analizi, verify: true}
+      - {value: 104, label: Fix in Progress, label_tr: Çözüm uygulanıyor, verify: true}
+      - {value: 106, label: Resolved, label_tr: Çözüldü, verify: true}
+      - {value: 107, label: Closed, label_tr: Kapandı, inactive: true, verify: true}
+  - name: change_request
+    label: Change Request
+    label_tr: Değişiklik talebi
+    extends: task
+    prefix: CHG
+    fields:
+      - {name: type, type: string, max_length: 40, choice: true, label_tr: Tür}
+      - {name: category, type: string, max_length: 40, label_tr: Kategori}
+      - {name: risk, type: integer, choice: true, label_tr: Risk}
+      - {name: requested_by, type: reference, reference: sys_user, label_tr: Talep eden}
+      - {name: start_date, type: glide_date_time, label_tr: Planlanan başlangıç}
+      - {name: end_date, type: glide_date_time, label_tr: Planlanan bitiş}
+      - {name: work_start, type: glide_date_time, label_tr: Gerçekleşen başlangıç}
+      - {name: work_end, type: glide_date_time, label_tr: Gerçekleşen bitiş}
+      - {name: justification, type: string, max_length: 4000, label_tr: Gerekçe, multiline: true}
+      - {name: implementation_plan, type: string, max_length: 4000, label_tr: Uygulama planı, multiline: true}
+      - {name: risk_impact_analysis, type: string, max_length: 4000, label_tr: Risk ve etki analizi, multiline: true}
+      - {name: backout_plan, type: string, max_length: 4000, label_tr: Geri dönüş planı, multiline: true}
+      - {name: test_plan, type: string, max_length: 4000, label_tr: Test planı, multiline: true}
+      - {name: approval, type: string, max_length: 40, choice: true, label_tr: Onay, read_only: true}
+    # ServiceNow belgesi (Change Management state model): -5 New … 4 Canceled
+    states:
+      - {value: -5, label: New, label_tr: Yeni}
+      - {value: -4, label: Assess, label_tr: Değerlendirme}
+      - {value: -3, label: Authorize, label_tr: Yetkilendirme}
+      - {value: -2, label: Scheduled, label_tr: Planlandı}
+      - {value: -1, label: Implement, label_tr: Uygulama}
+      - {value: 0, label: Review, label_tr: Gözden geçirme}
+      - {value: 3, label: Closed, label_tr: Kapandı, inactive: true}
+      - {value: 4, label: Canceled, label_tr: İptal edildi, inactive: true}
+  - name: sc_request
+    label: Request
+    label_tr: Talep
+    extends: task
+    prefix: REQ
+    fields:
+      - {name: requested_for, type: reference, reference: sys_user, label_tr: Talep edilen kişi}
+      - {name: request_state, type: string, max_length: 40, choice: true, label_tr: Talep durumu}
+  - name: sc_req_item
+    label: Requested Item
+    label_tr: Talep kalemi
+    extends: task
+    prefix: RITM
+    fields:
+      - {name: request, type: reference, reference: sc_request, label_tr: Talep}
+      - {name: cat_item, type: string, max_length: 100, label_tr: Katalog öğesi}
+      - {name: quantity, type: integer, label_tr: Adet}
+      - {name: requested_for, type: reference, reference: sys_user, label_tr: Talep edilen kişi}
+      - {name: stage, type: string, max_length: 40, label_tr: Aşama}
+  - name: sc_task
+    label: Catalog Task
+    label_tr: Katalog görevi
+    extends: task
+    prefix: SCTASK
+    fields:
+      - {name: request_item, type: reference, reference: sc_req_item, label_tr: Talep kalemi}
+choices:
+  - table: task
+    element: impact
+    values:
+      - {value: "1", label: 1 - High, label_tr: Yüksek}
+      - {value: "2", label: 2 - Medium, label_tr: Orta}
+      - {value: "3", label: 3 - Low, label_tr: Düşük}
+  - table: task
+    element: urgency
+    values:
+      - {value: "1", label: 1 - High, label_tr: Yüksek}
+      - {value: "2", label: 2 - Medium, label_tr: Orta}
+      - {value: "3", label: 3 - Low, label_tr: Düşük}
+  - table: task
+    element: priority
+    values:
+      - {value: "1", label: 1 - Critical, label_tr: Kritik}
+      - {value: "2", label: 2 - High, label_tr: Yüksek}
+      - {value: "3", label: 3 - Moderate, label_tr: Orta}
+      - {value: "4", label: 4 - Low, label_tr: Düşük}
+      - {value: "5", label: 5 - Planning, label_tr: Planlama}
+  - table: task
+    element: contact_type
+    values:
+      - {value: email, label: Email, label_tr: E-posta}
+      - {value: phone, label: Phone, label_tr: Telefon}
+      - {value: self-service, label: Self-service, label_tr: Self servis}
+      - {value: walk-in, label: Walk-in, label_tr: Yüz yüze}
+  - table: incident
+    element: category
+    values:
+      - {value: inquiry, label: Inquiry / Help, label_tr: Bilgi / yardım}
+      - {value: software, label: Software, label_tr: Yazılım}
+      - {value: hardware, label: Hardware, label_tr: Donanım}
+      - {value: network, label: Network, label_tr: Ağ}
+      - {value: database, label: Database, label_tr: Veritabanı}
+  - table: incident
+    element: close_code
+    verify: true
+    values:
+      - {value: Solution provided, label: Solution provided, label_tr: Çözüm sağlandı}
+      - {value: Workaround provided, label: Workaround provided, label_tr: Geçici çözüm sağlandı}
+      - {value: Resolved by caller, label: Resolved by caller, label_tr: Bildiren çözdü}
+      - {value: Resolved by change, label: Resolved by change, label_tr: Değişiklikle çözüldü}
+      - {value: Resolved by problem, label: Resolved by problem, label_tr: Problemle çözüldü}
+      - {value: Duplicate, label: Duplicate, label_tr: Mükerrer}
+      - {value: No resolution provided, label: No resolution provided, label_tr: Çözülemedi}
+  - table: change_request
+    element: type
+    values:
+      - {value: standard, label: Standard, label_tr: Standart}
+      - {value: normal, label: Normal, label_tr: Normal}
+      - {value: emergency, label: Emergency, label_tr: Acil}
+  - table: change_request
+    element: risk
+    verify: true
+    values:
+      - {value: "1", label: Very High, label_tr: Çok yüksek}
+      - {value: "2", label: High, label_tr: Yüksek}
+      - {value: "3", label: Moderate, label_tr: Orta}
+      - {value: "4", label: Low, label_tr: Düşük}
+  - table: change_request
+    element: approval
+    values:
+      - {value: not requested, label: Not Yet Requested, label_tr: İstenmedi}
+      - {value: requested, label: Requested, label_tr: İstendi}
+      - {value: approved, label: Approved, label_tr: Onaylandı}
+      - {value: rejected, label: Rejected, label_tr: Reddedildi}
+  - table: sc_request
+    element: request_state
+    verify: true
+    values:
+      - {value: requested, label: Pending Approval, label_tr: Onay bekliyor}
+      - {value: in_process, label: Approved, label_tr: Onaylandı}
+      - {value: closed_complete, label: Closed Complete, label_tr: Tamamlandı}
+      - {value: closed_incomplete, label: Closed Incomplete, label_tr: Tamamlanmadan kapandı}
+      - {value: closed_cancelled, label: Closed Cancelled, label_tr: İptal edildi}
+      - {value: closed_rejected, label: Closed Rejected, label_tr: Reddedildi}

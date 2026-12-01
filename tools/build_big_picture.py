@@ -419,9 +419,10 @@ def build() -> str:
     # 6 ServiceNow geçişi ---------------------------------------------------
     lane = [("sn", "sn_load", "SN CMDB ilk yükleme"), ("store", "sn_golden", "Evren golden record"),
             ("engine", "sn_sync", "sn-sync"), ("sn", "sn_ire", "SN IRE API"), ("sn", "sn_replica", "SN CMDB (replika)"),
-            ("sn", "sn_task", "task.cmdb_ci"), ("external", "ci_picker", "CI seçici (F3)")]
+            ("sn", "sn_task", "task.cmdb_ci"), ("external", "ci_picker", "CI seçici (F3)"),
+            ("store", "esm", "Evren süreç kayıtları")]
     l_items = [(k, item(c, lbl)) for k, c, lbl in lane]
-    lgap = 34
+    lgap = 22
     lw = (W - 2 * M - 32 - (len(lane) - 1) * lgap) / len(lane)
     lh = uniform(lw, [i for _, i in l_items], purpose_lines=2)
     st6 = ny + 46
@@ -434,7 +435,7 @@ def build() -> str:
         lx = M + 16 + i * (lw + lgap)
         cv.cbox(lx, ly2, lw, lh, kind, it, purpose_lines=2)
         centers.append(lx)
-    for i in range(len(lane) - 2):
+    for i in range(5):  # ilk yüklemeden task.cmdb_ci'a; CI seçici ve süreç kayıtları ayrı
         cv.arrow([(centers[i] + lw, ly2 + lh / 2), (centers[i + 1] - 2, ly2 + lh / 2)])
     cv.arrow([(centers[6], ly2 + lh / 2), (centers[5] + lw + 2, ly2 + lh / 2)], dashed=True)
     ry2 = ly2 + lh + 22

@@ -118,6 +118,32 @@ ServiceNow hangi sınıfın hangi sınıfa hangi tiple bağlanacağını yalnız
 - **Sunucu ağ adaptörü:** CI (`cmdb_ci_network_adapter`), ServiceNow'daki gibi.
 - **IP adresi:** CI (`cmdb_ci_ip_address`), ServiceNow'daki gibi.
 
+## Süreç kayıtları: task deseni (E1, ADR-0077)
+
+Evren'in task tarafı ServiceNow'la aynı adlarla başlar. Model `metadata/task_model.yaml`'dadır (kural 6); kod
+`evren_core.task_model`'dir.
+
+- **Soyağacı:** `task` (soyut) → `incident`, `problem`, `change_request`, `sc_request`, `sc_req_item`, `sc_task`.
+- **Numara:** sınıf öneki + 7 hane (INC0010001, CHG…, PRB…, REQ…, RITM…, SCTASK…). Sayaç önek başınadır
+  (`itsm.next_number`).
+- **Alanlar:**
+  - Taban alanlar `itsm.task` sütunudur: `number`, `short_description`, `description`, `state`, `active`, `impact`,
+    `urgency`, `priority`, `assignment_group`, `assigned_to`, `cmdb_ci`, `parent`, `contact_type`, `due_date`,
+    `opened_by`, `opened_at`, `closed_by`, `closed_at`, `close_notes`.
+  - Sınıf alanları (ör. `caller_id`, `close_code`, `known_error`, `implementation_plan`, `backout_plan`,
+    `request_item`) `class_attributes` JSONB'dedir; bu, `cmdb_ci` desenidir.
+- **Durum:** sınıfa göre, ServiceNow'un saklanan tam sayılarıyla. Kapalı durumlar işaretlidir (`active` buradan
+  türer). Doğrulanamayan değerler `verify: true` taşır ve U10'da kurum örneğinden doğrulanır.
+- **Öncelik:** etki × aciliyet tablosundan hesaplanır; elle girilmez.
+- **İlişkili tablolar:**
+  - `itsm.task_ci (task, ci_item)`: etkilenen CI'lar;
+  - `itsm.sys_journal_field`: `work_notes` ve `comments` günlüğü, yalnız eklenir.
+- **Kurallar:**
+  - Kayıt silinmez; kapanır.
+  - Sınıf, numara ve açılış bilgisi değişmez (tetikleyici).
+  - Golden record'a dokunulmaz.
+  - ServiceNow'daki task kayıtları taşınmaz, ServiceNow'a yazılmaz (kural 11). Pilot kapsamı E1.7'dedir.
+
 ## Şema değişikliği yönetişimi
 
 Kaynak tabloları: `meta.schema_change_set` ve `meta.schema_change`.

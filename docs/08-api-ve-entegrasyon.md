@@ -472,6 +472,36 @@ Politika değişikliği değişiklik seti akışıyla yapılır (`/api/v1/schema
 - Görevler: `gov.task.source = 'license'`, `source_ref` `product:<ürün>` ya da `expiring:<hak sys_id>`.
 - Politika: `licensing` bölümü `tasks` (`enabled`, `group`, `due_days`).
 
+### Süreç kayıtları (E1.1, ADR-0077)
+
+Okumak için `task/read` gerekir (Süreç uzmanı, Denetçi); yazmak için `task/write` (Süreç uzmanı).
+
+- `GET /api/v1/records?class=&view=active|all&q=&limit=`
+  - `items`: `sys_id`, `number`, `class`, `class_label`, `short_description`, `state`, `state_label`, `active`,
+    `priority`, `priority_label`, `assignment_group`, `assigned_to`, `cmdb_ci`, `opened_at`, `updated_at`.
+    `cmdb_ci` şöyledir: `{sys_id, name}`; CI görülemiyorsa `{sys_id: null, name: "Görülemeyen CI"}`.
+  - `classes`: `name`, `label`, `prefix`, `open`.
+  - `can_write`.
+  - `q`: numara ya da kısa açıklamada arar.
+- `GET /api/v1/records/{numara}`
+  - Kayıt ve `fields`: `name`, `label`, `value`, `display` (seçim etiketi ya da başvuru adı), `link`, `reference`,
+    `inherited`, `multiline`.
+  - `journal`: `element`, `label`, `value`, `by`, `at`; yeniden eskiye.
+  - `affected_cis` ve `affected_hidden`, `children`, `mod_count`, `can_write`.
+  - Hatalar: biçimsiz numara `400`, olmayan kayıt `404`.
+- `POST /api/v1/records`
+  - Gövde: `{class, values, cis?, work_note?}` → `201` ve ayrıntı.
+  - `class` somut bir sınıf olmalıdır.
+  - `values`: alan adları modelden (ServiceNow adları).
+  - Numara, öncelik (etki × aciliyet), ilk durum, açan ve açılış Evren'indir. Kapalı durumla açılan kaydın kapanış anı
+    yazılır.
+  - `422 gecersiz_kayit`: `details` hata listesidir. Nedenler: bilinmeyen alan, salt okunur ya da günlük alanı, tip,
+    uzunluk, seçim, durum, zorunlu alan, olmayan başvuru, yanlış sınıfta kayıt başvurusu, okunamayan CI.
+- `POST /api/v1/records/{numara}/journal`
+  - Gövde: `{element: "work_notes" | "comments", value}` → `201` ve ayrıntı.
+  - Boş not `422` döner.
+- Güncelleme, durum geçişi, form ve onay E1.2–E1.3'tedir. Table API'de task tabloları henüz yoktur.
+
 ## ServiceNow uyumlu Table API (ADR-0044)
 
 ServiceNow CMDB'sini Table API ile okuyan betik ve entegrasyonlar yalnızca adres ve kimlik değiştirerek Evren'i okur. Yeni entegrasyonlar `/api/v1`'i kullanmalıdır.

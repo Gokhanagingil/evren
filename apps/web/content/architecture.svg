@@ -457,6 +457,7 @@
 <path data-edge="sn_edits:sn_pull" d="M650.0 2183.0H430.0" stroke="#637b89" stroke-width="2" fill="none" stroke-linejoin="round" marker-end="url(#arrow)"/>
 <path data-edge="sn_pull:evren_master" d="M266.0 2134.0V2114.0H214.0V2094.0" stroke="#637b89" stroke-width="2" fill="none" stroke-linejoin="round" marker-end="url(#arrow)"/>
 <path data-edge="ci_picker:sn_task" d="M1040.0 2134.0V2094.0" stroke="#637b89" stroke-width="2" fill="none" stroke-linejoin="round" marker-end="url(#arrow)" stroke-dasharray="6 5"/>
+<path data-edge="esm_records:evren_master" d="M140.0 2134.0V2094.0" stroke="#637b89" stroke-width="2" fill="none" stroke-linejoin="round" marker-end="url(#arrow)" stroke-dasharray="6 5"/>
 <g class="node" id="n-evren_master" data-node="evren_master" data-chapter="servicenow" tabindex="0" role="button" aria-label="Evren (ana kaynak): Golden record, kapsam kuralları">
 <rect x="50.0" y="1996.0" width="180.0" height="98.0" rx="10" fill="#f0f3fb" stroke="#4a5fa8" stroke-width="1.6"/>
 <rect x="190.0" y="2005.0" width="30" height="18" rx="9" fill="#6a4fa0"/>
@@ -524,6 +525,15 @@
 <text x="864.0" y="2160.0" fill="#5c3f0c" font-size="15" font-weight="700" text-anchor="start">CI seçici (Faz 3)</text>
 <text x="864.0" y="2178.0" fill="#7a5a24" font-size="12" font-weight="400" text-anchor="start">SN formunda Evren araması →</text>
 <text x="864.0" y="2194.0" fill="#7a5a24" font-size="12" font-weight="400" text-anchor="start">replikadaki sys_id</text>
+</g>
+<g class="node" id="n-esm_records" data-node="esm_records" data-chapter="servicenow" tabindex="0" role="button" aria-label="Evren süreç kayıtları: task deseni (E1); SN&#x27;den kademeli çıkış">
+<rect x="50.0" y="2134.0" width="180.0" height="98.0" rx="10" fill="#f0f3fb" stroke="#4a5fa8" stroke-width="1.6"/>
+<rect x="190.0" y="2143.0" width="30" height="18" rx="9" fill="#5d6d79"/>
+<text x="205.0" y="2156.0" fill="#ffffff" font-size="11" font-weight="700" text-anchor="middle">F4</text>
+<text x="64.0" y="2160.0" fill="#26346b" font-size="14" font-weight="700" text-anchor="start">Evren süreç</text>
+<text x="64.0" y="2179.0" fill="#26346b" font-size="14" font-weight="700" text-anchor="start">kayıtları</text>
+<text x="64.0" y="2197.0" fill="#4a5684" font-size="12" font-weight="400" text-anchor="start">task deseni (E1);</text>
+<text x="64.0" y="2213.0" fill="#4a5684" font-size="12" font-weight="400" text-anchor="start">SN&#x27;den kademeli çıkış</text>
 </g>
 </g>
 <g id="ch-security" data-chapter="security">

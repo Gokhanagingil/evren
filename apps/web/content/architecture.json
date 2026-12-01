@@ -1159,6 +1159,28 @@
         "Kullanıcı bağlamında yetki"
       ]
     },
+    "esm_records": {
+      "label": "Evren süreç kayıtları",
+      "sub": [
+        "task deseni (E1);",
+        "SN'den kademeli çıkış"
+      ],
+      "kind": "store",
+      "kind_label": "Veri deposu",
+      "chapter": "servicenow",
+      "phase": "F4",
+      "text": "ServiceNow'dan kademeli çıkışın task tarafı. Olay, problem, değişiklik ve talep kayıtları ServiceNow'un task deseniyle (aynı tablo ve alan adları, sınıfa göre durumlar, önekli numara) Evren'de tutulur; model metadata'dadır. Kayıt silinmez, günlük yalnız eklenir, etkilenen CI'lar task_ci'dadır. Golden record'a yazmaz. Geçiş döneminde ServiceNow task tarafının sahibi kalır; Evren'deki kayıtlar pilot kapsamıyla kullanılır (ADR-0077).",
+      "tech": [
+        "itsm şeması",
+        "task_model.yaml",
+        "/api/v1/records"
+      ],
+      "security": [
+        "Süreç uzmanı rolü",
+        "CMDB okuyucusu görmez",
+        "Kayıt silinmez"
+      ]
+    },
     "entra": {
       "label": "Entra ID",
       "sub": [

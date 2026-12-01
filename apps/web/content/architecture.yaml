@@ -128,6 +128,7 @@ chapters:
       - {id: sn_pull, kind: engine, col: 1, row: 1, label: Değişiklik çekme, sub: ["sys_updated_on ile;", "\"ServiceNow\" kaynağı"]}
       - {id: sn_edits, kind: servicenow, col: 3, row: 1, label: SN'de elle düzenleme, sub: ["Geçiş döneminde", "yönetişim alanları"]}
       - {id: ci_picker, kind: human, col: 4, row: 1, span: 2, label: CI seçici (Faz 3), sub: ["SN formunda Evren araması →", "replikadaki sys_id"]}
+      - {id: esm_records, kind: store, col: 0, row: 1, label: Evren süreç kayıtları, sub: ["task deseni (E1);", "SN'den kademeli çıkış"]}
     edges:
       - {from: evren_master, to: sn_sync}
       - {from: sn_sync, to: sn_ire}
@@ -136,6 +137,7 @@ chapters:
       - {from: sn_edits, to: sn_pull}
       - {from: sn_pull, to: evren_master}
       - {from: ci_picker, to: sn_task, style: dashed}
+      - {from: esm_records, to: evren_master, style: dashed}
 
   - id: security
     number: "06"
@@ -415,6 +417,11 @@ details:
     text: ServiceNow formlarındaki CI seçimi Evren'in aramasını kullanır, seçim replikadaki sys_id'ye çözülür. ServiceNow SaaS ise SN'den Evren'e çağrılar için MID Server veya API ağ geçidi gerekir.
     tech: [SN UI bileşeni, MID Server / API ağ geçidi]
     security: [Kullanıcı bağlamında yetki]
+  esm_records:
+    phase: F4
+    text: "ServiceNow'dan kademeli çıkışın task tarafı. Olay, problem, değişiklik ve talep kayıtları ServiceNow'un task deseniyle (aynı tablo ve alan adları, sınıfa göre durumlar, önekli numara) Evren'de tutulur; model metadata'dadır. Kayıt silinmez, günlük yalnız eklenir, etkilenen CI'lar task_ci'dadır. Golden record'a yazmaz. Geçiş döneminde ServiceNow task tarafının sahibi kalır; Evren'deki kayıtlar pilot kapsamıyla kullanılır (ADR-0077)."
+    tech: [itsm şeması, task_model.yaml, /api/v1/records]
+    security: [Süreç uzmanı rolü, CMDB okuyucusu görmez, Kayıt silinmez]
   entra:
     phase: F0
     text: Kimlik doğrulama Entra ID ile yapılır (OIDC, PKCE). Roller Entra uygulama rollerinden ve grup atamalarından eşlenir; birleşik rol kümesi girişte görevler ayrılığı kurallarıyla denetlenir. GRC Platformu ile aynı kimlik altyapısı kullanılır.

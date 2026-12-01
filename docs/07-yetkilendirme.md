@@ -36,6 +36,8 @@ Bir izin şu boyutlardan oluşur:
 | Entegrasyon hesabı (makine) | ✓ | — | — | — | — | — | — | — | — | — | — |
 | sn-sync (makine, ServiceNow replikası) | ✓ | — (yalnızca eşleme ve çalışma kaydı; ServiceNow'a IRE ile yazar) | okuma | — | — | — | — | — | — | — | — |
 
+Süreç uzmanı (`evren_itsm_agent`, E1.1, ADR-0077) CMDB izinlerinin yanında **süreç kayıtlarını** (`task`) okur ve yazar: kayıt açar, iş notu ve yorum ekler. CMDB okuması Okuyucu rolünden gelir. Süreç kayıtlarını ayrıca Denetçi okur. CMDB okuyucusu süreç kayıtlarını görmez, çünkü olay kayıtları kişisel bilgi taşıyabilir.
+
 ## Koşullu izinler (ABAC; S1.6, ADR-0054)
 
 Koşullu izin kaynağın geneline değil, koşulu sağlayan kayda verilir. Dil `evren_core.abac` modülündedir:
@@ -106,7 +108,7 @@ Platform yöneticisi rolü yalnızca acil durumda, süreli ve gerekçeli atanır
 
 - Entra grupları `iam.principal_role` içinde `principal_type='group'` ile, grup kimliğiyle (`ref.sys_user_group.entra_group_id`) rollere bağlanır.
 - Kişiye verilen rol Entra nesne kimliğiyle (oid) eşlenir; e-posta ve oturum adı değişebildiği için kullanılmaz.
-- Uygulama rolleri: `Evren.Reader`, `Evren.CIOwner`, `Evren.CMDBEditor`, `Evren.MatchReviewer`, `Evren.DataSteward`, `Evren.SchemaDesigner`, `Evren.SchemaApprover`, `Evren.SecurityReader`, `Evren.Auditor`, `Evren.IAMAdmin`, `Evren.Admin` ve `Evren.Requester` (Talep eden; self-service kişi adına okurken, ADR-0064). Talep eden rolünün seçim listesi izinleri tabloya özeldir (`cmn_cost_center`, `sys_user_group`, `cmn_location`): CMDB'nin tamamını okuma izni vermez.
+- Uygulama rolleri: `Evren.Reader`, `Evren.CIOwner`, `Evren.CMDBEditor`, `Evren.MatchReviewer`, `Evren.DataSteward`, `Evren.SchemaDesigner`, `Evren.SchemaApprover`, `Evren.SecurityReader`, `Evren.Auditor`, `Evren.IAMAdmin`, `Evren.Admin`, `Evren.Requester` (Talep eden; self-service kişi adına okurken, ADR-0064) ve `Evren.ItsmAgent` (Süreç uzmanı; süreç kayıtları, ADR-0077). Talep eden rolünün seçim listesi izinleri tabloya özeldir (`cmn_cost_center`, `sys_user_group`, `cmn_location`): CMDB'nin tamamını okuma izni vermez.
 - Taşıyıcı belirteçle (makine veya kişi adına) `/api/v1` yalnız okunur; yazma insan oturumu ister (ADR-0064).
 - Oturum çerezinde yalnızca Entra uygulama rollerinden gelen Evren rolleri ve rol verilmiş gruplar bulunur. `iam.principal_role`'deki roller **her istekte** okunur: verilen rol yeniden girişsiz geçerli olur, geri alınan veya süresi dolan rol hemen düşer (ADR-0034). Yeni grup ataması yeniden girişte görülür (çerez sınırı).
 - Görevler ayrılığı girişte ve her istekte denetlenir; çatışan atama oturumu durdurur.

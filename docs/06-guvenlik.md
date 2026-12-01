@@ -553,6 +553,19 @@ Yeni yazma yolu: görev çalışanı `insight.anomaly`'ye eğilim anomalisi ekle
 | D | Gürültü: her saat yeni anomali, ekranın dolması | Aynı boyut ya da kaynak için açık anomali varken yenisi açılmaz; dalgalanan roller (değişiklik, talep, otomasyon, elle giriş) ile devredilen ve emekli kaynaklar sınanmaz; eşikler politikadan | `evren_governance.trend` |
 | I | İpucu bağlamından görülemeyen CI'ın öğrenilmesi | Kaynak azalması ipucunda CI adı yok, yalnız sayılar; sağlık düşüşü CI'a bağlı değil | `anomalies._source_decline_context` |
 
+### Süreç kayıtları (ADR-0077)
+
+Yeni şema `itsm` (göç 0073). Yeni dış arayüz: `/api/v1/records`. Yeni rol: Süreç uzmanı (`evren_itsm_agent`).
+
+| Tehdit | Senaryo | Denetim | Nerede |
+| --- | --- | --- | --- |
+| T/R | Kaydın silinmesi, numarasının, sınıfının ya da açanının değiştirilmesi (iz örtme) | Silme yetkisi yok; tetikleyici sahibi de durdurur; sınıf, numara, açan ve açılış anı değişmez; `sys_mod_count` her güncellemede artar | göç 0073, `test_task_record_and_journal_guards_hold_even_for_owner` |
+| T/R | İş notunun sonradan değiştirilmesi | `sys_journal_field` yalnız eklenir; güncelleme ve silme tetikleyiciyle reddedilir | göç 0073, `tests/test_postgres.py` |
+| I | Olay kayıtlarındaki kişisel bilgilerin (arayan, yorum) CMDB okuyucusuna açılması | Kayıtları yalnız Süreç uzmanı ve Denetçi okur; CMDB okuyucusu ve uzlaştırıcı erişemez (yetki testi) | `iam.permission` (`task`), `tests/test_postgres.py` |
+| I | Kayıttaki CI üzerinden görülemeyen CI'ın adının öğrenilmesi | CI'da okuma yetkisi yoksa ad yerine "Görülemeyen CI"; etkilenen CI'lar yalnız sayıyla | `routers/tasks_itsm.py`, `test_hidden_ci_name_is_not_shown` |
+| T | Modelde olmayan alan, salt okunur alan (öncelik) ya da geçersiz durum yazılması | Değerler modelden denetlenir; bilinmeyen, salt okunur ve günlük alanı reddedilir; başvurular var olmalı ve kayıt başvurusu doğru sınıfta olmalı | `task_model.coerce`, `test_api_records.py` |
+| E | Sayaç tablosuna doğrudan yazıp numara çakıştırma | Sayaca yalnız güvenli tanımlı `itsm.next_number` yazar; numara tekildir | göç 0073 |
+
 ## Açık işler
 
 - Kurum sır kasası entegrasyonu ve SIEM ürününe özgü teslim (konu sözleşmesi hazır: `evren.audit.v1`; HEC veya Syslog/CEF ürün seçilince) — açık soru.

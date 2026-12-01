@@ -2,7 +2,7 @@
 
 > Bu dosya `apps/web/content/roadmap.json` dosyasından üretilir (`python tools/build_plan.py`); elle düzenlemeyin. Aynı plan uygulamadaki **Yol Haritası** sayfasında, mimari ise **Büyük Resim** ve **Mimari Harita** sayfalarındadır.
 
-**Son güncelleme:** 01.12.2026 · **Etkin faz:** F0 — Temel ve gölge mod · **İlerleme:** 56/88 adım tamamlandı
+**Son güncelleme:** 02.12.2026 · **Etkin faz:** F0 — Temel ve gölge mod · **İlerleme:** 57/88 adım tamamlandı
 
 ## Nasıl izlenir
 
@@ -30,7 +30,7 @@
 - [x] **S1** Temel sağlamlaştırma (F1 kalanları): ölçek ve yük testi (40.000 sunucu + 100.000 ağ cihazı, sentetik); eşleştirme kuyruğunda toplu karar ve atama; ilişki tipi ve izinli ilişki kuralının değişiklik setiyle yönetimi; bağımlı CI kapsamının genişletilmesi (yazılım, dosya sistemi); ServiceNow'da elle yapılan değişikliklerin çekilmesi (simülatörle); hazırlama rolü ve self-service bağlayıcısı (simülatörle); yetkide ABAC koşulları; sağlık panosunun kalan ölçümleri (mükerrer adayı, kopuk referans, sahiplik onayı oranı); çalışma kapanışında ilişki yazımının toplu yapılması — _Tamamlandı_ (ilgili: F1-20, F1-29, F1-22, F1-23, F1-12, F1-31, F1-10, F1-09, F1-33)
 - [x] **A1** Evren ana kaynak (F2): yedekleme, felaket kurtarma ve yüksek erişilebilirlik (PostgreSQL PITR, Kafka, OpenSearch; geri yükleme tatbikatı); değişim geçmişi bölüm yönetimi; olay akışı ve imzalı webhook; görev kanalının Evren'e devri; GRC Platformu entegrasyonu (CMDB modülünün Evren'den beslenmesi, kanıt aktarımı); maruziyet yönetimi (zafiyet × kritiklik × hizmet); öznitelik güven puanı; self-service'in Evren'den okuması — _Tamamlandı_ (ilgili: F2-09, F2-10, F2-06, F2-11, F2-08, F2-12, F2-13, F2-14)
 - [x] **Z1** Zekâ (F3): değişiklik zekâsı (risk puanı, planlanan ↔ gözlenen); dondurma takvimi, risk eşikleri ve onay kurallarının panelden yönetimi; yaşam sonu, lisans ve maliyet radarı; lisans yönetimi (SAM) ve GRC köprüsü; "ya şöyle olursa?" simülasyonu; eşleşme açıklama asistanı; anomali açıklamaları; doğal dille CI sorgulama; operasyon yardımcısı (MCP); yapay zekâ etki değerlendirmesi ve ISO/IEC 42001 eşlemesi. Model bağımsız ve simülatörle; onaylı model seçimi şirket ortamında — _Tamamlandı_ (ilgili: F3-06, F3-08, F3-10, F3-07, F3-05, F3-11, F3-03, F3-04, F3-02, F3-09, F3-12)
-- [ ] **E1** ESM omurgası (F4): task veri modeli (ServiceNow task deseni); metadata ile süreç uygulaması kurma (kayıt türü, form, onay, SLA; üç adım); süreç olaylarının ortak denetim izi; ESM süreç kataloğu ve ISO/IEC 20000-1 eşlemesi; olay → CI bağlama; alarm korelasyonu ve hizmet sağlığı; Teams ve e-postadan etkileşimli onay; kapalı döngü self servis; deneyim göstergeleri (XLA); otomasyon kataloğu; Incident/Change pilot kapsamı ve lisans çıkış planı — _Planlandı_ (ilgili: F4-02, F4-06, F4-04, F4-05, F4-01, F4-07, F4-08, F4-09, F4-10, F4-11, F4-03) — tahmin: 13 adım · ~26–32 saat
+- [ ] **E1** ESM omurgası (F4): task veri modeli (ServiceNow task deseni); metadata ile süreç uygulaması kurma (kayıt türü, form, onay, SLA; üç adım); süreç olaylarının ortak denetim izi; ESM süreç kataloğu ve ISO/IEC 20000-1 eşlemesi; olay → CI bağlama; alarm korelasyonu ve hizmet sağlığı; Teams ve e-postadan etkileşimli onay; kapalı döngü self servis; deneyim göstergeleri (XLA); otomasyon kataloğu; Incident/Change pilot kapsamı ve lisans çıkış planı — _Devam ediyor_ (ilgili: F4-02, F4-06, F4-04, F4-05, F4-01, F4-07, F4-08, F4-09, F4-10, F4-11, F4-03) — tahmin: 13 adım · ~26–32 saat (tamamlandı: E1.1; kalan 12)
 - [ ] **D1** Şirket sunucularına aktarım paketi: üretim kurulumu (konteyner, yapılandırma şablonu, sır dosyaları), yükseltme ve geri dönüş yönergesi, kurulum sonrası duman testi, tek seferlik "sizden gerekenler" listesi (Entra kaydı, ServiceNow ve kaynak hesapları, ağ), kullanım kılavuzunun son hâli, son güvenlik gözden geçirmesi — _Planlandı_ (ilgili: F1-27) — tahmin: 3 adım · ~6–8 saat
 - [ ] **U10** Canlı kabul: Entra, ServiceNow, kaynak hesapları ve hedef ortam bilgileriyle bağlantılar ve kabul testleri — _Planlandı_ (ilgili: F0-07, F0-08, F0-09, F2-09, F1-27) — tahmin: proje sahibi: şirket sunucularına aktarım, Entra, hesaplar, gerçek veri (tahmine dahil değil; Evren tarafında destek)
   - Sizden gereken: Entra uygulama kaydı, ServiceNow salt okunur hesabı, kaynak servis hesapları, hedef çalışma ortamı (en sonda)
@@ -311,13 +311,15 @@ ServiceNow formlarında CI seçimi Evren aramasıyla yapılır. Yapay zekâ öne
 
 ## F4 · Task tarafına hazırlık
 
-_Ay 12+ · 2028 (öneri)_ · 0/11 adım
+_Ay 12+ · 2028 (öneri)_ · 1/11 adım
 
 Aynı kimlik motoruyla olay–CI bağlama. ServiceNow task desenine uygun veri modeli ve Incident/Change pilotunun tasarımı.
 
 - [ ] **F4-01** Olay → CI bağlama (event management) için kimlik motorunun kullanımı — _Planlandı_
-- [ ] **F4-02** Task veri modeli tasarımı (ServiceNow task deseni) — _Planlandı_
+- [x] **F4-02** Task veri modeli tasarımı (ServiceNow task deseni)
+  - Not: 02.12.2026 E1.1 (ADR-0077, göç 0073): ServiceNow task deseni metadata'da (metadata/task_model.yaml; evren_core.task_model). Soyağacı task → incident, problem, change_request, sc_request, sc_req_item, sc_task; ServiceNow alan adları (taban alanlar sütun, sınıf alanları class_attributes), sınıfa göre saklanan durum değerleri (Change -5…4 ve Incident 6/7/8 belgeden doğrulandı; doğrulanamayanlar verify: true, U10), seçim kalıtımı, etki × aciliyet önceliği, önekli 7 haneli numara. itsm şeması: kayıt silinmez, sınıf/numara/açılış değişmez, günlük (sys_journal_field) yalnız eklenir, etkilenen CI'lar task_ci. Süreç uzmanı rolü (Evren.ItsmAgent); CMDB okuyucusu kayıtları görmez; görülemeyen CI'ın adı yazılmaz. /api/v1/records (liste, ayrıntı, açma, not); İşlerim → Kayıtlar. İtirazla: ServiceNow kayıtları taşınmadı ve ServiceNow'a yazılmadı (kural 11), gov.task soyağacına alınmadı, F4-03 öne alındı (E1.7).
 - [ ] **F4-03** Incident/Change pilot kapsamı ve ServiceNow lisans çıkış planı — _Planlandı_
+  - Not: 02.12.2026: E1.1'de (ADR-0077) öne alındı — E1.7. Pilot kapsamı, task modelinin daraltılmasını ya da genişletilmesini ve olay → CI ile alarm korelasyonunun kapsamını belirler.
 - [ ] **F4-04** Süreç uygulaması olaylarının ortak denetim izine bağlanması (olay, değişiklik, talep: aynı görünüm, mühür, SIEM akışı; ADR-0039) — _Planlandı_
 - [ ] **F4-05** ESM süreç kataloğu ve ISO/IEC 20000-1 süreç eşlemesi (hangi süreç hangi kayıt ve kanıtı üretir) — _Planlandı_
 - [ ] **F4-06** Metadata ile süreç uygulaması kurma (ESM omurgası): kayıt türü, form, onay akışı ve iş süresi hedefi kod yazmadan, değişiklik setiyle (taslak → onay → yayın); İK, idari işler, hukuk gibi birimler aynı platformda — _Planlandı_

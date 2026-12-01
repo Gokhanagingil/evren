@@ -39,6 +39,7 @@ from .scenario import RedundancyPolicy, validate_redundancy
 from .schedule import CronError, CronSchedule
 from .sources import SourceRegistry, SourceRegistryError
 from .staleness import StalenessPolicy, validate_staleness
+from .task_model import TaskModel, load_task_model, validate_task_model
 from .trend import TrendPolicy, load_trend, validate_trend
 from .trust import TrustPolicy, validate_trust
 
@@ -140,6 +141,8 @@ class Metadata:
     cost: dict[str, Any] = field(default_factory=dict)
     #: Eğilim anomalileri (Z1.11, ADR-0076): ``metadata/trend.yaml``
     trend: dict[str, Any] = field(default_factory=dict)
+    #: Süreç kayıtlarının veri modeli (E1.1, ADR-0077): ``metadata/task_model.yaml``
+    task_model: dict[str, Any] = field(default_factory=dict)
     #: Yapay zekâ yönetişimi (Z1.5, ADR-0070): ``metadata/ai_governance.yaml``
     ai_governance: dict[str, Any] = field(default_factory=dict)
     #: Lisans kataloğu (Z1.6, ADR-0071): ``metadata/licensing.yaml``
@@ -200,6 +203,11 @@ class Metadata:
     def lifecycle_policy(self) -> LifecyclePolicy:
         """Yaşam sonu kataloğu (Z1.4): ürünler, eşleme ve destek bitişleri; dosya yoksa boş."""
         return load_lifecycle(self.lifecycle or None)
+
+    @property
+    def tasks(self) -> TaskModel:
+        """Süreç kayıtlarının modeli (E1.1): task soyağacı, alanlar, durumlar, seçimler; dosya yoksa boş."""
+        return load_task_model(self.task_model or None)
 
     @property
     def trend_policy(self) -> TrendPolicy:
@@ -309,6 +317,7 @@ def _load_base(d: Path) -> Metadata:
         lifecycle=_read(d / "lifecycle.yaml") if (d / "lifecycle.yaml").exists() else {},
         cost=_read(d / "cost.yaml") if (d / "cost.yaml").exists() else {},
         trend=_read(d / "trend.yaml") if (d / "trend.yaml").exists() else {},
+        task_model=_read(d / "task_model.yaml") if (d / "task_model.yaml").exists() else {},
         ai_governance=_read(d / "ai_governance.yaml") if (d / "ai_governance.yaml").exists() else {},
         licensing=_read(d / "licensing.yaml") if (d / "licensing.yaml").exists() else {},
     )
@@ -607,6 +616,7 @@ def validate(md: Metadata) -> ValidationReport:
     r.errors.extend(validate_lifecycle(md.lifecycle, hierarchy=md.hierarchy, fields_of=md.fields_of))
     r.errors.extend(validate_cost(md.cost, hierarchy=md.hierarchy))
     r.errors.extend(validate_trend(md.trend))
+    r.errors.extend(validate_task_model(md.task_model))
     r.errors.extend(validate_ai_governance(md.ai_governance))
     r.errors.extend(validate_licensing(md.licensing, hierarchy=md.hierarchy))
     r.errors.extend(validate_sn_sync(md.sn_sync, classes=set(md.class_map),

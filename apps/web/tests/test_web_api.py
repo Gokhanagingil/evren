@@ -4270,3 +4270,85 @@ def test_trend_anomaly_shows_subject_and_correlated_hint(browser, ai_steward_url
         context.close()
         with psycopg.connect(autocommit=True) as o:
             o.execute("UPDATE insight.anomaly SET status = 'resolved' WHERE sys_id = %s", (sid,))
+
+
+@pytest.fixture(scope="module")
+def itsm_agent_url():
+    """Süreç uzmanı oturumu (E1.1, ADR-0077)."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    settings = Settings.from_env({"EVREN_AUTH_MODE": "dev", "EVREN_DEV_ROLES": "evren_itsm_agent",
+                                  "EVREN_DEV_USER": "surec-arayuz", "EVREN_DEV_NAME": "Süreç Arayüz",
+                                  "EVREN_DB_POOL_SIZE": "3"})
+    server = uvicorn.Server(uvicorn.Config(create_app(settings), host="127.0.0.1", port=port, log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    for _ in range(100):
+        if server.started:
+            break
+        time.sleep(0.05)
+    yield f"http://127.0.0.1:{port}"
+    server.should_exit = True
+    thread.join(timeout=5)
+
+
+def test_records_page_lists_by_type_opens_record_and_adds_note_by_keyboard(browser, itsm_agent_url, base_url):
+    """E1.1 (ADR-0077): Süreç kayıtları sekmesi (İşlerim). Türe göre sekme, arama; satır klavyeyle açılır: alanlar adıyla
+    (atama grubu, kategori, öncelik), etkilenen CI, günlük; iş notu eklenir. Yetkisi olmayana sekme görünmez; mobilde
+    yatay taşma yok."""
+    import uuid
+
+    import psycopg
+
+    tag = uuid.uuid4().hex[:6]
+    with psycopg.connect(autocommit=True) as o:
+        grp = o.execute("INSERT INTO ref.sys_user_group (sys_id, name) VALUES (%s, %s) RETURNING sys_id",
+                        (uuid.uuid4().hex, f"Ağ Ekibi {tag}")).fetchone()[0]
+        ci = o.execute("INSERT INTO cmdb.cmdb_ci (sys_class_name, name) VALUES ('cmdb_ci_computer', %s) RETURNING sys_id",
+                       (f"kayit-{tag}-sw",)).fetchone()[0]
+    context = browser.new_context(viewport={"width": 1440, "height": 900}, locale="tr-TR")
+    pg = context.new_page()
+    r = pg.request.post(itsm_agent_url + "/api/v1/records", headers={"X-Evren-Request": "1"},
+                        data={"class": "incident", "values": {"short_description": f"Kat 3 ağ kesintisi {tag}", "impact": 1,
+                                                             "urgency": 1, "assignment_group": grp, "cmdb_ci": ci,
+                                                             "category": "network"},
+                              "work_note": "Anahtar yeniden başlatıldı"})
+    assert r.status == 201, r.text()
+    number = r.json()["number"]
+    try:
+        pg.goto(itsm_agent_url + "/#/kayitlar")
+        expect(pg.locator('#subnav a[data-route="kayitlar"]')).to_have_attribute("aria-current", "page")
+        pg.get_by_role("tab", name=re.compile("^Olay")).click()
+        pg.locator("#recordSearch").fill(tag)
+        expect(pg.locator("#recordList")).to_contain_text(number)
+        expect(pg.locator("#recordList")).to_contain_text("Kritik")
+        pg.locator("#recordList tbody tr").first.focus()
+        pg.keyboard.press("Enter")
+        expect(pg.locator("#detailTitle")).to_contain_text(number)
+        expect(pg.locator("#detail")).to_contain_text(f"Ağ Ekibi {tag}")
+        expect(pg.locator("#detail")).to_contain_text("Ağ")  # kategori adıyla
+        expect(pg.locator("#recordCis")).to_contain_text(f"kayit-{tag}-sw")
+        expect(pg.locator("#recordJournal")).to_contain_text("Anahtar yeniden başlatıldı")
+        pg.locator("#recordNote").fill("Kullanıcılar bilgilendirildi")
+        pg.locator("#recordNoteSend").focus()
+        pg.keyboard.press("Enter")
+        expect(pg.locator("#recordJournal li").first).to_contain_text("Kullanıcılar bilgilendirildi")
+        shot(pg, "web_api_records")
+        pg.keyboard.press("Escape")
+        expect(pg.locator("#detailTitle")).to_be_hidden()
+    finally:
+        context.close()
+    # CMDB okuyucusuna sekme görünmez
+    reader = browser.new_context(viewport={"width": 1440, "height": 900}, locale="tr-TR")
+    rp = reader.new_page()
+    rp.goto(base_url + "/#/gorevler")
+    rp.wait_for_selector("#subnav")
+    expect(rp.locator('#subnav a[data-route="kayitlar"]')).to_have_count(0)
+    reader.close()
+    mobile = browser.new_context(viewport={"width": 390, "height": 844}, locale="tr-TR")
+    mp = mobile.new_page()
+    mp.goto(itsm_agent_url + f"/#/kayitlar/{number}")
+    expect(mp.locator("#detailTitle")).to_contain_text(number)
+    assert mp.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+    mobile.close()

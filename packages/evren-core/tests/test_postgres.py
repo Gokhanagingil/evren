@@ -376,6 +376,12 @@ def test_segregation_of_duties_enforced():
         ("evren_app_governance", "UPDATE gov.task SET state = 'done' WHERE false"),
         # 0072 (ADR-0076): görev çalışanı eğilim anomalisini açar ama durumunu değiştiremez (inceleme Veri sorumlusunun)
         ("evren_app_governance", "UPDATE insight.anomaly SET status = 'resolved' WHERE false"),
+        # 0073 (ADR-0077): süreç kaydı silinmez, günlük değişmez; uzlaştırıcı ve salt okuyucu süreç kayıtlarına erişmez
+        ("evren_app_api", "DELETE FROM itsm.task WHERE false"),
+        ("evren_app_api", "UPDATE itsm.sys_journal_field SET value = 'x' WHERE false"),
+        ("evren_app_api", "UPDATE itsm.task SET number = 'INC0000001' WHERE false"),
+        ("evren_app_reconciler", "SELECT count(*) FROM itsm.task"),
+        ("evren_readonly", "SELECT count(*) FROM itsm.sys_journal_field"),
         ("evren_app_governance", "UPDATE gov.task SET outcome = 'confirmed' WHERE false"),
         ("evren_app_governance", "UPDATE cmdb.cmdb_ci SET name = 'x' WHERE false"),
         ("evren_app_governance", "UPDATE gov.task_channel SET is_default = true WHERE false"),
@@ -903,6 +909,13 @@ def test_least_privilege_boundaries(role, statement):
         ("evren_app_governance", "SELECT sys_id, kind, status, data_source, details, detected_at FROM insight.anomaly "
                                  "LIMIT 1"),
         ("evren_app_governance", "SELECT record_count, mode FROM ingest.source_run LIMIT 1"),
+        # 0073 (ADR-0077): API süreç kaydı açar, iş notu ekler; denetçi okur
+        ("evren_app_api", "INSERT INTO itsm.task (sys_class_name, number, short_description, state, active, opened_by, "
+                          "sys_created_by, sys_updated_by) SELECT 'incident', 'INC0000001', 'x', 1, true, 'x', 'x', 'x' "
+                          "WHERE false"),
+        ("evren_app_api", "INSERT INTO itsm.sys_journal_field (name, element, element_id, value, sys_created_by) "
+                          "SELECT 'incident', 'work_notes', sys_id, 'x', 'x' FROM itsm.task WHERE false"),
+        ("evren_auditor_ro", "SELECT count(*) FROM itsm.task t JOIN itsm.task_ci c ON c.task = t.sys_id"),
     ],
 )
 def test_allowed_paths_work(role, statement):
@@ -1266,3 +1279,21 @@ def test_policy_in_force_view_and_retention_apply_only_from_published_set():
         psql("SET ROLE evren_app_reconciler; SELECT meta.apply_published_retention(ARRAY[]::text[])")
     with pytest.raises(SqlError, match="permission denied"):
         psql("SET ROLE evren_app_governance; UPDATE meta.retention_policy SET online_months = 13")
+
+
+def test_task_record_and_journal_guards_hold_even_for_owner():
+    """0073 (ADR-0077): süreç kaydı silinmez (kapanır), sınıf ve numara değişmez; günlük değiştirilemez."""
+    psql("INSERT INTO itsm.task (sys_id, sys_class_name, number, short_description, state, opened_by, sys_created_by, "
+         "sys_updated_by) VALUES ('ffff0000000000000000000000000073', 'incident', 'INC7300001', 'koruma', 1, 'x', 'x', 'x') "
+         "ON CONFLICT DO NOTHING")
+    psql("INSERT INTO itsm.sys_journal_field (name, element, element_id, value, sys_created_by) "
+         "VALUES ('incident', 'work_notes', 'ffff0000000000000000000000000073', 'not', 'x')")
+    for statement in ("DELETE FROM itsm.task WHERE number = 'INC7300001'",
+                      "UPDATE itsm.task SET sys_class_name = 'problem' WHERE number = 'INC7300001'",
+                      "UPDATE itsm.sys_journal_field SET value = 'değişti' "
+                      "WHERE element_id = 'ffff0000000000000000000000000073'",
+                      "UPDATE itsm.task SET active = false WHERE number = 'INC7300001'"):
+        with pytest.raises(SqlError):
+            psql(statement)
+    psql("UPDATE itsm.task SET short_description = 'koruma 2' WHERE number = 'INC7300001'")
+    assert psql("SELECT sys_mod_count > 0 FROM itsm.task WHERE number = 'INC7300001'").strip() == "t"

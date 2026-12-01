@@ -1,0 +1,156 @@
+// Süreç kayıtları (E1.1, F4-02, ADR-0077): ServiceNow task deseninde olay, problem, değişiklik ve talep kayıtları.
+// Türe göre sekme, açık/hepsi, arama; satır açılınca alanlar (seçim ve başvurular adıyla), etkilenen CI'lar, günlük
+// (iş notları ve yorumlar, yalnız eklenir). Kayıt açma formu ve durum değişikliği E1.2'de (form metadata'dan).
+// Yetki: Süreç uzmanı okur ve yazar; Denetçi okur. Görülemeyen CI'ın adı yazılmaz.
+import { h, append, clear, dataTable, formatDateTime, kv, metric, pill, section, tabs } from '../lib/dom.js';
+import { closeDetail, openDetail, setHeader, toast } from '../lib/shell.js';
+import { addRecordJournal, backend, recordDetail, recordList } from '../lib/data.js';
+
+const PRIO_TONE = { 1: 'bad', 2: 'bad', 3: 'warn', 4: 'neutral', 5: 'neutral' };
+
+export async function renderRecords(view, param) {
+  setHeader({ title: 'Süreç kayıtları', sub: 'Olay, problem, değişiklik ve talep kayıtları (ServiceNow task deseni).', crumbs: [['Süreç kayıtları']] });
+  const { mode } = await backend();
+  if (mode !== 'api') {
+    view.append(h('div', { class: 'notice', role: 'note' }, h('strong', {}, 'Demo modu. '),
+      'Süreç kayıtları canlı API ile çalışır.'));
+    return {};
+  }
+  const state = { cls: '', view: 'active', q: '' };
+  let d = null;
+  let selected = null;
+  let table = null;
+  const cards = h('div', { class: 'cards', id: 'recordCards' });
+  const tabBox = h('div');
+  const scope = h('div', { class: 'link-actions', role: 'group', 'aria-label': 'Açık ya da hepsi' },
+    [['active', 'Açık'], ['all', 'Hepsi']].map(([v, l]) => h('button', { class: 'btn secondary small', type: 'button', dataset: { view: v },
+      'aria-pressed': v === state.view ? 'true' : 'false', onclick: (ev) => {
+        scope.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b === ev.currentTarget ? 'true' : 'false'));
+        state.view = v;
+        load();
+      } }, l)));
+  const search = h('input', { type: 'search', class: 'searchbar', id: 'recordSearch', placeholder: 'Numara veya kısa açıklama',
+    'aria-label': 'Süreç kayıtlarında ara' });
+  const status = h('p', { class: 'muted small', id: 'recordStatus', 'aria-live': 'polite' });
+  const listBox = h('div', { id: 'recordList' });
+  append(view, [h('p', { class: 'muted' }, 'Kayıtlar ServiceNow\'un task deseniyle tutulur: aynı tablo ve alan adları, sınıfa göre durumlar, '
+    + 'önekli numara (INC, CHG, PRB, REQ, RITM, SCTASK). Öncelik etki ve aciliyetten hesaplanır. Kayıt silinmez; kapanır. '
+    + 'İş notları ve yorumlar yalnız eklenir.'),
+  cards, tabBox, h('div', { class: 'toolbar' }, scope, search), status, listBox]);
+
+  function journalForm(x) {
+    if (!x.can_write) return null;
+    const kind = h('select', { id: 'recordNoteKind', 'aria-label': 'Not türü' },
+      h('option', { value: 'work_notes' }, 'İş notu (yalnız ekip)'), h('option', { value: 'comments' }, 'Yorum'));
+    const text = h('textarea', { id: 'recordNote', rows: 3, maxlength: '4000', 'aria-label': 'Not' });
+    const send = h('button', { class: 'btn small', type: 'button', id: 'recordNoteSend', onclick: async () => {
+      if (!text.value.trim()) { text.setAttribute('aria-invalid', 'true'); text.focus(); toast('Not boş olamaz.'); return; }
+      send.disabled = true;
+      try {
+        await addRecordJournal(x.number, kind.value, text.value.trim());
+        toast('Not eklendi.');
+        await open(x.number, null);
+        document.getElementById('recordJournal')?.focus?.();
+      } catch (err) {
+        toast(`Not eklenemedi: ${err.message}`);
+        send.disabled = false;
+      }
+    } }, 'Ekle');
+    text.addEventListener('input', () => text.removeAttribute('aria-invalid'));
+    return h('div', { class: 'journal-form' }, h('div', { class: 'toolbar' }, kind, send), text);
+  }
+
+  async function open(number, opener) {
+    let x;
+    try {
+      x = await recordDetail(number);
+    } catch (err) {
+      toast(`Kayıt açılamadı: ${err.message}`);
+      return;
+    }
+    selected = number;
+    const hash = `#/kayitlar/${encodeURIComponent(number)}`;
+    if (location.hash !== hash) history.replaceState(null, '', hash);
+    const show = (f) => {
+      if (f.display == null || f.display === '') return null;
+      if (f.link && f.reference && ['cmdb_ci', 'cmdb_ci_service'].includes(f.reference)) return h('a', { href: `#/ci/${f.link}` }, f.display);
+      if (f.link && f.reference && !['sys_user', 'sys_user_group'].includes(f.reference)) return h('a', { href: `#/kayitlar/${encodeURIComponent(f.display)}` }, f.display);
+      if (f.value && /^\d{4}-\d{2}-\d{2}T/.test(String(f.value))) return formatDateTime(f.value);
+      return f.multiline ? h('span', { class: 'pre' }, f.display) : f.display;
+    };
+    const base = x.fields.filter((f) => !f.multiline && f.inherited && f.name !== 'number');
+    const own = x.fields.filter((f) => !f.multiline && !f.inherited);
+    const texts = x.fields.filter((f) => f.multiline && f.display);
+    openDetail({
+      kicker: `${x.class_label} · ${x.state_label || x.state}`, title: `${x.number} ${x.short_description}`, opener,
+      onClose: () => { selected = null; history.replaceState(null, '', '#/kayitlar'); table?.refreshSelection(); },
+      body: [
+        h('div', { class: 'pills' }, pill(x.state_label || String(x.state), x.active ? 'info' : 'neutral'),
+          x.priority_label ? pill(`Öncelik: ${x.priority_label}`, PRIO_TONE[x.priority] || 'neutral') : null,
+          x.active ? null : pill('Kapalı', 'neutral')),
+        section('Kayıt', kv(base.map((f) => [f.label, show(f)]).filter(([, v]) => v != null))),
+        own.length ? section(`${x.class_label} alanları`, kv(own.map((f) => [f.label, show(f)]))) : null,
+        ...texts.map((f) => section(f.label, h('p', { class: 'pre' }, f.display))),
+        section('Etkilenen CI\'lar', x.affected_cis.length
+          ? h('ul', { class: 'mini', id: 'recordCis' }, x.affected_cis.map((c) => h('li', {}, h('a', { href: `#/ci/${c.sys_id}` }, c.name),
+            h('span', { class: 'cell-sub' }, ` ${c.class_label}`))))
+          : h('p', { class: 'muted' }, 'Bağlı CI yok.'),
+        x.affected_hidden ? h('p', { class: 'muted small' }, `${x.affected_hidden} CI görme yetkiniz dışında.`) : null),
+        x.children.length ? section('Alt kayıtlar', h('ul', { class: 'mini' }, x.children.map((c) => h('li', {},
+          h('a', { href: `#/kayitlar/${encodeURIComponent(c.number)}` }, c.number), ` ${c.short_description}`,
+          h('span', { class: 'cell-sub' }, ` ${c.class_label} · ${c.state_label || ''}`))))) : null,
+        section('Günlük', journalForm(x),
+          x.journal.length ? h('ol', { class: 'mini journal', id: 'recordJournal', tabindex: '-1', 'aria-label': 'İş notları ve yorumlar, yeniden eskiye' },
+            x.journal.map((j) => h('li', {}, h('div', { class: 'pills' }, pill(j.label, j.element === 'work_notes' ? 'info' : 'neutral')),
+              h('p', { class: 'pre' }, j.value), h('div', { class: 'cell-sub' }, `${j.by} · ${formatDateTime(j.at)}`))))
+            : h('p', { class: 'muted', id: 'recordJournal', tabindex: '-1' }, 'Henüz not yok.')),
+      ],
+    });
+    table?.refreshSelection();
+  }
+
+  function paint() {
+    const total = d.classes.reduce((n, c) => n + c.open, 0);
+    clear(cards).append(
+      metric({ label: 'Açık kayıt', value: total, foot: 'Bütün türler' }),
+      ...d.classes.filter((c) => ['incident', 'change_request', 'problem', 'sc_req_item'].includes(c.name))
+        .map((c) => metric({ label: c.label, value: c.open, foot: 'Açık' })));
+    clear(tabBox).append(tabs([{ id: '', label: 'Hepsi' }, ...d.classes.map((c) => ({ id: c.name, label: c.label, count: c.open || undefined }))],
+      state.cls, (id) => { state.cls = id; load(); }, 'Kayıt türleri'));
+    table = dataTable({
+      label: 'Süreç kayıtları', rows: d.items, idOf: (r) => r.number, selectedId: () => selected, onOpen: (r, tr) => open(r.number, tr),
+      empty: state.view === 'active' ? 'Açık kayıt yok.' : 'Kayıt yok.',
+      columns: [
+        { key: 'number', label: 'Numara', render: (r) => h('span', {}, h('span', { class: 'cell-primary' }, r.number), h('div', { class: 'cell-sub' }, r.class_label)) },
+        { key: 'short_description', label: 'Kısa açıklama', render: (r) => r.short_description },
+        { key: 'priority', label: 'Öncelik', sortValue: (r) => String(r.priority || 9), render: (r) => (r.priority_label ? pill(r.priority_label, PRIO_TONE[r.priority] || 'neutral') : '—') },
+        { key: 'state', label: 'Durum', render: (r) => r.state_label || r.state },
+        { key: 'assignment_group', label: 'Atama grubu', render: (r) => r.assignment_group || '—' },
+        { key: 'cmdb_ci', label: 'CI', sortValue: (r) => r.cmdb_ci?.name || '', render: (r) => (r.cmdb_ci ? (r.cmdb_ci.sys_id ? h('a', { href: `#/ci/${r.cmdb_ci.sys_id}` }, r.cmdb_ci.name) : h('span', { class: 'muted' }, r.cmdb_ci.name)) : '—') },
+        { key: 'opened_at', label: 'Açılış', render: (r) => formatDateTime(r.opened_at) },
+      ],
+    });
+    clear(listBox).append(table);
+    status.textContent = `${d.items.length} kayıt.`;
+  }
+
+  async function load() {
+    status.textContent = 'Yükleniyor…';
+    d = await recordList({ cls: state.cls, view: state.view, q: state.q });
+    paint();
+  }
+  let timer = null;
+  search.addEventListener('input', () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => { state.q = search.value.trim(); load(); }, 300);
+  });
+  await load();
+  if (param) await open(decodeURIComponent(param), null);
+  return {
+    update(p) {
+      if (!p) { if (selected) closeDetail(); return; }
+      const n = decodeURIComponent(p);
+      if (n !== selected) open(n, null);
+    },
+  };
+}

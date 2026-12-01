@@ -6,6 +6,7 @@ import { backend, globalSearch, guide, overview, queueCounts, queueView, sources
 import { closeDetail, closeOverlay, dialog, isDetailOpen, isOverlayOpen, palette, setHeader } from './lib/shell.js';
 import { renderChanges } from './pages/changes.js';
 import { renderChangePlan } from './pages/change-plan.js';
+import { renderRecords } from './pages/records.js';
 import { renderScenario } from './pages/scenario.js';
 import { renderLifecycle } from './pages/lifecycle.js';
 import { renderCost } from './pages/cost.js';
@@ -45,6 +46,8 @@ const ROUTES = {
     help: 'Karar bekleyen işler, kaynak kapsamı ve kaynak sağlığı tek ekranda. Kartlar ilgili listeyi filtreli açar.' },
   kuyruk: { title: 'Eşleştirme Kuyruğu', tab: 'Eşleştirme', icon: 'inbox', render: renderQueue,
     help: 'Otomatik birleştirilmeyen kaynak kayıtları. Bir kayda tıklayın: kaynak kaydı ve adaylar yan yana, her kanıt ağırlığıyla açıklanır. Kararlar geri alınabilir.' },
+  kayitlar: { title: 'Süreç kayıtları', tab: 'Kayıtlar', icon: 'inbox', render: renderRecords, need: 'task',
+    help: 'Olay, problem, değişiklik ve talep kayıtları ServiceNow\'un task deseniyle: aynı tablo ve alan adları (short_description, assignment_group, cmdb_ci …), sınıfa göre durumlar, önekli numara (INC, CHG, PRB, REQ, RITM, SCTASK). Öncelik etki ve aciliyetten hesaplanır. Türü üstteki sekmeden seçin; bir satıra tıklayın: alanlar, etkilenen CI\'lar ve günlük. İş notu yalnız ekibe, yorum kayıttaki herkese açıktır; ikisi de yalnız eklenir, değiştirilemez. Kayıt silinmez; kapanır. Görmek için Süreç uzmanı ya da Denetçi rolü gerekir. Kayıt açma formu ve durum değişikliği sonraki adımda (E1.2).' },
   anomaliler: { title: 'Anomaliler', icon: 'flag', render: renderAnomalies,
     help: 'Evren\'in açtığı ve incelemenizi bekleyen bulgular: yetkisiz değişiklik, kaynak hacmi sapması, emekli CI\'ın yeniden görülmesi, reddedilen sahiplik onayı. Bir anomaliye tıklayın: ne olduğu, olası nedenler (güçlüden zayıfa; her birinin kanıtı ve ne yapılacağı) ve isteğe bağlı yapay zekâ görüşü. Olası nedenler kurallarla, anomalinin kanıtı ve çevresindeki kayıtlardan çıkarılır (ör. aynı saatlerde başka CI\'larda da aynı değişiklik). Karar Veri sorumlusunundur: İncelendi, gerekçeli Yanlış alarm ya da Yeniden aç.' },
   ci: { title: 'Konfigürasyon Öğeleri', tab: 'Öğeler', icon: 'server', render: renderCis,
@@ -119,7 +122,7 @@ const ROUTES = {
 // Bir bölüme dönülünce o bölümde en son açılan sekme açılır.
 const HUBS = [
   { id: 'ana', label: 'Ana sayfa', icon: 'home', routes: ['genel-bakis'] },
-  { id: 'islerim', label: 'İşlerim', icon: 'inbox', routes: ['gorevler', 'kuyruk', 'anomaliler', 'sahiplik-onayi', 'oneriler'] },
+  { id: 'islerim', label: 'İşlerim', icon: 'inbox', routes: ['gorevler', 'kayitlar', 'kuyruk', 'anomaliler', 'sahiplik-onayi', 'oneriler'] },
   { id: 'cmdb', label: 'CMDB', icon: 'server', routes: ['ci', 'iliski-haritasi', 'degisiklikler', 'senaryo', 'saglik', 'eskime', 'yasam-sonu', 'maliyet', 'lisanslar', 'maruziyet', 'veri-modeli'], also: ['degisiklik-plani'] },
   { id: 'kaynaklar', label: 'Kaynaklar', icon: 'plug', routes: ['kaynaklar', 'kurallar', 'golge-mod', 'replika', 'olay-abonelikleri', 'kontroller'] },
   { id: 'yonetim', label: 'Yönetim', icon: 'gear', routes: ['yonetim', 'kullanicilar', 'politikalar', 'yapay-zeka', 'sema', 'denetim', 'sistem-durumu'] },

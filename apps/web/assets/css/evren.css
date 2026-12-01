@@ -930,3 +930,10 @@ p.reason { margin: 6px 0 0; }
 .plan-sn-head .btn { margin-left: auto; }
 .plan-copy { width: 100%; box-sizing: border-box; font: 12.5px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   resize: vertical; }
+
+/* Süreç kayıtları (E1.1, ADR-0077): çok satırlı metin ve günlük */
+.pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+.journal-form { display: grid; gap: 6px; margin-bottom: 10px; }
+.journal-form textarea { width: 100%; box-sizing: border-box; }
+ol.journal { list-style: none; padding: 0; }
+ol.journal li { border-top: 1px solid var(--stroke); padding-top: 6px; }

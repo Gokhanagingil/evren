@@ -461,6 +461,16 @@ export function scenarioRun({ cis = [], location = null }) {
   return api(`/api/v1/scenario?${p}`);
 }
 export const ciSpof = (id) => api(`/api/v1/ci/${encodeURIComponent(id)}/spof`);
+/** Süreç kayıtları (E1.1, ADR-0077): ServiceNow task deseni. */
+export function recordList({ cls = '', view = 'active', q = '' } = {}) {
+  const p = new URLSearchParams({ view });
+  if (cls) p.set('class', cls);
+  if (q) p.set('q', q);
+  return api(`/api/v1/records?${p}`);
+}
+export const recordDetail = (number) => api(`/api/v1/records/${encodeURIComponent(number)}`);
+export const addRecordJournal = (number, element, value) => api(`/api/v1/records/${encodeURIComponent(number)}/journal`,
+  { method: 'POST', body: JSON.stringify({ element, value }) });
 /** Değişiklik planı taslağı (Z1.10, ADR-0075): kurallı; hiçbir kayıt değişmez. */
 export function changePlan({ cis = [], start = null, end = null, type = 'normal', title = '' }) {
   const p = new URLSearchParams();
