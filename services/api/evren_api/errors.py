@@ -19,9 +19,11 @@ __all__ = ["ApiError", "install_handlers"]
 
 
 class ApiError(Exception):
-    def __init__(self, status: int, code: str, message: str, details: list[Any] | None = None) -> None:
+    def __init__(self, status: int, code: str, message: str, details: list[Any] | None = None, *,
+                 headers: dict[str, str] | None = None) -> None:
         super().__init__(message)
         self.status, self.code, self.message, self.details = status, code, message, details or []
+        self.headers = headers or {}
 
 
 def _body(code: str, message: str, details: list[Any] | None = None) -> dict[str, Any]:
@@ -42,7 +44,9 @@ def _respond(request: Request, status: int, code: str, message: str, details: li
 def install_handlers(app: Any) -> None:
     @app.exception_handler(ApiError)
     async def api_error(request: Request, exc: ApiError) -> JSONResponse:
-        return _respond(request, exc.status, exc.code, exc.message, exc.details)
+        response = _respond(request, exc.status, exc.code, exc.message, exc.details)
+        response.headers.update(exc.headers)  # ör. 429'da Retry-After
+        return response
 
     @app.exception_handler(RequestValidationError)
     async def validation(request: Request, exc: RequestValidationError) -> JSONResponse:

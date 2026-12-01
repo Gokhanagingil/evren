@@ -13,7 +13,7 @@ Daha ayrıntılı süzmek için [Konfigürasyon Öğeleri](#/ci) sayfasında sı
 ## CI panelinde neler var?
 
 - **Öznitelikler ve kaynakları:** her değerin kaynağı ve güveni. **Doğrulanmış:** başka bir kaynak aynı değeri bildiriyor veya sahibi onayladı. **Zayıf:** değer eski ya da kuralsız. **Çelişkili:** yetkili başka bir kaynak farklı değer bildiriyor. Satırı açınca nedeni yazar. Turuncu nokta, kaynakların farklı değer bildirdiği anlamına gelir.
-- **Etki:** bu CI düşerse hangi hizmetlerin etkileneceği.
+- **Etki:** bu CI düşerse hangi hizmetlerin etkileneceği ve bunların en kritiği (iş kritikliği girilmişse).
 - **İlişkiler:** bağlı olduğu ve ona bağlı olan CI'lar, bunları hangi kaynağın bildirdiği.
 - **Sahiplik onayı ve Eskime:** kaydın güncel olup olmadığı.
 - **Geçmiş bir an:** CI'ın seçtiğiniz tarihteki hâli ve bugünle farkı.

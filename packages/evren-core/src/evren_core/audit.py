@@ -39,6 +39,7 @@ CATEGORIES = {
 ACTIONS: dict[str, tuple[str, str]] = {
     "login": ("Oturum açma", "access"), "logout": ("Oturum kapatma", "access"),
     "restricted_read": ("Kısıtlı veri okundu", "access"),
+    "rate_limited": ("İstek sınırı aşıldı", "access"),
     "role_insert": ("Rol verildi", "iam"), "role_update": ("Rol yenilendi", "iam"), "role_delete": ("Rol geri alındı", "iam"),
     "user_create": ("Kişi açıldı", "iam"), "user_update": ("Kişi güncellendi", "iam"),
     "group_bind": ("Gruba Entra grubu bağlandı", "iam"),

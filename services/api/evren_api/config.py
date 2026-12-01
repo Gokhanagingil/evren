@@ -81,6 +81,15 @@ def _metrics_token(env: Mapping[str, str]) -> str | None:
     return token
 
 
+def _count(env: Mapping[str, str], name: str, default: int) -> int:
+    raw = env.get(name, "").strip()
+    if not raw:
+        return default
+    if not raw.isdigit() or int(raw) > 1_000_000:
+        raise ConfigError(f"{name} 0 ile 1000000 arasında bir tam sayı olmalı")
+    return int(raw)
+
+
 @dataclass(frozen=True)
 class Settings:
     auth_mode: str
@@ -109,6 +118,13 @@ class Settings:
     #: alıcılar için kurum izin listesi (görev çalışanıyla aynı değer)
     webhook_key_file: str | None = None
     webhook_allowed_hosts: str | None = None
+    #: İstek sınırı (ADR-0064): taşıyıcı belirteçle gelen istemciler (makine ve kullanıcı adına) kimlik başına dakikada
+    #: ``rate_limit_per_minute`` istek, en çok ``rate_limit_burst`` birikim; ad/IP çakışma denetimi herkes için ayrıca
+    #: daha dar. 0 sınırı kapatır.
+    rate_limit_per_minute: int = 600
+    rate_limit_burst: int = 120
+    name_check_per_minute: int = 30
+    name_check_burst: int = 10
 
     @property
     def session_cookie(self) -> str:
@@ -159,4 +175,8 @@ class Settings:
             metrics_token=_metrics_token(env),
             webhook_key_file=env.get("EVREN_WEBHOOK_KEY_FILE") or None,
             webhook_allowed_hosts=env.get("EVREN_WEBHOOK_ALLOWED_HOSTS") or None,
+            rate_limit_per_minute=_count(env, "EVREN_RATE_LIMIT_PER_MINUTE", 600),
+            rate_limit_burst=_count(env, "EVREN_RATE_LIMIT_BURST", 120),
+            name_check_per_minute=_count(env, "EVREN_NAME_CHECK_PER_MINUTE", 30),
+            name_check_burst=_count(env, "EVREN_NAME_CHECK_BURST", 10),
         )

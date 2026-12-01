@@ -245,11 +245,56 @@ def user_attributes_for(conn: psycopg.Connection[Any], user_sys_id: str | None,
     return UserAttributes(user_sys_id, tuple(sorted(groups)), dept)
 
 
-def principal_from_request(request: Request) -> Principal:
+SAFE_METHODS = ("GET", "HEAD")
+
+
+def field_visible(ctx: Ctx, cls: str, field_name: str) -> bool:
+    """Alan bu sınıfta çağırana görünür mü (hassasiyet sınırı)? Koşullu okumada koşullu izinlerin en genişi."""
+    sens = str((ctx.state.metadata.fields_of(cls).get(field_name) or {}).get("sensitivity", "internal"))
+    g = ctx.grant(cls, "read")
+    if g.allowed:
+        return g.can_see(sens)
+    top = max((c.max_sensitivity for c in g.conditions), key=lambda s: SENSITIVITY_RANK[s], default=None)
+    return top is not None and SENSITIVITY_RANK.get(sens, 3) <= SENSITIVITY_RANK[top]
+
+
+def bearer_principal(request: Request, *, purpose: str) -> Principal:
+    """Makine ve kullanıcı adına çalışan istemciler: Entra erişim belirteci (``Authorization: Bearer``); geliştirme
+    kurulumunda geliştirme kimliği. Roller belirtecin uygulama rolleridir; veritabanı atamaları ``context_for`` içinde
+    eklenir. MCP, ServiceNow uyumlu Table API ve ``/api/v1`` okumaları ortak kullanır (ADR-0043, ADR-0044, ADR-0064).
+    Belirteçle gelen istek ``request.state.bearer`` ile işaretlenir: istek sınırı bu istemcilere uygulanır."""
+    from .entra import ENTRA_ROLE_MAP, Denied, Unavailable
+
     settings = request.app.state.settings
     if settings.auth_mode == "dev":
         roles = frozenset(settings.dev_roles)
         return Principal(settings.dev_user, settings.dev_name, roles, "dev", base_roles=roles)
+    auth = request.headers.get("authorization", "")
+    if not auth.lower().startswith("bearer ") or request.app.state.entra is None:
+        raise ApiError(401, "belirtec_gerekli", f"{purpose} için Entra erişim belirteci (Authorization: Bearer) gerekir.")
+    try:
+        ident = request.app.state.entra.verify_access(auth[7:].strip())
+    except Denied:
+        raise ApiError(401, "belirtec_gecersiz", "Erişim belirteci geçersiz veya süresi dolmuş.") from None
+    except Unavailable:
+        raise ApiError(503, "kimlik_saglayici", "Kimlik sağlayıcının imza anahtarlarına şu an ulaşılamıyor.") from None
+    request.state.bearer = True
+    base = frozenset(ENTRA_ROLE_MAP[r] for r in ident.app_roles if r in ENTRA_ROLE_MAP)
+    return Principal(ident.oid, ident.name, base, "entra", ident.groups, base)
+
+
+def principal_from_request(request: Request) -> Principal:
+    """Oturum çerezi; taşıyıcı belirteçle yalnız okuma (GET). Belirteçli istemci (self-service, raporlama) REST'i
+    okuyabilir ama yazamaz: yazma insan oturumu ve CSRF başlığı ister (ADR-0064)."""
+    settings = request.app.state.settings
+    if settings.auth_mode == "dev":
+        roles = frozenset(settings.dev_roles)
+        return Principal(settings.dev_user, settings.dev_name, roles, "dev", base_roles=roles)
+    if request.headers.get("authorization", "").lower().startswith("bearer "):
+        if request.method not in SAFE_METHODS:
+            raise ApiError(403, "belirtecle_yazma_yok", "Erişim belirteciyle yalnız okuma yapılır; değişiklik "
+                                                        "oturum açmış bir kişiyle yapılır.")
+        return bearer_principal(request, purpose="REST API okuması")
     principal = request.app.state.sessions.decode(request.cookies.get(settings.session_cookie))
     if principal is None:
         raise ApiError(401, "oturum_gerekli", "Oturum açmanız gerekiyor.")
@@ -304,8 +349,34 @@ def context(request: Request) -> Iterator[Ctx]:
     yield from context_for(request, principal_from_request(request))
 
 
+def enforce_limit(request: Request, principal: Principal, bucket: str, cost: int = 1) -> None:
+    """İstek sınırı (ADR-0064): kova doluysa 429 ve ``Retry-After``. ``cost``: istekte harcanan jeton (ör. denetlenen
+    değer sayısı). Her aşımın ilk reddi denetim izine yazılır (her reddedilen istek değil)."""
+    limiter = getattr(request.app.state, "limits", {}).get(bucket)
+    if limiter is None:
+        return
+    decision = limiter.take(principal.audit_id, cost)
+    if decision.allowed:
+        return
+    request.app.state.metrics.rate_limited(bucket)
+    if decision.first_denial:
+        rid, ip = request_origin(request)
+        with request.app.state.pool.connection() as conn:
+            conn.execute("""INSERT INTO audit.security_event (principal, action, resource, decision, detail, client_ip,
+                                                                request_id)
+                            VALUES (%s, 'rate_limited', %s, 'deny', %s, %s, %s)""",
+                         (principal.audit_id, bucket, Jsonb({"bucket": bucket, "path": request.url.path[:200]}),
+                          ip or None, rid or None))
+    wait = decision.retry_after
+    raise ApiError(429, "cok_fazla_istek", f"Çok fazla istek; {wait} saniye sonra yeniden deneyin.",
+                   [f"İstek sınırı aşıldı; {wait} saniye sonra yeniden deneyin."], headers={"Retry-After": str(wait)})
+
+
 def context_for(request: Request, principal: Principal) -> Iterator[Ctx]:
-    """Kimliği bilinen istek için bağlam (oturum çerezi veya MCP taşıyıcı belirteci): etkin roller, izinler."""
+    """Kimliği bilinen istek için bağlam (oturum çerezi veya taşıyıcı belirteç): etkin roller, izinler. Belirteçle
+    gelen istemciye istek sınırı uygulanır (ADR-0064)."""
+    if getattr(request.state, "bearer", False):
+        enforce_limit(request, principal, "bearer")
     rid, ip = request_origin(request)
     with request.app.state.pool.connection() as conn:
         # Bu bağlantıdaki her denetim olayına istek kimliği ve kaynak IP işlenir (tetikleyici); bağlantı havuza

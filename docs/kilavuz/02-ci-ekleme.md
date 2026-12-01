@@ -5,7 +5,7 @@ Kayıtların çoğu kaynaklardan kendiliğinden gelir. Elle giriş, keşfin gör
 ## Tek bir CI eklemek
 
 1. [Yönetim Paneli](#/yonetim/yeni-ci)'nde **Yeni CI ekle**'yi ya da CI sayfasında **Yeni CI…** düğmesini seçin.
-2. Sınıfı (ör. Linux sunucu) ve bildiğiniz alanları girin. Seri numarası veya FQDN gibi kimlik alanları eşleşme için önemlidir.
+2. Sınıfı (ör. Linux sunucu) ve bildiğiniz alanları girin. Seri numarası veya FQDN gibi kimlik alanları eşleşme için önemlidir. Ad, FQDN veya IP alanından çıkınca Evren değerin kullanımda olup olmadığına bakar. Kullanımdaysa alanın altında uyarı ve CI bağlantısı görünür. Yazım biçimi önemli değildir: `ANK_WEB_01` ile `ank-web-01` aynı addır. Görme yetkiniz olmayan kayıt yalnız sayıyla belirtilir.
 3. **Oluştur**'a basın. Evren önce bu kaydın zaten var olup olmadığına bakar.
 
 Evren benzer bir kayıt bulursa sorar: aynı şey ise var olana bağlayın, değilse gerekçe yazıp yeni CI açın.

@@ -31,6 +31,7 @@ Bir izin şu boyutlardan oluşur:
 | Yetki yöneticisi | — | — | — | — | — | — | ✓ | — | — | — | — |
 | Platform operatörü | — | — | — | — | — | — | — | — | — | — | ✓ |
 | Konfigürasyon yöneticisi | ✓ | — | okuma | — | — | — | — | — | — | — | — |
+| Talep eden (kişi adına okuyan uygulama; ADR-0064) | **yalnızca sahibi, yöneticisi, atananı olduğu veya destek grubundaki CI'lar**; hizmet ve iş uygulaması listesi | — | — | — | — | — | — | — | — | — | — |
 | Platform yöneticisi (break-glass) | ✓ | ✓ | ✓ | — | — | — | — | — | ✓ | — | ✓ |
 | Entegrasyon hesabı (makine) | ✓ | — | — | — | — | — | — | — | — | — | — |
 | sn-sync (makine, ServiceNow replikası) | ✓ | — (yalnızca eşleme ve çalışma kaydı; ServiceNow'a IRE ile yazar) | okuma | — | — | — | — | — | — | — | — |
@@ -105,6 +106,8 @@ Platform yöneticisi rolü yalnızca acil durumda, süreli ve gerekçeli atanır
 
 - Entra grupları `iam.principal_role` içinde `principal_type='group'` ile, grup kimliğiyle (`ref.sys_user_group.entra_group_id`) rollere bağlanır.
 - Kişiye verilen rol Entra nesne kimliğiyle (oid) eşlenir; e-posta ve oturum adı değişebildiği için kullanılmaz.
+- Uygulama rolleri: `Evren.Reader`, `Evren.CIOwner`, `Evren.CMDBEditor`, `Evren.MatchReviewer`, `Evren.DataSteward`, `Evren.SchemaDesigner`, `Evren.SchemaApprover`, `Evren.SecurityReader`, `Evren.Auditor`, `Evren.IAMAdmin`, `Evren.Admin` ve `Evren.Requester` (Talep eden; self-service kişi adına okurken, ADR-0064). Talep eden rolünün seçim listesi izinleri tabloya özeldir (`cmn_cost_center`, `sys_user_group`, `cmn_location`): CMDB'nin tamamını okuma izni vermez.
+- Taşıyıcı belirteçle (makine veya kişi adına) `/api/v1` yalnız okunur; yazma insan oturumu ister (ADR-0064).
 - Oturum çerezinde yalnızca Entra uygulama rollerinden gelen Evren rolleri ve rol verilmiş gruplar bulunur. `iam.principal_role`'deki roller **her istekte** okunur: verilen rol yeniden girişsiz geçerli olur, geri alınan veya süresi dolan rol hemen düşer (ADR-0034). Yeni grup ataması yeniden girişte görülür (çerez sınırı).
 - Görevler ayrılığı girişte ve her istekte denetlenir; çatışan atama oturumu durdurur.
 - Entra'dan kişi ve grup eşitlemesi (Graph) hedef ortamla gelecek (U10); o zamana kadar Entra kimliği "Kullanıcılar ve Roller" ekranında elle bağlanır.

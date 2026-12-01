@@ -830,18 +830,22 @@
       "kind_label": "Evren bileşeni",
       "chapter": "consume",
       "phase": "F0",
-      "text": "Yerel REST API. OpenAPI 3.1 ile belgelenir. Yeniden denemeler idempotency_key ile güvenlidir; kaynak bilgisi provenance ile taşınır. GRC Platformu ile aynı sözleşme ilkelerini kullanır. Golden record'a yazmaz; kuyruk kararlarını kaydeder, uzlaştırıcı uygular (ADR-0010).",
+      "text": "Yerel REST API. OpenAPI 3.1 ile belgelenir. Yeniden denemeler idempotency_key ile güvenlidir; kaynak bilgisi provenance ile taşınır. GRC Platformu ile aynı sözleşme ilkelerini kullanır. Golden record'a yazmaz; kuyruk kararlarını kaydeder, uzlaştırıcı uygular (ADR-0010). Self-service gibi uygulamalar kişi adına Entra belirteciyle okur; Talep eden rolüyle yalnız kişinin CI'ları görünür. Ad ve IP çakışma denetimi kimlik motorunun normalleştirmesini kullanır; etki yanıtı en kritik hizmeti söyler (ADR-0064).",
       "tech": [
         "Python 3.12",
         "FastAPI",
-        "psycopg 3"
+        "psycopg 3",
+        "evren_core.ratelimit",
+        "evren_core.name_check"
       ],
       "security": [
         "Entra OIDC",
         "evren_app_api rolü, sütun düzeyi yetki",
         "CSRF başlığı + aynı köken",
         "Yetki dışı alanlar yanıta konmaz",
-        "Makine hesabı için kapsamlı anahtar (F1)"
+        "Taşıyıcı belirteçle yalnız okuma (GET)",
+        "Kimlik başına istek sınırı (429, Retry-After)",
+        "Çakışma denetiminde görülemeyen CI yalnız sayıyla"
       ]
     },
     "sn_compat_api": {

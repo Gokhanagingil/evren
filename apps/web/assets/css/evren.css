@@ -189,6 +189,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .notice.success { background: var(--good-soft); border-color: #bfe6d3; color: #0b6b4a; }
 .notice.bad { background: var(--bad-soft); border-color: #f6c3cb; color: #9c1023; }
 .notice ul { margin: 4px 0 0; padding-left: 18px; }
+.name-check .notice { margin: 6px 0 0; padding: 7px 10px; font-size: 12.5px; }
 .error { background: var(--bad-soft); border: 1px solid #f6c3cb; color: #9c1023; border-radius: 8px; padding: 12px 14px; }
 .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--stroke); margin: -4px 0 16px; overflow-x: auto; }
 .tab { border: 0; background: transparent; padding: 9px 12px; font-size: 13px; font-weight: 600; color: var(--muted); border-bottom: 2px solid transparent; white-space: nowrap; }

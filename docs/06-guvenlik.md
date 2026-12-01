@@ -239,13 +239,13 @@ Yeni dış arayüz: ServiceNow Table API'ye yazılmış betik ve entegrasyonlar 
 
 | Tehdit | Senaryo | Denetim | Nerede |
 | --- | --- | --- | --- |
-| S | Kimliksiz veya parolalı (temel kimlik doğrulama) istek | Entra erişim belirteci (MCP ile ortak doğrulama) veya oturum; temel kimlik doğrulama yok; geçersiz belirteç 401 (testli) | `routers/sn_table.py`, `routers/mcp.bearer_principal` |
+| S | Kimliksiz veya parolalı (temel kimlik doğrulama) istek | Entra erişim belirteci (MCP ile ortak doğrulama) veya oturum; temel kimlik doğrulama yok; geçersiz belirteç 401 (testli) | `routers/sn_table.py`, `deps.bearer_principal` |
 | T/E | Encoded query ile SQL enjeksiyonu veya sunucu tarafı betik | Alan adları sözlükten, değerler parametre; `javascript:` reddedilir; dot-walk yok; koşul ve IN sınırları (testli) | `evren_core.encoded_query`, test_api_sn_table |
 | I | Görülmeyen alanın süzgeçle sezdirilmesi (`salary>100` gibi ikili arama) | Hassasiyet sınırını aşan alan yanıtta yok ve sorguda/sıralamada kullanılamaz (400, testli) | `routers/sn_table._Plan` |
 | I | Reddedilen alt sınıfın üst tablo veya ilişki tablosu üzerinden okunması | Üst tablo sorgusu yalnızca okunabilen sınıfları kapsar; ilişki iki ucu okunabiliyorsa görünür (testli) | `routers/sn_table._Plan` |
 | I | Kişisel verinin toplu çekilmesi | `sys_user` yalnızca kullanıcı adı, ad, departman, etkinlik; e-posta yalnızca gizli düzeyde; kısıtlı güvenlik verisi bu yoldan okunamaz | `routers/sn_table.py` |
 | I/T | "Yalnız doğrulanmış veri" süzgeciyle (veya CI ayrıntısındaki güven bilgisiyle) görme sınırı dışındaki alanın varlığının ya da değerinin sezdirilmesi; güvenin yanıltıcı biçimde yükseltilmesi | Güven yalnız kullanıcının görebildiği alanlar için hesaplanır; gerekçeler kaynak adı ve gün sayısı taşır, değer taşımaz; süzgeç satır gizlemez, yalnız görünen alanı boşaltır; düzey saklanmaz ve kimse yazamaz (okuma anında kaynak bilgisinden; uzlaştırıcı yalnız kararın türünü yazar); sağlıksız kaynak ve istisnalı kaynak doğrulamaz (ADR-0063) | `evren_core.trust`, `evren_api/trust_view.py`, test_api_trust |
-| D | Büyük sayfa veya pahalı sorguyla API'nin yorulması | Sayfa en çok 10000 kayıt, koşul 200; istek zaman aşımı veritabanı havuzunda | `routers/sn_table.py` |
+| D | Büyük sayfa veya pahalı sorguyla API'nin yorulması | Sayfa en çok 10000 kayıt, koşul 200; istek zaman aşımı veritabanı havuzunda; belirteçli istemciye kimlik başına istek sınırı (429, ADR-0064) | `routers/sn_table.py`, `deps.enforce_limit` |
 | R | Yetkisiz okuma girişiminin izsiz kalması | 403 `audit.security_event`'e yazılır (`read:<tablo>`, `api: sn_table`, testli) | `routers/sn_table._Plan._need` |
 
 ### IRE uyumlu alım ucu (ADR-0045)
@@ -390,6 +390,19 @@ Yeni iç arayüz, dış değil: `GET /api/v1/rules/impact` (yalnızca sayı) ve 
 | A.8.25–A.8.28 | Güvenli geliştirme | CI güvenlik kapıları, kod gözden geçirme komutu, ASVS |
 | ISO/IEC 20000-1 8.2.6 | Yapılandırma yönetimi | CI tanımı, ilişkiler, doğrulama ve denetim |
 | ISO/IEC 42001 | Yapay zekâ yönetim sistemi | docs/11 |
+
+### Self-service'in Evren'den okuması (ADR-0064)
+
+Değişen dış arayüz: `/api/v1` artık Entra taşıyıcı belirteciyle de okunur (makine ve kişi adına; GET ve HEAD). Yeni uç nokta: `GET /api/v1/identity/check` (ad ve IP çakışma denetimi). Yeni rol: Talep eden (`Evren.Requester`).
+
+| Tehdit | Senaryo | Denetim | Nerede |
+| --- | --- | --- | --- |
+| S | Başka bir uygulamanın kişi adına belirteçle Evren'i okuması | Belirteç Evren API'sinin hedef kitlesi, kiracı, imza ve süreyle doğrulanır; hangi istemcinin kişi adına belirteç alabileceği Entra'da yönetici onayıyla sınırlanır (Evren `azp` denetlemez; sınır olarak yazılı) | `deps.bearer_principal`, `entra.verify_access` |
+| E/T | Belirteçle REST üzerinden değişiklik (insan kararı ve CSRF korumasının atlatılması) | Belirteçle yalnız GET ve HEAD; yazma isteği 403 `belirtecle_yazma_yok` (testli). Makine yazımları alım geçidi, IRE ucu ve öneri araçlarından geçer | `deps.principal_from_request`, test_api_self_service |
+| I | Self-service'in başkasının CI'ını göstermesi (uygulamanın süzme hatası ya da ele geçirilmesi) | Kapsamı Evren uygular: Talep eden rolünde CI okuma koşulludur (sahip, yönetici, atanan, destek grubu); kişi kaydı yoksa hiç CI görünmez; kişi listesi verilmez; liste, tekil okuma ve etki aynı koşulla (testli) | göç 0062, `deps.read_filter`, test_api_self_service |
+| I | Çakışma denetimiyle görme yetkisi dışındaki CI'ın adının, sınıfının, kimliğinin öğrenilmesi | Görülemeyen CI yalnız durumu belirler ve sayıyla söylenir; okunabilirlik sınıf izni, koşul ve ad alanının hassasiyetiyle; geçersiz girdi değeri yansıtılmaz (testli) | `evren_core.name_check`, `routers/name_check.py` |
+| I/D | Çakışma denetimiyle ağ haritası çıkarma (IP ve ad taraması) ya da API'nin boğulması | İstek başına en çok 5 ad, 5 IP; kimlik başına dar istek sınırı, istek değil denetlenen değer sayılır (dakikada 30 değer); belirteçli istemcilere genel sınır (dakikada 600); 429 ve `Retry-After`; her aşım denetim izine bir kez (`rate_limited`), metrik `evren_http_rate_limited_total` (testli). Sınır süreç belleğindedir: küresel sınır ters vekilde | `evren_core.ratelimit`, `deps.enforce_limit` |
+| I | Etki analizinde gizli ara katmanın adının ya da gizli hizmetin kritikliğinin sızması | Gizli düğüm yalnız sayıyla; kritiklik yalnız görülebilen hizmetlerden ve kritiklik alanı görülebiliyorsa (testli) | `routers/impact.py` |
 
 ## Açık işler
 

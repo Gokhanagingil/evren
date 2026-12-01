@@ -28,8 +28,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
-from ..deps import Ctx, context_for
-from ..entra import ENTRA_ROLE_MAP, Denied, Unavailable
+from ..deps import Ctx, bearer_principal, context_for
 from ..errors import ApiError
 from ..security import Principal
 
@@ -253,27 +252,6 @@ def _principal(request: Request) -> Principal:
     if origin and urlsplit(origin).netloc != request.headers.get("host", ""):
         raise ApiError(403, "koken", "İstek başka bir kökenden geldi.")
     return bearer_principal(request, purpose="MCP")
-
-
-def bearer_principal(request: Request, *, purpose: str) -> Principal:
-    """Makine ve ajan istemcileri: Entra erişim belirteci (``Authorization: Bearer``); geliştirme kurulumunda geliştirme
-    kimliği. Roller belirtecin uygulama rolleridir; veritabanı atamaları ``context_for`` içinde eklenir. MCP ve
-    ServiceNow uyumlu Table API ortak kullanır (ADR-0043, ADR-0044)."""
-    settings = request.app.state.settings
-    if settings.auth_mode == "dev":
-        roles = frozenset(settings.dev_roles)
-        return Principal(settings.dev_user, settings.dev_name, roles, "dev", base_roles=roles)
-    auth = request.headers.get("authorization", "")
-    if not auth.lower().startswith("bearer ") or request.app.state.entra is None:
-        raise ApiError(401, "belirtec_gerekli", f"{purpose} için Entra erişim belirteci (Authorization: Bearer) gerekir.")
-    try:
-        ident = request.app.state.entra.verify_access(auth[7:].strip())
-    except Denied:
-        raise ApiError(401, "belirtec_gecersiz", "Erişim belirteci geçersiz veya süresi dolmuş.") from None
-    except Unavailable:
-        raise ApiError(503, "kimlik_saglayici", "Kimlik sağlayıcının imza anahtarlarına şu an ulaşılamıyor.") from None
-    base = frozenset(ENTRA_ROLE_MAP[r] for r in ident.app_roles if r in ENTRA_ROLE_MAP)
-    return Principal(ident.oid, ident.name, base, "entra", ident.groups, base)
 
 
 def _rpc_error(rid: Any, code: int, message: str, status: int = 200) -> JSONResponse:

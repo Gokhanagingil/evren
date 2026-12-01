@@ -327,9 +327,14 @@ export async function renderCis(view, param) {
         h('strong', {}, `Bu CI düşerse ${s.affected_services} hizmet veya iş uygulaması etkilenir`),
         s.affected_production_services ? ` (${s.affected_production_services} tanesi üretimde).` : '.')
       : h('p', { class: 'muted small' }, s.affected ? 'Bu CI\'a bağımlı CI\'lar var; hizmet katmanına ulaşan bağımlılık yok.' : 'Bu CI\'a bağımlı CI yok.');
+    // Değişiklik öncesi "neyi riske atıyorum?": etkilenen hizmetlerin en yüksek iş kritikliği (A1.8, P1.4 eşlemesi)
+    const crit = s.highest_criticality;
+    const critLine = crit ? h('p', { class: 'small', id: 'ciImpactCritical' }, 'En kritik etkilenen hizmet: ',
+      h('a', { href: `#/ci/${crit.service.sys_id}` }, crit.service.name),
+      ` · iş kritikliği ${crit.value} (etki ${crit.impact_tr.toLocaleLowerCase('tr')})`) : null;
     const note = (part) => (part.hidden || part.truncated ? h('p', { class: 'muted small' },
       part.hidden ? `${part.hidden} CI yetkiniz olmadığı için gösterilmiyor. ` : '', part.truncated ? 'Liste kısaltıldı.' : '') : null);
-    return [head,
+    return [head, critLine,
       up.nodes.length ? h('p', { class: 'small' }, h('strong', {}, 'Etkilenenler')) : null,
       up.nodes.length ? impactList(up.nodes, 'ciImpactUp', 'Bu CI düşerse etkilenenler', true) : null, note(up),
       down.nodes.length ? h('p', { class: 'small' }, h('strong', {}, 'Bağımlı olduğu CI\'lar')) : null,

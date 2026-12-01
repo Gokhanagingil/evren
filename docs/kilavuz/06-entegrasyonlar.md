@@ -60,11 +60,13 @@ Geçiş döneminde ServiceNow'da CI'ları elle düzenlemeye devam edebilirsiniz.
 
 ## Self-service talepleri
 
-Self-service'ten onaylanan yeni sunucu talebi, makine kurulmadan önce Evren'e gelir. CI **Kurulum bekliyor** durumunda doğar. Talepteki sahip, maliyet merkezi, ortam ve uygulama hizmeti CI'a yazılır. Keşif makineyi görünce aynı CI'a bağlanır; adı, işletim sistemini ve boyutu keşfin gördüğü değerle günceller. Talep tamamlanınca durum **Kurulu** olur.
+Self-service'ten onaylanan yeni sunucu talebi, makine kurulmadan önce Evren'e gelir. CI **Kurulum bekliyor** durumunda doğar. Talepteki sahip, maliyet merkezi, ortam ve uygulama hizmeti CI'a yazılır. Keşif makineyi görünce aynı CI'a bağlanır ve gördüğü değerleri yazar. Talep bitince durum **Kurulu** olur.
 
-Talep numarasını, talep edeni ve istenen boyutu CI ayrıntısının **Talep** bölümünde görürsünüz. Talepteki sahip yanlışsa CI'ı düzenleyin; elle girdiğiniz değer talebin önüne geçer. Taslak, reddedilen ve iptal edilen talepler CI açmaz.
+Talep numarası, talep eden ve istenen boyut CI ayrıntısının **Talep** bölümündedir. Talepteki sahip yanlışsa CI'ı düzenleyin; elle değer önce gelir. Taslak, reddedilen ve iptal edilen talepler CI açmaz.
 
-Self-service'ten onaylanan kaynak artırma talebi ve onu yapan otomasyon işi onaylı değişiklik sayılır. Bu yüzden yetkisiz değişiklik alarmı üretmez. Talebi olmayan otomasyon işi tek başına onay değildir. CI ayrıntısının **Değişiklik denetimi** bölümünde hangi işin, hangi talebe bağlı olduğu görünür.
+Self-service'ten onaylanan kaynak artırma talebi ve onu yapan otomasyon işi onaylı değişiklik sayılır. Bu yüzden yetkisiz değişiklik alarmı üretmez. Talepsiz otomasyon işi onay değildir. CI ayrıntısının **Değişiklik denetimi** bölümünde hangi işin, hangi talebe bağlı olduğu görünür.
+
+Self-service talep formunu da Evren'den doldurur (seçim listeleri, sunucular, etki, ad/IP çakışması). Kişi yalnız kendi CI'larını görür (**Talep eden** rolü, [karar kaydı](belge:adr/0064-self-service-evrenden-okur)).
 
 Talep ile keşif arasındaki boşlukları [CMDB Sağlığı](#/saglik/kurallar) → **Kurallar** sekmesinde şablonla izleyin. Dört şablon vardır:
 

@@ -63,6 +63,11 @@ class ApiMetrics:
                                               ("method", "route", "status"))
         self.duration = self.registry.histogram("evren_http_request_duration_seconds", "API istek süresi (saniye)",
                                                 ("method", "route"))
+        self.limited = self.registry.counter("evren_http_rate_limited_total",
+                                             "İstek sınırına takılan istek sayısı (ADR-0064)", ("bucket",))
+
+    def rate_limited(self, bucket: str) -> None:
+        self.limited.inc(bucket=bucket)
 
     @property
     def enabled(self) -> bool:

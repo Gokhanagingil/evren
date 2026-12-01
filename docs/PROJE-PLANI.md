@@ -2,7 +2,7 @@
 
 > Bu dosya `apps/web/content/roadmap.json` dosyasından üretilir (`python tools/build_plan.py`); elle düzenlemeyin. Aynı plan uygulamadaki **Yol Haritası** sayfasında, mimari ise **Büyük Resim** ve **Mimari Harita** sayfalarındadır.
 
-**Son güncelleme:** 01.12.2026 · **Etkin faz:** F0 — Temel ve gölge mod · **İlerleme:** 44/85 adım tamamlandı
+**Son güncelleme:** 01.12.2026 · **Etkin faz:** F0 — Temel ve gölge mod · **İlerleme:** 45/85 adım tamamlandı
 
 ## Nasıl izlenir
 
@@ -14,7 +14,7 @@
 
 > Proje sahibinin beklentisi (25.11.2026): PostgreSQL, Kafka ve OpenSearch altyapısı kurulsun; kaynak verisi anlamlandırılarak akıl katmanından geçsin (elle girdi dahil); veri modeli oluşsun; büyük resim uçtan uca tamamlansın ve tek arayüzden yönetilsin. Fazlar yönetişim için kalır; sıra bu izlekle belirlenir. Dış girdiler (Entra, ServiceNow hesabı, kaynak hesapları, hedef ortam) en sondadır. Revizyon (30.11.2026, proje sahibinin isteği): izlek gelecekteki işleri de tahminleriyle listeler; tahmin yalnız Claude'un işidir (şirket sunucularına aktarım, Entra, hesaplar ve gerçek veriyle çalışma proje sahibindedir, U10). Bir adım bitince proje sahibi 30 dakika içinde dönmezse önerilen sıradaki adımla devam edilir (zamanlayıcıyla). Kurum tarafı maddeler (F2-02, F2-03, F2-04, F3-01; isteğe bağlı F2-15) izleğe girmez.
 
-**İzlek ilerlemesi:** 12/17 adım tamamlandı
+**İzlek ilerlemesi:** 13/17 adım tamamlandı
 
 - [x] **U1** Altyapı yığını: Evren konteyner imajı; tek komutla PostgreSQL + Kafka + OpenSearch + Evren servisleri; şema/rol kurulum aracı; CI'da yığın ayağa kalkar ve sağlık denetlenir — _Tamamlandı_ (ilgili: F0-10)
 - [x] **U2** Olay omurgası: alım geçidi (bağlayıcı kimliği) → Kafka → uzlaştırıcı tüketicisi → golden record → değişiklik olayları Kafka'ya (outbox yayını) — _Tamamlandı_ (ilgili: F0-10)
@@ -28,7 +28,7 @@
 - [x] **K1** Kural merkezi: akıl katmanının bütün kurallarını tek yerden görmek, panelden değiştirmek ve istisna kaydı açmak — değişiklik setiyle (taslak → onay → yayın), yayın öncesi etki provasıyla, istisnalar gerekçeli ve süreli — _Tamamlandı_ (ilgili: F1-32, F1-05)
 - [x] **P1** Pilot senaryosu — kapalı döngü kapsam güvencesi: üretimde çalışan ama izlenmeyen veya uç nokta koruması olmayan sunucuyu bul, taşıdığı uygulama/hizmeti, kaynak başına son görülmeyi ve sorumluyu tek ekranda göster, sorumluya görev aç, giderildiğini sonraki kaynak çalışmasında doğrulayıp kanıtla kapat — _Tamamlandı_ (ilgili: F1-30)
 - [x] **S1** Temel sağlamlaştırma (F1 kalanları): ölçek ve yük testi (40.000 sunucu + 100.000 ağ cihazı, sentetik); eşleştirme kuyruğunda toplu karar ve atama; ilişki tipi ve izinli ilişki kuralının değişiklik setiyle yönetimi; bağımlı CI kapsamının genişletilmesi (yazılım, dosya sistemi); ServiceNow'da elle yapılan değişikliklerin çekilmesi (simülatörle); hazırlama rolü ve self-service bağlayıcısı (simülatörle); yetkide ABAC koşulları; sağlık panosunun kalan ölçümleri (mükerrer adayı, kopuk referans, sahiplik onayı oranı); çalışma kapanışında ilişki yazımının toplu yapılması — _Tamamlandı_ (ilgili: F1-20, F1-29, F1-22, F1-23, F1-12, F1-31, F1-10, F1-09, F1-33)
-- [ ] **A1** Evren ana kaynak (F2): yedekleme, felaket kurtarma ve yüksek erişilebilirlik (PostgreSQL PITR, Kafka, OpenSearch; geri yükleme tatbikatı); değişim geçmişi bölüm yönetimi; olay akışı ve imzalı webhook; görev kanalının Evren'e devri; GRC Platformu entegrasyonu (CMDB modülünün Evren'den beslenmesi, kanıt aktarımı); maruziyet yönetimi (zafiyet × kritiklik × hizmet); öznitelik güven puanı; self-service'in Evren'den okuması — _Devam ediyor_ (ilgili: F2-09, F2-10, F2-06, F2-11, F2-08, F2-12, F2-13, F2-14) — tahmin: 8 adım · ~16–20 saat (tamamlandı: A1.1–A1.7; kalan 1 adım · ~2–3 saat)
+- [x] **A1** Evren ana kaynak (F2): yedekleme, felaket kurtarma ve yüksek erişilebilirlik (PostgreSQL PITR, Kafka, OpenSearch; geri yükleme tatbikatı); değişim geçmişi bölüm yönetimi; olay akışı ve imzalı webhook; görev kanalının Evren'e devri; GRC Platformu entegrasyonu (CMDB modülünün Evren'den beslenmesi, kanıt aktarımı); maruziyet yönetimi (zafiyet × kritiklik × hizmet); öznitelik güven puanı; self-service'in Evren'den okuması — _Tamamlandı_ (ilgili: F2-09, F2-10, F2-06, F2-11, F2-08, F2-12, F2-13, F2-14)
 - [ ] **Z1** Zekâ (F3): değişiklik zekâsı (risk puanı, planlanan ↔ gözlenen); yaşam sonu, lisans ve maliyet radarı; "ya şöyle olursa?" simülasyonu; eşleşme açıklama asistanı; anomali açıklamaları; doğal dille CI sorgulama; operasyon yardımcısı (MCP); yapay zekâ etki değerlendirmesi ve ISO/IEC 42001 eşlemesi. Model bağımsız ve simülatörle; onaylı model seçimi şirket ortamında — _Planlandı_ (ilgili: F3-06, F3-07, F3-08, F3-03, F3-04, F3-02, F3-09, F3-05) — tahmin: 8 adım · ~16–20 saat
 - [ ] **E1** ESM omurgası (F4): task veri modeli (ServiceNow task deseni); metadata ile süreç uygulaması kurma (kayıt türü, form, onay, SLA; üç adım); süreç olaylarının ortak denetim izi; ESM süreç kataloğu ve ISO/IEC 20000-1 eşlemesi; olay → CI bağlama; alarm korelasyonu ve hizmet sağlığı; Teams ve e-postadan etkileşimli onay; kapalı döngü self servis; deneyim göstergeleri (XLA); otomasyon kataloğu; Incident/Change pilot kapsamı ve lisans çıkış planı — _Planlandı_ (ilgili: F4-02, F4-06, F4-04, F4-05, F4-01, F4-07, F4-08, F4-09, F4-10, F4-11, F4-03) — tahmin: 13 adım · ~26–32 saat
 - [ ] **D1** Şirket sunucularına aktarım paketi: üretim kurulumu (konteyner, yapılandırma şablonu, sır dosyaları), yükseltme ve geri dönüş yönergesi, kurulum sonrası duman testi, tek seferlik "sizden gerekenler" listesi (Entra kaydı, ServiceNow ve kaynak hesapları, ağ), kullanım kılavuzunun son hâli, son güvenlik gözden geçirmesi — _Planlandı_ (ilgili: F1-27) — tahmin: 3 adım · ~6–8 saat
@@ -223,7 +223,7 @@ Beş kaynağın tamamı canlı. Öznitelik düzeyinde uzlaştırma, devre kesici
 
 ## F2 · Evren ana kaynak, ServiceNow replika
 
-_Ay 6–9 · Haz – Ağu 2027 (öneri)_ · 8/15 adım
+_Ay 6–9 · Haz – Ağu 2027 (öneri)_ · 9/15 adım
 
 Evren ana kaynak olur. ServiceNow CMDB'yi IRE API üzerinden besler. Task kayıtları ve business rule'lar değişmeden çalışmaya devam eder.
 
@@ -254,8 +254,8 @@ Evren ana kaynak olur. ServiceNow CMDB'yi IRE API üzerinden besler. Task kayıt
 - [x] **F2-13** Her öznitelikte güven puanı (kaynak bilgisinden): API ve raporlarda "yalnızca doğrulanmış veri" süzgeci
   - Not: 01.12.2026 (A1.7, ADR-0063): puan değil düzey ve gerekçe — Doğrulanmış (yetkili ve taze kaynak; başka bağımsız kaynak aynı değeri bildiriyor ya da yönetişim alanında sahiplik onayı geçerli), Tek kaynak, Zayıf (eski, kuralsız, tazeleme yedeği, görülmeyen kayıt, eski elle değer), Çelişkili (yetkili başka kaynak taze gözlemde farklı değer), Bilinmiyor. Değerler normalleştirilerek karşılaştırılır; sağlıksız ve istisnalı kaynak doğrulamaz. Saklanmaz, okuma anında kaynak bilgisinden türetilir (uzlaştırıcı yalnız kararın türünü yazar). CI ayrıntısında her öznitelikte güven ve özet; Table API'de sysparm_evren_min_trust (verified/single; alan boşaltır, satır gizlemez, X-Evren-Trust-Masked). İtirazla yapılmayanlar: tek sayı, saklama, kaynak katsayısı, satır gizleme, yapay zekâ güveni. Ertelenen: sağlık panosunda doğrulanmış değer oranı (ölçek maliyeti) ve REST CI listesinde süzgeç.
 - [ ] **F2-15** ServiceNow uyumlu API genişletmesi (yalnızca gerçek bir tüketici isterse): görünen değer (sysparm_display_value), dot-walk, IRE related öğeleri, değişiklik ve görev tabloları — _Planlandı_
-- [ ] **F2-14** Self-service uygulamasının Evren'den okuması: talep formlarında seçim listeleri (uygulama/hizmet, maliyet merkezi, destek grubu, konum), talep edenin sorumlu olduğu CI'lar, değişiklik öncesi etki ve kritiklik, ad ve IP çakışma denetimi; REST veya ServiceNow uyumlu Table API, gerekirse olay aboneliği (F2-06) — _Planlandı_
-  - Not: 28.11.2026: Evren self-service'e veri itmez; self-service ihtiyacı olanı Evren'den okur. Böylece doğru veri talep anında doğar. Bugün ServiceNow CMDB'sini Table API ile okuyorsa yalnızca adres ve kimlik değişir (ADR-0044).
+- [x] **F2-14** Self-service uygulamasının Evren'den okuması: talep formlarında seçim listeleri (uygulama/hizmet, maliyet merkezi, destek grubu, konum), talep edenin sorumlu olduğu CI'lar, değişiklik öncesi etki ve kritiklik, ad ve IP çakışma denetimi; REST veya ServiceNow uyumlu Table API, gerekirse olay aboneliği (F2-06)
+  - Not: 01.12.2026 (A1.8, ADR-0064, göç 0062): ayrı self-service API'si açılmadı — seçim listeleri ve talep edenin CI'ları Table API'den, etki ve ad/IP çakışması REST'ten. Kişi adına okuma (Entra on-behalf-of) ve Talep eden rolü: CI okuma koşullu (sahip, yönetici, atanan, destek grubu), seçim listesi izni tabloya özel, kişi listesi yok. /api/v1 taşıyıcı belirteçle yalnız okunur. Çakışma denetimi kimlik motorunun normalleştirmesiyle (kullanımda, ayrılmış, kuyrukta, emekli, boş; görülemeyen CI yalnız sayıyla); Evren'in CI oluşturma penceresinde de çalışır. Etki yanıtında en kritik hizmet ve tek cümle. Kimlik başına istek sınırı (429, Retry-After). Olay aboneliği gerekmedi. Canlı kabul (kurum self-service'i ve Entra on-behalf-of) U10. 28.11.2026: Evren self-service'e veri itmez; self-service ihtiyacı olanı Evren'den okur. Böylece doğru veri talep anında doğar. Bugün ServiceNow CMDB'sini Table API ile okuyorsa yalnızca adres ve kimlik değişir (ADR-0044).
 
 **Çıkış kriterleri**
 

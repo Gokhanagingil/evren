@@ -602,6 +602,45 @@ def test_create_ci_with_identity_check_using_keyboard(page, base_url):
         t.join(timeout=5)
 
 
+def test_create_dialog_warns_when_name_is_already_in_use_by_keyboard(page, base_url):
+    """A1.8 (ADR-0064): CI oluşturma penceresinde ad alanından çıkınca çakışma denetimi. Kullanımdaki ad başka biçimde
+    yazılsa da bulunur (kimlik motorunun normalleştirmesi); boş ad sessiz kalır; uyarıdaki bağlantı Enter ile CI'ı açar."""
+    import uuid as _uuid
+
+    import psycopg
+
+    tag = _uuid.uuid4().hex[:6]
+    name = f"cakisma-{tag}"
+    with psycopg.connect(autocommit=True) as c:
+        sid = c.execute("""INSERT INTO cmdb.cmdb_ci (sys_class_name, name, install_status)
+                           VALUES ('cmdb_ci_linux_server', %s, 1) RETURNING sys_id""", (name,)).fetchone()[0]
+        c.execute("""INSERT INTO ingest.identity_profile (ci_sys_id, class_name, family)
+                     VALUES (%s, 'cmdb_ci_linux_server', 'computer')""", (sid,))
+        c.execute("""INSERT INTO ingest.identity_key (key_type, family, value, ci_sys_id)
+                     VALUES ('name', 'computer', %s, %s)""", (name, sid))
+    page.goto(base_url + "/#/ci")
+    page.wait_for_selector("#ciCount")
+    page.locator("#ciCreate").click()
+    page.wait_for_selector("#edit-name")
+    expect(page.locator("#edit-name")).to_have_attribute("aria-describedby", "check-name")
+    note = page.locator("#check-name")
+    page.fill("#edit-name", f"{name.upper().replace('-', '_')}.corp.local")
+    page.keyboard.press("Tab")
+    expect(note).to_contain_text("Kullanımda:")
+    expect(note).to_contain_text("Kısa ad aynı, tam ad farklı.")
+    shot(page, "web_api_create_name_check")
+    page.fill("#edit-name", f"bos-{tag}")
+    page.keyboard.press("Tab")
+    expect(note.locator(".notice")).to_have_count(0)
+    page.fill("#edit-name", name)
+    page.keyboard.press("Tab")
+    link = note.get_by_role("link", name=name)
+    link.focus()
+    page.keyboard.press("Enter")
+    expect(page.locator(".dialog")).to_have_count(0)
+    expect(page.locator("#detailTitle")).to_have_text(name)
+
+
 def test_create_dialog_mobile_has_no_horizontal_overflow(browser, base_url):
     context = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True)
     pg = context.new_page()
@@ -876,10 +915,18 @@ def test_impact_section_shows_affected_services_and_dependencies(page, base_url)
     from scenarios import make_service_chain
 
     ids = make_service_chain()
+    import psycopg
+
+    with psycopg.connect(autocommit=True) as conn:  # A1.8: iş hizmetinin kritikliği → değişiklik öncesi "en kritik"
+        conn.execute("""UPDATE cmdb.cmdb_ci SET class_attributes = class_attributes || '{"busines_criticality":
+                        "2 - somewhat critical"}'::jsonb WHERE sys_id = %s""", (ids["business_service"],))
     page.goto(base_url + f"/#/ci/{ids['server']}")
     box = page.locator("#ciImpact")
     expect(box).to_contain_text("Bu CI düşerse 3 hizmet veya iş uygulaması etkilenir")
     expect(box).to_contain_text("1 tanesi üretimde")
+    crit = page.locator("#ciImpactCritical")
+    expect(crit).to_contain_text("En kritik etkilenen hizmet: etki-is-")
+    expect(crit).to_contain_text("iş kritikliği 2 - somewhat critical (etki orta)")
     # Doğrudan bağlantıda odak panelde kalır: arka planda biten etki/geçmiş istekleri odağı ana alana çekmez
     expect(page.locator("#ciHistory")).not_to_contain_text("Yükleniyor")
     expect(page.locator("#detailTitle")).to_be_focused()

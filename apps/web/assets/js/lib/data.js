@@ -431,6 +431,14 @@ export async function ciDetail(id) {
 
 export const ciImpact = (id, depth = 6) => api(`/api/v1/ci/${encodeURIComponent(id)}/impact?depth=${depth}`);
 
+// Ad/IP çakışma denetimi (A1.8, ADR-0064): önerilen ad veya IP Evren'de kullanımda mı? Görülemeyen CI yalnız sayıyla.
+export function nameCheck({ names = [], ips = [] }) {
+  const p = new URLSearchParams();
+  names.forEach((n) => p.append('name', n));
+  ips.forEach((i) => p.append('ip', i));
+  return api(`/api/v1/identity/check?${p}`);
+}
+
 export async function ciHistory(id) {
   if (!(await isApi())) return null;
   return (await api(`/api/v1/ci/${encodeURIComponent(id)}/history?limit=50`)).items;

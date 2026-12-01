@@ -18,6 +18,7 @@ from fastapi.responses import JSONResponse, Response
 from evren_core.changeset import load_change_files
 from evren_core.metadata import load_metadata
 from evren_core.opensearch_client import OpenSearch
+from evren_core.ratelimit import TokenBucket
 from evren_core.web import SECURITY_HEADERS, STATIC_TYPES
 
 from .authz import Authorizer
@@ -46,6 +47,7 @@ from .routers import (
     integrations,
     manual,
     mcp,
+    name_check,
     notifications,
     platform,
     proposals,
@@ -162,6 +164,9 @@ def create_app(settings: Settings, *, pool: Any | None = None, entra: Entra | No
     app.state.metadata = md
     app.state.applied_change_files = frozenset(n for n, _ in load_change_files(REPO_ROOT / "metadata" / "changes"))
     app.state.authorizer = Authorizer(md.hierarchy)
+    # İstek sınırı (ADR-0064): belirteçli istemciler ve ad/IP çakışma denetimi; kimlik başına, süreç belleğinde
+    app.state.limits = {"bearer": TokenBucket(settings.rate_limit_per_minute, settings.rate_limit_burst),
+                        "name_check": TokenBucket(settings.name_check_per_minute, settings.name_check_burst)}
     app.state.presenter = Presenter(md)
     app.state.sessions = SessionCodec(settings.session_key, settings.session_hours)
     app.state.rules_view = build_rules_view(md)
@@ -220,7 +225,7 @@ def create_app(settings: Settings, *, pool: Any | None = None, entra: Entra | No
               connectors.router, insight.router, manual.router, attestation.router, staleness.router, impact.router,
               timeline.router, graph.router, system.router, admin.router, iam.router, tasks.router, campaigns.router,
               quality.router, integrations.router, audit.router, notifications.router, replica.router, proposals.router, mcp.router,
-              rule_exceptions.router, webhooks.router, grc.router, exposure.router,
+              rule_exceptions.router, webhooks.router, grc.router, exposure.router, name_check.router,
               sn_table.router, auth.router):
         app.include_router(r)
 

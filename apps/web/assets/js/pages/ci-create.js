@@ -3,7 +3,7 @@
 // elle giriş (Manual) kaynağıdır ve rol önceliğine uyar.
 import { h, clear } from '../lib/dom.js';
 import { closeOverlay, dialog, toast } from '../lib/shell.js';
-import { createCi, createForm, createStatus, creatableClasses, refSearch } from '../lib/data.js';
+import { createCi, createForm, createStatus, creatableClasses, nameCheck, refSearch } from '../lib/data.js';
 import { control, readValue } from './ci-edit.js';
 
 const FIRST = ['support_group', 'owned_by', 'managed_by', 'used_for', 'operational_status', 'install_status',
@@ -11,6 +11,8 @@ const FIRST = ['support_group', 'owned_by', 'managed_by', 'used_for', 'operation
 const order = (f) => (FIRST.includes(f.attribute) ? FIRST.indexOf(f.attribute) : FIRST.length);
 const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 const ciLink = (id, label) => h('a', { href: `#/ci/${id}`, onclick: () => closeOverlay() }, label);
+// Ad, tam ad ve IP alanından çıkınca çakışma denetimi (A1.8, ADR-0064); boşsa sessiz, çakışmada uyarı ve bağlantı
+const CHECKED = { name: 'name', fqdn: 'name', ip_address: 'ip' };
 
 /**
  * Odak pencere kapanınca açan düğmeye döner (iletişim kutusu altyapısı).
@@ -49,6 +51,24 @@ export async function openCreateDialog(onCreated) {
     }
   }
 
+  async function runCheck(attr, el, box) {
+    const value = el.value.trim();
+    const ticket = String(Date.now() + Math.random());
+    box.dataset.ticket = ticket;
+    if (!value) { clear(box); return; }
+    let res;
+    try {
+      res = (await nameCheck(CHECKED[attr] === 'ip' ? { ips: [value] } : { names: [value] })).results[0];
+    } catch { clear(box); return; }  // geçersiz değer, sınır veya önizleme: form engellenmez
+    if (box.dataset.ticket !== ticket) return;  // bu arada değer değişti
+    if (!res || res.status === 'free') { clear(box); return; }
+    const tone = res.conflict ? 'warn' : '';
+    clear(box).append(h('div', { class: `notice ${tone}`.trim(), role: 'note', 'data-status': res.status },
+      h('strong', {}, `${res.status_tr}: `), res.text,
+      res.matches.length ? h('span', {}, ' ', res.matches.map((m, i) => [i ? ', ' : '', ciLink(m.sys_id, m.name),
+        ` (${m.class_label}, ${m.state_tr.toLocaleLowerCase('tr')})`])) : null));
+  }
+
   function row(f, required = false) {
     const el = control(f, null, fillRef);
     if (required) {
@@ -57,8 +77,14 @@ export async function openCreateDialog(onCreated) {
       el.addEventListener('input', () => el.removeAttribute('aria-invalid'));
     }
     rows.set(f.attribute, { f, el });
+    let box = null;
+    if (CHECKED[f.attribute]) {
+      box = h('div', { class: 'name-check', id: `check-${f.attribute}`, 'aria-live': 'polite' });
+      el.setAttribute('aria-describedby', box.id);
+      el.addEventListener('change', () => runCheck(f.attribute, el, box));
+    }
     return h('div', { class: `edit-row${f.max_length > 255 && f.type === 'string' && !f.choices ? ' wide' : ''}` },
-      h('label', { class: 'field', for: `edit-${f.attribute}` }, required ? `${f.label} (zorunlu)` : f.label), el);
+      h('label', { class: 'field', for: `edit-${f.attribute}` }, required ? `${f.label} (zorunlu)` : f.label), el, box);
   }
 
   let loading = 0;

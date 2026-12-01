@@ -55,10 +55,9 @@ from evren_core.metadata import metadata_field_resolver
 from evren_core.reference import REFERENCE_TABLES
 from evren_core.trust import MIN_LEVELS
 
-from ..deps import Ctx, context_for, principal_from_request
+from ..deps import Ctx, bearer_principal, context_for, principal_from_request
 from ..errors import ApiError
 from ..trust_view import mask_untrusted
-from .mcp import bearer_principal
 
 router = APIRouter(prefix="/api/now", tags=["servicenow-uyumlu"])
 
@@ -151,7 +150,10 @@ class _Plan:
             return
         if table in REFERENCE_TABLES:
             ref = REFERENCE_TABLES[table]
-            grant = self._need(ctx, "cmdb_ci")  # referans araması ile aynı izin (/api/v1/ref)
+            # Referans araması ile aynı izin (/api/v1/ref) ya da tabloya özel okuma izni: Talep eden rolü seçim
+            # listesi için yalnız maliyet merkezini, destek grubunu ve konumu okur, CMDB'nin tamamını değil (ADR-0064)
+            own = ctx.grant(table, "read")
+            grant = own if own.allowed else self._need(ctx, "cmdb_ci")
             self.confidential = grant.can_see("confidential")
             self.source, self.key = f'ref."{ref.db_table}" x', "x.sys_id"
             self.fields = {"sys_id": ("x.sys_id", "string", None)}

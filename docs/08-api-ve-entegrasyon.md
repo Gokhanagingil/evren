@@ -12,6 +12,14 @@
 
 Hepsi aynı yetki modelinden (docs/07) ve aynı golden record'dan geçer.
 
+**Kimlik ve istek sınırı (ADR-0064):**
+
+- `/api/v1` insan oturumuyla (çerez) okunur ve yazılır.
+- Makine ve kişi adına çalışan uygulamalar Entra erişim belirteciyle (`Authorization: Bearer`) **yalnız okur** (GET, HEAD). Belirteçle yazma isteği 403 `belirtecle_yazma_yok` döner. Makine yazımları kendi yollarındadır: alım geçidi, IRE uyumlu alım ucu, MCP öneri araçları.
+- Belirteçli istemciye kimlik başına istek sınırı uygulanır (`/api/v1`, `/api/now`, `/mcp`): varsayılan dakikada 600 istek, en çok 120 birikim. Ad/IP çakışma denetiminin herkese ayrı, daha dar bir sınırı vardır: dakikada 30 denetlenen değer (beş IP'lik istek beş jeton harcar), en çok 10.
+- Aşımda 429 ve `Retry-After` döner; Table API'de hata ServiceNow biçimindedir. Her aşımın ilk reddi denetim izine `rate_limited` olarak yazılır.
+- Ayarlar: `EVREN_RATE_LIMIT_PER_MINUTE`, `EVREN_RATE_LIMIT_BURST`, `EVREN_NAME_CHECK_PER_MINUTE`, `EVREN_NAME_CHECK_BURST`; 0 kapatır. Sınır API sürecinin belleğindedir; birden çok örnekte çarpılır.
+
 ## Sözleşme ilkeleri (GRC Platformu ile ortak)
 
 - **Tekrar güvenliği:** yazma isteklerinde `idempotency_key`.
@@ -116,7 +124,8 @@ ADR-0015. `GET /api/v1/schema/catalog` (sınıflar ve kendi alanları, referans 
 
 ### Etki analizi (ADR-0030)
 
-- `GET /api/v1/ci/{sys_id}/impact?depth=6` (1–10): `upstream` (bu CI düşerse etkilenenler) ve `downstream` (bağımlılıkları). Her biri `nodes` (sys_id, ad, sınıf, düzey, ilişki tipi, `phrase` (bağımlı ucun Türkçe fiili), `via`/`via_name` (aracı CI), `service`, `production`, `retired`), `services`, `hidden` (okuma izni olmayan CI sayısı; adları sızmaz), `truncated` (500 düğüm sınırı). `summary`: etkilenen hizmet ve üretimdeki hizmet sayısı.
+- `GET /api/v1/ci/{sys_id}/impact?depth=6` (1–10): `upstream` (bu CI düşerse etkilenenler) ve `downstream` (bağımlılıkları). Her biri `nodes` (sys_id, ad, sınıf, düzey, ilişki tipi, `phrase` (bağımlı ucun Türkçe fiili), `via`/`via_name` (aracı CI), `service`, `production`, `retired`, `criticality` (hizmette iş kritikliği; alan görülebiliyorsa)), `services`, `hidden` (okuma izni olmayan CI sayısı; adları sızmaz), `truncated` (500 düğüm sınırı).
+- `summary`: etkilenen hizmet ve üretimdeki hizmet sayısı; `highest_criticality` (etkilenen hizmetlerin en yüksek iş kritikliği, etkisi ve hizmeti; P1.4 eşlemesi, ADR-0064) ve `text` (tek cümle özet). Kritiklik yalnız görülebilen hizmetlerden hesaplanır. Okunabilirlik koşullu okumayı da uygular: koşullu okuyucu kendi CI'ının etkisini görür.
 - Yön `metadata/relationship_types.yaml` → `impact` (`parent` | `child` | `none`); yürüyüş döngüsüzdür.
 
 ### Sistem durumu (ADR-0032)
@@ -301,9 +310,9 @@ ServiceNow CMDB'sini Table API ile okuyan betik ve entegrasyonlar yalnızca adre
 
 - **Uç noktalar:** `GET /api/now/table/{tablo}` ve `GET /api/now/table/{tablo}/{sys_id}`. `/api/now/v2/table/…` de aynıdır. Yazma yöntemleri 405 döner.
 - **Tablolar:** CMDB sınıfları (`cmdb_ci` soyağacı; üst tablo alt sınıfların kayıtlarını da döner), `cmdb_rel_ci`, `cmdb_rel_type` ve referans tabloları (`sys_user`, `sys_user_group`, `cmn_location`, `core_company`, `cmn_department`, `cmn_cost_center`, `cmdb_model`).
-- **Kimlik:** Entra erişim belirteci (`Authorization: Bearer`, MCP ile aynı doğrulama) veya oturum. Temel kimlik doğrulama yoktur.
+- **Kimlik:** Entra erişim belirteci (`Authorization: Bearer`, MCP ile aynı doğrulama) veya oturum. Temel kimlik doğrulama yoktur. Belirteçli istemciye istek sınırı uygulanır (yukarıda).
 - **Yetki:**
-  - Tablo okuma izni gerekir. İlişki tabloları için `cmdb_rel_ci`, referans tabloları için `cmdb_ci` izni.
+  - Tablo okuma izni gerekir. İlişki tabloları için `cmdb_rel_ci`, referans tabloları için `cmdb_ci` izni ya da tabloya özel okuma izni (ör. Talep eden rolünün `cmn_cost_center` izni, ADR-0064).
   - Reddedilen alt sınıf üst tabloda da görünmez. İlişki, iki ucu okunabiliyorsa görünür.
   - Hassasiyet sınırını aşan alan yanıtta yoktur ve süzgeçte kullanılamaz. Kişi e-postası yalnızca gizli düzeyde görünür.
 
@@ -347,6 +356,43 @@ Bilinçli farklar (güvenlik):
 GET /api/now/table/cmdb_ci_server?sysparm_query=sys_class_nameINSTANCEOFcmdb_ci_linux_server^operational_status=1^ORDERBYname&sysparm_fields=sys_id,name,ip_address,owned_by&sysparm_limit=100
 Authorization: Bearer <Entra erişim belirteci>
 ```
+
+## Self-service için tarifler (F2-14, ADR-0064)
+
+Self-service talep formu ihtiyacını Evren'den okur; Evren self-service'e veri itmez. Ayrı bir self-service API'si yoktur: bugün ServiceNow'u okuyan sözleşme (Table API) ve REST yeterlidir.
+
+**Kimlik:** Self-service'in sunucu tarafı, Evren'i kişi adına çağırır (Entra "on-behalf-of" akışı; hedef kitle Evren API'si). Kişiye veya gruba (ör. bütün çalışanlar) `Evren.Requester` uygulama rolü verilir. Evren rolü `evren_requester` ("Talep eden") olur:
+
+- Yalnız kişinin sahibi, yöneticisi, atananı olduğu ya da destek grubunda bulunduğu CI'lar görünür. Kapsamı Evren uygular; self-service süzmez.
+- Seçim listeleri (hizmet, iş uygulaması, maliyet merkezi, destek grubu, konum) koşulsuz okunur. Kişi listesi ve kişi e-postası yoktur.
+- Kişinin Evren'de kaydı yoksa (`ref.sys_user.entra_oid`) hiç CI görünmez.
+
+| İhtiyaç | Çağrı |
+| --- | --- |
+| Hizmet / uygulama listesi | `GET /api/now/table/cmdb_ci_service?sysparm_query=operational_status=1^nameLIKE<yazılan>^ORDERBYname&sysparm_fields=sys_id,name,busines_criticality&sysparm_limit=20` (uygulama için `cmdb_ci_business_app`) |
+| Maliyet merkezi | `GET /api/now/table/cmn_cost_center?sysparm_query=active=true^nameLIKE<yazılan>&sysparm_fields=sys_id,name` |
+| Destek grubu | `GET /api/now/table/sys_user_group?sysparm_query=active=true^nameLIKE<yazılan>&sysparm_fields=sys_id,name` |
+| Konum | `GET /api/now/table/cmn_location?sysparm_query=nameLIKE<yazılan>&sysparm_fields=sys_id,name,city` |
+| Talep edenin CI'ları | `GET /api/now/table/cmdb_ci_server?sysparm_query=operational_status=1^ORDERBYname&sysparm_fields=sys_id,name,ip_address,used_for,support_group&sysparm_display_value=all` (koşul Evren'de uygulanır; `owned_by=` eklemek gerekmez) |
+| Değişiklik öncesi etki ve kritiklik | `GET /api/v1/ci/{sys_id}/impact` → `summary.text`, `summary.highest_criticality` |
+| Ad ve IP çakışması | `GET /api/v1/identity/check?name=<ad veya FQDN>&ip=<IP>` (aşağıda) |
+
+**Ad ve IP çakışma denetimi** — `GET /api/v1/identity/check`:
+
+- `name` ve `ip` tekrarlanabilir; tek istekte en çok 5 ad ve 5 IP.
+- Ad kimlik motorunun normalleştirmesiyle aranır: `CORP\ANK_WEB_01`, `ank-web-01` ve `ANK-WEB-01.corp.local` aynı kısa addır; tam ad verilirse önce o aranır.
+- Yanıt: `results[]`, her biri `kind`, `value` (normalleştirilmiş), `status`, `status_tr`, `conflict`, `text` (Türkçe cümle), `matches[]` (görülebilen CI'lar: sys_id, ad, sınıf, durum, eşleşme türü `fqdn` | `name` | `ip`), `hidden` (görülemeyen CI sayısı), `seen_by` (kuyrukta bekleyen kaydı gören kaynak rolleri). Üst düzeyde `conflict` (herhangi biri çakışıyor mu).
+- Durumlar:
+  - `in_use`: etkin CI;
+  - `reserved`: sipariş edilmiş ya da kurulum bekleyen CI (onaylı başka talep);
+  - `seen`: CMDB'de yok, eşleştirme kuyruğunda bekleyen kaynak kaydı;
+  - `retired`: yalnız emekli CI'lar (çakışma sayılmaz, uyarıdır);
+  - `free`.
+- Görülemeyen CI'ın adı, sınıfı ve kimliği dönmez; yalnız durumu belirler.
+- IP için `free`, adresin ağda boş olduğunu göstermez (Evren IP adres yönetimi değildir).
+- Geçersiz girdi 400 döner; ileti değeri yansıtmaz.
+- Denetim bir andaki durumu söyler: self-service onay anında yeniden çağırmalıdır.
+- Aynı denetim Evren'in "Yeni CI" penceresinde ad, tam ad ve IP alanından çıkınca çalışır.
 
 ## IRE uyumlu alım ucu (ADR-0045)
 
