@@ -122,6 +122,17 @@ class GrcExporter:
             if not manual and not due(frequency, last_sent, now):
                 continue
             with conn.transaction():
+                # Bağ satırı kilitlenir ve yeniden okunur: aynı anda çalışan ikinci bir değerlendirme (tek etkin örnek
+                # kilidi dışında) aynı istek için ikinci teslim açmaz (önizlemede bulundu)
+                fresh = conn.execute("""SELECT frequency, last_sent_at, send_requested_at, send_requested_by
+                                          FROM gov.grc_link WHERE sys_id = %s AND state = 'active'
+                                           FOR UPDATE SKIP LOCKED""", (sys_id,)).fetchone()
+                if fresh is None:
+                    continue
+                frequency, last_sent, requested_at, requested_by = fresh
+                manual = requested_at is not None
+                if not manual and not due(frequency, last_sent, now):
+                    continue
                 # Bekleyen teslim varken yenisi açılmaz (GRC erişilemezken birikmesin); istek o teslimle karşılanır
                 if conn.execute("SELECT 1 FROM gov.grc_delivery WHERE link = %s AND state = 'pending'",
                                 (sys_id,)).fetchone():

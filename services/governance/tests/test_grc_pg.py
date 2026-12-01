@@ -320,3 +320,32 @@ def test_wrong_machine_key_is_retried_not_rejected(tx, sim):
     [d] = deliveries(tx, lid)
     assert d["state"] == "pending" and "anahtar" in d["last_error"] and not sim.evidence
     assert "yanlis" not in d["last_error"]  # anahtar hata iletisine yazılmaz
+
+
+
+def test_concurrent_evaluation_does_not_double_a_send_now_request(sim):
+    """İki değerlendirme aynı anda çalışsa (tek etkin örnek kilidi dışında) şimdi gönder isteği tek teslim açar: bağ
+    satırı kilitlenir ve yeniden okunur; başka oturumun tuttuğu bağ atlanır. Bağ işlenir (commit), test sonunda emekliye
+    ayrılır; gönderilmiş teslim silinemez (tasarım gereği) ve test veritabanında kalır."""
+    with psycopg.connect(autocommit=True) as o:
+        o.execute("UPDATE gov.grc_link SET state = 'retired' WHERE control = 'CMDB-03' AND state <> 'retired'")
+        lid = o.execute("""INSERT INTO gov.grc_link (control, grc_control_id, frequency, note, created_by,
+                                                     send_requested_at, send_requested_by, last_sent_at)
+                           VALUES ('CMDB-03', 9103, 'monthly', 'Eşzamanlılık testi bağı', 'test', now(), 'dev:test', now())
+                           RETURNING sys_id""").fetchone()[0]
+        sim.controls[9103] = {**sim.controls[103], "id": 9103}
+        try:
+            with psycopg.connect(autocommit=True) as holder, psycopg.connect(autocommit=True) as worker:
+                worker.execute(f"SET ROLE {ROLE}")
+                holder.execute("BEGIN")
+                holder.execute("SELECT 1 FROM gov.grc_link WHERE sys_id = %s FOR UPDATE", (lid,))  # ilk tur sürüyor
+                ex = exporter(sim)
+                assert ex.enqueue(worker, {}) == 0  # kilitli bağ atlandı: ikinci teslim yok
+                holder.execute("ROLLBACK")
+                assert ex.enqueue(worker, {}) == 1
+                assert ex.enqueue(worker, {}) == 0  # istek karşılandı (aylık bağ, yeni gönderilmiş)
+                ex.send(worker, {})
+            assert o.execute("SELECT count(*), min(state) FROM gov.grc_delivery WHERE link = %s",
+                             (lid,)).fetchone() == (1, "sent")
+        finally:
+            o.execute("UPDATE gov.grc_link SET state = 'retired' WHERE sys_id = %s", (lid,))
