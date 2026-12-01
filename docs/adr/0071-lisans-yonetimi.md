@@ -1,8 +1,8 @@
-# ADR-0071: Lisans yönetimi — hak kaydı, CMDB'den kullanım ve dürüst uyum
+# ADR-0071: Lisans yönetimi — hak kaydı, CMDB'den kullanım, dürüst uyum ve GRC köprüsü
 
 - Durum: Kabul edildi
 - Tarih: 01.12.2026
-- Karar verenler: Mimari (Z1.6; plan F3-11, proje sahibinin isteği)
+- Karar verenler: Mimari (Z1.6 ve Z1.6b; plan F3-11, proje sahibinin isteği)
 
 ## Bağlam
 
@@ -149,9 +149,76 @@ Uyum sayıları kurum geneli bir hesaptır; ürün adı, sayı ve fark verir, CI
 - Lisans uyumu CMDB'nin bugünkü verisiyle her açılışta yeniden hesaplanır. Çekirdek bilgisi eksik CI'lar "sonuçsuz" olarak görünür. Bu, kapsam ve kalite kurallarına iş çıkarır; istenen sonuçtur.
 - Hak tablosu silinmez ve geçmişi değişmez; denetim kanıtıdır.
 
-**Z1.6b (GRC köprüsü):**
+## 2. bölüm: GRC Platformu köprüsü (Z1.6b, göç 0070)
 
-- tedarikçi ve sözleşme kodlarının GRC Platformu'ndan doğrulanması;
-- lisans uyumu kontrolünün (LIS) GRC'ye kanıt olarak gitmesi;
-- aşım ve süresi yaklaşan hak için sahibine görev;
-- Table API'de `alm_license` okuması.
+### Tedarikçi ve sözleşme kodları GRC'den doğrulanır
+
+GRC Platformu'nda tedarikçi (`TED-…`) ve sözleşme (`SOZ-…`; tedarikçi, başlangıç, bitiş, ihbar süresi, durum) kayıtları
+makine anahtarıyla okunabilir (`GET /api/tdr/suppliers`, `/api/tdr/contracts`; `tedarik/modules/core.py`).
+
+- **Yansıma:** görev çalışanı bu listeleri saatte bir okur ve `sam.grc_supplier`, `sam.grc_contract` tablolarına yazar.
+  Bu ikinci bir tedarikçi kütüğü değildir: Evren'de düzenlenmez, yalnız görev çalışanı yazar (makine anahtarı yalnız
+  onda). API ve denetçi okur.
+- **Bozulmaya karşı:** GRC boş liste döndürürse ya da okuma başarısız olursa önceki yansıma korunur ve hata
+  `sam.grc_sync`'te görünür. Geçersiz kodlu kayıt atlanır.
+- **Hak girişinde denetim (yansıma varsa):** GRC'de olmayan tedarikçi ya da sözleşme kodu reddedilir. Başka bir
+  tedarikçinin sözleşmesi de reddedilir. Bu kurallar tek tek girişte de CSV ile yüklemede de geçerlidir.
+- **Uyarı (engellemez):** şu durumlar hakta "GRC ile uyuşmuyor" olarak görünür:
+  - tedarikçi askıda ya da ilişkisi bitmiş;
+  - sözleşme süresi dolmuş, feshedilmiş ya da taslak;
+  - hakkın bitişi sözleşmenin bitişinden sonra;
+  - sözleşme kodu girilmemiş.
+- **GRC bağlı değilse** denetim yapılmaz. Sayfa bunu açıkça yazar.
+
+### LIS-01 kontrolü GRC'ye kanıt olarak gider
+
+LIS-01, "hakkı kullanımı karşılamayan lisanslı ürün" kontrolüdür. Hazır kontrollere eklendi (CMDB-01…07, YZ-01/02
+yanında). GRC kontrolüne bağlanınca sonucu, var olan aktarım akışıyla GRC'ye gider (ADR-0061).
+
+- **Örnek kümesi:** hakkı ya da kullanımı olan ölçülebilir ürünler.
+- **İstisna:** aşım ya da hakkı yok.
+- **Kanıt:** ürün, ölçüt, hak, kullanım ve açık. CI adı yoktur.
+- **Sonuç:**
+  - Aşım varsa sonuç kesindir (`fail`).
+  - Aşım yoksa ve veri eksik ürün varsa `inconclusive` (GRC ilkesi).
+  - İkisi de yoksa `pass`; örnek kümesi boşsa `not_applicable`.
+
+### Aşım ve süresi yaklaşan hak için görev
+
+Politika (lisans kataloğu, "Görevler" bölümü; panelden): açık/kapalı, atanacak grup (destek grubu adı) ve süre.
+
+Görev çalışanı iki tür görev açar. Aynı nedenle yalnız bir açık görev olur.
+
+**Ürün görevi:** "aşım" ya da "hakkı yok" durumundaki ürün için.
+- Hak yetince kendiliğinden kapanır.
+- Veri eksikken ("sonuçsuz") kapanmaz: eksik veriyle "giderildi" denmez.
+
+**Yenileme görevi:** bitişi uyarı süresine giren etkin hak için. Süresi ya politikadaki süredir ya da bitişe kalan gün
+sayısı; hangisi kısaysa.
+- Bitiş tarihi uyarı süresinin dışına çıkınca (yenilendi) kapanır.
+- Hak emekliye ayrılınca iptal olur.
+
+**Kapanış ve atama:**
+- Görev çalışanı görevi yalnız `gov.close_license_task` işleviyle kapatır. Görev kararı sütunlarına yazma yetkisi
+  yoktur.
+- Yenileme görevinde kararı işlev kendisi verir.
+- Ürün görevinde kullanım CMDB'den Python'da hesaplanır. İşlev, görev çalışanının "giderildi" kararını sabit notla
+  uygular. Bu, maruziyet görevinden (ADR-0062) zayıf bir güvencedir. Lisans verisi kısıtlı değildir ve hesabın SQL'e
+  taşınması bakım yükünü ikiye katlardı.
+- Grup bulunamazsa görev atanmamış açılır.
+
+### Table API'de `alm_license`
+
+ServiceNow adlarıyla okunur (`/api/now/table/alm_license`). Okumak için lisans izni gerekir (Lisans yöneticisi, Denetçi,
+Konfigürasyon yöneticisi). GRC Platformu'nun tedarikçi sayfası, bir tedarikçinin haklarını
+`supplier=TED-…` süzgeciyle buradan okuyabilir.
+
+Kullanım ve uyum Table API'de yoktur. Bunlar türetilmiş değerdir; LIS-01 kanıtı ya da `/api/v1/licenses` ile alınır.
+
+### İtirazlar
+
+- **GRC'ye yazılmaz.** Evren GRC'deki tedarikçi ya da sözleşme kaydını değiştirmez. Eksik kod GRC'de açılır.
+- **Sözleşme bitişi Evren'de görev açmaz.** Sözleşmenin yenilenmesi GRC'nin sürecidir. Evren yalnız hakkın bitişi için
+  görev açar ve hak sözleşmeden sonra bitiyorsa uyarır.
+- **Bildirim ayrı bir kanal değil.** Görev, görev kanalıyla (Evren ya da ServiceNow) ve var olan bildirim merkezinden
+  gider.

@@ -11,8 +11,7 @@ from __future__ import annotations
 import csv
 import io
 import re
-from collections import defaultdict
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends
@@ -21,18 +20,17 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field
 
 from evren_core.controls import breaker_states
-from evren_core.governance import NOT_RETIRED_SQL
 from evren_core.licensing import (
-    KIND_TR,
     LICENSE_TYPES,
     METRICS,
+    STATUS_ORDER,
     STATUS_TR,
-    compliance,
     entitlement_active,
+    entitlements,
+    grc_notes,
     match_sql,
-    usage,
 )
-from evren_core.metadata import metadata_field_resolver
+from evren_core.licensing import product_compliance as core_compliance
 from evren_core.normalize import ascii_fold
 
 from ..deps import Ctx, context, require_csrf
@@ -42,7 +40,7 @@ from ..importing import FORMULA_START, _delimiter
 
 router = APIRouter(prefix="/api/v1", tags=["lisanslar"])
 
-ORDER = {"over": 0, "unlicensed": 1, "inconclusive": 2, "ok": 3, "not_measurable": 4, "unused": 5}
+ORDER = STATUS_ORDER
 MAX_IMPORT_ROWS = 2000
 MAX_IMPORT_CHARS = 1_000_000
 _CODE = r"^[A-Za-z0-9-]{2,40}$"
@@ -59,39 +57,20 @@ def today() -> date:
     return datetime.now(UTC).date()
 
 
-def _usage_rows(ctx: Ctx, md: Any, product: Any) -> list[tuple[Any, ...]]:
-    match, params = match_sql(md, product, "c")
-    cores = {a: metadata_field_resolver(md, "cmdb_ci_computer", a)("cpu_core_count").sql for a in ("comp", "hostc")}
-    q = f"""
-SELECT c.sys_id, comp.sys_id, {cores['comp']}, hostc.sys_id, {cores['hostc']}
-  FROM cmdb.cmdb_ci c
-  LEFT JOIN LATERAL (SELECT r.child FROM cmdb.cmdb_rel_ci r JOIN cmdb.cmdb_rel_type t ON t.sys_id = r.type
-                      WHERE r.parent = c.sys_id AND t.name = 'Runs on::Runs' ORDER BY r.child LIMIT 1) ro ON true
-  JOIN cmdb.cmdb_ci comp ON comp.sys_id = coalesce(ro.child, c.sys_id)
-  LEFT JOIN LATERAL (SELECT r.child FROM cmdb.cmdb_rel_ci r JOIN cmdb.cmdb_rel_type t ON t.sys_id = r.type
-                      WHERE r.parent = comp.sys_id AND t.name = 'Virtualized by::Virtualizes'
-                      ORDER BY r.child LIMIT 1) vh ON true
-  JOIN cmdb.cmdb_ci hostc ON hostc.sys_id = coalesce(vh.child, comp.sys_id)
- WHERE {match} AND {NOT_RETIRED_SQL}"""  # noqa: S608  # nosec B608 - alanlar sözlükten, değerler parametre
-    return ctx.conn.execute(q, params).fetchall()
-
-
-def _collection(ctx: Ctx, md: Any, metric: str, states: dict[str, str]) -> bool:
-    roles = ["Discovery"] + (["Virtualization"] if metric in ("host", "host_core") else [])
-    deps = [s.name for r in roles for s in md.sources.sources_in_role(r)]
-    return all(states.get(d) == "ok" for d in deps)
-
-
 def _entitlements(ctx: Ctx) -> list[dict[str, Any]]:
-    rows = ctx.conn.execute(
-        """SELECT sys_id, number, display_name, product, license_metric, license_type, purchased_rights, start_date,
-                  end_date, supplier, contract, po_number, note, state, created_by, created_at, updated_by, updated_at,
-                  retired_by, retired_at, retire_reason
-             FROM sam.alm_license ORDER BY state, product, number""").fetchall()
-    keys = ("sys_id", "number", "display_name", "product", "license_metric", "license_type", "purchased_rights",
-            "start_date", "end_date", "supplier", "contract", "po_number", "note", "state", "created_by", "created_at",
-            "updated_by", "updated_at", "retired_by", "retired_at", "retire_reason")
-    return [dict(zip(keys, r, strict=True)) for r in rows]
+    return entitlements(ctx.conn)
+
+
+Mirror = tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]
+
+
+def _grc_mirror(ctx: Ctx) -> Mirror:
+    """GRC Platformu'ndaki tedarikçi ve sözleşme kodlarının yansıması (görev çalışanı eşitler; boşsa GRC bağlı değil)."""
+    sup = {c: {"name": n, "status": st} for c, n, st in
+           ctx.conn.execute("SELECT code, name, status FROM sam.grc_supplier").fetchall()}
+    con = {c: {"supplier": sp, "title": t, "end_date": e, "status": st} for c, sp, t, e, st in
+           ctx.conn.execute("SELECT code, supplier, title, end_date, status FROM sam.grc_contract").fetchall()}
+    return sup, con
 
 
 def _require(ctx: Ctx, op: str) -> None:
@@ -100,34 +79,8 @@ def _require(ctx: Ctx, op: str) -> None:
 
 def product_compliance(ctx: Ctx, md: Any, ents: list[dict[str, Any]], now: date,
                        states: dict[str, str] | None = None) -> list[dict[str, Any]]:
-    """Katalogdaki her ürün için hak, kullanım ve uyum (sayfa ve politika provası aynı hesabı kullanır)."""
-    pol = md.licensing_policy
-    states = breaker_states(ctx.conn) if states is None else states
-    by_product: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for e in ents:
-        by_product[e["product"]].append(e)
-    warn_until = now + timedelta(days=pol.expiry_warn_days)
-    products = []
-    for p in pol.products:
-        own = by_product.get(p.id, [])
-        active = [e for e in own if entitlement_active(e["start_date"], e["end_date"], e["state"], now)]
-        rights = sum(e["purchased_rights"] for e in active if e["license_metric"] == p.metric)
-        mismatched = sum(1 for e in active if e["license_metric"] != p.metric)
-        use = usage(_usage_rows(ctx, md, p), p.metric) if p.measurable else usage([], p.metric)
-        c = compliance(p, rights, use, collection_complete=_collection(ctx, md, p.metric, states))
-        reasons = list(c.reasons)
-        if mismatched:
-            reasons.append(f"{mismatched} hak başka ölçütle girilmiş; kataloğun ölçütü {METRICS[p.metric].lower()}.")
-        expiring = [{"number": e["number"], "display_name": e["display_name"], "end_date": e["end_date"].isoformat()}
-                    for e in active if e["end_date"] and e["end_date"] <= warn_until]
-        products.append({
-            "id": p.id, "label": p.label, "publisher": p.publisher, "kind": p.kind, "kind_tr": KIND_TR[p.kind],
-            "metric": p.metric, "metric_tr": METRICS[p.metric], "measurable": p.measurable, "rights": c.rights,
-            "used": c.used, "delta": c.delta, "status": c.status, "status_tr": c.status_tr, "reasons": reasons,
-            "cis": use.cis, "hosts": use.hosts, "unknown": use.unknown, "entitlements": len(active),
-            "expiring": expiring, "scope": f"lisans.{p.id}"})
-    products.sort(key=lambda x: (ORDER[x["status"]], x["delta"], x["label"].casefold()))
-    return products
+    """Çekirdekteki hesap (sayfa ve politika provası)."""
+    return core_compliance(ctx.conn, md, ents, now, breaker_states(ctx.conn) if states is None else states)
 
 
 @router.get("/licenses")
@@ -140,6 +93,24 @@ def licenses(ctx: Ctx = Depends(context)) -> dict[str, Any]:
     ents = _entitlements(ctx)
     products = product_compliance(ctx, md, ents, now)
     catalog = {p.id for p in pol.products}
+    sup, con = _grc_mirror(ctx)
+    sync = ctx.conn.execute("SELECT synced_at, suppliers, contracts, error, tried_at FROM sam.grc_sync").fetchone()
+    tasks = {ref: {"sys_id": sid, "number": num, "due_at": due.isoformat(), "assigned": grp is not None}
+             for sid, num, ref, due, grp in ctx.conn.execute(
+                 "SELECT sys_id, number, source_ref, due_at, assignee_group FROM gov.task "
+                 "WHERE source = 'license' AND state = 'open'").fetchall()}
+    for x in products:
+        x["task"] = tasks.get(f"product:{x['id']}")
+    rows = []
+    for e in ents:
+        s_, c_ = sup.get(e["supplier"] or ""), con.get(e["contract"] or "")
+        rows.append(dict(e, active=entitlement_active(e["start_date"], e["end_date"], e["state"], now),
+                         product_label=next((p.label for p in pol.products if p.id == e["product"]), None),
+                         metric_tr=METRICS[e["license_metric"]], license_type_tr=LICENSE_TYPES[e["license_type"]],
+                         supplier_name=s_["name"] if s_ else None, contract_title=c_["title"] if c_ else None,
+                         contract_end=c_["end_date"].isoformat() if c_ and c_["end_date"] else None,
+                         grc_notes=grc_notes(e, sup, con, now) if e["state"] == "active" else [],
+                         task=tasks.get(f"expiring:{e['sys_id']}")))
     counts = dict.fromkeys(ORDER, 0)
     for x in products:
         counts[x["status"]] += 1
@@ -159,12 +130,20 @@ def licenses(ctx: Ctx = Depends(context)) -> dict[str, Any]:
         summary += f" {counts['inconclusive']} üründe sonuç kesin değil (veri eksik)."
     if expiring_all:
         summary += f" {len(expiring_all)} hakkın süresi {pol.expiry_warn_days} gün içinde bitiyor."
+    noted = sum(1 for e in rows if e["grc_notes"])
+    if noted:
+        summary += f" {noted} hakta tedarikçi ya da sözleşme GRC Platformu'ndaki kayıtla uyuşmuyor."
     return {
         "summary": summary, "today": now.isoformat(), "counts": counts, "counts_tr": STATUS_TR, "products": products,
-        "entitlements": [dict(e, active=entitlement_active(e["start_date"], e["end_date"], e["state"], now),
-                              product_label=next((p.label for p in pol.products if p.id == e["product"]), None),
-                              metric_tr=METRICS[e["license_metric"]],
-                              license_type_tr=LICENSE_TYPES[e["license_type"]]) for e in ents],
+        "entitlements": rows,
+        "grc": {"synced_at": sync[0].isoformat() if sync and sync[0] else None, "suppliers": sync[1] if sync else 0,
+                "contracts": sync[2] if sync else 0, "error": sync[3] if sync else None,
+                "tried_at": sync[4].isoformat() if sync and sync[4] else None},
+        "supplier_options": sorted(({"code": k, "name": v["name"]} for k, v in sup.items()
+                                    if v["status"] not in ("terminated",)), key=lambda x: x["code"])[:500],
+        "contract_options": sorted(({"code": k, "title": v["title"], "supplier": v["supplier"]} for k, v in con.items()
+                                    if v["status"] not in ("terminated", "expired")), key=lambda x: x["code"])[:500],
+        "tasks": {"open": len(tasks), "enabled": pol.tasks_enabled, "group": pol.task_group},
         "uncataloged": sorted({e["product"] for e in ents if e["product"] not in catalog and e["state"] == "active"}),
         "expiring": expiring_all, "idle_products": idle, "expiry_warn_days": pol.expiry_warn_days,
         "metrics": METRICS, "license_types": LICENSE_TYPES,
@@ -230,9 +209,20 @@ class RetireIn(BaseModel):
     reason: str = Field(min_length=10, max_length=1000)
 
 
-def _check(ctx: Ctx, values: dict[str, Any]) -> list[str]:
-    """Kataloğa göre denetim (Türkçe; girdi yansıtılmaz)."""
+def _check(ctx: Ctx, values: dict[str, Any], grc: Mirror | None = None) -> list[str]:
+    """Kataloğa ve (bağlıysa) GRC Platformu'ndaki tedarikçi ve sözleşme kayıtlarına göre denetim (Türkçe; girdi
+    yansıtılmaz). Yansıma boşsa GRC denetimi yapılmaz."""
     errs = []
+    sup, con = grc if grc is not None else _grc_mirror(ctx)
+    if sup or con:
+        sc, cc = values.get("supplier"), values.get("contract")
+        if sc and sc not in sup:
+            errs.append("Tedarikçi kodu GRC Platformu'nda yok; GRC'deki tedarikçi kodunu girin.")
+        c = con.get(cc) if cc else None
+        if cc and c is None:
+            errs.append("Sözleşme kodu GRC Platformu'nda yok; GRC'deki sözleşme kodunu girin.")
+        elif c and sc and c["supplier"] and c["supplier"] != sc:
+            errs.append("Sözleşme GRC Platformu'nda başka bir tedarikçiye bağlı.")
     p = ctx.policy_md.licensing_policy.product(values["product"])
     if p is None:
         errs.append("Ürün lisans kataloğunda yok (Politikalar → Lisans kataloğu).")
@@ -380,6 +370,7 @@ def _parse(ctx: Ctx, text: str) -> tuple[list[dict[str, Any]], list[str]]:
     if missing:
         raise ApiError(422, "eksik_sutun", "Zorunlu sütunlar eksik.", [{"sutun": m} for m in missing])
     out = []
+    grc = _grc_mirror(ctx)
     for n, cells in enumerate(body, start=1):
         raw = {cols[i]: c.strip() for i, c in enumerate(cells) if i in cols and c.strip()}
         errs = []
@@ -388,7 +379,7 @@ def _parse(ctx: Ctx, text: str) -> tuple[list[dict[str, Any]], list[str]]:
         else:
             try:
                 values = EntitlementIn(**{**raw, "purchased_rights": int(raw.get("purchased_rights", "x"))}).model_dump()
-                errs = _check(ctx, values)
+                errs = _check(ctx, values, grc)
             except (ValueError, TypeError) as exc:
                 values = {}
                 errs = [_pydantic_tr(exc)]

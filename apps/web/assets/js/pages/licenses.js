@@ -55,8 +55,19 @@ function openEntitlementDialog(d, ent, onDone) {
   const rights = h('input', { type: 'number', id: 'entRights', min: '0', max: '10000000', step: '1', inputmode: 'numeric', value: v.purchased_rights ?? '' });
   const start = h('input', { type: 'date', id: 'entStart', value: v.start_date || '' });
   const end = h('input', { type: 'date', id: 'entEnd', value: v.end_date || '' });
-  const supplier = h('input', { type: 'text', id: 'entSupplier', maxlength: '40', value: v.supplier || '', placeholder: 'Ör. TED-0012', 'aria-describedby': 'entSupplierHelp' });
-  const contract = h('input', { type: 'text', id: 'entContract', maxlength: '40', value: v.contract || '', placeholder: 'Ör. SOZ-0034', 'aria-describedby': 'entContractHelp' });
+  // GRC Platformu'ndaki kodlar öneri olarak (yansıma varsa); seçim zorunlu değil, sunucu yine denetler
+  const supList = h('datalist', { id: 'entSupplierList' }, (d.supplier_options || []).map((o) => h('option', { value: o.code }, o.name)));
+  const conList = h('datalist', { id: 'entContractList' });
+  const supplier = h('input', { type: 'text', id: 'entSupplier', maxlength: '40', value: v.supplier || '', placeholder: 'Ör. TED-0012', 'aria-describedby': 'entSupplierHelp', list: 'entSupplierList', autocomplete: 'off' });
+  const contract = h('input', { type: 'text', id: 'entContract', maxlength: '40', value: v.contract || '', placeholder: 'Ör. SOZ-0034', 'aria-describedby': 'entContractHelp', list: 'entContractList', autocomplete: 'off' });
+  const fillContracts = () => {
+    const sc = supplier.value.trim();
+    append(clear(conList), (d.contract_options || []).filter((o) => !sc || !o.supplier || o.supplier === sc)
+      .map((o) => h('option', { value: o.code }, o.title)));
+  };
+  supplier.addEventListener('input', fillContracts);
+  fillContracts();
+  const grcOn = Boolean(d.grc && d.grc.synced_at);
   const po = h('input', { type: 'text', id: 'entPo', maxlength: '60', value: v.po_number || '' });
   const note = h('input', { type: 'text', id: 'entNote', maxlength: '1000', value: v.note || '' });
   const why = h('input', { type: 'text', id: 'entWhy', maxlength: '1000', placeholder: 'Ör. Ek satın alma faturası 2026/118', 'aria-describedby': 'entWhyHelp' });
@@ -122,8 +133,8 @@ function openEntitlementDialog(d, ent, onDone) {
         h('div', {}, ...field('entStart', 'Başlangıç', start)),
         h('div', {}, ...field('entEnd', 'Bitiş', end, 'Abonelikte zorunlu.'))),
       h('div', { class: 'grid two' },
-        h('div', {}, ...field('entSupplier', 'Tedarikçi kodu', supplier, 'GRC Platformu\'ndaki tedarikçi kodu.')),
-        h('div', {}, ...field('entContract', 'Sözleşme kodu', contract, 'GRC Platformu\'ndaki sözleşme kodu.'))),
+        h('div', {}, ...field('entSupplier', 'Tedarikçi kodu', supplier, grcOn ? 'GRC Platformu\'ndaki kayıtlarla denetlenir; yazarken öneri çıkar.' : 'GRC Platformu\'ndaki tedarikçi kodu.'), supList),
+        h('div', {}, ...field('entContract', 'Sözleşme kodu', contract, grcOn ? 'Seçilen tedarikçinin GRC\'deki geçerli sözleşmeleri önerilir.' : 'GRC Platformu\'ndaki sözleşme kodu.'), conList)),
       h('div', { class: 'grid two' },
         h('div', {}, ...field('entPo', 'Sipariş no', po)),
         h('div', {}, ...field('entNote', 'Not', note))),
@@ -250,9 +261,25 @@ function productTable(d, onOpen, selectedId) {
         render: (p) => (p.measurable ? [num(p.used), p.cis ? h('div', { class: 'cell-sub' }, h('a', { href: `#/ci/kapsam=${p.scope}`, 'aria-label': `${p.label}: kullanan ${p.cis} CI'ı listele`, onclick: (ev) => ev.stopPropagation() }, `${p.cis} CI`)) : null] : h('span', { class: 'muted' }, '—')) },
       { key: 'delta', label: 'Fark', num: true, sortValue: (p) => String(p.delta + 1e8).padStart(10, '0'),
         render: (p) => (p.measurable ? h('span', { class: p.delta < 0 ? 'gap' : null }, p.delta > 0 ? `+${num(p.delta)}` : num(p.delta)) : '—') },
-      { key: 'status', label: 'Durum', render: (p) => [pill(p.status_tr, TONE[p.status]), p.reasons[0] ? h('div', { class: 'cell-sub' }, p.reasons[0]) : null] },
+      { key: 'status', label: 'Durum', render: (p) => [pill(p.status_tr, TONE[p.status]), p.reasons[0] ? h('div', { class: 'cell-sub' }, p.reasons[0]) : null,
+        p.task ? h('div', { class: 'cell-sub' }, h('a', { href: `#/gorevler/${p.task.sys_id}`, onclick: (ev) => ev.stopPropagation() }, `Görev ${p.task.number}`)) : null] },
     ],
   });
+}
+
+/** GRC Platformu köprüsünün ve lisans görevlerinin durumu (tek satır). */
+function grcLine(d) {
+  const g = d.grc || {};
+  const t = d.tasks || {};
+  const grc = g.synced_at
+    ? `Tedarikçi ve sözleşme kodları GRC Platformu'ndaki kayıtlarla denetleniyor (son eşitleme ${formatDateTime(g.synced_at)}: ${g.suppliers} tedarikçi, ${g.contracts} sözleşme).`
+    : 'GRC Platformu bağlı değil: tedarikçi ve sözleşme kodları denetlenmiyor.';
+  const tasks = t.enabled
+    ? ` Aşım ve süresi yaklaşan hak için ${t.group ? `"${t.group}" grubuna` : 'atanmamış'} görev açılır; açık görev: ${t.open}.`
+    : ' Lisans görevleri kapalı (Politikalar → Lisans kataloğu).';
+  return h('p', { class: `small ${g.error ? 'notice warn' : 'muted'}`.trim(), id: 'licGrc', role: g.error ? 'note' : null },
+    grc, g.error ? ` Son deneme başarısız: ${g.error}` : '', tasks,
+    h('a', { href: '#/kontroller' }, ' LIS-01 kontrolü →'));
 }
 
 function historyList(items) {
@@ -291,6 +318,8 @@ export async function renderLicenses(view) {
         kv([['Yayıncı', p.publisher || '—'], ['Ölçüt', p.metric_tr], ['Eşleşen CI', p.measurable ? String(p.cis) : '—'],
           p.metric === 'host' || p.metric === 'host_core' ? ['Host', String(p.hosts)] : null, ['Etkin hak kaydı', String(p.entitlements)]]),
         p.measurable && p.cis ? h('p', {}, h('a', { href: `#/ci/kapsam=${p.scope}`, id: 'licProductCis' }, `Kullanan ${p.cis} CI'ı listele →`)) : null,
+        p.task ? h('p', {}, 'Açık görev: ', h('a', { href: `#/gorevler/${p.task.sys_id}`, id: 'licProductTask' }, p.task.number),
+          ` · son tarih ${formatDate(p.task.due_at)}`, p.task.assigned ? '' : ' · atanmamış') : null,
         section('Haklar', ents.length ? h('ul', { class: 'mini' }, ents.map((e) => {
           const [st, tone] = entState(e, d.today);
           return h('li', {}, pill(st, tone), ' ', h('strong', {}, e.number), ` ${e.display_name}: ${num(e.purchased_rights)} ${e.metric_tr.toLocaleLowerCase('tr')}`,
@@ -321,7 +350,12 @@ export async function renderLicenses(view) {
         h('p', {}, pill(st, tone), detail.state === 'retired' ? h('span', { class: 'muted small' }, ` ${detail.retire_reason}`) : null),
         kv([['Ürün', e.product_label || detail.product], ['Ölçüt', e.metric_tr], ['Adet', num(detail.purchased_rights)], ['Tür', e.license_type_tr],
           ['Geçerlilik', `${detail.start_date ? formatDate(detail.start_date) : 'başlangıç yok'} – ${detail.end_date ? formatDate(detail.end_date) : 'süresiz'}`],
-          ['Tedarikçi', detail.supplier], ['Sözleşme', detail.contract], ['Sipariş no', detail.po_number], ['Not', detail.note]]),
+          ['Tedarikçi', detail.supplier ? [detail.supplier, e.supplier_name ? h('div', { class: 'cell-sub' }, e.supplier_name) : null] : null],
+          ['Sözleşme', detail.contract ? [detail.contract, e.contract_title ? h('div', { class: 'cell-sub' }, `${e.contract_title}${e.contract_end ? ` · bitiş ${formatDate(e.contract_end)}` : ''}`) : null] : null],
+          ['Sipariş no', detail.po_number], ['Not', detail.note]]),
+        e.grc_notes?.length ? h('div', { class: 'notice warn', role: 'note', id: 'entGrcNotes' }, h('strong', {}, 'GRC Platformu ile uyuşmuyor: '),
+          h('ul', { class: 'mini' }, e.grc_notes.map((n) => h('li', {}, n)))) : null,
+        e.task ? h('p', {}, 'Yenileme görevi: ', h('a', { href: `#/gorevler/${e.task.sys_id}`, id: 'entTask' }, e.task.number), ` · son tarih ${formatDate(e.task.due_at)}`) : null,
         section('Geçmiş', historyList(detail.history)),
       ],
       footer: d.can.write && detail.state === 'active' ? [
@@ -362,7 +396,9 @@ export async function renderLicenses(view) {
         { key: 'purchased_rights', label: 'Adet', num: true, sortValue: (e) => String(e.purchased_rights).padStart(9, '0'),
           render: (e) => [num(e.purchased_rights), h('div', { class: 'cell-sub' }, e.metric_tr)] },
         { key: 'end_date', label: 'Geçerlilik', render: (e) => (e.end_date ? `${formatDate(e.end_date)} bitiş` : e.license_type_tr) },
-        { key: 'supplier', label: 'Tedarikçi · sözleşme', render: (e) => [e.supplier || '—', e.contract ? h('div', { class: 'cell-sub' }, e.contract) : null] },
+        { key: 'supplier', label: 'Tedarikçi · sözleşme', render: (e) => [e.supplier_name || e.supplier || '—',
+          e.contract ? h('div', { class: 'cell-sub' }, e.contract_title ? `${e.contract} · ${e.contract_title}` : e.contract) : null,
+          e.grc_notes?.length ? h('div', { class: 'cell-sub' }, pill('GRC ile uyuşmuyor', 'warn')) : null] },
         { key: 'state', label: 'Durum', render: (e) => pill(...entState(e, d.today)) },
       ],
     });
@@ -379,6 +415,7 @@ export async function renderLicenses(view) {
         metric({ label: 'Atıl hakkı olan ürün', value: d.idle_products, foot: 'Hak kullanımdan fazla' }),
         metric({ label: 'Süresi yaklaşan hak', value: d.expiring.length, tone: d.expiring.length ? 'warn' : '', foot: `${d.expiry_warn_days} gün içinde` })),
       actions,
+      grcLine(d),
       d.uncataloged.length ? h('div', { class: 'notice warn', role: 'note', id: 'licUncataloged' }, h('strong', {}, 'Katalogda olmayan ürünlerin hakları: '),
         d.uncataloged.join(', '), '. Bu haklar uyuma girmez; ürünü kataloğa ekleyin ya da hakkı emekliye ayırın.') : null,
       section('Ürünler', prodTable),

@@ -125,3 +125,45 @@ def test_panel_edit_changes_metric_and_summary(md):
     with pytest.raises(ChangeError):
         apply_changes(md, [Change("set_policy", "licensing", "expiry_warn_days", {"value": 0})])
     assert load_licensing(None).products == ()
+
+
+def test_grc_notes_compare_codes_with_grc_records():
+    from evren_core.licensing import grc_notes
+    t = date(2026, 12, 1)
+    sup = {"TED-1": {"name": "A", "status": "active"}, "TED-2": {"name": "B", "status": "terminated"}}
+    con = {"SOZ-1": {"supplier": "TED-1", "title": "S", "end_date": date(2027, 6, 30), "status": "active"},
+           "SOZ-2": {"supplier": "TED-2", "title": "E", "end_date": date(2026, 1, 31), "status": "expired"}}
+    ent = {"supplier": "TED-1", "contract": "SOZ-1", "end_date": date(2027, 1, 1), "state": "active"}
+    assert grc_notes(ent, sup, con, t) == []
+    assert grc_notes(ent, {}, {}, t) == []  # GRC bağlı değil: denetim yok
+    assert "yok" in grc_notes({**ent, "supplier": "TED-9"}, sup, con, t)[0]
+    assert "başka bir tedarikçiye" in grc_notes({**ent, "contract": "SOZ-2"}, sup, con, t)[0]
+    late = grc_notes({**ent, "end_date": date(2028, 1, 1)}, sup, con, t)
+    assert "sözleşmenin bitişinden" in late[0]
+    old = grc_notes({"supplier": "TED-2", "contract": "SOZ-2", "end_date": None, "state": "active"}, sup, con, t)
+    assert any("ilişkisi bitmiş" in n for n in old) and any("süresi dolmuş" in n for n in old)
+    assert grc_notes({"supplier": "TED-1", "contract": None, "state": "active"}, sup, con, t) == ["Sözleşme kodu girilmemiş."]
+
+
+@pytest.mark.parametrize(("tasks", "fragment"), [
+    ({"enabled": "evet"}, "tasks.enabled"), ({"group": "x"}, "tasks.group"), ({"due_days": 0}, "tasks.due_days"),
+    ({"kanal": "x"}, "tasks yalnız")])
+def test_validator_rejects_bad_task_settings(md, tasks, fragment):
+    doc = {**copy.deepcopy(md.licensing), "tasks": tasks}
+    assert any(fragment in e for e in validate_licensing(doc, hierarchy=md.hierarchy))
+
+
+def test_grc_client_reads_suppliers_and_contracts_with_codes():
+    from evren_core.grc import GrcClient, GrcSimulator
+    sim = GrcSimulator()
+    sim.suppliers.append({"id": 77, "code": "geçersiz kod", "name": "Atlanır"})
+    sim.contracts.append({"id": 78, "code": "SOZ-0078", "supplier_id": 999, "title": "Tedarikçisi bilinmeyen",
+                          "end_date": "2027-02-30", "notice_days": -5})
+    client = GrcClient("https://grc.ornek.test", key=sim.api_key, transport=sim)
+    client._PAGE = 2  # sayfalama da sınansın
+    sups, cons = client.reference()
+    assert [s["code"] for s in sups] == ["TED-0012", "TED-0027", "TED-0040"]
+    by = {c["code"]: c for c in cons}
+    assert by["SOZ-0034"]["supplier"] == "TED-0012" and by["SOZ-0034"]["end_date"] == "2027-12-31"
+    assert by["SOZ-0078"] == {"code": "SOZ-0078", "supplier": None, "title": "Tedarikçisi bilinmeyen",
+                              "start_date": None, "end_date": None, "notice_days": None, "status": None}

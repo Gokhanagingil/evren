@@ -26,6 +26,7 @@ from datetime import date
 from typing import Any
 
 __all__ = [
+    "ENT_KEYS",
     "LICENSE_TYPES",
     "MEASURABLE",
     "METRICS",
@@ -35,9 +36,12 @@ __all__ = [
     "Product",
     "Usage",
     "compliance",
+    "entitlements",
+    "grc_notes",
     "load_licensing",
     "match_sql",
     "norm",
+    "product_compliance",
     "usage",
     "validate_licensing",
 ]
@@ -53,7 +57,9 @@ STATUS_TR = {"over": "Aşım", "unlicensed": "Hakkı yok", "inconclusive": "Sonu
 MAX_PRODUCTS = 300
 _ID = re.compile(r"^[a-z0-9][a-z0-9-]{1,59}$")
 _NORM = re.compile(r"[^a-z0-9]")
-_KEYS = {"version", "expiry_warn_days", "products"}
+_KEYS = {"version", "expiry_warn_days", "products", "tasks"}
+_TASK_KEYS = {"enabled", "group", "due_days"}
+STATUS_ORDER = {"over": 0, "unlicensed": 1, "inconclusive": 2, "ok": 3, "not_measurable": 4, "unused": 5}
 _PRODUCT_KEYS = {"id", "label", "publisher", "kind", "classes", "contains", "metric", "source"}
 
 
@@ -88,6 +94,9 @@ class Product:
 class LicensingPolicy:
     products: tuple[Product, ...]
     expiry_warn_days: int = 90
+    tasks_enabled: bool = False      # aşım ve süresi yaklaşan hak için görev (Z1.6b)
+    task_group: str | None = None    # görevin atandığı grup (ref.sys_user_group adı); yoksa atanmamış
+    task_due_days: int = 14
 
     def product(self, pid: str) -> Product | None:
         return next((p for p in self.products if p.id == pid), None)
@@ -103,8 +112,10 @@ def _product(d: Mapping[str, Any]) -> Product:
 
 def load_licensing(doc: Mapping[str, Any] | None) -> LicensingPolicy:
     d = dict(doc or {})
+    t = d.get("tasks") if isinstance(d.get("tasks"), Mapping) else {}
     return LicensingPolicy(tuple(_product(p) for p in d.get("products") or [] if isinstance(p, Mapping)),
-                           int(d.get("expiry_warn_days") or 90))
+                           int(d.get("expiry_warn_days") or 90), bool(t.get("enabled", False)),
+                           (str(t["group"]).strip() or None) if t.get("group") else None, int(t.get("due_days") or 14))
 
 
 def validate_licensing(doc: Mapping[str, Any] | None, *, hierarchy: Any = None) -> list[str]:
@@ -117,6 +128,18 @@ def validate_licensing(doc: Mapping[str, Any] | None, *, hierarchy: Any = None) 
     wd = doc.get("expiry_warn_days", 90)
     if not isinstance(wd, int) or isinstance(wd, bool) or not 7 <= wd <= 365:
         errs.append("licensing.yaml: expiry_warn_days 7–365 gün olmalı")
+    tasks = doc.get("tasks", {})
+    if not isinstance(tasks, Mapping) or set(tasks) - _TASK_KEYS:
+        errs.append(f"licensing.yaml: tasks yalnız {sorted(_TASK_KEYS)} anahtarlarını alır")
+    else:
+        if not isinstance(tasks.get("enabled", False), bool):
+            errs.append("licensing.yaml: tasks.enabled true ya da false olmalı")
+        group = tasks.get("group")
+        if group is not None and (not isinstance(group, str) or not 2 <= len(group.strip()) <= 100):
+            errs.append("licensing.yaml: tasks.group 2–100 karakterlik grup adı olmalı")
+        dd = tasks.get("due_days", 14)
+        if not isinstance(dd, int) or isinstance(dd, bool) or not 1 <= dd <= 180:
+            errs.append("licensing.yaml: tasks.due_days 1–180 gün olmalı")
     products = doc.get("products") or []
     if not isinstance(products, list) or len(products) > MAX_PRODUCTS:
         return [*errs, f"licensing.yaml: products en çok {MAX_PRODUCTS} satırlık liste olmalı"]
@@ -240,3 +263,116 @@ def compliance(product: Product, rights: int, use: Usage, *, collection_complete
 
 def entitlement_active(start: date | None, end: date | None, state: str, today: date) -> bool:
     return state == "active" and (start is None or start <= today) and (end is None or end >= today)
+
+
+# ---------------------------------------------------------------------------------------------- veritabanından
+ENT_KEYS = ("sys_id", "number", "display_name", "product", "license_metric", "license_type", "purchased_rights",
+            "start_date", "end_date", "supplier", "contract", "po_number", "note", "state", "created_by", "created_at",
+            "updated_by", "updated_at", "retired_by", "retired_at", "retire_reason")
+
+
+def entitlements(conn: Any) -> list[dict[str, Any]]:
+    """Bütün haklar (``sam.alm_license``); okuma hakkı API'de, görev çalışanında ve denetçide."""
+    rows = conn.execute(f"SELECT {', '.join(ENT_KEYS)} FROM sam.alm_license "  # noqa: S608  # nosec B608 - sabit sütunlar
+                        "ORDER BY state, product, number").fetchall()
+    return [dict(zip(ENT_KEYS, r, strict=True)) for r in rows]
+
+
+def usage_rows(conn: Any, md: Any, product: Product) -> list[tuple[Any, ...]]:
+    """Ürünü kullanan canlı CI'lar: (ci, taşıyan bilgisayar, çekirdeği, host, host çekirdeği). Yazılımın bilgisayarı
+    "Runs on" ile, misafirin hostu "Virtualized by" ile bulunur; ilişki yoksa CI'ın kendisi."""
+    from .governance import NOT_RETIRED_SQL
+    from .metadata import metadata_field_resolver
+
+    match, params = match_sql(md, product, "c")
+    cores = {a: metadata_field_resolver(md, "cmdb_ci_computer", a)("cpu_core_count").sql for a in ("comp", "hostc")}
+    q = f"""
+SELECT c.sys_id, comp.sys_id, {cores['comp']}, hostc.sys_id, {cores['hostc']}
+  FROM cmdb.cmdb_ci c
+  LEFT JOIN LATERAL (SELECT r.child FROM cmdb.cmdb_rel_ci r JOIN cmdb.cmdb_rel_type t ON t.sys_id = r.type
+                      WHERE r.parent = c.sys_id AND t.name = 'Runs on::Runs' ORDER BY r.child LIMIT 1) ro ON true
+  JOIN cmdb.cmdb_ci comp ON comp.sys_id = coalesce(ro.child, c.sys_id)
+  LEFT JOIN LATERAL (SELECT r.child FROM cmdb.cmdb_rel_ci r JOIN cmdb.cmdb_rel_type t ON t.sys_id = r.type
+                      WHERE r.parent = comp.sys_id AND t.name = 'Virtualized by::Virtualizes'
+                      ORDER BY r.child LIMIT 1) vh ON true
+  JOIN cmdb.cmdb_ci hostc ON hostc.sys_id = coalesce(vh.child, comp.sys_id)
+ WHERE {match} AND {NOT_RETIRED_SQL}"""  # noqa: S608  # nosec B608 - alanlar sözlükten, değerler parametre
+    return conn.execute(q, params).fetchall()
+
+
+def collection_complete(md: Any, metric: str, states: Mapping[str, str]) -> bool:
+    """Keşif (host ölçütlerinde sanallaştırma da) rolündeki kaynakların son çalışması sağlıklı mı?"""
+    roles = ["Discovery"] + (["Virtualization"] if metric in ("host", "host_core") else [])
+    deps = [s.name for r in roles for s in md.sources.sources_in_role(r)]
+    return all(states.get(d) == "ok" for d in deps)
+
+
+def product_compliance(conn: Any, md: Any, ents: list[dict[str, Any]], today: date,
+                       states: Mapping[str, str]) -> list[dict[str, Any]]:
+    """Katalogdaki her ürün için hak, kullanım ve uyum; en büyük açık önce. Lisanslar sayfası, politika provası, LIS-01
+    kontrolü ve lisans görevleri aynı hesabı kullanır."""
+    from datetime import timedelta
+
+    pol = md.licensing_policy
+    by_product: dict[str, list[dict[str, Any]]] = {}
+    for e in ents:
+        by_product.setdefault(e["product"], []).append(e)
+    warn_until = today + timedelta(days=pol.expiry_warn_days)
+    products = []
+    for p in pol.products:
+        active = [e for e in by_product.get(p.id, [])
+                  if entitlement_active(e["start_date"], e["end_date"], e["state"], today)]
+        rights = sum(e["purchased_rights"] for e in active if e["license_metric"] == p.metric)
+        mismatched = sum(1 for e in active if e["license_metric"] != p.metric)
+        use = usage(usage_rows(conn, md, p), p.metric) if p.measurable else usage([], p.metric)
+        c = compliance(p, rights, use, collection_complete=collection_complete(md, p.metric, states))
+        reasons = list(c.reasons)
+        if mismatched:
+            reasons.append(f"{mismatched} hak başka ölçütle girilmiş; kataloğun ölçütü {METRICS[p.metric].lower()}.")
+        expiring = [{"sys_id": e["sys_id"], "number": e["number"], "display_name": e["display_name"],
+                     "end_date": e["end_date"].isoformat()}
+                    for e in active if e["end_date"] and e["end_date"] <= warn_until]
+        products.append({
+            "id": p.id, "label": p.label, "publisher": p.publisher, "kind": p.kind, "kind_tr": KIND_TR[p.kind],
+            "metric": p.metric, "metric_tr": METRICS[p.metric], "measurable": p.measurable, "rights": c.rights,
+            "used": c.used, "delta": c.delta, "status": c.status, "status_tr": c.status_tr, "reasons": reasons,
+            "cis": use.cis, "hosts": use.hosts, "unknown": use.unknown, "entitlements": len(active),
+            "expiring": expiring, "scope": f"lisans.{p.id}"})
+    products.sort(key=lambda x: (STATUS_ORDER[x["status"]], x["delta"], x["label"].casefold()))
+    return products
+
+
+# ---------------------------------------------------------------------------------------------- GRC köprüsü
+SUPPLIER_INACTIVE = {"suspended": "askıda", "offboarding": "çıkış sürecinde", "terminated": "ilişkisi bitmiş"}
+CONTRACT_INACTIVE = {"expired": "süresi dolmuş", "terminated": "feshedilmiş", "draft": "taslak"}
+
+
+def grc_notes(ent: Mapping[str, Any], suppliers: Mapping[str, Mapping[str, Any]],
+              contracts: Mapping[str, Mapping[str, Any]], today: date) -> list[str]:
+    """Hakkın tedarikçi ve sözleşme kodlarının GRC Platformu'ndaki kayıtla tutarlılığı (Türkçe, saf). Yansıma boşsa
+    (GRC bağlı değil ya da hiç eşitlenmedi) denetim yapılmaz: ``[]``."""
+    if not suppliers and not contracts:
+        return []
+    notes: list[str] = []
+    sup, con = ent.get("supplier"), ent.get("contract")
+    s = suppliers.get(sup) if sup else None
+    if sup and s is None:
+        notes.append(f"{sup} tedarikçi kodu GRC Platformu'nda yok.")
+    elif s and s.get("status") in SUPPLIER_INACTIVE:
+        notes.append(f"Tedarikçi GRC Platformu'nda {SUPPLIER_INACTIVE[s['status']]}.")
+    c = contracts.get(con) if con else None
+    if con and c is None:
+        notes.append(f"{con} sözleşme kodu GRC Platformu'nda yok.")
+    elif c:
+        if sup and c.get("supplier") and c["supplier"] != sup:
+            notes.append(f"Sözleşme GRC Platformu'nda başka bir tedarikçiye ({c['supplier']}) bağlı.")
+        if c.get("status") in CONTRACT_INACTIVE:
+            notes.append(f"Sözleşme GRC Platformu'nda {CONTRACT_INACTIVE[c['status']]}.")
+        cend, eend = c.get("end_date"), ent.get("end_date")
+        if cend and eend and eend > cend:
+            notes.append(f"Hakkın bitişi ({eend.isoformat()}) sözleşmenin bitişinden ({cend.isoformat()}) sonra.")
+        elif cend and cend < today and ent.get("state") == "active":
+            notes.append(f"Sözleşmenin süresi {cend.isoformat()} tarihinde bitti; hak hâlâ etkin.")
+    if not con and sup and s is not None and ent.get("state") == "active":
+        notes.append("Sözleşme kodu girilmemiş.")
+    return notes

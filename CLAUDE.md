@@ -161,7 +161,8 @@ packages/evren-core/      Saf alan mantığı + testler
                           aşağı zincir SQL'i (başka hizmette durur), eşit paylı dağıtım, kapsama (okuma anında; ADR-0069)
   licensing.py            lisans yönetimi: katalog (metadata/licensing.yaml; kurum politikası, panelden; ürünün CMDB'de
                           tanınması düzenli ifadesiz, ölçüt), kullanım ölçütleri (kurulum, çekirdek, host, host çekirdeği;
-                          okuma anında), dürüst uyum (aşım kesin, eksik veride sonuçsuz); hak kaydı sam.alm_license (ADR-0071)
+                          okuma anında), dürüst uyum (aşım kesin, eksik veride sonuçsuz); hak kaydı sam.alm_license (ADR-0071);
+                          GRC köprüsü: tedarikçi/sözleşme kodunun GRC kaydıyla tutarlılığı (grc_notes), görev ayarları (Z1.6b)
   ai_governance.py        yapay zekâ yönetişimi: kullanım kataloğu (USES; kodda), politika (metadata/ai_governance.yaml:
                           kullanım durumu, onaylı modeller, etki değerlendirmesi; panelden), kapı (gate: açık kullanım,
                           geçerli değerlendirme, kalan risk, onaylı model, veri hassasiyeti), ISO/IEC 42001 Annex A eşlemesi
@@ -178,7 +179,7 @@ packages/evren-core/      Saf alan mantığı + testler
   coverage_file.py        kapsam dosyası: rol × kaynak × son görülme, tek cümle özet (P1.5, ADR-0046)
   priority.py             görev önceliği: taşıdığı hizmetin kritikliği × kural önemi (metadata/priority.yaml), hizmet zinciri
                           SQL'i (P1.4, ADR-0046)
-  controls.py             CMDB tabanlı kontroller: hazır kontroller (CMDB-01…07; CMDB-07 maruziyet, yalnız sayı; YZ-01 etki
+  controls.py             CMDB tabanlı kontroller: hazır kontroller (CMDB-01…07; CMDB-07 maruziyet, yalnız sayı; LIS-01 lisans uyumu, ADR-0071; YZ-01 etki
                           değerlendirmesi, YZ-02 karara bağlanmayan öneri, içeriksiz görünümlerden; ADR-0070), kalite kuralı ve
                           kampanya sonucu tek biçimde (örnek, istisna, kısmi veride inconclusive); API sayfası ve GRC gönderimi aynı
                           hesap (ADR-0061, ADR-0062)
@@ -237,7 +238,7 @@ connectors/<kaynak>/      kaynak başına eşleme dosyaları; samples/ sentetik 
 metadata/                 ServiceNow uyumlu sözlük tohumları (doğruluk kaynağı)
   changes/                yayınlanmış değişiklik setleri (şema ve kural işlemleri); yükleyici ad sırasıyla uygular
                           (ADR-0015, ADR-0047); kural setinin tersi yayında saklanır, panelden geri alma taslağı (K1.4)
-db/migrations/            0001 çekirdek · 0002 rol/izin tohumu · 0003 güvenlik · 0004 kaynak rolleri … 0019 çalıştırma istekleri · 0020 referans alımı · 0021 değişiklik denetimi · 0022 elle oluşturma · 0023 elle ilişki · 0024 toplu içe aktarma · 0025 sahiplik onayı · 0026 eskime · 0027 bağımlı kimlik · 0028 ilişki bildirenleri · 0029 sistem durumu · 0030 kullanıcı ve rol yönetimi · 0031 yönetişim görevleri · 0032 kampanyalar · 0033 kalite kuralları · 0034 denetim izi ve mühürler · 0035 uyarılar ve bildirimler · 0036 ServiceNow replikası · 0037 yapay zekâ önerileri · 0038 kapsam boşluğu kuralı · 0039 kapsam/kimlik ayrımı · 0040 kural değişikliği işlemleri · 0041 tanımlama kuralı işlemi · 0042 kural istisnaları · 0043 kural geri alma · 0044 dağıtım sonrası yeniden uzlaştırma · 0045 olay tetikli kural değerlendirme ve kanıtlı kapanış · 0046 görev önceliği · 0047 ölçek dizinleri · 0048 toplu kuyruk kararı, atama ve ilişki işlemleri · 0049 bağımlı kaydın ana kayda göre dizini · 0050 ServiceNow'da elle değişiklikler · 0051 kaynak kaydının bağlamı ve hazırlama rolü · 0052 onaylı değişiklik kanıtı (talep, otomasyon işi) ve talep–keşif görünümü · 0053 yetki koşulunun panelden yönetimi · 0054 makine rolü izni panelden değişmez · 0055 mükerrer adayı görünümü · 0056 yedekleme ve kurtarma kaydı · 0057 saklama, bölüm yönetimi ve arşiv · 0058 olay aboneliği (webhook) ve teslimler · 0059 görev kanalının devri · 0060 GRC Platformu aktarımı · 0061 maruziyet kademesi, maruziyet görevi ve kapatma işlevi · 0062 Talep eden rolü ve kimlik dizininde değerle arama · 0063 mükerrer adayı görünümünün istatistikten bağımsız planı · 0064 politika işlemi ve Politika yöneticisi rolü · 0065 yürürlükteki politika görünümü ve saklamanın onaylı setten uygulanması · 0066 yaşam sonu kalite kuralı türü · 0067 maliyet alanları (cost, cost_cc) · 0068 yapay zekâ kapısı (öneride kullanım ve model kimliği, içeriksiz istatistik görünümleri) · 0069 lisans hakkı (sam.alm_license, salt eklenir geçmiş, Lisans yöneticisi rolü) (tools/migrate.py uygular)
+db/migrations/            0001 çekirdek · 0002 rol/izin tohumu · 0003 güvenlik · 0004 kaynak rolleri … 0019 çalıştırma istekleri · 0020 referans alımı · 0021 değişiklik denetimi · 0022 elle oluşturma · 0023 elle ilişki · 0024 toplu içe aktarma · 0025 sahiplik onayı · 0026 eskime · 0027 bağımlı kimlik · 0028 ilişki bildirenleri · 0029 sistem durumu · 0030 kullanıcı ve rol yönetimi · 0031 yönetişim görevleri · 0032 kampanyalar · 0033 kalite kuralları · 0034 denetim izi ve mühürler · 0035 uyarılar ve bildirimler · 0036 ServiceNow replikası · 0037 yapay zekâ önerileri · 0038 kapsam boşluğu kuralı · 0039 kapsam/kimlik ayrımı · 0040 kural değişikliği işlemleri · 0041 tanımlama kuralı işlemi · 0042 kural istisnaları · 0043 kural geri alma · 0044 dağıtım sonrası yeniden uzlaştırma · 0045 olay tetikli kural değerlendirme ve kanıtlı kapanış · 0046 görev önceliği · 0047 ölçek dizinleri · 0048 toplu kuyruk kararı, atama ve ilişki işlemleri · 0049 bağımlı kaydın ana kayda göre dizini · 0050 ServiceNow'da elle değişiklikler · 0051 kaynak kaydının bağlamı ve hazırlama rolü · 0052 onaylı değişiklik kanıtı (talep, otomasyon işi) ve talep–keşif görünümü · 0053 yetki koşulunun panelden yönetimi · 0054 makine rolü izni panelden değişmez · 0055 mükerrer adayı görünümü · 0056 yedekleme ve kurtarma kaydı · 0057 saklama, bölüm yönetimi ve arşiv · 0058 olay aboneliği (webhook) ve teslimler · 0059 görev kanalının devri · 0060 GRC Platformu aktarımı · 0061 maruziyet kademesi, maruziyet görevi ve kapatma işlevi · 0062 Talep eden rolü ve kimlik dizininde değerle arama · 0063 mükerrer adayı görünümünün istatistikten bağımsız planı · 0064 politika işlemi ve Politika yöneticisi rolü · 0065 yürürlükteki politika görünümü ve saklamanın onaylı setten uygulanması · 0066 yaşam sonu kalite kuralı türü · 0067 maliyet alanları (cost, cost_cc) · 0068 yapay zekâ kapısı (öneride kullanım ve model kimliği, içeriksiz istatistik görünümleri) · 0069 lisans hakkı (sam.alm_license, salt eklenir geçmiş, Lisans yöneticisi rolü) · 0070 lisansın GRC köprüsü (tedarikçi ve sözleşme yansıması, lisans görevi ve kapatma işlevi, LIS-01) (tools/migrate.py uygular)
 services/                 api, reconciler (çalışan + alım tüketicisi + outbox; dağıtım sonrası yeniden uzlaştırma, ADR-0047;
                           ayırmada bağımlıların taşınması, ADR-0050), ingest-gateway (alım geçidi), indexer (arama),
                           connector-runner (şimdi çalıştır + zamanlama; kaynak sırları yalnızca burada, ADR-0021),
@@ -246,6 +247,7 @@ services/                 api, reconciler (çalışan + alım tüketicisi + outb
                           e-posta/Teams teslimi, olay aboneliği teslimi (imzalı webhook; olay kaydından, tek etkin örnek,
                           ADR-0059), GRC Platformu'na kontrol sonucu ve kanıt teslimi (makine anahtarı yalnızca burada,
                           ADR-0061), maruziyet görevleri (yalnız kademe görünümünü okur; kapanış işlevle, ADR-0062);
+                          lisans görevleri ve GRC'deki tedarikçi/sözleşme kodlarının yansıması (ADR-0071);
                           ADR-0035…0037, ADR-0039, ADR-0040), sn-sync (ServiceNow replikası: gölge → etkin,
                           önce doğrula sonra yaz, toplu değişiklik freni; ServiceNow yazma kimliği yalnızca burada, ADR-0042);
                           Evren MCP sunucusu ayrı servis değil, API'de POST /mcp (araçlar çağıranın rolleriyle; öneriler
@@ -259,7 +261,7 @@ services/                 api, reconciler (çalışan + alım tüketicisi + outb
                           yapay zekâ yönetişimi /api/v1/ai/governance; yapay zekâ kapısı öneri ucunda ve MCP tools/call'da
                           (proposals.ai_gate, 403 yz_kapisi; ADR-0070);
                           lisans yönetimi /api/v1/licenses, hak girişi, gerekçeli değişiklik, emeklilik, CSV ile yükleme;
-                          CI listesinde lisans.<ürün> kapsamı (ADR-0071);
+                          CI listesinde lisans.<ürün> kapsamı, Table API'de alm_license, LIS-01 kontrolü (ADR-0071);
                           kurum politikaları /api/v1/policies, /schema/policy-preview; yayınlanan politika hemen yürürlükte
                           (policy_state.py ve çekirdekte policy_layer: dağıtılmamış politika setleri katmanlanır; 12 politika;
                           saklama süresi veritabanına onaylı setten uygulanır, ADR-0067)

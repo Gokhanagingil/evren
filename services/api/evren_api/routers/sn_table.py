@@ -77,6 +77,20 @@ _REL_TYPE_FIELDS: dict[str, Field] = {
     "sys_id": ("t.sys_id", "string", None), "name": ("t.name", "string", None),
     "parent_descriptor": ("t.parent_descriptor", "string", None),
     "child_descriptor": ("t.child_descriptor", "string", None)}
+# Lisans hakkı (Z1.6b, ADR-0071): ServiceNow Software Entitlement [alm_license] adlarıyla; Evren uzantıları
+# (product, supplier, contract) GRC Platformu kodlarıdır. Okuma lisans izniyle (Lisans yöneticisi, Denetçi, Konfigürasyon
+# yöneticisi); GRC Platformu'nun tedarikçi sayfası hakları buradan okur.
+_LICENSE_FIELDS: dict[str, Field] = {
+    "sys_id": ("l.sys_id", "string", None), "number": ("l.number", "string", None),
+    "display_name": ("l.display_name", "string", None), "product": ("l.product", "string", None),
+    "license_metric": ("l.license_metric", "string", None), "license_type": ("l.license_type", "string", None),
+    "purchased_rights": ("l.purchased_rights", "integer", None),
+    "start_date": ("l.start_date", "glide_date_time", None), "end_date": ("l.end_date", "glide_date_time", None),
+    "supplier": ("l.supplier", "string", None), "contract": ("l.contract", "string", None),
+    "po_number": ("l.po_number", "string", None), "state": ("l.state", "string", None),
+    "sys_created_on": ("l.created_at", "glide_date_time", None),
+    "sys_created_by": ("l.created_by", "string", None),
+    "sys_updated_on": ("coalesce(l.updated_at, l.created_at)", "glide_date_time", None)}
 # referans tablolarında sys_id sütunlarının gösterdiği tablo (ServiceNow sözlüğü)
 _REF_TARGETS = {("sys_user", "department"): "cmn_department", ("sys_user_group", "manager"): "sys_user",
                 ("cmn_location", "parent"): "cmn_location", ("cmn_department", "company"): "core_company",
@@ -148,6 +162,10 @@ class _Plan:
                 self.base_params += [readable, *(extra[1] if extra else [])]
             self.base_sql = " AND ".join(ends)
             return
+        if table == "alm_license":
+            self._need(ctx, "license")
+            self.fields, self.source, self.key = dict(_LICENSE_FIELDS), "sam.alm_license l", "l.sys_id"
+            return
         if table in REFERENCE_TABLES:
             ref = REFERENCE_TABLES[table]
             # Referans araması ile aynı izin (/api/v1/ref) ya da tabloya özel okuma izni: Talep eden rolü seçim
@@ -166,7 +184,7 @@ class _Plan:
             return
         if table not in md.hierarchy or "cmdb_ci" not in md.hierarchy.ancestors(table):
             raise _err(400, f"Invalid table {table}",
-                          "Okunabilen tablolar: CMDB sınıfları, cmdb_rel_ci, cmdb_rel_type ve referans tabloları.")
+                          "Okunabilen tablolar: CMDB sınıfları, cmdb_rel_ci, cmdb_rel_type, referans tabloları ve alm_license.")
         # Koşullu okumada satırlar koşulla süzülür, alanlar koşullu izinlerin en dar hassasiyetiyle (ADR-0054)
         row_filter = None
         if ctx.grant(table, "read").conditional:

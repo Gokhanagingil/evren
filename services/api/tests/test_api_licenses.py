@@ -198,3 +198,75 @@ def test_policy_preview_tells_how_compliance_changes(world):
     # host çekirdeği hakları kurulum ölçütüne sayılmaz: ürün hakkı yok olur, kullanım 3 kurulum
     assert f"LT {world['tag']} Datacenter: " in notes and "→ hakkı yok; kullanım 48 → 3 kurulum" in notes, notes
     assert f"LT {world['tag']} SQL katalogdan çıkar" in notes
+
+
+@pytest.fixture
+def grc_mirror():
+    """GRC Platformu yansıması (görev çalışanının yazdığı; burada sahibin rolüyle, test sonunda eski hâline döner)."""
+    with psycopg.connect(autocommit=True) as o:
+        before_s = o.execute("SELECT code, name, status, tier FROM sam.grc_supplier").fetchall()
+        before_c = o.execute("SELECT code, supplier, title, start_date, end_date, notice_days, status "
+                             "FROM sam.grc_contract").fetchall()
+        o.execute("DELETE FROM sam.grc_contract")
+        o.execute("DELETE FROM sam.grc_supplier")
+        o.execute("""INSERT INTO sam.grc_supplier (code, name, status) VALUES ('TED-0012', 'Örnek Yazılım A.Ş.', 'active'),
+                     ('TED-0040', 'Örnek Veritabanı A.Ş.', 'suspended')""")
+        o.execute("""INSERT INTO sam.grc_contract (code, supplier, title, end_date, status) VALUES
+                     ('SOZ-0034', 'TED-0012', 'Kurumsal yazılım anlaşması', '2099-12-31', 'active'),
+                     ('SOZ-0062', 'TED-0040', 'Veritabanı lisans ve destek', '2020-01-31', 'expired')""")
+        yield
+        o.execute("DELETE FROM sam.grc_contract")
+        o.execute("DELETE FROM sam.grc_supplier")
+        for row in before_s:
+            o.execute("INSERT INTO sam.grc_supplier (code, name, status, tier) VALUES (%s, %s, %s, %s)", row)
+        for row in before_c:
+            o.execute("INSERT INTO sam.grc_contract (code, supplier, title, start_date, end_date, notice_days, status) "
+                      "VALUES (%s, %s, %s, %s, %s, %s, %s)", row)
+
+
+def test_supplier_and_contract_codes_are_checked_against_grc(world, grc_mirror):
+    def body(**kw):
+        return {"display_name": "GRC kodlu hak", "product": world["dc"], "license_metric": "host_core",
+                "purchased_rights": 2, "idempotency_key": f"lt-{uuid.uuid4().hex[:12]}", **kw}
+    with make_client(LM, "lt-grc") as c:
+        r = c.post("/api/v1/licenses/entitlements", json=body(supplier="TED-9999"), headers=CSRF)
+        assert r.status_code == 422 and "Tedarikçi kodu GRC Platformu'nda yok" in r.json()["error"]["details"][0]["hata"]
+        r = c.post("/api/v1/licenses/entitlements", json=body(supplier="TED-0012", contract="SOZ-0062"), headers=CSRF)
+        assert r.status_code == 422 and "başka bir tedarikçiye bağlı" in r.json()["error"]["details"][0]["hata"]
+        ok = c.post("/api/v1/licenses/entitlements", json=body(supplier="TED-0012", contract="SOZ-0034"), headers=CSRF)
+        assert ok.status_code == 201, ok.text
+        old = c.post("/api/v1/licenses/entitlements", json=body(supplier="TED-0040", contract="SOZ-0062"), headers=CSRF)
+        assert old.status_code == 201  # uyuşmazlık engellemez, uyarı olarak görünür
+        doc = c.get("/api/v1/licenses").json()
+        e_ok = next(e for e in doc["entitlements"] if e["sys_id"] == ok.json()["sys_id"])
+        e_old = next(e for e in doc["entitlements"] if e["sys_id"] == old.json()["sys_id"])
+        assert (e_ok["supplier_name"], e_ok["contract_title"], e_ok["grc_notes"]) == (
+            "Örnek Yazılım A.Ş.", "Kurumsal yazılım anlaşması", [])
+        assert any("askıda" in n for n in e_old["grc_notes"]) and any("süresi dolmuş" in n for n in e_old["grc_notes"])
+        assert "GRC Platformu'ndaki kayıtla uyuşmuyor" in doc["summary"]
+        assert [s["code"] for s in doc["supplier_options"]] == ["TED-0012", "TED-0040"]
+        assert [x["code"] for x in doc["contract_options"]] == ["SOZ-0034"]  # süresi dolan önerilmez
+        # CSV yüklemede de aynı denetim
+        p = c.post("/api/v1/licenses/entitlements/import/preview", json={"csv": (
+            f"Ad;Ürün;Ölçüt;Adet;Tedarikçi\nX hak;{world['dc']};host_core;1;TED-7777")}, headers=CSRF).json()
+        assert "GRC Platformu'nda yok" in p["rows"][0]["errors"][0]
+        for sid in (ok.json()["sys_id"], old.json()["sys_id"]):
+            c.post(f"/api/v1/licenses/entitlements/{sid}/retire", json={"reason": "GRC testi sonu temizliği"},
+                   headers=CSRF)
+
+
+def test_table_api_serves_alm_license_with_license_permission(world):
+    with make_client(LM, "lt-tablo") as c:
+        sid = _ent(c, world["dc"], "host_core", 3)["sys_id"]
+        r = c.get("/api/now/table/alm_license", params={"sysparm_query": f"product={world['dc']}^state=active",
+                                                        "sysparm_fields": "number,purchased_rights,license_metric,supplier"})
+        assert r.status_code == 200, r.text
+        rows = r.json()["result"]
+        assert any(x["purchased_rights"] == "3" and x["license_metric"] == "host_core" and x["supplier"] == "TED-0012"
+                   for x in rows)
+        one = c.get(f"/api/now/table/alm_license/{sid}").json()["result"]
+        assert one["product"] == world["dc"] and one["sys_id"] == sid
+    with make_client(("evren_reader",), "lt-tablo-okur") as r:
+        assert r.get("/api/now/table/alm_license").status_code == 403
+    with make_client(("evren_auditor",), "lt-tablo-denetci") as a:
+        assert a.get("/api/now/table/alm_license", params={"sysparm_limit": 1}).status_code == 200

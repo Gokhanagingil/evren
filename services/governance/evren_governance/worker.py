@@ -52,6 +52,7 @@ from .delivery import EmailChannel, MemoryEmail, MemoryTeams, SmtpEmail, TeamsCh
 from .exposure import ExposureTasks
 from .grc import GrcExporter
 from .history import HistoryKeeper
+from .licenses import LicenseTasks
 from .notifier import Notifier
 from .ops_watch import watch
 from .quality import RuleEvaluator, snapshot_health
@@ -98,6 +99,7 @@ class GovernanceWorker:
         self._webhooks: WebhookDispatcher | None = None
         self._grc: GrcExporter | None = None
         self.exposure = ExposureTasks(self.metadata, self._event)  # maruziyet görevleri (ADR-0062)
+        self.licenses = LicenseTasks(self.metadata, self._event)  # lisans görevleri (ADR-0071)
 
     @staticmethod
     def _email_channel(config: GovernanceConfig) -> EmailChannel | None:
@@ -177,6 +179,10 @@ class GovernanceWorker:
             self.exposure.cycle(conn, totals)
         except psycopg.Error as exc:
             log.warning("maruziyet turu tamamlanamadı (%s)", type(exc).__name__)
+        try:
+            self.licenses.cycle(conn, totals)
+        except psycopg.Error as exc:
+            log.warning("lisans görevleri turu tamamlanamadı (%s)", type(exc).__name__)
         self.due_events(conn, totals)
         totals["health_measured"] = int(snapshot_health(conn, self.metadata, force=evaluated > 0))
         self.history.run(conn, totals)  # mühürlemeden önce: yeni ayın bölümü hazır olsun
@@ -414,6 +420,7 @@ class GovernanceWorker:
         if md is not self.metadata:
             self._live = None if md is base else md
             self.exposure.md = self.metadata
+            self.licenses.md = self.metadata
             if self._grc is not None:
                 self._grc.md = self.metadata  # GRC'ye giden kontroller (YZ-01, YZ-02) yürürlükteki politikayla
             self._rules = None
@@ -507,7 +514,7 @@ class GovernanceWorker:
                                 FROM gov.task WHERE state = 'open'""").fetchone()
         details = {"channel": self.channel_mode, "pending": row[0], "failed": row[1],
                    "external_closed": row[2], "role": self.leader.role, "webhooks": self.webhooks.mode, "grc": self.grc.mode,
-                   "exposure": self.exposure.last,
+                   "exposure": self.exposure.last, "licenses": self.licenses.last,
                    "notify": {"email": self.config.email_mode, "teams": self.config.teams_mode,
                               # Teams hedef adları sır değildir (adres sır dosyasında); yönlendirme seçimi için
                               "teams_targets": sorted(self.config.teams_webhooks),

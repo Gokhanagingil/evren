@@ -407,13 +407,21 @@ Politika değişikliği değişiklik seti akışıyla yapılır (`/api/v1/schema
 - CI listesi kapsamı: `scope=lisans.<ürün kimliği>` (ürünü kullanan CI'lar; okuma süzgeciyle).
 - Politika: `set_policy`, `table: "licensing"`, bölümler `products`, `expiry_warn_days` (ADR-0067).
 - Denetim izi: `license_create`, `license_update`, `license_retire`, `license_import`.
+- GRC köprüsü (Z1.6b): yanıtta `grc` (`synced_at`, `suppliers`, `contracts`, `error`, `tried_at`; görev çalışanının
+  son eşitlemesi), `supplier_options` (`code`, `name`), `contract_options` (`code`, `title`, `supplier`; süresi dolan ve
+  feshedilen hariç), her hakta `supplier_name`, `contract_title`, `contract_end`, `grc_notes` (uyuşmazlık uyarıları) ve
+  `task`; her üründe `task`; `tasks` (`open`, `enabled`, `group`). Yansıma varsa hak girişinde (CSV dahil) GRC'de olmayan
+  tedarikçi ya da sözleşme kodu ve başka tedarikçinin sözleşmesi `422 gecersiz_hak`.
+- Kontrol `LIS-01` (`GET /api/v1/controls`, GRC bağı): kanıtta ürün, ölçüt, hak, kullanım, açık; CI adı yok.
+- Görevler: `gov.task.source = 'license'`, `source_ref` `product:<ürün>` ya da `expiring:<hak sys_id>`.
+- Politika: `licensing` bölümü `tasks` (`enabled`, `group`, `due_days`).
 
 ## ServiceNow uyumlu Table API (ADR-0044)
 
 ServiceNow CMDB'sini Table API ile okuyan betik ve entegrasyonlar yalnızca adres ve kimlik değiştirerek Evren'i okur. Yeni entegrasyonlar `/api/v1`'i kullanmalıdır.
 
 - **Uç noktalar:** `GET /api/now/table/{tablo}` ve `GET /api/now/table/{tablo}/{sys_id}`. `/api/now/v2/table/…` de aynıdır. Yazma yöntemleri 405 döner.
-- **Tablolar:** CMDB sınıfları (`cmdb_ci` soyağacı; üst tablo alt sınıfların kayıtlarını da döner), `cmdb_rel_ci`, `cmdb_rel_type` ve referans tabloları (`sys_user`, `sys_user_group`, `cmn_location`, `core_company`, `cmn_department`, `cmn_cost_center`, `cmdb_model`).
+- **Tablolar:** CMDB sınıfları (`cmdb_ci` soyağacı; üst tablo alt sınıfların kayıtlarını da döner), `cmdb_rel_ci`, `cmdb_rel_type`, `alm_license` (lisans hakkı; lisans okuma izniyle, ADR-0071) ve referans tabloları (`sys_user`, `sys_user_group`, `cmn_location`, `core_company`, `cmn_department`, `cmn_cost_center`, `cmdb_model`).
 - **Kimlik:** Entra erişim belirteci (`Authorization: Bearer`, MCP ile aynı doğrulama) veya oturum. Temel kimlik doğrulama yoktur. Belirteçli istemciye istek sınırı uygulanır (yukarıda).
 - **Yetki:**
   - Tablo okuma izni gerekir. İlişki tabloları için `cmdb_rel_ci`, referans tabloları için `cmdb_ci` izni ya da tabloya özel okuma izni (ör. Talep eden rolünün `cmn_cost_center` izni, ADR-0064).

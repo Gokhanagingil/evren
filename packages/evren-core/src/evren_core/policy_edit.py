@@ -297,9 +297,13 @@ POLICIES: dict[str, PolicySpec] = {
         "Lisanslanan ürünlerin CMDB'de nasıl tanındığı ve kullanımın hangi ölçütle sayıldığı (Lisanslar sekmesi): "
         "kurulum, çekirdek, host ya da host çekirdeği. Ölçüt kurumun sözleşmesine göredir; değişince uyum hemen yeniden "
         "hesaplanır.",
-        {"products": "Ürünler", "expiry_warn_days": "Süre uyarısı"},
+        {"products": "Ürünler", "expiry_warn_days": "Süre uyarısı", "tasks": "Görevler"},
         _v_licensing,
         {"expiry_warn_days": {"kind": "scalar", "field": _int("Hakkın bitişine bu kadar gün kala uyar", 7, 365, "gün")},
+         "tasks": {"kind": "fields", "fields": [
+             _choice("Aşım ve süresi yaklaşan hak için görev açılsın", [(True, "Açık"), (False, "Kapalı")], "enabled"),
+             _text("Görevin atandığı grup (destek grubu adı)", 2, 100, "group") | {"optional": True},
+             _int("Görev süresi", 1, 180, "gün", "due_days")]},
          "products": {"kind": "rows", "key": "id", "label": "label", "per_row": True, "removable": True,
                       "fields": [_choice("Ölçüt", list(LIC_METRICS.items()), "metric"),
                                  _text("Yayıncı", 0, 80, "publisher") | {"optional": True, "always": True},

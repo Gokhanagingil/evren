@@ -31,6 +31,12 @@ Bir ürüne tıklayın: gerekçe, haklar ve **kullanan CI'lar** bağlantısı.
 
 Hak silinmez. **Düzenle…** gerekçe ister. **Emekliye ayır…** hakkı uyumdan çıkarır. Her değişiklik geçmişte kalır.
 
+## GRC Platformu ile bağ
+
+GRC Platformu bağlıysa tedarikçi ve sözleşme kodları oradaki kayıtlarla denetlenir. Kod yazarken öneri çıkar; GRC'de olmayan kod kaydedilmez. Askıdaki tedarikçi, süresi dolmuş sözleşme ya da sözleşmeden sonra biten hak "GRC ile uyuşmuyor" olarak görünür.
+
+Aşım ve süresi yaklaşan hak için politikadaki gruba görev açılır. Hak yetince, hak yenilenince ya da emekliye ayrılınca görev kendiliğinden kapanır. Lisans uyumu GRC'ye **LIS-01** kontrolüyle kanıt olarak gider.
+
 ## Katalog
 
 Ürünün CMDB'de nasıl tanınacağı ve ölçütü [lisans kataloğundadır](#/politikalar/licensing). Evren gerçek çekirdeği sayar; bazı yayıncıların sunucu başına asgari çekirdek kuralı varsa gerçek ihtiyaç daha yüksek olabilir.

@@ -508,7 +508,13 @@ def test_segregation_of_duties_enforced():
         ("evren_app_api", "DELETE FROM sam.alm_license_history WHERE false"),
         ("evren_app_api", "UPDATE sam.alm_license SET sys_id = sys_id WHERE false"),
         ("evren_readonly", "SELECT count(*) FROM sam.alm_license"),
-        ("evren_app_governance", "SELECT count(*) FROM sam.alm_license"),
+        ("evren_app_governance", "SELECT count(*) FROM sam.alm_license_history"),
+        ("evren_app_governance", "UPDATE sam.alm_license SET purchased_rights = 1 WHERE false"),
+        # 0070 (Z1.6b): GRC yansımasını yalnız görev çalışanı yazar; API ve denetçi okur; okuyucu göremez
+        ("evren_app_api", "DELETE FROM sam.grc_supplier WHERE false"),
+        ("evren_app_api", "UPDATE sam.grc_sync SET error = 'x'"),
+        ("evren_auditor_ro", "INSERT INTO sam.grc_contract (code, title) VALUES ('SOZ-1', 'x')"),
+        ("evren_readonly", "SELECT count(*) FROM sam.grc_supplier"),
         ("evren_app_connector", "SELECT count(*) FROM sam.alm_license"),
         ("evren_auditor_ro", "UPDATE sam.alm_license SET purchased_rights = 1 WHERE false"),
         # ADR-0023: kısıtlı duruşu yalnızca uzlaştırıcı yazar; API yalnızca okur (hassasiyet denetimi API'de)
@@ -756,6 +762,12 @@ def test_least_privilege_boundaries(role, statement):
         ("evren_app_api", "UPDATE sam.alm_license SET purchased_rights = 2, updated_by = 'y', updated_at = now() WHERE false"),
         ("evren_auditor_ro", "SELECT number, purchased_rights, supplier, contract FROM sam.alm_license"),
         ("evren_auditor_ro", "SELECT action, before, after FROM sam.alm_license_history"),
+        # 0070 (Z1.6b): görev çalışanı hakları okur (uyum, LIS-01, görevler) ve GRC yansımasını yazar
+        ("evren_app_governance", "SELECT product, license_metric, purchased_rights, end_date FROM sam.alm_license"),
+        ("evren_app_governance", "BEGIN; DELETE FROM sam.grc_contract; INSERT INTO sam.grc_supplier (code, name) "
+                                 "VALUES ('TED-TEST', 'Yetki sınaması'); ROLLBACK"),
+        ("evren_app_api", "SELECT code, name, status FROM sam.grc_supplier"),
+        ("evren_auditor_ro", "SELECT synced_at, suppliers, contracts FROM sam.grc_sync"),
         # 0038 (ADR-0046): görev çalışanı kapsam boşluğu için kaynağın CI'ı en son ne zaman gördüğünü okur
         ("evren_app_governance", "SELECT data_source, source_key, last_seen FROM ingest.source_record LIMIT 1"),
         ("evren_app_governance", "SELECT sys_id, data_source, status, candidate_ci, candidates FROM ingest.match_candidate "

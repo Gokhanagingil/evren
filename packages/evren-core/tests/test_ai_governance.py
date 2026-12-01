@@ -134,4 +134,4 @@ def test_panel_edit_and_yz01_follow_policy(md):
     with pytest.raises(ChangeError) as exc:
         apply_changes(md, [Change("set_policy", "ai_governance", "max_residual", {"value": "çok"})])
     assert any("max_residual" in e for e in exc.value.errors)
-    assert list(ctl.CATALOG)[-2:] == ["YZ-01", "YZ-02"]
+    assert list(ctl.CATALOG)[-3:] == ["YZ-01", "YZ-02", "LIS-01"]

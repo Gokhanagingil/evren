@@ -225,6 +225,64 @@ class GrcClient:
         return out
 
 
+    # ----------------------------------------------------------------------------- tedarikçi ve sözleşme (Z1.6b)
+    _PAGE = 1000
+    _MAX_PAGES = 20
+
+    def _list(self, path: str) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        for page in range(self._MAX_PAGES):
+            resp = self.http.request("GET", path, params={"limit": self._PAGE, "offset": page * self._PAGE,
+                                                          "order": "id"}, extra=self._headers())
+            data = resp.json()
+            items = data.get("items", []) if isinstance(data, dict) else data
+            rows = [r for r in items or [] if isinstance(r, dict)]
+            out += rows
+            if len(rows) < self._PAGE:
+                return out
+        raise HttpError(f"{path}: {self._MAX_PAGES * self._PAGE} kayıttan fazlası; yansıma yarım kalmasın diye durdu")
+
+    def reference(self) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """Tedarikçi ve sözleşme kodları (Evren'deki salt okunur yansıma için; ``GET /api/tdr/suppliers`` ve
+        ``/contracts``, makine okuması). Geçersiz kodlu kayıt atlanır; sözleşmenin tedarikçisi kodla verilir."""
+        suppliers, contracts = [], []
+        code_of: dict[int, str] = {}
+        for r in self._list("/api/tdr/suppliers"):
+            code = str(r.get("code") or "")
+            if not _CODE.match(code) or not r.get("name"):
+                continue
+            if isinstance(r.get("id"), int):
+                code_of[r["id"]] = code
+            suppliers.append({"code": code, "name": str(r["name"])[:200], "status": _short(r.get("status")),
+                              "tier": _short(r.get("tier"))})
+        for r in self._list("/api/tdr/contracts"):
+            code = str(r.get("code") or "")
+            if not _CODE.match(code) or not r.get("title"):
+                continue
+            notice = r.get("notice_days")
+            contracts.append({"code": code, "supplier": code_of.get(r.get("supplier_id")),
+                              "title": str(r["title"])[:300], "start_date": _date(r.get("start_date")),
+                              "end_date": _date(r.get("end_date")),
+                              "notice_days": notice if type(notice) is int and 0 <= notice <= 3650 else None,
+                              "status": _short(r.get("status"))})
+        return suppliers, contracts
+
+
+_CODE = re.compile(r"^[A-Za-z0-9-]{2,40}$")
+
+
+def _short(value: Any) -> str | None:
+    return str(value)[:40] if value not in (None, "") else None
+
+
+def _date(value: Any) -> str | None:
+    """GRC'nin ``DATE`` alanı (YYYY-AA-GG); geçersizse ``None``."""
+    try:
+        return datetime.strptime(str(value)[:10], "%Y-%m-%d").date().isoformat() if value else None
+    except ValueError:
+        return None
+
+
 # --------------------------------------------------------------------------------------------------- simülatör
 
 @dataclass
@@ -237,6 +295,8 @@ class GrcSimulator:
     executions: list[dict[str, Any]] = field(default_factory=list)
     evidence: dict[int, dict[str, Any]] = field(default_factory=dict)
     findings: dict[int, dict[str, Any]] = field(default_factory=dict)
+    suppliers: list[dict[str, Any]] = field(default_factory=list)   # GET /api/tdr/suppliers (Z1.6b)
+    contracts: list[dict[str, Any]] = field(default_factory=list)   # GET /api/tdr/contracts
     seen: dict[str, tuple[str, str, Any]] = field(default_factory=dict)   # anahtar → (yol, gövde özeti, yanıt)
     lose_next_response: int = 0     # kaydı yap ama yanıtı kaybet (ağ kopması): yeniden deneme sınanır
     fail_next: int = 0              # 503
@@ -254,6 +314,24 @@ class GrcSimulator:
                     (201, "KTL-0201", "Erişim gözden geçirme (elle)", "manual")):
                 self.controls[i] = {"id": i, "code": code, "name": name, "execution_mode": mode, "active": 1,
                                     "frequency": "monthly", "criticality": "high"}
+        if not self.suppliers:  # Sentetik tedarikçi ve sözleşme referansları (yalnız simülatör; Z1.6b)
+            self.suppliers = [
+                {"id": 12, "code": "TED-0012", "name": "Örnek Yazılım Dağıtım A.Ş.", "status": "active", "tier": "critical"},
+                {"id": 27, "code": "TED-0027", "name": "Örnek Açık Kaynak Destek Ltd.", "status": "active",
+                 "tier": "important"},
+                {"id": 40, "code": "TED-0040", "name": "Örnek Veritabanı Hizmetleri A.Ş.", "status": "suspended",
+                 "tier": "important"}]
+            self.contracts = [
+                {"id": 34, "code": "SOZ-0034", "supplier_id": 12, "title": "Kurumsal yazılım anlaşması",
+                 "start_date": "2025-01-01", "end_date": "2027-12-31", "notice_days": 90, "status": "active"},
+                {"id": 35, "code": "SOZ-0035", "supplier_id": 12, "title": "Bulut üretkenlik aboneliği",
+                 "start_date": "2026-07-01", "end_date": "2027-06-30", "notice_days": 60, "status": "active"},
+                {"id": 51, "code": "SOZ-0051", "supplier_id": 27, "title": "Linux abonelik ve destek",
+                 "start_date": "2026-01-01", "end_date": "2026-12-31", "notice_days": 60, "status": "expiring"},
+                {"id": 19, "code": "SOZ-0019", "supplier_id": 27, "title": "Linux destek (eski)",
+                 "start_date": "2023-01-01", "end_date": "2025-12-31", "notice_days": 30, "status": "expired"},
+                {"id": 62, "code": "SOZ-0062", "supplier_id": 40, "title": "Veritabanı lisans ve destek",
+                 "start_date": "2024-06-01", "end_date": "2027-05-31", "notice_days": 90, "status": "active"}]
 
     # Transport
     def send(self, method: str, url: str, headers: Mapping[str, str], body: bytes | None,
@@ -271,6 +349,11 @@ class GrcSimulator:
                     if ("execution_mode" not in q or c["execution_mode"] == q["execution_mode"])
                     and ("active" not in q or str(c["active"]) == q["active"])]
             return self._json(200, sorted(rows, key=lambda c: c["code"]))
+        if method == "GET" and parts.path in ("/api/tdr/suppliers", "/api/tdr/contracts"):
+            q = dict(urllib.parse.parse_qsl(parts.query))
+            rows = self.suppliers if parts.path.endswith("suppliers") else self.contracts
+            off, lim = int(q.get("offset", 0)), max(1, min(int(q.get("limit", 200)), 1000))
+            return self._json(200, sorted(rows, key=lambda r: r["id"])[off:off + lim])
         if method != "POST" or parts.path not in ("/api/tdr/executions", "/api/tdr/evidence/upload"):
             return self._json(404, {"error": "Bulunamadı"})
         try:

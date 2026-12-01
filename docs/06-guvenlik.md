@@ -478,7 +478,7 @@ Yeni uç: `GET /api/v1/ai/governance` (okur). Kapı öneri ucunda ve MCP `tools/
 
 ### Lisans yönetimi (ADR-0071)
 
-Yeni uçlar: `GET /api/v1/licenses`, `GET /api/v1/licenses/entitlements/{id}` (okur), `POST /api/v1/licenses/entitlements`, `PATCH …/{id}`, `POST …/{id}/retire`, `POST …/import/preview` (yazmaz), `POST …/import`. Yeni şema `sam`, yeni rol Lisans yöneticisi.
+Yeni uçlar: `GET /api/v1/licenses`, `GET /api/v1/licenses/entitlements/{id}`, `GET /api/now/table/alm_license` (okur), `POST /api/v1/licenses/entitlements`, `PATCH …/{id}`, `POST …/{id}/retire`, `POST …/import/preview` (yazmaz), `POST …/import`. Yeni şema `sam`, yeni rol Lisans yöneticisi.
 
 | Tehdit | Senaryo | Denetim | Nerede |
 | --- | --- | --- | --- |
@@ -488,6 +488,9 @@ Yeni uçlar: `GET /api/v1/licenses`, `GET /api/v1/licenses/entitlements/{id}` (o
 | I | Lisans ekranıyla görülemeyen CI'ın öğrenilmesi | Uyum ürün başına sayıdır, CI adı içermez; CI listesine iniş (`lisans.<ürün>`) kişinin okuma süzgeciyle | `routers/licenses.py`, `routers/ci.py` |
 | T | CSV formül enjeksiyonu, büyük dosya | `=`, `+`, `@` ile başlayan hücre reddedilir; en çok 2000 satır; önizleme yazmaz; onayda işlem anahtarı zorunlu, dosya yeniden doğrulanır | `licenses._parse`, `importing.FORMULA_START` |
 | I | Yanlış güvence (eksik veriyle "uyumlu") | Çekirdek bilgisi eksik ya da keşif çalışması sağlıksızsa sonuç "sonuçsuz"; aşım yalnız bilinen kullanım hakkı aşınca | `licensing.compliance` |
+| T | GRC yansımasının (tedarikçi, sözleşme) Evren'de değiştirilip sahte kodun geçirilmesi | Yansımayı yalnız görev çalışanı yazar (makine anahtarı yalnız onda); API ve denetçi okur, okuyucu göremez; GRC boş ya da hatalı dönerse yansıma korunur | göç 0070, `governance/grc.refresh_reference` |
+| E | Görev çalışanının lisans görevini (ya da başka görevi) gerekçesiz kapatması | Görev kararı sütunlarına yazma yetkisi yok; yalnız `gov.close_license_task` (kaynağı `license` olan açık görev; yenileme görevinde kararı işlev verir, ürün görevinde sabit not) | göç 0070 |
+| I | Table API'den hakların okunması | `alm_license` yalnız lisans okuma izniyle; kullanım ve uyum Table API'de yok; LIS-01 kanıtında CI adı yok | `sn_table._Plan`, `controls._license` |
 
 ## Açık işler
 

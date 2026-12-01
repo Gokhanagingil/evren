@@ -3887,3 +3887,49 @@ def test_licenses_page_entitlement_lifecycle_by_keyboard(browser, license_manage
     mp.wait_for_selector("#licCards")
     assert mp.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
     mobile.close()
+
+
+def test_license_codes_are_suggested_and_checked_against_grc(browser, license_manager_url):
+    """Z1.6b (ADR-0071): GRC yansıması varken sayfa denetlendiğini söyler; hak penceresi tedarikçi ve seçilen tedarikçinin
+    sözleşmelerini önerir; GRC'de olmayan kod kaydedilmez ve hata pencerede görünür."""
+    import psycopg
+
+    with psycopg.connect(autocommit=True) as conn:
+        had = conn.execute("SELECT count(*) FROM sam.grc_supplier").fetchone()[0]
+        if not had:
+            conn.execute("INSERT INTO sam.grc_supplier (code, name, status) VALUES ('TED-0012', 'Örnek Yazılım A.Ş.', "
+                         "'active'), ('TED-0027', 'Örnek Destek Ltd.', 'active')")
+            conn.execute("INSERT INTO sam.grc_contract (code, supplier, title, status) VALUES ('SOZ-0034', 'TED-0012', "
+                         "'Kurumsal yazılım anlaşması', 'active'), ('SOZ-0051', 'TED-0027', 'Linux destek', 'active')")
+            conn.execute("UPDATE sam.grc_sync SET synced_at = now(), suppliers = 2, contracts = 2, error = NULL")
+    context = browser.new_context(viewport={"width": 1440, "height": 900}, locale="tr-TR")
+    pg = context.new_page()
+    problems: list[str] = []
+    pg.on("console", lambda m: problems.append(m.text) if m.type == "error" and "422" not in m.text else None)
+    pg.on("pageerror", lambda e: problems.append(str(e)))
+    try:
+        pg.goto(license_manager_url + "/#/lisanslar")
+        expect(pg.locator("#licGrc")).to_contain_text("GRC Platformu'ndaki kayıtlarla denetleniyor")
+        pg.locator("#licAdd").focus()
+        pg.keyboard.press("Enter")
+        expect(pg.locator("#entProduct")).to_be_focused()
+        assert pg.locator("#entSupplierList option").count() >= 2
+        pg.locator("#entSupplier").fill("TED-0012")
+        codes = pg.locator("#entContractList option").evaluate_all("os => os.map(o => o.value)")
+        assert "SOZ-0034" in codes and "SOZ-0051" not in codes  # yalnız seçilen tedarikçinin sözleşmeleri
+        pg.locator("#entName").fill("GRC denetim denemesi")
+        pg.locator("#entRights").fill("1")
+        pg.locator("#entSupplier").fill("TED-9999")
+        pg.locator("#entSave").click()
+        expect(pg.locator("#entResult")).to_contain_text("Tedarikçi kodu GRC Platformu'nda yok")
+        shot(pg, "web_api_license_grc")
+        pg.keyboard.press("Escape")
+        expect(pg.locator("#licAdd")).to_be_focused()
+        assert not problems, problems
+    finally:
+        context.close()
+        if not had:
+            with psycopg.connect(autocommit=True) as conn:
+                conn.execute("DELETE FROM sam.grc_contract WHERE code IN ('SOZ-0034', 'SOZ-0051')")
+                conn.execute("DELETE FROM sam.grc_supplier WHERE code IN ('TED-0012', 'TED-0027')")
+                conn.execute("UPDATE sam.grc_sync SET synced_at = NULL, suppliers = 0, contracts = 0")

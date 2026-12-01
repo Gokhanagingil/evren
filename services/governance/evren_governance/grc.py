@@ -60,6 +60,7 @@ class GrcExporter:
         self.simulator = simulator
         self.batch = batch
         self._refreshed = 0.0
+        self._ref_refreshed = 0.0
 
     @classmethod
     def from_config(cls, config: Any, metadata: Metadata) -> GrcExporter:
@@ -79,6 +80,7 @@ class GrcExporter:
             return
         try:
             self.refresh_controls(conn)
+            self.refresh_reference(conn)
             self.enqueue(conn, totals)
             self.send(conn, totals)
         except psycopg.Error:
@@ -108,6 +110,36 @@ class GrcExporter:
             conn.execute("UPDATE gov.grc_control SET present = false WHERE present AND NOT (id = ANY(%s))",
                          ([c["id"] for c in items],))
         return len(items)
+
+    def refresh_reference(self, conn: psycopg.Connection[Any], *, force: bool = False) -> int:
+        """GRC'deki tedarikçi ve sözleşme kodlarını Evren'deki salt okunur yansımaya yazar (saatte bir; Z1.6b). Hak
+        girişinde kodlar buna karşı denetlenir. Okuma başarısızsa ya da GRC boş dönerse önceki yansıma korunur."""
+        if not force and time.monotonic() - self._ref_refreshed < REFRESH_SECONDS:
+            return 0
+        assert self.client is not None
+        try:
+            suppliers, contracts = self.client.reference()
+        except HttpError as exc:
+            log.warning("GRC tedarikçi ve sözleşme listesi okunamadı: %s", exc)
+            conn.execute("UPDATE sam.grc_sync SET tried_at = now(), error = %s", (str(exc)[:200],))
+            return 0
+        self._ref_refreshed = time.monotonic()
+        had = conn.execute("SELECT suppliers + contracts FROM sam.grc_sync").fetchone()[0]
+        if not suppliers and not contracts and had:
+            conn.execute("UPDATE sam.grc_sync SET tried_at = now(), error = %s",
+                         ("GRC Platformu boş liste döndü; önceki yansıma korundu.",))
+            return 0
+        with conn.transaction(), conn.cursor() as cur:
+            cur.execute("DELETE FROM sam.grc_contract")
+            cur.execute("DELETE FROM sam.grc_supplier")
+            cur.executemany("INSERT INTO sam.grc_supplier (code, name, status, tier) "
+                            "VALUES (%(code)s, %(name)s, %(status)s, %(tier)s) ON CONFLICT DO NOTHING", suppliers)
+            cur.executemany("""INSERT INTO sam.grc_contract (code, supplier, title, start_date, end_date, notice_days, status)
+                               VALUES (%(code)s, %(supplier)s, %(title)s, %(start_date)s, %(end_date)s, %(notice_days)s,
+                                       %(status)s) ON CONFLICT DO NOTHING""", contracts)
+            cur.execute("UPDATE sam.grc_sync SET synced_at = now(), tried_at = now(), suppliers = %s, contracts = %s, "
+                        "error = NULL", (len(suppliers), len(contracts)))
+        return len(suppliers) + len(contracts)
 
     def enqueue(self, conn: psycopg.Connection[Any], totals: dict[str, int], *,
                 now: datetime | None = None) -> int:

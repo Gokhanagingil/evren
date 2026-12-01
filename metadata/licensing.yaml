@@ -10,6 +10,13 @@
 # Satırlar örnektir (SENTETİK): kurumun sözleşmeleriyle gözden geçirilmeli (U10).
 version: 1
 expiry_warn_days: 90
+# Görevler (Z1.6b): aşım ya da hakkı olmayan ürün ve süresi yaklaşan hak için gruba görev; grup ref.sys_user_group
+# adıdır, bulunamazsa görev atanmamış açılır. Kapanış kendiliğinden: hak yetince, hak yenilenince ya da emekliye
+# ayrılınca.
+tasks:
+  enabled: true
+  group: Lisans Yönetimi
+  due_days: 14
 products:
   - id: windows-server-datacenter
     label: Windows Server Datacenter

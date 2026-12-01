@@ -109,9 +109,16 @@ AI_OVERSIGHT = BuiltinControl(
     "Yapay zekâ önerisi politikadaki sürede insan kararına bağlanmadı: öneriler birikiyor ya da gözetim işlemiyor "
     "(ISO/IEC 42001 A.6.2.6, A.9.2; ADR-0070). Kanıtta öneri numarası ve yaşı vardır, içeriği yoktur.",
     "evren.ai_proposal.status=pending^proposed_at<now-decision_days", "", "")
+LICENSE = BuiltinControl(
+    "LIS-01", "Hakkı kullanımı karşılamayan lisanslı ürün", "Discovery",
+    "Lisans kataloğundaki ürünlerden CMDB'deki kullanımı etkin hakkı aşan ya da hakkı hiç girilmemiş olanlar "
+    "(ADR-0071). Aşım kesindir: eksik veri kullanımı ancak artırır. Kanıtta ürün, ölçüt, hak, kullanım ve açık vardır; "
+    "CI listesi yoktur.",
+    "evren.license.status IN (over, unlicensed)", "", "")
 # Bütün hazır kontroller sırasıyla (API sayfası, GRC kataloğu)
 CATALOG: dict[str, BuiltinControl] = {**BUILTIN, ATTESTATION.id: ATTESTATION, EXPOSURE.id: EXPOSURE,
-                                      AI_ASSESSMENT.id: AI_ASSESSMENT, AI_OVERSIGHT.id: AI_OVERSIGHT}
+                                      AI_ASSESSMENT.id: AI_ASSESSMENT, AI_OVERSIGHT.id: AI_OVERSIGHT,
+                                      LICENSE.id: LICENSE}
 
 
 @dataclass
@@ -198,6 +205,8 @@ def evaluate_builtin(conn: Any, md: Any, cid: str, *, states: dict[str, str] | N
     states = breaker_states(conn) if states is None else states
     if cid == EXPOSURE.id:
         return _exposure(conn, md, states, now)
+    if cid == LICENSE.id:
+        return _license(conn, md, states, now)
     c = BUILTIN[cid]
     collection, deps = _collection(md, c.role, states)
     # koşullar sabit katalogdan (kullanıcı girdisi yok)
@@ -303,6 +312,28 @@ def _exposure(conn: Any, md: Any, states: dict[str, str], now: datetime) -> Cont
          "collection_status": collection, "depends_on": ", ".join(deps) or None, "evaluated_at": now.isoformat(),
          "restricted": True, "counts": {"open_tasks": open_tasks, "overdue_tasks": overdue},
          "threshold": pol.task_band, "max_age_days": pol.max_age_days})
+
+
+def _license(conn: Any, md: Any, states: dict[str, str], now: datetime) -> ControlResult:
+    """LIS-01: hakkı ya da kullanımı olan ölçülebilir ürünlerden aşım ve hakkı olmayanlar. Aşım varsa sonuç kesin
+    (``fail``); yoksa veri eksik ürün varsa ``inconclusive`` (yanlış güvence verilmez). Lisans sayfasıyla aynı hesap."""
+    from .licensing import entitlements, product_compliance
+
+    products = product_compliance(conn, md, entitlements(conn), now.date(), states)
+    population = [p for p in products if p["measurable"] and (p["rights"] or p["used"])]
+    short = [p for p in population if p["status"] in ("over", "unlicensed")]
+    unsure = [p for p in population if p["status"] == "inconclusive"]
+    evidence = [{"sys_id": p["id"], "name": p["label"], "metric": p["metric_tr"], "rights": p["rights"],
+                 "used": p["used"], "gap": -p["delta"], "status": p["status_tr"]} for p in short[:EVIDENCE_LIMIT]]
+    status = "fail" if short else "inconclusive" if unsure else "not_applicable" if not population else "pass"
+    c = LICENSE
+    return ControlResult(
+        c.id, c.title, "builtin", status, c.why, evidence, len(short), len(population), len(short),
+        {"source_system": "Evren", "query_reference": c.query_reference,
+         "collection_status": "partial" if unsure else "complete",
+         "depends_on": ", ".join(p["label"] for p in unsure[:5]) or None, "evaluated_at": now.isoformat(),
+         "counts": {"inconclusive": len(unsure),
+                    "not_measurable": sum(1 for p in products if not p["measurable"])}})
 
 
 def evaluate_quality_rule(conn: Any, md: Any, rule: str, *, states: dict[str, str] | None = None,

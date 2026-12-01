@@ -956,12 +956,13 @@
       "kind_label": "Dış sistem",
       "chapter": "consume",
       "phase": "F2",
-      "text": "GRC Platformu (tedarik reposu) CMDB modülü Evren'i ServiceNow uyumlu Table API ile okur (görünen değer, tek düzey dot-walk, Entra istemci kimliği ve Evren.Reader; GRC'de kod değişikliği yok). Görev çalışanı bağlı kontrollerin (CMDB-01…07, kalite kuralları, kampanyalar; CMDB-07 maruziyet yalnız sayı, ADR-0062) sonucunu ve kanıt dosyasını GRC'nin makine ucuna gönderir; işlem anahtarı, iki sistemde SHA-256 karşılaştırması, kısmi veride inconclusive (ADR-0061).",
+      "text": "GRC Platformu (tedarik reposu) CMDB modülü Evren'i ServiceNow uyumlu Table API ile okur (görünen değer, tek düzey dot-walk, Entra istemci kimliği ve Evren.Reader; GRC'de kod değişikliği yok). Görev çalışanı bağlı kontrollerin (CMDB-01…07, kalite kuralları, kampanyalar; CMDB-07 maruziyet yalnız sayı, ADR-0062) sonucunu ve kanıt dosyasını GRC'nin makine ucuna gönderir; işlem anahtarı, iki sistemde SHA-256 karşılaştırması, kısmi veride inconclusive (ADR-0061). Lisans köprüsü (Z1.6b, ADR-0071): görev çalışanı GRC'deki tedarikçi ve sözleşme kodlarını saatte bir salt okunur yansımaya alır, hak girişi bu kodlarla denetlenir; lisans uyumu LIS-01 kontrolüyle GRC'ye kanıt olarak gider; GRC tedarikçinin haklarını Table API'deki alm_license tablosundan okur.",
       "tech": [
         "SN uyumlu Table API",
         "gov.grc_link",
         "gov.grc_delivery",
-        "insight.evidence_snapshot"
+        "insight.evidence_snapshot",
+        "sam.grc_supplier / sam.grc_contract"
       ],
       "security": [
         "Salt okunur makine hesabı (Entra)",
