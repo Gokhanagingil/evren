@@ -55,7 +55,8 @@ def test_me_reports_roles_and_capabilities(client, reader):
                          "replica": False, "replica_admin": False,  # ServiceNow replikası (ADR-0042)
                          "relate": False, "schema_draft": False, "schema_approve": False, "connector_read": False,
                          "connector_admin": False, "anomaly_review": False, "iam_admin": False, "audit_read": False,
-                         "iam_read": False, "task_admin": False}
+                         "iam_read": False, "task_admin": False,
+                         "exposure": False}  # maruziyet listesi: kısıtlı veri okuyucusu (ADR-0062)
     assert me["sys_user"] == {"mapped": False, "name": None}  # test kullanıcısının sys_user kaydı yok
     assert reader.get("/api/v1/me").json()["can"]["review_match"] is False
 
