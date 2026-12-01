@@ -36,7 +36,7 @@ def scene():
     new_cpu = 1000 + seed % 10**6  # benzersiz yeni değer: başka testin değişikliği örüntüye girmez
     out: dict[str, object] = {"tag": tag, "at": at}
     with psycopg.connect(autocommit=True) as o:
-        cis = [o.execute("INSERT INTO cmdb.cmdb_ci (sys_class_name, name) VALUES ('cmdb_ci_linux_server', %s) "
+        cis = [o.execute("INSERT INTO cmdb.cmdb_ci (sys_class_name, name) VALUES ('cmdb_ci_computer', %s) "
                          "RETURNING sys_id", (f"an-{tag}-{i}",)).fetchone()[0] for i in range(5)]
         anomalies = []
         for i, ci in enumerate(cis):
@@ -49,7 +49,7 @@ def scene():
             ).fetchone()[0]
             o.execute("""INSERT INTO insight.config_change (ci_sys_id, sys_class_name, attribute, old_value, new_value,
                                                            data_source, observed_at, verdict, anomaly_sys_id)
-                         VALUES (%s, 'cmdb_ci_linux_server', 'cpu_count', '8', %s, 'BMC', %s, 'unauthorized', %s)""",
+                         VALUES (%s, 'cmdb_ci_computer', 'cpu_count', '8', %s, 'BMC', %s, 'unauthorized', %s)""",
                       (ci, Jsonb(new_cpu), at + timedelta(minutes=i), a))
             anomalies.append(a)
         out["unauth"], out["cis"] = anomalies[0], cis
@@ -62,7 +62,7 @@ def scene():
         o.execute("""INSERT INTO insight.anomaly (kind, severity, data_source, detected_at, details, explanation)
                      VALUES ('source_volume', 'medium', 'Zabbix', %s, '{"records": 10, "baseline": 90.0}', 'Devre kesici')""",
                   (at + timedelta(minutes=30),))
-        retired = o.execute("INSERT INTO cmdb.cmdb_ci (sys_class_name, name) VALUES ('cmdb_ci_linux_server', %s) "
+        retired = o.execute("INSERT INTO cmdb.cmdb_ci (sys_class_name, name) VALUES ('cmdb_ci_computer', %s) "
                             "RETURNING sys_id", (f"an-eski-{tag}",)).fetchone()[0]
         case = o.execute(
             """INSERT INTO insight.staleness_case (ci_sys_id, stage, status, rule_class, last_seen, closed_at, decided_by,
@@ -80,7 +80,13 @@ def scene():
                VALUES ('attestation_rejected', 'medium', %s, 'Manual', %s, %s, 'Sorumlu sahiplik onayını reddetti')
                RETURNING sys_id""",
             (cis[1], at, Jsonb({"reason": "not_owner", "note": "Bu sunucu Ağ ekibinin", "by": "x"}))).fetchone()[0]
-    return out
+    yield out
+    # Sızıntı olmasın: öteki testler "ilk sunucu CI'ı" ya da açık anomali sayısıyla çalışır (CI'lar sunucu sınıfında değil)
+    with psycopg.connect(autocommit=True) as o:
+        o.execute("UPDATE insight.anomaly SET status = 'resolved' WHERE sys_id = ANY(%s) OR ci_sys_id = ANY(%s)",
+                  ([out["volume"], out["retired"], out["attest"]], [*cis, retired]))
+        o.execute("UPDATE insight.anomaly SET status = 'resolved' WHERE kind = 'source_volume' AND data_source = 'Zabbix' "
+                  "AND detected_at = %s", (at + timedelta(minutes=30),))
 
 
 def test_list_shows_every_kind_and_explain_correlates_related_records(scene):

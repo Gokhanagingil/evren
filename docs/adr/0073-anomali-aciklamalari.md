@@ -76,7 +76,7 @@ API bağlamı toplar, çekirdek sıralı ipuçları üretir. Her ipucunun güven
 - **Serbest metin kök neden yazdırmak yapılmadı.** Model olgularda olmayan bir neden uydurabilir; seçici rol yeterli.
 - **Modelin anomaliyi kapatması (yanlış alarm) yapılmadı:** gizleme riski var.
 - **Otomatik kök neden kapatması yok:** toplu işlem ipucu kesin görünse de kayıt bulunmadan kapanmaz.
-- **Sağlık eğilimi anomalisi** (planda "sağlık eğilimi bulguları") bu adımda yok. Sağlık puanı ölçülüyor, ama eğilimden anomali açan bir bileşen yok. Açılırsa aynı çatıya eklenir.
+- **Sağlık eğilimi anomalisi** (planda "sağlık eğilimi bulguları") bu adımda yok. Sağlık puanı ölçülüyor, ama eğilimden anomali açan bir bileşen yok. Plana F3-12 olarak eklendi (izlekte Z1.11); açılınca aynı ekrana ve ipucu çatısına girer.
 
 ## Sonuçlar
 
