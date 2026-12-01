@@ -47,6 +47,9 @@ topics:
   - {id: olay-abonelikleri, file: 17-olay-abonelikleri.md, title: "Olay abonelikleri (webhook)",
      summary: "Dış sistemi CI değişikliklerine abone etmek; imza, sınama, askıya alma ve yeniden gönderme.",
      routes: [olay-abonelikleri]}
+  - {id: maruziyet, file: 18-maruziyet.md, title: "Maruziyet",
+     summary: "Zafiyet, CI kritikliği ve iş hizmetiyle öncelik; güvenlik bakımı görevleri ve GRC'ye giden özet.",
+     routes: [maruziyet]}
   - {id: sozluk, file: 11-sozluk.md, title: "Kavramlar sözlüğü",
      summary: "Evren'de geçen terimlerin kısa açıklamaları."}
   - {id: teknik, file: 12-teknik.md, title: "Teknik belgeler",

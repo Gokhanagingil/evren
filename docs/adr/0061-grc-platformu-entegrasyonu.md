@@ -92,7 +92,7 @@ Hiçbiri GRC'de kod değişikliği gerektirmez.
 - **Eşleme politikası (`cmdb.servicenow`):**
   - Kurumun ServiceNow'daki `u_` alanları Evren'de yoktur: yaşam sonu, son yama, eksik kritik yama, son açılış. Bu yüzden GRC'nin yaşam sonu, yama ve açılış süresi kuralları Evren'den beslenmez. ServiceNow'un davranışıyla aynı şekilde, bilinmeyen alan sessizce atlanır.
   - Yaşam sonu bilgisi Evren'de yaşam sonu radarıyla (Z1) alan olarak gelecek.
-  - Yama ve maruziyet bilgisi kısıtlı veridir. Maruziyet yönetimi adımında (A1.6) karara bağlanacak: ham Defender verisi Table API'ye açılmaz.
+  - Yama ve maruziyet bilgisi kısıtlı veridir; ham Defender verisi Table API'ye açılmaz. ADR-0062'de karara bağlandı: GRC'nin "eksik kritik yama" kontrolü CMDB-07'ye (yalnız sayılar) bağlanır, `u_` yama kuralı Evren kaynağında kapatılır.
   - `busines_criticality` ServiceNow'daki gibi yalnız hizmet sınıflarındadır.
 - **Otomatik kontroller:**
   - GRC'de, Evren'den sonuç alacak kontroller `execution_mode=automatic` tanımlanır.

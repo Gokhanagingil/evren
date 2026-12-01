@@ -748,23 +748,28 @@
     "security_posture": {
       "label": "Güvenlik duruşu",
       "sub": [
-        "KISITLI tablo,",
-        "ayrı yetki"
+        "KISITLI tablo; kademe →",
+        "maruziyet görevi"
       ],
       "kind": "security",
       "kind_label": "Güvenlik denetimi",
       "chapter": "store",
       "phase": "F1",
-      "text": "Uç nokta güvenliği kaynağının (bugün Defender) maruziyet, risk, sağlık ve koruma durumu ayrı tabloda tutulur. Zarfta ayrı bölümle gelir; kaynak kaydına, CI'a, dizine ve olaya girmez. Genel okuyucu rolü bu tabloyu göremez.",
+      "text": "Uç nokta güvenliği kaynağının (bugün Defender) maruziyet, risk, sağlık ve koruma durumu ile makine başına kritik ve yüksek zafiyet sayısı ayrı tabloda tutulur (CVE kaydı yok; izin yoksa sayılar bilinmiyor). Zarfta ayrı bölümle gelir; kaynak kaydına, CI'a, dizine ve olaya girmez. Genel okuyucu rolü bu tabloyu göremez. Maruziyet yönetimi (ADR-0062) duruştan tek kademe hesaplar (görünüm; saklanmaz). Görev çalışanı yalnız kademeyi okur ve eşiği aşan CI'ın sahibine genel metinli \"Güvenlik bakımı gerekiyor\" görevi açar (taşıdığı hizmetin kritikliği × kademe önceliğiyle; kaynak sağlıksızsa karar yok). Güvenlik okuyucusu öncelikli listeyi Maruziyet sayfasında görür; GRC'ye CMDB-07 yalnız sayı gider.",
       "tech": [
         "cmdb.ci_security_posture",
+        "cmdb.ci_exposure_band",
         "IngestRecord.posture (ADR-0023)",
-        "ReconcilerStore._write_posture"
+        "ReconcilerStore._write_posture",
+        "evren_core.exposure",
+        "GET /api/v1/exposure"
       ],
       "security": [
         "Kısıtlı sınıf",
         "Yalnızca uç nokta güvenliği rolü yazar (rol içi sıra)",
-        "API yalnızca restricted yetkiyle; okuma denetim izinde (restricted_read)"
+        "API yalnızca restricted yetkiyle; okuma denetim izinde (restricted_read)",
+        "Görev çalışanı yalnız kademe görünümünü okur; görev kapanışı kararı doğrulayan işlevle",
+        "Görev, bildirim, ServiceNow kaydı ve GRC kanıtı kısıtlı veri taşımaz"
       ]
     },
     "backup_dr": {
@@ -940,7 +945,7 @@
       "kind_label": "Dış sistem",
       "chapter": "consume",
       "phase": "F2",
-      "text": "GRC Platformu (tedarik reposu) CMDB modülü Evren'i ServiceNow uyumlu Table API ile okur (görünen değer, tek düzey dot-walk, Entra istemci kimliği ve Evren.Reader; GRC'de kod değişikliği yok). Görev çalışanı bağlı kontrollerin (CMDB-01…06, kalite kuralları, kampanyalar) sonucunu ve kanıt dosyasını GRC'nin makine ucuna gönderir; işlem anahtarı, iki sistemde SHA-256 karşılaştırması, kısmi veride inconclusive (ADR-0061).",
+      "text": "GRC Platformu (tedarik reposu) CMDB modülü Evren'i ServiceNow uyumlu Table API ile okur (görünen değer, tek düzey dot-walk, Entra istemci kimliği ve Evren.Reader; GRC'de kod değişikliği yok). Görev çalışanı bağlı kontrollerin (CMDB-01…07, kalite kuralları, kampanyalar; CMDB-07 maruziyet yalnız sayı, ADR-0062) sonucunu ve kanıt dosyasını GRC'nin makine ucuna gönderir; işlem anahtarı, iki sistemde SHA-256 karşılaştırması, kısmi veride inconclusive (ADR-0061).",
       "tech": [
         "SN uyumlu Table API",
         "gov.grc_link",

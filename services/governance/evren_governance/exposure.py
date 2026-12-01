@@ -84,7 +84,7 @@ class ExposureTasks:
         """Açık maruziyet görevleri: kademe düştüyse (sağlıklı veriyle) kapanır, CI emekliyse iptal edilir."""
         p = self.policy
         ids = [r[0] for r in conn.execute(
-            "SELECT t.sys_id FROM gov.task t JOIN cmdb.cmdb_ci c ON c.sys_id = t.ci_sys_id "  # noqa: S608 - sabit koşul
+            "SELECT t.sys_id FROM gov.task t JOIN cmdb.cmdb_ci c ON c.sys_id = t.ci_sys_id "  # noqa: S608  # nosec B608 - sabit koşul
             f"WHERE t.source = 'exposure' AND t.state = 'open' AND (%s OR NOT {NOT_RETIRED_SQL}) ORDER BY t.created_at",
             (resolve,)).fetchall()]
         closed = cancelled = 0
@@ -111,7 +111,7 @@ class ExposureTasks:
                    AND NOT EXISTS (SELECT 1 FROM gov.task t WHERE t.source = 'exposure' AND t.ci_sys_id = b.ci_sys_id
                                       AND (t.state = 'open' OR t.closed_at >= b.observed_at))
                  ORDER BY gov.exposure_rank(b.band), c.name, b.ci_sys_id
-                 LIMIT %(limit)s""",  # noqa: S608 - sabit koşul, değerler parametre
+                 LIMIT %(limit)s""",  # noqa: S608  # nosec B608 - sabit koşul, değerler parametre
             {"band": p.task_band, "age": p.max_age_days, "limit": p.max_tasks_per_cycle}).fetchall()
 
     def priorities(self, conn: psycopg.Connection[Any], rows: list[tuple[Any, ...]]) -> dict[str, dict[str, Any]]:

@@ -85,7 +85,7 @@ chapters:
       - {id: search_index, kind: store, col: 1, row: 1, label: Arama dizini, sub: ["OpenSearch · CI", "seçici, bulanık arama"]}
       - {id: cache, kind: store, col: 2, row: 1, label: Valkey, sub: ["Önbellek, CI kilidi,", "hız sınırı"]}
       - {id: outbox, kind: store, col: 3, row: 1, label: Outbox, sub: ["İşlemsel olay yayını", "→ Kafka"]}
-      - {id: security_posture, kind: security, col: 4, row: 1, label: Güvenlik duruşu, sub: ["KISITLI tablo,", "ayrı yetki"]}
+      - {id: security_posture, kind: security, col: 4, row: 1, label: Güvenlik duruşu, sub: ["KISITLI tablo; kademe →", "maruziyet görevi"]}
       - {id: backup_dr, kind: store, col: 5, row: 1, label: Yedek ve DR, sub: ["Şifreli PITR,", "aylık tatbikat"]}
     edges:
       - {from: cmdb_ci, to: sn_views}
@@ -322,9 +322,9 @@ details:
     security: [Gizli alan değerleri olaya konmaz]
   security_posture:
     phase: F1
-    text: Uç nokta güvenliği kaynağının (bugün Defender) maruziyet, risk, sağlık ve koruma durumu ayrı tabloda tutulur. Zarfta ayrı bölümle gelir; kaynak kaydına, CI'a, dizine ve olaya girmez. Genel okuyucu rolü bu tabloyu göremez.
-    tech: [cmdb.ci_security_posture, "IngestRecord.posture (ADR-0023)", "ReconcilerStore._write_posture"]
-    security: [Kısıtlı sınıf, "Yalnızca uç nokta güvenliği rolü yazar (rol içi sıra)", "API yalnızca restricted yetkiyle; okuma denetim izinde (restricted_read)"]
+    text: Uç nokta güvenliği kaynağının (bugün Defender) maruziyet, risk, sağlık ve koruma durumu ile makine başına kritik ve yüksek zafiyet sayısı ayrı tabloda tutulur (CVE kaydı yok; izin yoksa sayılar bilinmiyor). Zarfta ayrı bölümle gelir; kaynak kaydına, CI'a, dizine ve olaya girmez. Genel okuyucu rolü bu tabloyu göremez. Maruziyet yönetimi (ADR-0062) duruştan tek kademe hesaplar (görünüm; saklanmaz). Görev çalışanı yalnız kademeyi okur ve eşiği aşan CI'ın sahibine genel metinli "Güvenlik bakımı gerekiyor" görevi açar (taşıdığı hizmetin kritikliği × kademe önceliğiyle; kaynak sağlıksızsa karar yok). Güvenlik okuyucusu öncelikli listeyi Maruziyet sayfasında görür; GRC'ye CMDB-07 yalnız sayı gider.
+    tech: [cmdb.ci_security_posture, cmdb.ci_exposure_band, "IngestRecord.posture (ADR-0023)", "ReconcilerStore._write_posture", "evren_core.exposure", "GET /api/v1/exposure"]
+    security: [Kısıtlı sınıf, "Yalnızca uç nokta güvenliği rolü yazar (rol içi sıra)", "API yalnızca restricted yetkiyle; okuma denetim izinde (restricted_read)", "Görev çalışanı yalnız kademe görünümünü okur; görev kapanışı kararı doğrulayan işlevle", "Görev, bildirim, ServiceNow kaydı ve GRC kanıtı kısıtlı veri taşımaz"]
   backup_dr:
     phase: F2
     text: Kayıt sistemi yalnızca PostgreSQL'dir ve yalnız o yedeklenir. Temel yedek ile sürekli WAL arşivi belirli bir ana dönüşü sağlar (RPO 15 dk, RTO 4 saat; ISO 22301 iş etki analiziyle kesinleşir). Yedek AES-256-GCM ile parça parça şifrelenir, dosyalar manifestoda özetlenir. Aylık tatbikat yedeği boş dizine açar, geçici kümeyi başlatır; göçleri, CI'ları, WAL arşivinin sonuna kadar ilerlemeyi ve denetim izi mühür zincirini doğrular, süreyi ölçer. Sonuçlar Sistem Durumu'nda ve uyarılarda görünür. Kafka olay kaydından yeniden yayınla, OpenSearch yeniden dizinlemeyle kurtarılır. Yüksek erişilebilirlik Patroni senkron yedeği, durumsuz servisler ve dışa yan etkili çalışanlarda tek etkin örnek kilidiyle sağlanır (ADR-0057).
@@ -367,7 +367,7 @@ details:
     security: [Makine kimliği, Kapsamlı yetki]
   grc_app:
     phase: F2
-    text: "GRC Platformu (tedarik reposu) CMDB modülü Evren'i ServiceNow uyumlu Table API ile okur (görünen değer, tek düzey dot-walk, Entra istemci kimliği ve Evren.Reader; GRC'de kod değişikliği yok). Görev çalışanı bağlı kontrollerin (CMDB-01…06, kalite kuralları, kampanyalar) sonucunu ve kanıt dosyasını GRC'nin makine ucuna gönderir; işlem anahtarı, iki sistemde SHA-256 karşılaştırması, kısmi veride inconclusive (ADR-0061)."
+    text: "GRC Platformu (tedarik reposu) CMDB modülü Evren'i ServiceNow uyumlu Table API ile okur (görünen değer, tek düzey dot-walk, Entra istemci kimliği ve Evren.Reader; GRC'de kod değişikliği yok). Görev çalışanı bağlı kontrollerin (CMDB-01…07, kalite kuralları, kampanyalar; CMDB-07 maruziyet yalnız sayı, ADR-0062) sonucunu ve kanıt dosyasını GRC'nin makine ucuna gönderir; işlem anahtarı, iki sistemde SHA-256 karşılaştırması, kısmi veride inconclusive (ADR-0061)."
     tech: [SN uyumlu Table API, gov.grc_link, gov.grc_delivery, insight.evidence_snapshot]
     security: [Salt okunur makine hesabı (Entra), GRC makine anahtarı yalnız görev çalışanında, Salt eklenir kanıt]
   other_apps:

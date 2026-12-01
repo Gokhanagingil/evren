@@ -226,6 +226,17 @@ Süreler başlangıç önerisidir; kurumun saklama ve imha politikasıyla (KVKK)
     (`metadata/retention.yaml`).
   - Sistem Durumu'nda "Olay abonelikleri" bileşeni vardır. Askıya alınan abonelik `webhook_askida` uyarısını açar.
 
+- **Maruziyet yönetimi (ADR-0062).** Ayar `metadata/exposure.yaml`'dadır (değişiklik setiyle yayınlanır): duruş kaynağı
+  rolü, görev eşiği (`task_band`), gözlem tazeliği (`max_age_days`), kademe süreleri, görev başlığı ve talimatı, tur
+  sınırı, isteğe bağlı kanal (`channel: evren` görevleri dış kanallara çıkarmaz). Dosya yoksa görevler kapalıdır;
+  liste ve CMDB-07 yine hesaplanır.
+  - Defender uygulama kaydına `Vulnerability.Read.All` (yalnız okuma) eklenir; yönetici onayı gerekir. İzin yoksa
+    bağlayıcı uyarı yazar ve sayılar bilinmiyor kalır, makine envanteri yine gelir.
+  - Görev çalışanı maruziyet adımını beş dakikada bir çalıştırır; nabızda (`exposure`) açılan, kapanan ve iptal edilen
+    görev sayısı ve kararın durumu (`ok` / `kesin değil`) görünür. Kısıtlı veri nabza girmez.
+  - Büyük kurulumda zafiyet ucu makine × zafiyet × yazılım satırı döndürür (40.000 sunucuda milyonlar olabilir);
+    bağlayıcı yalnız sayar. Süre ölçümü canlı kabulde (U10); gerekirse toplu dışa aktarma ucuna geçilir.
+
 ## Dağıtım
 
 - Hedef ortam açık soru: Kubernetes/OpenShift mi, VM üzerinde Docker mı? (Proje sahibi en son paylaşacak; U10.) İki durumda da:

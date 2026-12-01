@@ -3,7 +3,7 @@
 // operatörünündür; gönderimi görev çalışanı yapar.
 import { h, clear, dataTable, formatDateTime, kv, metric, pill, section } from '../lib/dom.js';
 import { closeDetail, closeOverlay, dialog, openDetail, setHeader, toast } from '../lib/shell.js';
-import { CONTROL, controlsView, grcLink, grcLinkCreate, grcLinkUpdate, grcSend, grcView } from '../lib/data.js';
+import { CONTROL, backend, controlsView, grcLink, grcLinkCreate, grcLinkUpdate, grcSend, grcView } from '../lib/data.js';
 
 const MIN = 10;
 const MODE = {
@@ -156,6 +156,7 @@ export async function renderControls(view, param) {
     [d.controls, d.grc] = await Promise.all([controlsView(), grcView().catch((err) => (err.status === 403 ? false : null))]);
   }
   await load();
+  const canExposure = Boolean((await backend()).me?.can?.exposure);
 
   setHeader({
     title: 'GRC Kontrolleri',
@@ -251,7 +252,12 @@ export async function renderControls(view, param) {
         section(`Kanıt (${total > shown ? `${shown} / ${total}` : shown})`, shown
           ? h('ul', { class: 'mini' }, c.evidence.map((e) => h('li', {}, e.sys_id ? h('a', { href: `#/ci/${e.sys_id}` }, e.name || e.sys_id) : (e.name || '—'),
             e.state ? h('span', { class: 'cell-sub' }, e.state) : h('span', { class: 'cell-sub mono' }, e.sys_id))))
-          : h('p', { class: 'muted' }, 'Kanıt yok.')),
+          : c.provenance.restricted
+            ? h('p', { class: 'notice', id: 'controlRestricted' }, 'Kısıtlı veri: bu kontrolün kanıtında CI listesi yoktur, GRC\'ye yalnız sayılar gider'
+              + (c.provenance.counts ? ` (açık maruziyet görevi ${c.provenance.counts.open_tasks}, süresi geçen ${c.provenance.counts.overdue_tasks})` : '')
+              + '. Ayrıntı Maruziyet sayfasında; yalnız Güvenlik okuyucu ve Denetçi görür.',
+              canExposure ? [' ', h('a', { href: '#/maruziyet' }, 'Maruziyet sayfasını aç')] : null)
+            : h('p', { class: 'muted' }, 'Kanıt yok.')),
       ],
     });
     table?.refreshSelection();

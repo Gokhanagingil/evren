@@ -93,3 +93,9 @@ Zor kısım şudur: kaynak kaydı (`ingest.source_record`) API'nin okuyabildiği
   - Güvenlik okuyucu görür ve okuma denetim izine yazılır.
 - **Tarayıcı:** Güvenlik okuyucu CI ayrıntısında bölümü görür.
 - **Yığın duman testi:** Defender simülatöründen sonra ServiceNow'dan gelen CI'ın duruşu API'de görünür.
+
+## Not (01.12.2026, ADR-0062)
+
+- Zafiyet sayıları artık doluyor: Defender istemcisi makine başına yalnız kritik ve yüksek sayısını toplar (CVE, ürün, KB alınmaz). İzin yoksa veya makine değerlendirilmemişse sayılar boş kalır (bilinmiyor), sıfır yazılmaz.
+- Duruştan türetilen kademe `cmdb.ci_exposure_band` görünümündedir (göç 0061). Yalnız görev çalışanı ve API okur; görev çalışanı kısıtlı tabloyu okuyamaz.
+- Kısıtlı okuyuculara öncelikli liste `GET /api/v1/exposure` (her açılış `restricted_read`). Sahibe giden görev, ServiceNow kaydı, bildirim ve GRC kanıtı düzey, puan, sayı veya CVE taşımaz.

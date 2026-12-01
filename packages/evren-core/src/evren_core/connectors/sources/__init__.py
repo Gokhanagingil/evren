@@ -69,9 +69,8 @@ SOURCES: dict[str, SourceSpec] = {
         build=lambda http, opts: DefenderClient(
             http, opts["oauth"]["login"], tenant=opts["oauth"]["tenant"], client_id=opts["oauth"]["client_id"],
             client_secret=opts["oauth"]["client_secret"], scope=opts["oauth"].get("scope") or DEFAULT_SCOPE,
-            page_size=int(opts.get("page_size", 1000)), vulnerabilities=bool(opts.get("vulnerabilities", True))),
-        simulator=DefenderSimulator.from_dir, options=("page_size", "vulnerabilities"),
-        default_url=DefenderSimulator.API),
+            page_size=int(opts.get("page_size", 1000))),
+        simulator=DefenderSimulator.from_dir, options=("page_size",), default_url=DefenderSimulator.API),
     "nnmi": SourceSpec(
         key="nnmi", data_source="NNMi", auth="basic", mapping_dir="nnmi",
         build=lambda http, opts: NNMiClient(http, page_size=int(opts.get("page_size", 500))),

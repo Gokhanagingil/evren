@@ -216,6 +216,19 @@ Okuma: CI okuma izni (`cmdb_ci` / `read`); okunamayan sınıftaki CI'ın bulgusu
 - `POST /api/v1/quality/findings/{sys_id}/exception`: `{reason (≥ 10), days (1–730)}`; açık görevi iptal edilir. `POST /api/v1/quality/findings/{sys_id}/reopen`: `{reason}`; istisnayı kaldırır veya ayıklamayı bitirir.
 - Kural görevinde (`kind: finding`) `GET /api/v1/tasks/{sys_id}` → `finding` (kural, neden, istisna süresi) ve kararlar: Düzeltildi, Geçerli değil (süreli istisna), Reddedildi (sorumlusu ben değilim). `GET /api/v1/ci/{sys_id}` → `findings`.
 
+### Maruziyet (ADR-0062)
+
+Yalnız kısıtlı veri okuyucuları (Güvenlik okuyucu, Denetçi; `restricted` hassasiyet). Yetkisiz istek `403 yetki_yok`; ret ve her gösterim `audit.security_event` `restricted_read` (`resource: exposure`). Satırlar CI okuma süzgecinden geçer (sınıf ve ABAC). Yazma yoktur.
+
+- `GET /api/v1/exposure?band=medium&q=&limit=200`: `band` en düşük kademe (`critical`, `high`, `medium`, `low`, `none`; geçersiz → `400 gecersiz_kademe`). Yanıt:
+  - `policy`: görev eşiği, gözlem tazeliği (gün), kademe süreleri, duruş kaynağı rolü;
+  - `health`: duruş kaynağı rolünün son çalışmaları (`ok` / `kesin değil`);
+  - `counts`: kademe başına CI sayısı, `stale` (bayat gözlem) ve `unknown` (veri yok);
+  - `items`: kademe, duruş (düzey, puan, kritik/yüksek zafiyet sayısı, gözlem), öncelik (P1.4; taşıdığı hizmetin iş kritikliği × kademe), belirleyen hizmet, sahip, destek grubu, maruziyet görevi (numara, durum, son tarih, süresi geçti mi). Sıra: kademe, öncelik, ad.
+- `GET /api/v1/me` → `can.exposure`: liste ve sekme görünürlüğü.
+- Maruziyet görevi (`source: exposure`, `kind: finding`): başlık "Güvenlik bakımı gerekiyor — <CI>", metin genel; kararlar yalnız "Bakım yapıldı" (`corrected`; sonraki tarama doğrular, hâlâ gerekiyorsa yeni görev açılır) ve "Reddedildi" (`rejected`). Başka karar `422 gecersiz_karar`. Kademe düşünce görev çalışanı kapatır (`resolved`), CI emekliye ayrılınca iptal eder.
+- Defender bağlayıcısı: zafiyet sayıları için uygulama izni `Vulnerability.Read.All` (yalnız okuma). İzin yoksa sayılar bilinmiyor kalır, makine envanteri yine gelir.
+
 ### Zamanlanmış kampanyalar (ADR-0036)
 
 Okuma: Konfigürasyon yöneticisi (`task_admin`) veya Denetçi (`audit_read`); yazma yalnızca Konfigürasyon yöneticisi. Yazma uç noktaları CSRF başlığı ister.
@@ -502,7 +515,7 @@ Sınırlar:
 
 - Kurumun ServiceNow'daki `u_` alanları Evren'de yoktur: yaşam sonu, son yama, eksik kritik yama, son açılış. ServiceNow gibi, bilinmeyen alan sessizce atlanır. Bu yüzden GRC'nin yaşam sonu, yama ve açılış süresi kuralları Evren'den beslenmez:
   - Yaşam sonu Evren'e yaşam sonu radarıyla (Z1) gelecek.
-  - Yama ve maruziyet kısıtlı veridir; maruziyet yönetiminde (A1.6) karara bağlanacak.
+  - Yama ve maruziyet kısıtlı veridir ve CI başına gitmez (ADR-0062). GRC'deki "eksik kritik yama" kontrolü `execution_mode=automatic` tanımlanıp Evren'in CMDB-07 kontrolüne bağlanır: GRC'ye kaç sunucunun eşikte olduğu ve toplamanın tam olup olmadığı gider. CMDB modülünün `u_` yama kuralı Evren kaynağında kapatılmalıdır (alan gelmez).
 - CI'a dot-walk yoktur (ör. `parent.name`). CI ayrıca okunur.
 
 ### 2. Evren kontrol sonucunu ve kanıtını GRC'ye gönderir
@@ -517,6 +530,7 @@ Bağlar Kaynaklar → GRC kontrolleri sayfasında kurulur (Platform operatörü)
 | CMDB-04 Mevcut CMDB'de kaydı olmayan sunucu | emekli olmayan sunucular | ITSM rolünde bağı olmayanlar | sıklığa göre |
 | CMDB-05 Onaysız yapılandırma değişikliği (ADR-0025) | — | açık veya incelenen yetkisiz değişiklik anomalisi olan CI'lar | sıklığa göre |
 | CMDB-06 Sahiplik onayı geçersiz (ADR-0027) | onay kapsamındaki CI'lar | onaylanmamış, süresi dolmuş, reddedilmiş | sıklığa göre |
+| CMDB-07 Yüksek maruziyetli sunucu (ADR-0062) | taze duruş gözlemi olan canlı sunucular | kademesi görev eşiği ve üstünde olanlar; **kanıt listesi yok** (kısıtlı veri), yalnız sayılar ve açık/süresi geçen maruziyet görevi sayısı; duruş kaynağı sağlıksızsa `inconclusive` | sıklığa göre |
 | Kalite ve uyum kuralı (ADR-0037) | kuralın son çalışmasındaki kapsam | açık bulgular (istisnalı bulgu sayılmaz, kanıtta ayrıca) | sıklığa göre |
 | Kampanya (ADR-0036) | çalışmanın kapsamı | doğrulanmayan CI'lar (açık, reddedilen, sorumlusu olmayan) | çalışma sonuçlanınca bir kez |
 
