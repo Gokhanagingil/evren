@@ -100,6 +100,19 @@ function changeSection(cc, review = null) {
 }
 const PAGE = 100;
 const SPLIT_TONE = { pending: 'warn', applied: 'good', rejected: 'bad' };
+// Öznitelik güveni (A1.7, ADR-0063): satır özetinde yalnız dikkat isteyen düzeyler; "tek kaynak" olağandır, gösterilmez
+const TRUST_TONE = { verified: 'good', weak: 'warn', conflict: 'bad' };
+function trustPill(t) {
+  return t && TRUST_TONE[t.level] ? pill(t.label, TRUST_TONE[t.level]) : null;
+}
+function trustLine(summary) {
+  if (!summary) return null;
+  const total = Object.values(summary).reduce((x, y) => x + y, 0);
+  if (!total) return null;
+  const parts = [['verified', 'doğrulanmış'], ['single', 'tek kaynaktan'], ['weak', 'zayıf'], ['conflict', 'çelişkili'], ['unknown', 'kaydı yok']]
+    .filter(([k]) => summary[k]).map(([k, label]) => `${summary[k]} ${label}`);
+  return h('p', { class: 'small', id: 'trustSummary' }, h('strong', {}, `Veri güveni: `), `${total} değerin ${parts.join(', ')}.`);
+}
 const EDIT_RESULT = { applied: 'uygulandı', cleared: 'elle değer kaldırıldı', overridden: 'yedek', unauthorized: 'elle yazılamaz', invalid: 'geçersiz' };
 /** Tarih-saat alanları yerel biçimde (API ISO 8601 UTC döner). */
 const shown = (a) => (a.type === 'glide_date_time' ? formatDateTime(a.value) : a.display);
@@ -179,8 +192,9 @@ export async function renderCis(view, param) {
       : [];
     return h('details', { class: `attr${contested ? ' contested' : ''}`, id: `attr-${a.attribute}` },
       h('summary', {}, h('span', { class: 'k' }, a.label, a.excepted?.length ? [' ', pill('İstisna', 'purple')] : null),
-        h('span', { class: 'v' }, shown(a)), srcChip(a.source, a.role)),
+        h('span', { class: 'v' }, shown(a), a.trust && TRUST_TONE[a.trust.level] ? [' ', trustPill(a.trust)] : null), srcChip(a.source, a.role)),
       h('div', { class: 'why' },
+        a.trust ? h('div', { class: 'trust' }, h('strong', {}, `Güven: ${a.trust.label}. `), a.trust.reasons.join(' ')) : null,
         h('div', {}, h('strong', {}, 'Gerekçe: '), a.reason),
         a.observed_at ? h('div', {}, `Gözlem: ${formatDateTime(a.observed_at)} · Rol: ${ROLE_TR[a.role] || a.role}`) : null,
         a.overridden.length ? h('div', {}, h('strong', {}, 'Ezilen değerler:'),
@@ -625,7 +639,8 @@ export async function renderCis(view, param) {
             h('span', { class: 'stat-value' }, ok ? 'Var' : 'Yok'), h('span', { class: 'stat-label' }, label)))),
         c.rejected.length ? h('div', { class: 'notice warn' }, h('strong', {}, 'Yetkisiz kaynak denemesi. '),
           c.rejected.map((r) => `${r.attempts.map((x) => x.source).join(', ')} "${r.label}" alanına ${r.attempts.map((x) => x.display).join(', ')} yazmaya çalıştı; bu alan bu kaynağın rolüne kapalı, değer alınmadı.`).join(' ')) : null,
-        section('Öznitelikler ve kaynakları', h('p', { class: 'muted small' }, 'Bir satırı açın: değeri veren kaynak, uygulanan kural ve ezilen değerler. Turuncu nokta: kaynaklar farklı değer bildiriyor.'),
+        section('Öznitelikler ve kaynakları', trustLine(c.trust_summary),
+          h('p', { class: 'muted small' }, 'Bir satırı açın: değerin güveni ve nedeni, değeri veren kaynak, uygulanan kural ve ezilen değerler. Doğrulanmış: başka kaynak aynı değeri bildiriyor veya sahibi onayladı; Zayıf: eski ya da kuralsız; Çelişkili: yetkili başka kaynak farklı değer bildiriyor.'),
           h('div', { class: 'attrs' }, c.attributes.map((a) => attrRow(a, c, opener)))),
         c.exceptions?.length ? section('Kural istisnaları', ciExceptionList(c.exceptions),
           h('p', { class: 'muted small' }, h('a', { href: '#/kurallar/istisnalar' }, 'Kural merkezi → İstisnalar'), ': onay, ret ve geri alma.')) : null,

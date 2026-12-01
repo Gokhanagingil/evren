@@ -199,6 +199,9 @@ packages/evren-core/      Saf alan mantığı + testler
                           arşivin mühürlerle doğrulanması, durum bulguları (ADR-0058; bölüm açma ve kaldırma veritabanı
                           işlevlerinde, arşivleme tools/backup.py history-*)
   leader.py               tek etkin örnek: oturum düzeyinde danışma kilidi (görev çalışanı ve ServiceNow replikası; ADR-0057)
+  trust.py                öznitelik güveni: düzey ve gerekçe (doğrulanmış, tek kaynak, zayıf, çelişkili), normalleştirilmiş
+                          karşılaştırma, politika (metadata/trust.yaml); saklanmaz, okuma anında türetilir; CI ayrıntısı ve
+                          Table API "yalnız doğrulanmış veri" süzgeci aynı hesabı kullanır (ADR-0063)
   timeline.py             zaman içinde sorgu: geçmiş bir andaki öznitelik ve ilişkiler, zaman çizelgesi anları (ADR-0031)
   model_view.py           Veri Modeli sayfasının görünümü (API ve model.json aynı kaynaktan)
   schedule.py             5 alanlı cron zamanlaması (çalıştırıcı servisi, metadata doğrulaması; ADR-0021)

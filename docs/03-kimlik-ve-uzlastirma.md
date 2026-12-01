@@ -117,6 +117,12 @@ Ağırlıklar başlangıç değeridir. Eşleştirme kuyruğundaki insan kararlar
 - **Keşif sahipli alanlarda Manual en düşük önceliktedir (900):** elle girilen değer yalnızca keşif kaynağı yoksa geçerlidir.
 - **Elle düzenleme (ADR-0012):** CI başına tek `Manual` kaynak kaydı (`source_key` = CI sys_id). Arayüzdeki Düzenle penceresi yalnızca değişen alanları gönderir; uzlaştırıcı kayda ekler ve uzlaştırır. Sonuç alan başına: uygulandı, yedek (daha öncelikli kaynak var) veya kaldırıldı. Manual kayıt kimlik anahtarı eklemez.
 - **Elle oluşturma ve CSV (ADR-0026):** istek kimlik çözümlemesinden geçer. Kesin eşleşmede CI açılmaz ve zorlanamaz; belirsiz eşleşmede veya kimlik anahtarı olmadan aynı ailede aynı adda gerekçeli karar istenir; yeni CI'ın kimlik anahtarları bu tek seferde dizine girer (keşif sonradan aynı CI'a bağlanır). CSV satırları aynı yoldan, dosyadaki sırayla geçer; güncelleme yapmaz.
+- **Öznitelik güveni (ADR-0063):** her değer, kaynak bilgisinden okuma anında türetilen bir düzey alır: Doğrulanmış, Tek kaynak, Zayıf, Çelişkili, Bilinmiyor. Düzey Türkçe gerekçeyle gelir ve saklanmaz.
+  - Doğrulanmış: yetkili ve taze kaynak; başka bağımsız kaynak aynı değeri bildiriyor ya da yönetişim alanında sahiplik onayı geçerli.
+  - Çelişkili: yetkili başka kaynak taze gözlemde farklı değer bildiriyor.
+  - Zayıf: eski, kuralsız, tazeleme yedeği veya görülmeyen kayıt.
+  - Değerler normalleştirilerek karşılaştırılır: ad, FQDN, IP, MAC, seri, işletim sistemi ailesi ve sürümü, sayı.
+  - Kaynağın son çalışması sağlıksızsa o kaynak doğrulamaz. Uzlaştırıcı kararın türünü (`basis`: rule, refresh, latest) kaynak bilgisine yazar. Politika `metadata/trust.yaml`.
 
 ## 5. Devre kesici ve eskime
 

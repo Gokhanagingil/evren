@@ -1,0 +1,16 @@
+# Öznitelik güveni (A1.7, F2-13, ADR-0063): golden record'daki her değerin ne kadar güvenilir olduğu.
+#
+# Düzey (puan değil) ve Türkçe gerekçe; saklanmaz, kaynak bilgisinden okuma anında türetilir (kural 1):
+#   Doğrulanmış — yetkili kaynaktan, taze; başka bağımsız kaynak aynı değeri bildiriyor ya da (yönetişim alanında)
+#                 CI'ın sahibi kaydı onaylamış
+#   Tek kaynak  — yetkili kaynaktan, taze, çelişki yok; başka kaynak doğrulamıyor
+#   Zayıf       — eski, kural yok (en son gözlem), öncelikli kaynak eski olduğu için sıradakinin değeri, kaynak kaydı
+#                 görülmedi veya elle girilen değer uzun süredir doğrulanmadı
+#   Çelişkili   — bu alanda yetkili başka bir kaynak taze gözlemde farklı değer bildiriyor
+# Tazelik: rolün veri tazeleme kuralı (reconciliation_rules.yaml → data_refresh) varsa o, yoksa default_fresh_days.
+version: 1
+default_fresh_days: 30        # tazeleme kuralı olmayan rollerde
+manual_fresh_days: 365        # elle girilen değer bu süreden sonra yeniden doğrulanmalı (sahiplik onayı yeniler)
+corroboration: 1              # "doğrulanmış" için aynı değeri bildiren başka bağımsız kaynak sayısı
+# Sahiplik onayının doğruladığı alanlar (onay geçerliyse bu alanlar doğrulanmış sayılır)
+attested_fields: [owned_by, managed_by, support_group, assigned_to, assignment_group]

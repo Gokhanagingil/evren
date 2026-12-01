@@ -21,11 +21,13 @@ from pydantic import BaseModel, ConfigDict, Field
 from evren_core.change_control import APPROVAL_TR, STATE_TR, TYPE_TR, VERDICT_TR
 from evren_core.health import attestation_invalid_sql, dangling_sql, duplicate_sql, reference_checks
 from evren_core.metadata import CORE_COLUMNS
+from evren_core.trust import summarize
 
 from ..deps import Ctx, context, require_csrf
 from ..errors import ApiError
 from ..idempotency import remember, replay, request_hash
 from ..present import COVERAGE_ROLES
+from ..trust_view import assess_cis
 from .attestation import ci_attestation
 from .insight import ANOMALY_STATUS
 from .manual import manual_relation_keys
@@ -383,6 +385,13 @@ def get_ci(sys_id: str, ctx: Ctx = Depends(context)) -> dict[str, Any]:
             "shadow": [{"source": s, "display": pres.display(name, v, refs)} for s, v in w.get("shadow", [])],
             "excepted": w.get("excepted", []),  # istisnayla yok sayılan kaynaklar (K1.3)
         })
+    # Öznitelik güveni (A1.7, ADR-0063): yalnız görülebilen ve uzlaştırma kaydı olan alanlar; türetilmiş alanlar hariç
+    trust = assess_cis(ctx, {sys_id: doc}, {sys_id: [a["attribute"] for a in attrs if a["attribute"] not in derived]},
+                       winners={sys_id: winners}).get(sys_id, {})
+    for a in attrs:
+        t = trust.get(a["attribute"])
+        a["trust"] = t.to_json() if t else None
+    trust_summary = summarize(t.level for t in trust.values())
     rejected = [{"attribute": a, "label": fields.get(a, {}).get("label_tr", a),
                  "attempts": [{"source": s, "display": pres.display(a, v, refs)} for s, v in att]}
                 for a, att in sorted(conflicts.items()) if a != "_dropped" and grant.can_see(
@@ -420,7 +429,8 @@ def get_ci(sys_id: str, ctx: Ctx = Depends(context)) -> dict[str, Any]:
         "support_group": refs.get(doc.get("support_group") or "", doc.get("support_group")),
         "owned_by": refs.get(doc.get("owned_by") or "", doc.get("owned_by")) if doc.get("owned_by") else None,
         "operational_status": pres.choice("operational_status", doc.get("operational_status")),
-        "sources": sorted(roles), "attributes": attrs, "rejected": rejected, "relations": relations,
+        "sources": sorted(roles), "attributes": attrs, "trust_summary": trust_summary, "rejected": rejected,
+        "relations": relations,
         "pending_relations": pending_relations, "can_relate": ctx.grant("cmdb_rel_ci", "create").allowed,
         "can_unrelate": ctx.grant("cmdb_rel_ci", "delete").allowed,
         "links": [{"data_source": ds, "role": role, "source_key": key, "outcome": method,

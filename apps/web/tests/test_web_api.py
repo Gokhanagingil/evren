@@ -3158,3 +3158,55 @@ def test_exposure_tab_is_hidden_and_page_refuses_without_restricted_read(browser
     expect(pg.locator("#exposureDenied")).to_contain_text("Güvenlik okuyucu")
     assert not any("/api/v1/exposure" in u for u in requests)
     context.close()
+
+
+def test_ci_panel_shows_value_trust_with_reasons_by_keyboard(page, browser, base_url, monkeypatch):
+    """A1.7 (ADR-0063): CI panelinde veri güveni özeti; satır özetinde Doğrulanmış/Çelişkili/Zayıf, satır Enter ile
+    açılınca gerekçe; mobilde yatay taşma yok."""
+    import uuid
+    from datetime import UTC, datetime, timedelta
+
+    import psycopg
+    from psycopg.types.json import Jsonb
+
+    import evren_api.trust_view as trust_view
+
+    monkeypatch.setattr(trust_view, "breaker_states", lambda conn: {})
+    tag = uuid.uuid4().hex[:6]
+    name = f"000-guven-ui-{tag}"
+    now = datetime.now(UTC)
+    with psycopg.connect(autocommit=True) as c:
+        sid = c.execute("""INSERT INTO cmdb.cmdb_ci (sys_class_name, name, ip_address, class_attributes)
+                           VALUES ('cmdb_ci_linux_server', %s, '10.78.0.1', %s) RETURNING sys_id""",
+                        (name, Jsonb({"ram": 8192}))).fetchone()[0]
+        for ds, attrs, seen in (("BMC", {"name": name, "ip_address": "10.78.0.1", "ram": 4096}, now),
+                                ("vCenter", {"name": name, "ram": 8192}, now),
+                                ("Zabbix", {"ip_address": "10.78.0.1"}, now - timedelta(days=90))):
+            key = f"{ds.lower()}-ui-{tag}"
+            c.execute("""INSERT INTO ingest.source_record (data_source, source_key, class_hint, attributes, content_hash,
+                                                          last_seen) VALUES (%s, %s, 'cmdb_ci_linux_server', %s, 'x', %s)""",
+                      (ds, key, Jsonb(attrs), seen))
+            c.execute("""INSERT INTO ingest.identity_link (data_source, source_key, ci_sys_id, method, decided_by)
+                         VALUES (%s, %s, %s, 'rule', 'test')""", (ds, key, sid))
+        w = lambda s, r: {"source": s, "role": r, "basis": "rule", "reason": f"Uzlaştırma kuralı: {s}",  # noqa: E731
+                          "observed_at": now.isoformat(), "overridden": [], "unauthorized": [], "shadow": []}
+        c.execute("""INSERT INTO cmdb.ci_reconciliation_state (ci_sys_id, winners, conflicts, input_hash)
+                     VALUES (%s, %s, '{}', 'test')""",
+                  (sid, Jsonb({"name": w("BMC", "Discovery"), "ip_address": w("BMC", "Discovery"),
+                               "ram": w("vCenter", "Virtualization")})))
+    page.goto(base_url + f"/#/ci/{sid}")
+    page.wait_for_selector("#detail.open")
+    expect(page.locator("#trustSummary")).to_contain_text("3 değerin 1 doğrulanmış, 1 tek kaynaktan, 1 çelişkili")
+    expect(page.locator("#attr-name summary")).to_contain_text("Doğrulanmış")
+    expect(page.locator("#attr-ram summary")).to_contain_text("Çelişkili")
+    expect(page.locator("#attr-ip_address summary")).not_to_contain_text("Doğrulanmış")  # Zabbix 90 gün önce: doğrulamaz
+    page.locator("#attr-ram summary").focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("#attr-ram .trust")).to_contain_text("Bu alanda yetkili BMC farklı bir değer bildiriyor")
+    shot(page, "web_api_ci_trust")
+    mobile = browser.new_context(viewport={"width": 390, "height": 844}, locale="tr-TR")
+    mp = mobile.new_page()
+    mp.goto(base_url + f"/#/ci/{sid}")
+    mp.wait_for_selector("#trustSummary")
+    assert mp.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+    mobile.close()

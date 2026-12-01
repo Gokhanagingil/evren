@@ -287,6 +287,7 @@ Okuma: Yetki yöneticisi (`iam_admin`) veya Denetçi (`audit_read`); yazma yaln�
 
 ### Değişiklik denetimi (ADR-0025)
 
+- `GET /api/v1/ci/{sys_id}` yanıtında her öznitelikte `trust` (ADR-0063): `level` (`verified`, `single`, `weak`, `conflict`, `unknown`), `label`, `reasons` (Türkçe; değer içermez), `agreed` (aynı değeri bildiren kaynaklar), `conflicts` (farklı değer bildiren yetkili kaynaklar), `age_days`. `trust_summary` düzey başına sayıdır. Türetilmiş alanlarda (`discovery_source`, `first_discovered`, `last_discovered`) `trust` boştur.
 - `GET /api/v1/ci/{sys_id}` yanıtındaki `change_control`:
   - `observations`: gözlenen değişiklikler (öznitelik, eski → yeni, kaynak, değişiklik aralığı, sonuç `pending | authorized | unauthorized | suppressed`, kapsayan değişiklik numarası, Türkçe açıklama, `late`). Alan hassasiyetine göre süzülür.
   - `changes`: CI'a `cmdb_ci` veya `task_ci` ile bağlı değişiklik kayıtları (Evren'de doğan CI için replika sys_id'si de aranır); durum, onay ve tür Türkçe etiketli.
@@ -319,6 +320,11 @@ Parametreler:
   - `true`: yalnız görünen değer döner; referans `{"link", "display_value"}` biçimindedir.
   - `all`: `{"display_value", "value"}` döner; referansta `link` de vardır.
   - Okunamayan CI'ın adı görünen değerde de görünmez (boş).
+- `sysparm_evren_min_trust` (ADR-0063; Evren eki, ServiceNow'da yoktur): yalnız CI tablolarında, `verified` (yalnız doğrulanmış) veya `single` (doğrulanmış ya da tek kaynak).
+  - Güven düzeyi yetmeyen alanın değeri `""` döner; satır gizlenmez.
+  - Boşaltılan değer sayısı `X-Evren-Trust-Masked` başlığındadır.
+  - Sistem alanları (`sys_*`) ve Evren'in türettiği alanlar süzülmez. Nokta yürüyüşlü alan kök alanın düzeyini alır.
+  - Başka değer veya CI dışı tablo 400 döner.
 - **Dot-walk** (ADR-0061): tek düzeydir; sorguda ve alan listesinde kullanılır. Hedef ilişki türü (`type.name`) veya referans tablosunun sütunudur (`owned_by.user_name`, `location.city`). Gizli sütun (kişi e-postası) dot-walk ile de okunamaz ve süzgeçte kullanılamaz.
 
 Yanıt:

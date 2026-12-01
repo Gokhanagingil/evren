@@ -624,18 +624,19 @@
       "label": "Kaynak bilgisi",
       "sub": [
         "Öznitelik → kaynak,",
-        "geçmiş bir an"
+        "güven, geçmiş bir an"
       ],
       "kind": "store",
       "kind_label": "Veri deposu",
       "chapter": "store",
       "phase": "F1",
-      "text": "Arayüzdeki \"bu değer nereden geldi?\" sorusunun cevabı burada. Kazanan kaynak, gözlem zamanı, uygulanan kural ve ezilen değerler saklanır. CI'ın geçmiş bir andaki hâli (öznitelikler ve ilişkiler) ikinci bir kopya tutulmadan değişim geçmişi bugünden geri sarılarak çıkarılır; zaman çizelgesi aynı çalışmanın değişikliklerini tek an olarak gösterir (ADR-0031). Değişim geçmişi aylık bölümlüdür; bölümler görev çalışanınca önceden açılır, çevrimiçi süre dolunca arşive alınır ve sorgu ufku açıkça söylenir (ADR-0058).",
+      "text": "Arayüzdeki \"bu değer nereden geldi?\" sorusunun cevabı burada. Kazanan kaynak, gözlem zamanı, uygulanan kural ve ezilen değerler saklanır. CI'ın geçmiş bir andaki hâli (öznitelikler ve ilişkiler) ikinci bir kopya tutulmadan değişim geçmişi bugünden geri sarılarak çıkarılır; zaman çizelgesi aynı çalışmanın değişikliklerini tek an olarak gösterir (ADR-0031). Değişim geçmişi aylık bölümlüdür; bölümler görev çalışanınca önceden açılır, çevrimiçi süre dolunca arşive alınır ve sorgu ufku açıkça söylenir (ADR-0058). Her değerin güveni de buradan okuma anında türetilir (ADR-0063); düzeyler Doğrulanmış (yetkili ve taze kaynak, başka bağımsız kaynak aynı değeri bildiriyor ya da sahibi onayladı), Tek kaynak, Zayıf (eski, kuralsız, tazeleme yedeği), Çelişkili (yetkili başka kaynak farklı değer); gerekçeyle, saklanmadan. Table API tüketicisi yalnız doğrulanmış değeri isteyebilir.",
       "tech": [
         "cmdb.ci_reconciliation_state",
         "audit.ci_change",
         "evren_core/timeline.py",
-        "evren_core/retention.py"
+        "evren_core/retention.py",
+        "evren_core/trust.py"
       ],
       "security": []
     },

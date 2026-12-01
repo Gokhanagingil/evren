@@ -25,6 +25,11 @@ Dot-walk (tek düzey): ``sysparm_query`` ve ``sysparm_fields`` içinde referans 
 tablolarının sütunlarına (ör. ``type.name``, ``owned_by.user_name``, ``support_group.manager``). CI'a dot-walk
 yoktur: CI'ın görünürlüğü sınıf ve koşulla süzülür, alt sorgu bu süzgeci taşıyamaz.
 
+Yalnız doğrulanmış veri (A1.7, ADR-0063; Evren eki, ServiceNow'da yoktur): CI tablolarında
+``sysparm_evren_min_trust=verified`` (yalnız doğrulanmış) veya ``single`` (doğrulanmış ve tek kaynaktan) istenirse
+güven düzeyi yetmeyen alanların değeri boş (``""``) döner; satır gizlenmez. Boşaltılan değer sayısı
+``X-Evren-Trust-Masked`` başlığındadır. Sistem alanları (``sys_*``) ve Evren'in türettiği alanlar süzülmez.
+
 Güvenlik:
 
 * Okuma izni tabloya göre; reddedilen alt sınıfın kayıtları üst tablo sorgusunda da yoktur.
@@ -48,9 +53,11 @@ from fastapi.responses import JSONResponse
 from evren_core.encoded_query import FieldRef, QueryError, compile_sql, parse
 from evren_core.metadata import metadata_field_resolver
 from evren_core.reference import REFERENCE_TABLES
+from evren_core.trust import MIN_LEVELS
 
 from ..deps import Ctx, context_for, principal_from_request
 from ..errors import ApiError
+from ..trust_view import mask_untrusted
 from .mcp import bearer_principal
 
 router = APIRouter(prefix="/api/now", tags=["servicenow-uyumlu"])
@@ -356,20 +363,44 @@ def table_list(table: str, request: Request, ctx: Ctx = Depends(sn_context),
                sysparm_limit: int = Query(MAX_LIMIT, ge=1, le=MAX_LIMIT),
                sysparm_offset: int = Query(0, ge=0, le=10_000_000),
                sysparm_display_value: str = Query("false", max_length=10),
-               sysparm_exclude_reference_link: bool = Query(False)) -> JSONResponse:
+               sysparm_exclude_reference_link: bool = Query(False),
+               sysparm_evren_min_trust: str | None = Query(None, max_length=10)) -> JSONResponse:
     display = _display_value(sysparm_display_value)
     plan = _Plan(ctx, table)
     fields = plan.pick(sysparm_fields)
+    query_fields = _trust_fields(plan, fields, sysparm_evren_min_trust)
     try:
         where, params, order = compile_sql(parse(sysparm_query), plan.resolver, plan.descendants)
     except QueryError as exc:
         raise _err(400, "Geçersiz sorgu", str(exc)) from None
-    rows, total = plan.select(ctx, request, where=where, params=params, order=order, fields=fields,
+    rows, total = plan.select(ctx, request, where=where, params=params, order=order, fields=query_fields,
                               limit=sysparm_limit, offset=sysparm_offset, plain=sysparm_exclude_reference_link,
                               display=display)
     headers = {"X-Total-Count": str(total),
                "Link": _links(request, offset=sysparm_offset, limit=sysparm_limit, total=total)}
+    if sysparm_evren_min_trust:
+        headers["X-Evren-Trust-Masked"] = str(_apply_trust(ctx, rows, fields, query_fields, sysparm_evren_min_trust))
     return JSONResponse({"result": rows}, headers=headers)
+
+
+def _trust_fields(plan: _Plan, fields: list[str], minimum: str | None) -> list[str]:
+    """Güven süzgeci (A1.7, ADR-0063) yalnız CI tablolarında; CI kimliği için ``sys_id`` sorguya eklenir."""
+    if minimum is None:
+        return fields
+    if minimum not in MIN_LEVELS:
+        raise _err(400, "Geçersiz güven düzeyi", f"sysparm_evren_min_trust: {', '.join(MIN_LEVELS)}")
+    if plan.key != "c.sys_id":
+        raise _err(400, "Güven süzgeci yok", "sysparm_evren_min_trust yalnız CI tablolarında kullanılır.")
+    return fields if "sys_id" in fields else [*fields, "sys_id"]
+
+
+def _apply_trust(ctx: Ctx, rows: list[dict[str, Any]], fields: list[str], query_fields: list[str],
+                 minimum: str) -> int:
+    masked = mask_untrusted(ctx, rows, fields, minimum)
+    if "sys_id" not in fields and "sys_id" in query_fields:
+        for r in rows:
+            r.pop("sys_id", None)
+    return masked
 
 
 @router.get("/table/{table}/{sys_id}")
@@ -377,14 +408,20 @@ def table_list(table: str, request: Request, ctx: Ctx = Depends(sn_context),
 def table_get(table: str, sys_id: str, request: Request, ctx: Ctx = Depends(sn_context),
               sysparm_fields: str | None = Query(None, max_length=4000),
               sysparm_display_value: str = Query("false", max_length=10),
-              sysparm_exclude_reference_link: bool = Query(False)) -> JSONResponse:
+              sysparm_exclude_reference_link: bool = Query(False),
+              sysparm_evren_min_trust: str | None = Query(None, max_length=10)) -> JSONResponse:
     display = _display_value(sysparm_display_value)
     plan = _Plan(ctx, table)
+    fields = plan.pick(sysparm_fields)
+    query_fields = _trust_fields(plan, fields, sysparm_evren_min_trust)
     rows: list[dict[str, Any]] = []
     if len(sys_id) == 32 and set(sys_id) <= _HEX:
         rows, _ = plan.select(ctx, request, where=f"{plan.key} = %s", params=[sys_id], order="",
-                              fields=plan.pick(sysparm_fields), limit=1, offset=0,
+                              fields=query_fields, limit=1, offset=0,
                               plain=sysparm_exclude_reference_link, display=display)
     if not rows:
         raise _err(404, "No Record found", "Kayıt yok veya erişim kuralı okumayı kısıtlıyor.")
-    return JSONResponse({"result": rows[0]})
+    headers = {}
+    if sysparm_evren_min_trust:
+        headers["X-Evren-Trust-Masked"] = str(_apply_trust(ctx, rows, fields, query_fields, sysparm_evren_min_trust))
+    return JSONResponse({"result": rows[0]}, headers=headers)

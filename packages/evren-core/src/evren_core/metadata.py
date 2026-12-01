@@ -33,6 +33,7 @@ from .retention import RetentionPolicy, load_retention, validate_retention
 from .schedule import CronError, CronSchedule
 from .sources import SourceRegistry, SourceRegistryError
 from .staleness import StalenessPolicy, validate_staleness
+from .trust import TrustPolicy, validate_trust
 
 __all__ = [
     "CORE_COLUMNS",
@@ -117,6 +118,8 @@ class Metadata:
     retention: dict[str, Any] = field(default_factory=dict)
     #: Maruziyet yönetimi (A1.6, ADR-0062): ``metadata/exposure.yaml``
     exposure: dict[str, Any] = field(default_factory=dict)
+    #: Öznitelik güveni (A1.7, ADR-0063): ``metadata/trust.yaml``
+    trust: dict[str, Any] = field(default_factory=dict)
     #: ``load_metadata`` ile uygulanan değişiklik dosyaları (ad sırasıyla; K1.5 dağıtım sonrası uygulama)
     applied_changes: tuple[str, ...] = ()
     hierarchy: ClassHierarchy = field(init=False)
@@ -153,6 +156,11 @@ class Metadata:
     def exposure_policy(self) -> ExposurePolicy:
         """Maruziyet yönetimi (A1.6): görev kademesi, gözlem tazeliği, süreler; dosya yoksa görevler kapalı."""
         return ExposurePolicy.from_document(self.exposure or None)
+
+    @property
+    def trust_policy(self) -> TrustPolicy:
+        """Öznitelik güveni (A1.7): tazelik sınırları, doğrulama için kaynak sayısı, onayla doğrulanan alanlar."""
+        return TrustPolicy.from_document(self.trust or None)
 
     @property
     def impact_directions(self) -> dict[str, str]:
@@ -235,6 +243,7 @@ def _load_base(d: Path) -> Metadata:
         priority=_read(d / "priority.yaml") if (d / "priority.yaml").exists() else {},
         retention=_read(d / "retention.yaml") if (d / "retention.yaml").exists() else {},
         exposure=_read(d / "exposure.yaml") if (d / "exposure.yaml").exists() else {},
+        trust=_read(d / "trust.yaml") if (d / "trust.yaml").exists() else {},
     )
 
 
@@ -524,6 +533,7 @@ def validate(md: Metadata) -> ValidationReport:
     _reg = md.sources
     r.errors.extend(validate_exposure(md.exposure, roles=_reg.roles, products=sorted(_product_words(md)),
                                       posture_roles=lambda name: _reg.roles[name].posture_source))
+    r.errors.extend(validate_trust(md.trust, fields={f["name"] for c in md.classes for f in c.get("fields") or []}))
     r.errors.extend(validate_sn_sync(md.sn_sync, classes=set(md.class_map),
                                      fields={f["name"] for c in md.classes for f in c.get("fields") or []},
                                      data_sources={d["name"]: d.get("role") for d in md.data_sources}))

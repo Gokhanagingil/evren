@@ -1261,7 +1261,7 @@ class ReconcilerStore:
                                  "reason": "Sözlükte bu sınıf için alan yok veya tip/biçim uyumsuz"}
                 continue
             where, value = placed
-            winners[name] = {"source": d.data_source, "role": d.role, "reason": d.reason,
+            winners[name] = {"source": d.data_source, "role": d.role, "reason": d.reason, "basis": d.basis,
                              "observed_at": d.observed_at.isoformat(), "overridden": [list(o) for o in d.overridden],
                              "unauthorized": list(d.unauthorized), "shadow": [list(s) for s in d.shadow]}
             excepted = sorted(src for attr, src in blocks if attr == name)

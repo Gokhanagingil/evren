@@ -65,6 +65,7 @@ class AttributeDecision:
     overridden: tuple[tuple[str, Any], ...] = ()
     unauthorized: tuple[str, ...] = ()
     shadow: tuple[tuple[str, Any], ...] = ()
+    basis: str = ""  # rule (uzlaştırma kuralı), refresh (veri tazeleme), latest (kural yok) — güven düzeyi için (ADR-0063)
 
 
 @dataclass(frozen=True)
@@ -141,6 +142,7 @@ class Reconciler:
             if auth is None:
                 source, value, observed = max(candidates, key=lambda c: (c[2], c[0]))
                 reason = "Kural yok: en güncel gözlem"
+                basis = "latest"
                 unauthorized: tuple[str, ...] = ()
             else:
                 ranks = auth
@@ -160,15 +162,17 @@ class Reconciler:
                 fresh = [c for c in eligible if not is_stale(c)]
                 if is_stale(top) and fresh:
                     chosen = fresh[0]
+                    basis = "refresh"
                     reason = (f"Veri tazeleme kuralı: {top[0]} verisi {(now - top[2]).days} gün eski; "
                               f"{chosen[0]} kabul edildi")
                 else:
                     chosen = top
+                    basis = "rule"
                     reason = f"Uzlaştırma kuralı: {top[0]} ({reg.role_of(top[0])}) önceliği {auth[reg.role_of(top[0])]}"
                 source, value, observed = chosen
             overridden = tuple((c[0], c[1]) for c in candidates if c[0] != source and c[1] != value)
             shadow = tuple((sv.data_source, sv.values[attribute]) for sv in shadows
                            if sv.values.get(attribute) is not None)
             decisions[attribute] = AttributeDecision(attribute, value, source, observed, reason, reg.role_of(source),
-                                                     overridden, unauthorized, shadow)
+                                                     overridden, unauthorized, shadow, basis)
         return ReconcileReport(decisions, rejected)
