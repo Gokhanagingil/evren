@@ -204,6 +204,10 @@ Süreler başlangıç önerisidir; kurumun saklama ve imha politikasıyla (KVKK)
   - Anahtar değişirse kayıtlı sırlar açılamaz ve abonelikler askıya alınır. Sırları panelden yenileyin ve alıcılara
     yeniden girin.
 
+- **API oturumlarında JIT kapalı.** API havuzundaki her bağlantı `SET jit = off` ile açılır. API'nin sorguları kısa
+  (milisaniyeler); istatistik eskiyken maliyet tahmini JIT eşiğini aşınca derleme 1–5 saniye sürüp sorguyu zaman
+  aşımına düşürüyordu (A1.5). Görev çalışanı ve uzlaştırıcı gibi uzun çalışan işler veritabanı ayarını kullanır.
+
 - **GRC Platformu aktarımı (ADR-0061).** Görev çalışanı, bağlı kontrollerin sonucunu ve kanıtını GRC Platformu'na
   gönderir. Ayar yoksa aktarım "kapalı"dır; bağlar kurulabilir, gönderim adres tanımlanınca başlar.
 

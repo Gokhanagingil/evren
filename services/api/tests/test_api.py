@@ -35,6 +35,15 @@ def test_health(client):
     assert client.get("/readyz").json() == {"status": "ok"}
 
 
+def test_api_sessions_use_least_role_timeout_and_no_jit(client):
+    """Havuzdaki her bağlantı API rolüyle, ifade zaman aşımıyla ve JIT kapalı çalışır. JIT derlemesi kısa liste
+    sorgusunu 1–5 sn uzatıp zaman aşımına düşürüyordu (A1.5; sorgunun kendisi birkaç ms)."""
+    with client.app.state.pool.connection() as conn:
+        role, timeout, jit = conn.execute("SELECT current_user, current_setting('statement_timeout'), "
+                                          "current_setting('jit')").fetchone()
+    assert (role, jit) == ("evren_app_api", "off") and timeout != "0"
+
+
 def test_me_reports_roles_and_capabilities(client, reader):
     me = client.get("/api/v1/me").json()
     assert {r["name"] for r in me["roles"]} == {"evren_reader", "evren_match_reviewer"}

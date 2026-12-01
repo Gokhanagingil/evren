@@ -1,4 +1,4 @@
-"""PostgreSQL bağlantı havuzu. Her bağlantı en az yetkili API rolüne geçer ve sorgu zaman aşımı alır."""
+"""PostgreSQL bağlantı havuzu. Her bağlantı en az yetkili API rolüne geçer, sorgu zaman aşımı alır, JIT kapalıdır."""
 from __future__ import annotations
 
 from typing import Any
@@ -17,6 +17,9 @@ def make_pool(settings: Settings) -> ConnectionPool:
         conn.autocommit = True
         conn.execute(sql.SQL("SET ROLE {}").format(sql.Identifier(settings.db_role)))
         conn.execute(sql.SQL("SET statement_timeout = {}").format(sql.Literal(settings.statement_timeout_ms)))
+        # JIT kapalı: API'nin sorguları kısa (ms). Maliyet tahmini eşiği aşınca (istatistik eskiyken) JIT derlemesi
+        # 1–5 sn sürüp sorgunun kendisini yüzlerce kat aşıyor ve zaman aşımına düşürüyordu (A1.5'te bulundu).
+        conn.execute("SET jit = off")
         conn.execute("SET application_name = 'evren-api'")
 
     def reset(conn: psycopg.Connection[Any]) -> None:
