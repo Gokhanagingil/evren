@@ -52,9 +52,11 @@ def as_worker(conn):
 
 
 def opened(conn, kind):
+    """Bu testin açtığı anomaliler: pencereleri gelecekteki ana göre (öteki testlerin, ör. görev çalışanı turunun gerçek
+    zamanlı açtıkları karışmaz)."""
     return conn.execute("SELECT data_source, severity, details, explanation FROM insight.anomaly "
-                        "WHERE kind = %s AND detected_at >= now() - interval '1 minute' ORDER BY data_source",
-                        (kind,)).fetchall()
+                        "WHERE kind = %s AND window_end >= %s ORDER BY data_source",
+                        (kind, NOW - timedelta(days=60))).fetchall()
 
 
 def test_health_drop_opens_one_anomaly_with_the_metric_that_fell(tx):

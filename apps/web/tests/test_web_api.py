@@ -3458,7 +3458,7 @@ def test_policy_page_adds_freeze_period_with_preview_and_draft_by_keyboard(brows
     pg.goto(policy_manager_url + "/#/politikalar")
     expect(pg.locator('#subnav a[data-route="politikalar"]')).to_have_attribute("aria-current", "page")
     # Genel bakış (Z1.3b, Z1.4, Z1.4b, Z1.5): panelden düzenlenebilen 11 politika; kart klavyeyle açılır
-    expect(pg.locator("#policyCards article")).to_have_count(12)
+    expect(pg.locator("#policyCards article")).to_have_count(13)
     expect(pg.locator("#policyCard-retention")).to_contain_text("geri alınamaz")
     shot(pg, "web_api_policy_overview")
     pg.locator("#policyOpen-change_risk").focus()
