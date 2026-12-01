@@ -3257,3 +3257,78 @@ def test_ci_panel_shows_value_trust_with_reasons_by_keyboard(page, browser, base
     mp.wait_for_selector("#trustSummary")
     assert mp.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
     mobile.close()
+
+
+def test_changes_page_explains_risk_collisions_and_planned_vs_observed_by_keyboard(page, browser, base_url):
+    """Z1.1 (ADR-0065): Değişiklikler sekmesi. Yaklaşan değişikliğin riski gerekçeleriyle (en kritik hizmet, aynı CI'da
+    çakışma); Enter ile ayrıntı, Esc ile kapanış; kapanan değişiklikte planlanan ↔ gözlenen (planda olmayan komşu CI);
+    CI panelinde "Ne değişti?"; mobilde yatay taşma yok."""
+    import json as _json
+    import uuid
+    from datetime import UTC, datetime, timedelta
+
+    import psycopg
+
+    tag = uuid.uuid4().hex[:6]
+    ids = {k: uuid.uuid4().hex for k in ("srv", "nb", "svc")}
+    now = datetime.now(UTC)
+    tomorrow = (now + timedelta(days=1)).replace(hour=20, minute=0, second=0, microsecond=0)
+    week = now - timedelta(days=7)
+    with psycopg.connect(autocommit=True) as c:
+        for key, cls in (("srv", "cmdb_ci_linux_server"), ("nb", "cmdb_ci_linux_server"), ("svc", "cmdb_ci_service")):
+            c.execute("""INSERT INTO cmdb.cmdb_ci (sys_id, sys_class_name, name, used_for, last_discovered, class_attributes)
+                         VALUES (%s, %s, %s, %s, now(), %s)""",
+                      (ids[key], cls, f"000-dgs-{tag}-{key}", "Production" if key == "svc" else None,
+                       _json.dumps({"busines_criticality": "1 - most critical"} if key == "svc" else {})))
+        for parent, child in (("svc", "srv"), ("srv", "nb")):
+            c.execute("""INSERT INTO cmdb.cmdb_rel_ci (parent, child, type) SELECT %s, %s, sys_id FROM cmdb.cmdb_rel_type
+                          WHERE name = 'Depends on::Used by'""", (ids[parent], ids[child]))
+        for num, st, sd, ed, ws, we in ((f"CHG{tag}1", "scheduled", tomorrow, tomorrow + timedelta(hours=2), None, None),
+                                        (f"CHG{tag}2", "scheduled", tomorrow + timedelta(hours=1),
+                                         tomorrow + timedelta(hours=3), None, None),
+                                        (f"CHG{tag}3", "closed", week, week + timedelta(hours=2), week, week + timedelta(hours=2))):
+            c.execute("""INSERT INTO ref.sn_change_request (sys_id, number, short_description, type, state, approval,
+                                                            start_date, end_date, work_start, work_end, cmdb_ci, sys_updated_on)
+                         VALUES (%s, %s, %s, 'normal', %s, 'approved', %s, %s, %s, %s, %s, now())""",
+                      (uuid.uuid4().hex, num, f"Çekirdek yaması {num[-1]}", st, sd, ed, ws, we, ids["srv"]))
+        for ci, attr, at, verdict, num in ((ids["srv"], "ram", week + timedelta(minutes=30), "authorized", f"CHG{tag}3"),
+                                           (ids["nb"], "os_version", week + timedelta(minutes=40), "unauthorized", None),
+                                           (ids["srv"], "cpu_count", now - timedelta(hours=3), "unauthorized", None)):
+            c.execute("""INSERT INTO insight.config_change (ci_sys_id, sys_class_name, attribute, old_value, new_value,
+                                                           data_source, observed_at, verdict, change_number)
+                         VALUES (%s, 'cmdb_ci_linux_server', %s, '"1"', '"2"', 'BMC', %s, %s, %s)""", (ci, attr, at, verdict, num))
+    page.goto(base_url + "/#/degisiklikler")
+    expect(page.locator('#subnav a[data-route="degisiklikler"]')).to_be_visible()
+    expect(page.locator("#changeCards .metric").first).to_be_visible()
+    page.fill("#changeSearch", tag)
+    row = page.locator(f'#changeList tbody tr[data-id="CHG{tag}1"]')
+    expect(row).to_contain_text("Risk yüksek")
+    expect(row).to_contain_text("1 değişiklik")
+    row.focus()
+    page.keyboard.press("Enter")
+    box = page.locator("#detailContent")
+    expect(page.locator("#changeRiskText")).to_contain_text(f"en kritiği 000-dgs-{tag}-svc")
+    expect(page.locator("#changeFactors")).to_contain_text("aynı CI'da CHG")
+    expect(page.locator("#changeCollisions")).to_contain_text(f"CHG{tag}2")
+    expect(box).to_contain_text("Henüz uygulanmadı")
+    shot(page, "web_api_changes_risk")
+    page.keyboard.press("Escape")
+    expect(page.locator("#detail")).not_to_have_class(re.compile(r"\bopen\b"))
+    page.get_by_role("button", name="Son 30 günde kapanan").focus()
+    page.keyboard.press("Enter")
+    closed = page.locator(f'#changeList tbody tr[data-id="CHG{tag}3"]')
+    expect(closed).to_contain_text("Planda olmayan değişiklik")
+    closed.focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("#changeVerification")).to_contain_text("planda olmayan 1 bağlı CI'da yetkisiz değişiklik")
+    expect(page.locator("#changeObservations")).to_contain_text(f"000-dgs-{tag}-nb")
+    shot(page, "web_api_changes_verification")
+    page.goto(base_url + f"/#/ci/{ids['srv']}")
+    expect(page.locator("#ciRecentSummary")).to_contain_text(
+        "Son 72 saatte bu CI'da ve bağımlılıklarında 1 gözlenen değişiklik (1 yetkisiz)")
+    mobile = browser.new_context(viewport={"width": 390, "height": 844}, locale="tr-TR")
+    mp = mobile.new_page()
+    mp.goto(base_url + "/#/degisiklikler")
+    mp.wait_for_selector("#changeCards .metric")
+    assert mp.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+    mobile.close()

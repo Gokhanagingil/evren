@@ -304,6 +304,22 @@ Okuma: Yetki yöneticisi (`iam_admin`) veya Denetçi (`audit_read`); yazma yaln�
 - `GET /api/v1/ci?scope=yetkisiz-degisiklik`: açık veya incelenen yetkisiz değişikliği olan CI'lar. `GET /api/v1/summary` → `unauthorized_changes`.
 - `POST /api/v1/anomalies/{sys_id}/review` (CSRF başlığı, `anomaly/anomaly_review`): gövde `{"status": "acknowledged" | "false_positive" | "open", "note": "…"}`; yanlış alarmda gerekçe zorunlu. `resolved` istenemez (sistemin işi); uygun olmayan geçiş 409. Aynı karar tekrar gönderilirse `changed: false` döner (doğal olarak tekrar güvenli). Karar `audit.security_event` `anomaly_review`.
 
+### Değişiklik zekâsı (ADR-0065)
+
+Yalnız okur; ServiceNow'daki kayıt değişmez. Yetki: CI okuma (koşullu da olur). Değişiklik listede ancak CI'larından biri okunabiliyorsa görünür; görülemeyen CI'ın, hizmetin ve çakışan kaydın adı yanıta girmez. Risk bütün etkilenen hizmetlerden hesaplanır.
+
+- `GET /api/v1/changes?view=upcoming|recent&q=`: yaklaşan ve süren (`upcoming`) ya da son 30 günde kapanan (`recent`) değişiklikler, en çok 200.
+  - Her kayıtta `risk` (`level`: `low` | `medium` | `high`, `level_tr`, `text`), `collisions` (sayı), `services`, `freeze`, kapananlarda `verification` (`status`, `status_tr`, `text`).
+  - `counts`: düzey başına, çakışan, dondurma döneminde ve doğrulama durumu başına sayılar. `policy`: dondurma takvimi ve eşikler.
+- `GET /api/v1/changes/{number}`:
+  - `risk.factors`: her etken için `key` (`impact`, `type`, `collision`, `history`, `freeze`, `stale`, `window`, `unlinked`), `effect` (`base`, `up`, `down`, `floor`, `info`) ve Türkçe `text`.
+  - `services` (görülebilen; iş kritikliği, düzey, üretim) ve `services_hidden`; `cis` (bayat, yakın geçmişte yetkisiz değişiklik, hizmet bağı) ve `cis_hidden`.
+  - `collisions` (numara ya da "görme yetkiniz dışındaki bir değişiklik", neden `ci` | `service`, pencere).
+  - `verification` (`as_planned`, `unplanned`, `not_observed`, `in_progress`, `not_started`, `no_window`; planlı ve değişen, planlı ve değişmeyen, planda olmayan CI'lar) ve penceredeki `observations`.
+- `GET /api/v1/change-risk?ci=<sys_id>&ci=…&start=<ISO>&end=<ISO>&type=standard|normal|emergency`: kaydı olmayan (taslak) değişikliğin riski; her CI'da okuma yetkisi, en çok 20 CI; pencere saat dilimli, ikisi birlikte. Self-service ve kurum MCP uygulaması değişiklik açmadan önce sorar.
+- `GET /api/v1/ci/{sys_id}/recent-changes?hours=72` (1–720): CI'da ve bağımlı olduğu CI'larda (3 düzey) gözlenen değişiklikler ve değişiklik kayıtları; `summary` tek cümle, `hidden` görülemeyen bağımlılık sayısı. Değişiklik–olay bağına hazırlık (olay verisi E1).
+- Politika `metadata/change_risk.yaml`: temel düzey, tür kaydırması, çakışma (durumlar, tolerans), geçmiş eşiği, bayat gün, dondurma takvimi.
+
 ## ServiceNow uyumlu Table API (ADR-0044)
 
 ServiceNow CMDB'sini Table API ile okuyan betik ve entegrasyonlar yalnızca adres ve kimlik değiştirerek Evren'i okur. Yeni entegrasyonlar `/api/v1`'i kullanmalıdır.

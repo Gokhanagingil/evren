@@ -4,6 +4,7 @@ import { icon } from './lib/icons.js';
 import { setupNotifications } from './lib/notifications.js';
 import { backend, globalSearch, guide, overview, queueCounts, queueView, sourcesView } from './lib/data.js';
 import { closeDetail, closeOverlay, dialog, isDetailOpen, isOverlayOpen, palette, setHeader } from './lib/shell.js';
+import { renderChanges } from './pages/changes.js';
 import { renderOverview } from './pages/overview.js';
 import { renderQueue } from './pages/queue.js';
 import { renderCis } from './pages/cis.js';
@@ -48,6 +49,8 @@ const ROUTES = {
     help: 'Gözlemci kaynakların (keşif, sanallaştırma, ağ, izleme, uç nokta) hiçbirinin uzun süredir görmediği CI\'lar. Kaynakların son çalışması sağlıklı değilse öneri ilerlemez. Emekliye ayırma veya koruma Veri sorumlusunun gerekçeli kararıdır; CI silinmez.' },
   saglik: { title: 'CMDB Sağlığı', tab: 'Sağlık', icon: 'heart', render: renderHealth,
     help: 'Genel puan ve dört boyut: tamlık, doğruluk, uyum, kapsam. Kurallar sekmesinde Konfigürasyon yöneticisi kural tanımlar (şablondan başlayarak) ve bulguları önizler; görev çalışanı kuralı düzenli değerlendirir, bulgunun sorumlusuna görev açar, düzeltilince görev kendiliğinden kapanır. Bulgular sekmesinde neden, sorumlu ve istisna.' },
+  degisiklikler: { title: 'Değişiklikler', icon: 'flag', render: renderChanges,
+    help: 'ServiceNow değişiklik kayıtları için risk düzeyi ve gerekçesi. Temel düzey, değişikliğin CI\'larının etki zinciriyle taşıdığı en kritik hizmetten gelir; acil tür, aynı CI\'da ya da aynı hizmette penceresi örtüşen başka değişiklik ve CI\'lardaki yakın geçmiş yetkisiz değişiklikler yükseltir; standart tür düşürür; dondurma dönemi, bayat CI verisi ve planlı pencerenin olmaması en az düzeyi belirler. Son 30 günde kapanan değişikliklerde planlanan ↔ gözlenen: keşfin penceredeki gözlemleri planlı CI\'larda mı, planda olmayan bağlı bir CI\'da yetkisiz değişiklik var mı. Bir satıra tıklayın: gerekçeler, etkilenen hizmetler, çakışmalar, CI\'lar. Evren ServiceNow kaydını değiştirmez.' },
   maruziyet: { title: 'Maruziyet', icon: 'shield', render: renderExposure, need: 'exposure',
     help: 'Zafiyet × CI kritikliği × etkilediği iş hizmeti. Uç nokta güvenliği verisinden her CI için bir kademe (kritik, yüksek, orta, düşük) hesaplanır; liste kademeye, sonra taşıdığı hizmetin iş kritikliğine göre önceliğe sıralıdır. Bir satıra tıklayın: duruş, iş etkisi, sahip ve görev. Görev eşiğin üstündeki CI\'ın sahibine "Güvenlik bakımı gerekiyor" başlığıyla, ayrıntısız açılır; kademe düşünce kendiliğinden kapanır. Kaynağın son çalışması sağlıklı değilse görev açılmaz ve kapanmaz. Kısıtlı veridir: yalnız Güvenlik okuyucu ve Denetçi görür, her açılış denetim izine yazılır.' },
   kontroller: { title: 'GRC Kontrolleri', tab: 'GRC kontrolleri', icon: 'shield', render: renderControls,
@@ -93,7 +96,7 @@ const ROUTES = {
 const HUBS = [
   { id: 'ana', label: 'Ana sayfa', icon: 'home', routes: ['genel-bakis'] },
   { id: 'islerim', label: 'İşlerim', icon: 'inbox', routes: ['gorevler', 'kuyruk', 'sahiplik-onayi', 'oneriler'] },
-  { id: 'cmdb', label: 'CMDB', icon: 'server', routes: ['ci', 'iliski-haritasi', 'saglik', 'eskime', 'maruziyet', 'veri-modeli'] },
+  { id: 'cmdb', label: 'CMDB', icon: 'server', routes: ['ci', 'iliski-haritasi', 'degisiklikler', 'saglik', 'eskime', 'maruziyet', 'veri-modeli'] },
   { id: 'kaynaklar', label: 'Kaynaklar', icon: 'plug', routes: ['kaynaklar', 'kurallar', 'golge-mod', 'replika', 'olay-abonelikleri', 'kontroller'] },
   { id: 'yonetim', label: 'Yönetim', icon: 'gear', routes: ['yonetim', 'kullanicilar', 'sema', 'denetim', 'sistem-durumu'] },
   { id: 'kilavuz', label: 'Kılavuz', icon: 'book', routes: ['kilavuz', 'buyuk-resim', 'mimari', 'yol-haritasi'], also: ['belge'] },

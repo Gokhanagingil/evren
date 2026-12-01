@@ -431,6 +431,15 @@ export async function ciDetail(id) {
 
 export const ciImpact = (id, depth = 6) => api(`/api/v1/ci/${encodeURIComponent(id)}/impact?depth=${depth}`);
 
+// Değişiklik zekâsı (Z1.1, ADR-0065): risk, çakışma, planlanan ↔ gözlenen; bir CI'da "ne değişti?"
+export function changesView({ view = 'upcoming', q = '' }) {
+  const p = new URLSearchParams({ view });
+  if (q) p.set('q', q);
+  return api(`/api/v1/changes?${p}`);
+}
+export const changeDetail = (number) => api(`/api/v1/changes/${encodeURIComponent(number)}`);
+export const ciRecentChanges = (id, hours = 72) => api(`/api/v1/ci/${encodeURIComponent(id)}/recent-changes?hours=${hours}`);
+
 // Ad/IP çakışma denetimi (A1.8, ADR-0064): önerilen ad veya IP Evren'de kullanımda mı? Görülemeyen CI yalnız sayıyla.
 export function nameCheck({ names = [], ips = [] }) {
   const p = new URLSearchParams();

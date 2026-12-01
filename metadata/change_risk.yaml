@@ -1,0 +1,34 @@
+# Değişiklik riski (Z1.1, F3-06, ADR-0065): ServiceNow'daki risk koşulları deseni; tek sayı değil düzey ve gerekçe.
+#
+# Düzeyler: low (Düşük), medium (Orta), high (Yüksek).
+# Temel düzey: değişikliğin CI'larının etki zinciriyle taşıdığı hizmetlerin en yüksek iş kritikliği. Etki eşlemesi
+# metadata/priority.yaml ile aynıdır (1 Yüksek, 2 Orta, 3 Düşük). Hizmet bağı yoksa ya da kritiklik girilmemişse etki
+# bilinmiyor sayılır.
+# Kaydırmalar (düzey basamağı): değişiklik türü, penceresi örtüşen başka değişiklik, CI'larda yakın geçmişte yetkisiz
+# değişiklik. Tabanlar: dondurma penceresi, bayat CI verisi, planlı pencerenin olmaması.
+# Kurallar ürün adı içermez (kural 8); değişiklik setiyle yayınlanır. Doğrulama: tools/load_metadata.py --check.
+version: 1
+
+base: {1: high, 2: medium, 3: low}   # etki → temel düzey
+unknown: medium                       # etki bilinmiyorsa (hizmet bağı yok veya kritiklik girilmemiş)
+no_window: medium                     # planlı pencere yoksa en az bu düzey (çakışma ve dondurma denetlenemez)
+
+type_shift:                           # değişiklik türü (Evren değişiklik sözlüğü)
+  emergency: 1                        # acil: bir düzey yukarı
+  standard: -1                        # standart (önceden onaylı model): bir düzey aşağı
+
+collision:
+  shift: 1                            # aynı CI'da veya aynı hizmeti etkileyen, penceresi örtüşen başka değişiklik
+  tolerance_minutes: 60               # pencerelerin iki ucuna eklenen pay
+  states: [authorize, scheduled, implement]   # çakışmaya sayılan durumlar
+
+history:
+  days: 90                            # CI'ların yakın geçmişi
+  unauthorized: 2                     # bu kadar yetkisiz değişiklik varsa bir düzey yukarı
+  shift: 1
+
+stale_days: 30                        # hiçbir kaynakta bu süreden uzun süredir görülmeyen CI: en az Orta
+
+# Kurumun dondurma takvimi: örtüşen değişiklik en az bu düzeyde. Kurumca onaylanır (örnek).
+freeze:
+  - {name: Yıl sonu dondurması, start: "2026-12-24T00:00:00+03:00", end: "2027-01-04T00:00:00+03:00", level: high}

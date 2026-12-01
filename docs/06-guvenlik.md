@@ -404,6 +404,17 @@ Değişen dış arayüz: `/api/v1` artık Entra taşıyıcı belirteciyle de oku
 | I/D | Çakışma denetimiyle ağ haritası çıkarma (IP ve ad taraması) ya da API'nin boğulması | İstek başına en çok 5 ad, 5 IP; kimlik başına dar istek sınırı, istek değil denetlenen değer sayılır (dakikada 30 değer); belirteçli istemcilere genel sınır (dakikada 600); 429 ve `Retry-After`; her aşım denetim izine bir kez (`rate_limited`), metrik `evren_http_rate_limited_total` (testli). Sınır süreç belleğindedir: küresel sınır ters vekilde | `evren_core.ratelimit`, `deps.enforce_limit` |
 | I | Etki analizinde gizli ara katmanın adının ya da gizli hizmetin kritikliğinin sızması | Gizli düğüm yalnız sayıyla; kritiklik yalnız görülebilen hizmetlerden ve kritiklik alanı görülebiliyorsa (testli) | `routers/impact.py` |
 
+### Değişiklik zekâsı (ADR-0065)
+
+Yeni okuma uçları: `/api/v1/changes`, `/api/v1/changes/{number}`, `/api/v1/change-risk`, `/api/v1/ci/{sys_id}/recent-changes`. Yazma yok; ServiceNow'a gidilmez.
+
+| Tehdit | Senaryo | Denetim | Nerede |
+| --- | --- | --- | --- |
+| I | Değişiklik listesi ya da çakışma üzerinden görme yetkisi dışındaki CI'ın, hizmetin veya değişiklik kaydının öğrenilmesi | Değişiklik ancak CI'larından biri okunabiliyorsa görünür (yoksa 404); görülemeyen CI ve hizmet yalnız sayıyla; görülemeyen çakışan kaydın numarası yazılmaz; gözlemlerde alan hassasiyeti uygulanır (testli) | `change_view.py`, `routers/changes.py`, test_api_changes |
+| I | Risk düzeyinin görülemeyen kritik bir hizmetin varlığını sezdirmesi | Bilinçli takas: riskin olduğundan düşük gösterilmesi daha zararlı; gerekçe hizmetin adını ve kritiklik değerini söylemez (ADR-0065) | `evren_core.change_risk` |
+| T | Taslak risk sorgusuyla başkasının CI'ı hakkında bilgi toplama | Her CI'da kayda göre okuma yetkisi (403); en çok 20 CI; belirteçli istemciye istek sınırı (ADR-0064) | `routers/changes.draft_risk` |
+| D | Çok sayıda değişiklik ve CI ile pahalı hesaplama | Liste 200, çakışma adayı 1000 etkin değişiklikle sınırlı; hizmet zinciri tek toplu sorgu (P1.4) | `change_view.py` |
+
 ## Açık işler
 
 - Kurum sır kasası entegrasyonu ve SIEM ürününe özgü teslim (konu sözleşmesi hazır: `evren.audit.v1`; HEC veya Syslog/CEF ürün seçilince) — açık soru.

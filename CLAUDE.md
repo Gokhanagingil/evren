@@ -147,6 +147,8 @@ packages/evren-core/      Saf alan mantığı + testler
                           self-service talebi, otomasyon işi; ADR-0053)
   change_control.py       yetkisiz değişiklik: kural dosyası (metadata/change_control.yaml), onaylı pencere,
                           değerlendirme (ADR-0025)
+  change_risk.py          değişiklik zekâsı: gerekçeli risk düzeyi (metadata/change_risk.yaml; en kritik hizmet, tür,
+                          çakışma, geçmiş, dondurma, bayat CI), çakışma, planlanan ↔ gözlenen, "ne değişti?" (ADR-0065)
   attestation.py          sahiplik onayı: politika (metadata/attestation.yaml), durum türetme, kapsam SQL'i (ADR-0027)
   staleness.py            eskime: kural seçimi (staleness), gözlemci kaynaklarla karar, emeklilik değerleri (ADR-0028)
   governance.py           yönetişim görevleri: sorumlu seçimi, kanal ayarı, ServiceNow görev kanalı (yalnızca standart
@@ -228,7 +230,8 @@ services/                 api, reconciler (çalışan + alım tüketicisi + outb
                           önce doğrula sonra yaz, toplu değişiklik freni; ServiceNow yazma kimliği yalnızca burada, ADR-0042);
                           Evren MCP sunucusu ayrı servis değil, API'de POST /mcp (araçlar çağıranın rolleriyle; öneriler
                           ai.proposal, insan karar verir; ADR-0043); /api/v1 taşıyıcı belirteçle yalnız okunur, belirteçli
-                          istemciye istek sınırı, ad/IP çakışma denetimi GET /api/v1/identity/check (self-service, ADR-0064)
+                          istemciye istek sınırı, ad/IP çakışma denetimi GET /api/v1/identity/check (self-service, ADR-0064);
+                          değişiklik zekâsı /api/v1/changes, /change-risk, /ci/{id}/recent-changes (change_view.py, ADR-0065)
 deploy/                   tek imaj (Dockerfile, evren.py giriş noktası), compose geliştirme yığını, Kafka konuları, connectors.dev.yaml
 docs/                     mimari belgeler, ADR'ler; kilavuz/ kullanım kılavuzu (kilavuz.yaml + konu başına Markdown, ADR-0033)
 tools/                    yükleyici, harita/büyük resim/plan/demo üreticileri, SN dışa aktarım, geliştirme sunucusu, yedek aracı (backup.py)

@@ -24,6 +24,14 @@ Satırın panelinde şunları görürsünüz:
 
 **Şimdi gönder…** ara sonuç gönderir. **Duraklat…** gönderimi bekletir. Bağ kurmak ve değiştirmek Platform operatörünündür.
 
+## Değişiklikler ve riskleri
+
+[Değişiklikler](#/degisiklikler) sekmesi yaklaşan değişiklikleri risk düzeyiyle gösterir. Bir satırı açın: riskin nedenleri, etkilenen hizmetler ve çakışan değişiklikler görünür. Risk, değişikliğin dokunduğu en kritik hizmetten başlar. Acil değişiklik, aynı CI'da veya aynı hizmette aynı saatte başka bir değişiklik ve yakın zamandaki yetkisiz değişiklikler riski yükseltir. Dondurma döneminde risk en az Yüksek olur.
+
+**Son 30 günde kapanan** görünümünde Evren planla gözlemi karşılaştırır: keşfin gördüğü değişiklikler planlı CI'larda mı, yoksa plana bağlı başka bir CI'da da yetkisiz bir değişiklik mi var?
+
+Bir olayı incelerken CI panelindeki **Ne değişti?** bölümüne bakın: CI'da ve bağımlı olduğu CI'larda son 72 saatte ne değiştiği orada.
+
 ## Yetkisiz değişiklikler
 
 Onaylı bir değişiklik kaydı olmadan yapılan değişiklikler CI listesinde **Yetkisiz değişiklik** kapsamında görünür. Veri sorumlusu inceleyip kapatır veya **Yanlış alarm…** olarak işaretler.
@@ -32,4 +40,5 @@ Onaylı bir değişiklik kaydı olmadan yapılan değişiklikler CI listesinde *
 
 - [Gölge mod raporu (karar kaydı)](belge:adr/0014-golge-mod-raporu-ve-kanit)
 - [Yetkisiz değişiklik tespiti (karar kaydı)](belge:adr/0025-yetkisiz-degisiklik-tespiti)
+- [Değişiklik zekâsı (karar kaydı)](belge:adr/0065-degisiklik-zekasi)
 - [GRC Platformu entegrasyonu (karar kaydı)](belge:adr/0061-grc-platformu-entegrasyonu)

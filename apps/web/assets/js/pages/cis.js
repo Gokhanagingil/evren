@@ -2,7 +2,7 @@
 // ("bu değer nereden geldi?"), API modunda zaman çizelgesi, geçmiş bir an ve ilişki haritası bağlantısı (U7.4).
 import { h, clear, dataTable, formatDateTime, fromIstanbulInput, kv, pill, section, toIstanbulInput } from '../lib/dom.js';
 import { closeDetail, closeOverlay, dialog, openDetail, setHeader, toast } from '../lib/shell.js';
-import { OUTCOME, ROLE_TR, attest, backend, ciAsOf, ciDetail, ciFacets, ciImpact, ciSearch, ciTimeline, reviewAnomaly, splitCi, srcChip } from '../lib/data.js';
+import { OUTCOME, ROLE_TR, attest, backend, ciAsOf, ciDetail, ciFacets, ciImpact, ciRecentChanges, ciSearch, ciTimeline, reviewAnomaly, splitCi, srcChip } from '../lib/data.js';
 import { STATE_TONE, openRejectDialog, waitForRequests } from './attestation.js';
 import { STAGE_TONE, observationList, openDecisionDialog, sendDecision } from './staleness.js';
 import { openEditDialog } from './ci-edit.js';
@@ -62,6 +62,23 @@ function anomalyActions(a, review) {
   if (a.status === 'acknowledged') return h('div', { class: 'link-actions' }, btn('Yanlış alarm…', 'false_positive', 'ghost'), btn('Yeniden aç', 'open', 'ghost'));
   if (a.status === 'false_positive') return h('div', { class: 'link-actions' }, btn('Yeniden aç', 'open', 'ghost'));
   return null;
+}
+
+// "Ne değişti?" (Z1.1, ADR-0065): CI'da ve bağımlı olduğu CI'larda son 72 saat; olay incelemesinin ilk sorusu
+function recentView(doc, selfId) {
+  const item = (e) => {
+    const where = e.ci && e.ci.sys_id !== selfId ? [' · ', h('a', { href: `#/ci/${e.ci.sys_id}` }, e.ci.name)] : [];
+    if (e.kind === 'observed') {
+      return h('li', {}, h('div', { class: 'pills' }, pill(e.verdict_label, VERDICT_TONE[e.verdict] || 'neutral')),
+        h('span', {}, `${e.label} değişti`, ...where), h('div', { class: 'cell-sub' }, `${formatDateTime(e.at)} · ${e.source}`));
+    }
+    return h('li', {}, h('div', { class: 'pills' }, pill('Değişiklik kaydı', 'info')),
+      h('span', {}, h('a', { href: `#/degisiklikler/${encodeURIComponent(e.number)}` }, e.number), ` ${e.short_description || ''}`, ...where),
+      h('div', { class: 'cell-sub' }, e.window ? e.window.text : formatDateTime(e.at)));
+  };
+  return [h('p', { class: 'small', id: 'ciRecentSummary' }, doc.summary),
+    doc.events.length ? h('ul', { class: 'mini', id: 'ciRecentEvents', 'aria-label': 'Son değişiklikler' }, doc.events.slice(0, 15).map(item)) : null]
+    .filter(Boolean);
 }
 
 function changeSection(cc, review = null) {
@@ -627,6 +644,7 @@ export async function renderCis(view, param) {
     const cov = [['Keşif', c.coverage.discovery], ['İzleme', c.coverage.monitoring], ['Uç nokta güvenliği', c.coverage.security], ['ITSM (ServiceNow)', c.coverage.itsm]];
     const historyBox = h('div', { id: 'ciHistory' }, h('p', { class: 'muted small' }, 'Yükleniyor…'));
     const impactBox = h('div', { id: 'ciImpact' }, h('p', { class: 'muted small' }, 'Yükleniyor…'));
+    const recentBox = h('div', { id: 'ciRecent' }, h('p', { class: 'muted small' }, 'Yükleniyor…'));
     openDetail({
       kicker: `Konfigürasyon öğesi · ${c.class_label}`, title: c.name, opener,
       onClose: () => { openSeq += 1; selected = null; history.replaceState(null, '', '#/ci'); table?.refreshSelection(); },
@@ -651,6 +669,7 @@ export async function renderCis(view, param) {
           h('p', { class: 'muted small' }, h('a', { href: '#/kurallar/istisnalar' }, 'Kural merkezi → İstisnalar'), ': onay, ret ve geri alma.')) : null,
         c.security_posture ? postureSection(c.security_posture) : null,
         changeSection(c.change_control, reviewFor(c, opener)),
+        mode === 'api' ? section('Ne değişti? (son 72 saat)', recentBox) : null,
         findingSection(c.findings),
         snEditSection(c.sn_edits),
         intentSection(c.intent),
@@ -675,6 +694,8 @@ export async function renderCis(view, param) {
       // Etki ve değişim geçmişi arka planda yüklenir: panel hemen kullanılabilir, açılış bunları beklemez
       ciImpact(id).then((doc) => { if (impactBox.isConnected) clear(impactBox).append(...impactView(doc)); })
         .catch(() => clear(impactBox).append(h('p', { class: 'muted small' }, 'Etki analizi yüklenemedi.')));
+      ciRecentChanges(id).then((doc) => { if (recentBox.isConnected) clear(recentBox).append(...recentView(doc, id)); })
+        .catch(() => clear(recentBox).append(h('p', { class: 'muted small' }, 'Son değişiklikler yüklenemedi.')));
       loadTimeline(id, historyBox);
     }
   }

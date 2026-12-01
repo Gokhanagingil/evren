@@ -449,18 +449,20 @@
       ]
     },
     "unauthorized": {
-      "label": "Yetkisiz değişiklik",
+      "label": "Değişiklik zekâsı",
       "sub": [
-        "Sapma ↔ onaylı Change",
-        "penceresi"
+        "Sapma ↔ onaylı pencere;",
+        "risk, çakışma, gözlenen"
       ],
       "kind": "engine",
       "kind_label": "Evren bileşeni",
       "chapter": "sense",
       "phase": "F1",
-      "text": "Keşfin kendi kaydında gördüğü izlenen öznitelik değişikliği (RAM, CPU, işletim sistemi, seri, firmware) değişiklik aralığına değen yetkili ve onaylı bir değişiklik kaydı yoksa yetkisiz değişiklik anomalisi açılır (ADR-0025). Karar gecikmelidir (geç kaydedilen acil değişiklik); sonradan gelen onaylı kayıt anomaliyi kanıtıyla kapatır. Devre kesici çalışmayı açtıysa karar verilmez. Veri sorumlusu \"incelendi\" veya gerekçeli \"yanlış alarm\" der; GRC kontrolü CMDB-05'e kanıt gider. S1.5b (ADR-0053) ile ServiceNow kaydının yanında hazırlama kanıtı da sayılır — self-service kaynak artırma talebi (onaydan tamamlanmaya) ve otomasyon işi (Automic; kesin pencere, onay bağlı talepten). Talebi olmayan veya başka makinenin talebine bağlanan iş tek başına yetki vermez.",
+      "text": "Keşfin kendi kaydında gördüğü izlenen öznitelik değişikliği (RAM, CPU, işletim sistemi, seri, firmware) değişiklik aralığına değen yetkili ve onaylı bir değişiklik kaydı yoksa yetkisiz değişiklik anomalisi açılır (ADR-0025). Karar gecikmelidir (geç kaydedilen acil değişiklik); sonradan gelen onaylı kayıt anomaliyi kanıtıyla kapatır. Devre kesici çalışmayı açtıysa karar verilmez. Veri sorumlusu \"incelendi\" veya gerekçeli \"yanlış alarm\" der; GRC kontrolü CMDB-05'e kanıt gider. S1.5b (ADR-0053) ile ServiceNow kaydının yanında hazırlama kanıtı da sayılır — self-service kaynak artırma talebi (onaydan tamamlanmaya) ve otomasyon işi (Automic; kesin pencere, onay bağlı talepten). Talebi olmayan veya başka makinenin talebine bağlanan iş tek başına yetki vermez. Z1.1 (ADR-0065) ile değişiklik merkezli bakış eklendi — her değişiklik kaydı için gerekçeli risk düzeyi (en kritik etkilenen hizmet, tür, aynı CI veya hizmette örtüşen değişiklik, yakın geçmişte yetkisiz değişiklik, dondurma dönemi, bayat CI), kapanışta planlanan ile gözlenenin karşılaştırılması (planda olmayan komşu CI'da yetkisiz değişiklik) ve bir CI'da son saatlerde ne değiştiği; Evren ServiceNow kaydını değiştirmez.",
       "tech": [
         "metadata/change_control.yaml",
+        "metadata/change_risk.yaml",
+        "evren_core.change_risk",
         "insight.config_change",
         "ref.sn_change_request",
         "ref.sn_task_ci",
