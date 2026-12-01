@@ -787,6 +787,7 @@ Doğrulanınca bu bölümden kaldırılacak.
   - Görevin varlığı ve önceliği kaba bir işarettir ("bu CI yüksek veya kritik kademede"); isteyen kurum `channel: evren` ile görevi dış kanallara çıkarmaz.
   - Risk kabulü Evren'de görünmez (zafiyet yönetimi aracında); araçtaki istisnanın sayı olarak alınması sonraki iş.
   - GRC tarafında "eksik kritik yama" kontrolü otomatik tanımlanıp CMDB-07'ye bağlanmalı, CMDB modülünün `u_` yama kuralı Evren kaynağında kapatılmalı (öneri).
+  - **Kararsız test (önceden var olan, A1.6'da yine görüldü):** sağlık kapsamı testinde "mükerrer adayı" süzgeçli CI listesi GitHub CI'da bir kez daha 5 sn ifade sınırına takıldı (d446538). Kilit beklemesi yok, yerelde aynı sorgu 2 ms (hash planı). Kök neden yakalanmadı: CI'ya 2 sn'yi aşan sorgunun planını günlüğe yazan `auto_explain` eklendi; bir dahaki görülüşte plan incelenip düzeltilecek.
 - GRC Platformu entegrasyonu (A1.5, ADR-0061):
   - GRC Platformu ve Entra ile canlı kabul yapılmadı (U10); testler GRC kurallarını taşıyan simülatörle.
   - GRC tarafında yapılacaklar (kod değişikliği yok): Entra uygulama kaydı ve `Evren.Reader`, belirteç dosyasını yenileyen zamanlanmış iş, Evren'den sonuç alacak otomatik kontroller, makine anahtarının Evren'e verilmesi.

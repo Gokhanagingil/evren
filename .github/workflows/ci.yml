@@ -78,8 +78,12 @@ jobs:
       - name: Migrasyonlar ve tohum (iki kez — idempotentlik)
         run: |
           # Tanı: 1 saniyeden uzun kilit beklemesi günlüğe (bekleyen ve tutan süreç, sorgu); zaman aşımına düşen bir testte
-          # kilit mi, sorgu mu ayırt edilir (A1.5'te sağlık kapsamı testinin nedeninin kilit değil JIT olduğu böyle bulundu)
-          psql -qc "ALTER SYSTEM SET log_lock_waits = on" -c "SELECT pg_reload_conf()" >/dev/null
+          # kilit mi, sorgu mu ayırt edilir (A1.5'te sağlık kapsamı testinin nedeninin kilit değil JIT olduğu böyle bulundu).
+          # 2 saniyeden uzun sorgunun planı da günlüğe (auto_explain): A1.6'da mükerrer adayı süzgeci yine 5 sn sınırına
+          # takıldı, kilit beklemesi yoktu ve yerelde yeniden üretilemedi; plan bir dahaki seferde görülür.
+          psql -q -c "ALTER SYSTEM SET log_lock_waits = on" -c "LOAD 'auto_explain'" \
+            -c "ALTER SYSTEM SET session_preload_libraries = 'auto_explain'" \
+            -c "ALTER SYSTEM SET auto_explain.log_min_duration = '2s'" -c "SELECT pg_reload_conf()" >/dev/null
           for f in db/migrations/*.sql; do psql -v ON_ERROR_STOP=1 -q -f "$f"; done
           python tools/load_metadata.py --sql build/seed.sql
           psql -v ON_ERROR_STOP=1 -q -f build/seed.sql
