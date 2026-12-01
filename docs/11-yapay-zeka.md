@@ -7,8 +7,9 @@
 | Eşleşme açıklama ve öneri | Kuyruk kaydı için kurallı açıklama ve önerilen karar (modelsiz, her zaman); isteğe bağlı yapay zekâdan ikinci görüş (ADR-0072, Z1.7) | F3 — yapıldı | Öneri kaydı; analist karar verir; model yanıtı yalnız adaylardan birini seçebilir |
 | Doğal dil sorgu | Soru → sorgu planı (sınıf, kapsam, kaynak, ad, encoded query koşulları); önce kurallı ayrıştırma (modelsiz), anlaşılmayan soruda isteğe bağlı yapay zekâ (ADR-0074, Z1.9) | F3 — yapıldı | Plan önce kişiye gösterilir, kişi çalıştırır; model yalnız sözlükteki alan, değer ve kapsamları kullanabilir, SQL yazamaz |
 | Anomali açıklama | Bütün anomali türleri için kurallı ve ilişkilendirmeli olası nedenler (toplu işlem, ortak altyapı, pencere dışı kayıt…; modelsiz, her zaman); isteğe bağlı yapay zekâ bu nedenlerden birini seçer (ADR-0073, Z1.8) | F3 — yapıldı | Öneri kaydı (incelendi); yanlış alarm önerilemez; Veri sorumlusu karar verir |
+| Operasyon yardımcısı | Kurum asistanına MCP operasyon araçları (ne değişti, değişiklik riski, değişiklik planı taslağı, ya şöyle olursa, tek hata noktaları) ve iş akışı şablonları; plan taslağı kurallı, ekranda da var (ADR-0075, Z1.10) | F3 — yapıldı | Evren'de model çalışmaz; taslak uygulama ve geri dönüş adımı uydurmaz; ServiceNow'a yazılmaz; ek kapı `operasyon-yardimcisi` |
 | Veri kalitesi önerileri | Yanlış sınıf, eksik ilişki, olası sahip/destek grubu | F3 | Öneri; `propose_ci_update` |
-| Etki analizi özeti | Change için etkilenen servislerin sade özeti | F3 | Kaynak ilişkiler gösterilir |
+| Etki analizi özeti | Change için etkilenen servislerin sade özeti | F3 — yapıldı: değişiklik planı taslağının özeti, modelsiz (ADR-0075) | Kaynak ilişkiler ve senaryo gerekçesi gösterilir |
 
 **Yapay zekâ olmadan da çalışan temel:** Eşleştirme ve anomali tespiti deterministik kurallar ve istatistikle (skor, MAD, OpenSearch RCF) çalışır. Yapay zekâ bunların üzerine açıklama ve öneri katmanıdır, yerine geçmez.
 

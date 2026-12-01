@@ -461,6 +461,15 @@ export function scenarioRun({ cis = [], location = null }) {
   return api(`/api/v1/scenario?${p}`);
 }
 export const ciSpof = (id) => api(`/api/v1/ci/${encodeURIComponent(id)}/spof`);
+/** Değişiklik planı taslağı (Z1.10, ADR-0075): kurallı; hiçbir kayıt değişmez. */
+export function changePlan({ cis = [], start = null, end = null, type = 'normal', title = '' }) {
+  const p = new URLSearchParams();
+  cis.forEach((c) => p.append('ci', c));
+  if (start && end) { p.set('start', start); p.set('end', end); }
+  p.set('type', type);
+  if (title) p.set('title', title);
+  return api(`/api/v1/change-plan?${p}`);
+}
 export const lifecycleRadar = () => api('/api/v1/lifecycle');
 /** Hizmet ve birim bazında maliyet (Z1.4b, ADR-0069); eksik maliyet dosyasının adresi (CSV, toplu güncelleme biçimi). */
 export const costView = () => api('/api/v1/cost');

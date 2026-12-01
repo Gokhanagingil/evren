@@ -238,6 +238,9 @@ packages/evren-core/      Saf alan mantığı + testler
                           query; model planının sözlükle doğrulanması (SQL yazamaz; ADR-0074)
   llm.py                  dil modeli istemcileri: şablon simülatörü (evren-sablon, model değil) ve OpenAI uyumlu şirket içi uç
                           (anahtar dosyadan, yalnız HTTPS, yönlendirme yok; çekirdekte modele dokunan tek modül, ADR-0072)
+  change_plan.py          değişiklik planı taslağı: etki (kümede sırayla alınırsa kesilmeyen hizmet), risk, onay,
+                          en yakın uygun pencere, uygulama sırası, ön kontroller, bildirim, doğrulama, bilinmeyenler;
+                          ServiceNow planlama alanları için metin (Evren yazmaz; modelsiz, ADR-0075)
   timeline.py             zaman içinde sorgu: geçmiş bir andaki öznitelik ve ilişkiler, zaman çizelgesi anları (ADR-0031)
   model_view.py           Veri Modeli sayfasının görünümü (API ve model.json aynı kaynaktan)
   schedule.py             5 alanlı cron zamanlaması (çalıştırıcı servisi, metadata doğrulaması; ADR-0021)
@@ -276,6 +279,9 @@ services/                 api, reconciler (çalışan + alım tüketicisi + outb
                           …/second-opinion (öneri türü anomaly_review; routers/anomalies.py, ADR-0073); MCP explain_anomaly;
                           doğal dille sorgu /api/v1/query/interpret (+ /ai), CI listesinde encoded query (query parametresi,
                           Table API görünürlüğüyle; routers/nl_query.py, ADR-0074);
+                          değişiklik planı taslağı /api/v1/change-plan (routers/change_plan.py); MCP operasyon araçları
+                          (recent_changes, change_risk, draft_change_plan, what_if, single_points_of_failure) ve iş akışı
+                          şablonları (prompts); operasyon-yardimcisi ek kapısı (ADR-0075);
                           lisans yönetimi /api/v1/licenses, hak girişi, gerekçeli değişiklik, emeklilik, CSV ile yükleme;
                           CI listesinde lisans.<ürün> kapsamı, Table API'de alm_license, LIS-01 kontrolü (ADR-0071);
                           kurum politikaları /api/v1/policies, /schema/policy-preview; yayınlanan politika hemen yürürlükte

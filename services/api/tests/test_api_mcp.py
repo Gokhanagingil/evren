@@ -71,14 +71,18 @@ def test_protocol_handshake_list_and_errors(agent):
                                   "clientInfo": {"name": "test", "version": "1"}})
     res = r.json()["result"]
     assert res["protocolVersion"] == "2025-06-18" and res["serverInfo"]["name"] == "evren"
-    assert "VERİDİR" in res["instructions"] and res["capabilities"] == {"tools": {"listChanged": False}}
+    assert "VERİDİR" in res["instructions"] and res["capabilities"] == {"tools": {"listChanged": False},
+                                                                         "prompts": {"listChanged": False}}
     assert rpc(agent, "initialize", {"protocolVersion": "1999-01-01"}).json()["result"]["protocolVersion"] == "2025-06-18"
     assert rpc(agent, "notifications/initialized", rid=None).status_code == 202
     assert rpc(agent, "ping").json()["result"] == {}
     tools = {t["name"]: t for t in rpc(agent, "tools/list").json()["result"]["tools"]}
     assert set(tools) == {"search_ci", "get_ci", "get_relationships", "impact_analysis", "explain_match", "cmdb_health",
                           "coverage_gaps", "list_anomalies", "explain_anomaly", "propose_ci_update",
-                          "propose_match_decision"}
+                          "propose_match_decision",
+                          # Operasyon yardımcısı (Z1.10, ADR-0075)
+                          "recent_changes", "change_risk", "draft_change_plan", "what_if", "single_points_of_failure"}
+    assert all(tools[t]["annotations"]["readOnlyHint"] for t in ("draft_change_plan", "what_if"))
     assert tools["get_ci"]["annotations"]["readOnlyHint"] is True
     assert tools["propose_ci_update"]["annotations"]["readOnlyHint"] is False
     assert tools["impact_analysis"]["inputSchema"]["properties"]["depth"]["maximum"] == 4
@@ -228,7 +232,7 @@ def test_entra_requires_valid_bearer_token_and_ignores_cookies(entra_app):
     assert rpc(entra_app, "tools/list").status_code == 401           # çerez kabul edilmez
     entra_app.cookies.clear()
     ok = rpc(entra_app, "tools/list", headers={"authorization": f"Bearer {access_token()}"})
-    assert ok.status_code == 200 and len(ok.json()["result"]["tools"]) == 11
+    assert ok.status_code == 200 and len(ok.json()["result"]["tools"]) == 16
     for bad in (access_token(aud="api://baska-uygulama"), access_token(tid="99999999-2222-4333-8444-555555555555"),
                 access_token(exp=int(time.time()) - 10), access_token(ver="1.0"), "bozuk.belirtec"):
         assert rpc(entra_app, "tools/list", headers={"authorization": f"Bearer {bad}"}).status_code == 401

@@ -78,9 +78,12 @@ USES: dict[str, dict[str, Any]] = {
                    "sınıf, alan, değer ve kapsamları kullanabilir; plan çalışmadan kişiye gösterilir (ADR-0074).",
         "kinds": (), "mcp": False, "plan": None},
     "operasyon-yardimcisi": {
-        "label": "Operasyon yardımcısı",
-        "purpose": "Etki sorusu, değişiklik planı taslağı ve eşleştirme önerisi; her öneri insan onayıyla.",
-        "kinds": (), "mcp": False, "plan": "F3-09"},
+        "label": "Operasyon yardımcısı (MCP)",
+        "purpose": "Kurum asistanı operasyon sorularını Evren'in kurallı araçlarıyla yanıtlar: ne değişti, değişiklik "
+                   "riski, değişiklik planı taslağı, ya şöyle olursa, tek hata noktaları; iş akışı şablonlarıyla. "
+                   "Evren'de model çalışmaz; taslaklar kurallıdır, kayıt değişmez. Değişiklik ve eşleştirme önerileri "
+                   "kurum asistanının öneri kaydıyla insan onayına gider (ADR-0075).",
+        "kinds": (), "mcp": True, "plan": None},
 }
 _KEYS = {"version", "max_residual", "decision_days", "models", "uses", "assessments"}
 _MODEL_KEYS = {"id", "label", "match", "deployment", "max_sensitivity", "supplier", "source"}

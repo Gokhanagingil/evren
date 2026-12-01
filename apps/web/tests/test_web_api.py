@@ -4167,3 +4167,67 @@ def test_ci_page_turns_a_question_into_filters_shown_before_listing(browser, ai_
     mp.wait_for_selector("#ciAsk")
     assert mp.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
     mobile.close()
+
+
+def test_change_plan_draft_orders_cluster_work_copies_servicenow_text_by_keyboard(page, browser, base_url):
+    """Z1.10 (ADR-0075): CI panelinden "Değişiklik planı" CI önceden eklenmiş açılır; ikinci küme üyesi klavyeyle eklenir,
+    pencere girilir. Taslak: hizmet sırayla alınırsa kesilmez, uygulama sırası, ServiceNow planlama alanlarının metni
+    (geri dönüş ekibe bırakılır). Değişiklikler sayfasından bağlantı; Temizle; mobilde yatay taşma yok."""
+    import uuid
+    from datetime import datetime, timedelta
+
+    import psycopg
+
+    tag = uuid.uuid4().hex[:6]
+    ids = {k: uuid.uuid4().hex for k in ("s1", "s2", "cluster", "svc")}
+    with psycopg.connect(autocommit=True) as c:
+        for key, cls in (("s1", "cmdb_ci_linux_server"), ("s2", "cmdb_ci_linux_server"), ("cluster", "cmdb_ci_cluster"),
+                         ("svc", "cmdb_ci_service")):
+            c.execute("""INSERT INTO cmdb.cmdb_ci (sys_id, sys_class_name, name, used_for, last_discovered, class_attributes)
+                         VALUES (%s, %s, %s, %s, now(), %s)""",
+                      (ids[key], cls, f"000-plan-{tag}-{key}", "Production" if key == "svc" else None,
+                       '{"busines_criticality": "1 - most critical"}' if key == "svc" else "{}"))
+        for parent, child, rel in (("s1", "cluster", "Cluster of::Cluster"), ("s2", "cluster", "Cluster of::Cluster"),
+                                   ("svc", "cluster", "Depends on::Used by")):
+            c.execute("""INSERT INTO cmdb.cmdb_rel_ci (parent, child, type) SELECT %s, %s, sys_id FROM cmdb.cmdb_rel_type
+                          WHERE name = %s""", (ids[parent], ids[child], rel))
+    page.goto(base_url + "/#/degisiklikler")
+    expect(page.locator("#changePlanLink")).to_have_attribute("href", "#/degisiklik-plani")
+    page.goto(base_url + f"/#/ci/{ids['s1']}")
+    page.locator("#ciChangePlan").click()
+    expect(page.locator("#planChosen")).to_contain_text(f"000-plan-{tag}-s1")
+    page.locator("#planSearch").fill(f"000-plan-{tag}-s2")
+    expect(page.locator("#planSearchResults")).to_contain_text(f"000-plan-{tag}-s2")
+    page.locator("#planSearch").press("Enter")
+    expect(page.locator("#planChosen")).to_contain_text(f"000-plan-{tag}-s2")
+    start = datetime.now().astimezone() + timedelta(days=70)
+    page.locator("#planStart").fill(_local_input(page, start)[:16])
+    page.locator("#planEnd").fill(_local_input(page, start + timedelta(hours=3))[:16])
+    page.locator("#planTitle").fill("Çekirdek yaması")
+    page.locator("#planRun").focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("#planTitleOut")).to_have_text("Çekirdek yaması — değişiklik planı taslağı")
+    expect(page.locator("#planTitleOut")).to_be_focused()
+    expect(page.locator("#planSummary")).to_contain_text("1 hizmet kesilir (uygulama sırasına uyulursa kesilmez)")
+    expect(page.locator("#plan-sira")).to_contain_text("aynı anda en çok 1 üye bakımda olabilir")
+    expect(page.locator("#plan-etki")).to_contain_text(f"000-plan-{tag}-svc")
+    expect(page.locator("#plan-geri-donus")).to_contain_text("Evren bu adımları bilemez ve uydurmaz")
+    expect(page.locator("#planSn-backout_plan")).to_have_value(re.compile(r"\[ekip yazar\]"))
+    expect(page.locator("#planSn-risk_impact_analysis")).to_have_value(re.compile("Risk: Yüksek"))
+    expect(page.locator("#planResult")).not_to_contain_text("null")
+    shot(page, "web_api_change_plan")
+    page.locator("#planClear").focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("#planResult")).to_be_empty()
+    expect(page.locator("#planChosen")).to_contain_text("Henüz CI seçilmedi")
+    expect(page.locator("#planSearch")).to_be_focused()
+    page.locator("#planRun").click()
+    expect(page.locator("#planStatus")).to_have_text("En az bir CI seçin.")
+    mobile = browser.new_context(viewport={"width": 390, "height": 844}, locale="tr-TR")
+    mp = mobile.new_page()
+    mp.goto(base_url + f"/#/degisiklik-plani/{ids['s1']}")
+    expect(mp.locator("#planChosen")).to_contain_text(f"000-plan-{tag}-s1")
+    mp.locator("#planRun").click()
+    mp.wait_for_selector("#planSummary")
+    assert mp.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+    mobile.close()

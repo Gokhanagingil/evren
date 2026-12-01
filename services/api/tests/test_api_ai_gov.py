@@ -30,15 +30,14 @@ def test_governance_view_lists_uses_models_iso_and_controls(reader):
     assert assistant["usable"] and assistant["state_tr"] == "Açık" and assistant["assessment"]["residual_tr"] == "Düşük"
     match = uses["eslesme-aciklama"]  # Z1.7: yapıldı, pilot; şablon simülatörüyle de kapıdan geçer
     assert match["built"] and match["state_tr"] == "Pilot" and match["usable"]
-    for key in ("anomali-aciklama", "dogal-dil-sorgu"):  # Z1.8, Z1.9: yapıldı, pilot
+    for key in ("anomali-aciklama", "dogal-dil-sorgu", "operasyon-yardimcisi"):  # Z1.8–Z1.10: yapıldı, pilot
         assert uses[key]["built"] and uses[key]["state_tr"] == "Pilot" and uses[key]["usable"]
-    assert all(not u["built"] and u["state"] == "disabled" for k, u in uses.items()
-               if k not in ("kurum-asistani", "eslesme-aciklama", "anomali-aciklama", "dogal-dil-sorgu"))
+    assert all(u["built"] for u in uses.values()) and uses["operasyon-yardimcisi"]["mcp"] is True
     assert doc["models"][0]["id"] == "kurum-llm" and doc["models"][0]["deployment_tr"] == "Şirket içi"
     iso = {i["control"]: i for i in doc["iso42001"]}
     assert iso["A.5.2"]["status_tr"] == "Kanıt var" and iso["A.2.2"]["where_tr"] == "Kurumun süreci"
     assert [c["id"] for c in doc["controls"]] == ["YZ-01", "YZ-02"] and doc["controls"][0]["status"] == "pass"
-    assert doc["summary"].startswith("4 yapay zekâ kullanımı açık") and "42001" in doc["summary"]
+    assert doc["summary"].startswith("5 yapay zekâ kullanımı açık") and "42001" in doc["summary"]
     assert "lisanslı" in doc["note"]
 
 

@@ -527,6 +527,22 @@ Yeni uçlar: `GET /api/v1/query/interpret`, `POST …/interpret/ai` (okur); CI l
 | R/I | Yanlış çevrilen sorunun fark edilmeden çalışması | Plan çalışmadan önce parçaları, anlaşılmayan sözcükleri ve eşdeğer ServiceNow sorgusuyla gösterilir; kişi "Listele" der | `pages/cis.js` |
 | I | Soru metninin (kişisel bilgi taşıyabilir) kayıtlarda kalması | Denetim izinde soru metni değil SHA-256 özeti; modele giden soru 300 karakterle sınırlı | `ai_query_plan` |
 
+### Operasyon yardımcısı (ADR-0075)
+
+Yeni uçlar ve araçlar:
+
+- `GET /api/v1/change-plan` (okur);
+- MCP araçları: `recent_changes`, `change_risk`, `draft_change_plan`, `what_if`, `single_points_of_failure`;
+- MCP iş akışı şablonları: `prompts/list`, `prompts/get`.
+
+| Tehdit | Senaryo | Denetim | Nerede |
+| --- | --- | --- | --- |
+| I | Plan taslağı ya da senaryo üzerinden görülemeyen CI, hizmet veya sorumlunun öğrenilmesi | Her CI'da okuma yetkisi; görülemeyen hizmet ve CI yalnız sayı; destek grubu ve sahip alan hassasiyetine uyar; operasyon araçları REST işlevlerini çağıranın yetkisiyle çağırır | `routers/change_plan.py`, `routers/mcp.py` |
+| T | Asistanın taslakta olmayan uygulama ya da geri dönüş adımı uydurup değişikliğe koyması | Taslak adım içermez ve ekibe bıraktığını yazar; şablon uydurmayı yasaklar; ServiceNow'a yazılmaz, onay ServiceNow'da kalır | `change_plan.draft`, `PROMPTS` |
+| T | Şablon bağımsız değişkeniyle istem enjeksiyonu ya da şablon biçiminin bozulması | Değerler 300 karakterle sınırlı, süslü ayraç etkisizleştirilir; şablon metni sabit; kurallar her şablonun sonunda | `mcp.prompt_get` |
+| E | Kapalı operasyon kullanımında araçların çağrılması | Kurum asistanı kapısına ek `operasyon-yardimcisi` kapısı; kapalıyken araç ve şablon listelenmez, çağrı `yz_kapisi`, ret `ai_use_denied` olarak yazılır | `mcp._handle`, `_open_uses` |
+| D | Plan taslağıyla grafın ağır yürütülmesi | En çok 20 CI; senaryo düğüm ve derinlik sınırları (yedeklilik politikası); sırayla alma hesabı en çok bir ek senaryo | `change_plan._avoidable` |
+
 ## Açık işler
 
 - Kurum sır kasası entegrasyonu ve SIEM ürününe özgü teslim (konu sözleşmesi hazır: `evren.audit.v1`; HEC veya Syslog/CEF ürün seçilince) — açık soru.

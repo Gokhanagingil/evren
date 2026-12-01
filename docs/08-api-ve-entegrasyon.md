@@ -87,6 +87,22 @@ Hepsi aynı yetki modelinden (docs/07) ve aynı golden record'dan geçer.
   - Görülemeyen ya da sözlükte olmayan alan `400 gecersiz_sorgu` döner.
   - Planın `list` alanı doğrudan bu uca parametre olarak verilir.
 
+### Değişiklik planı taslağı (ADR-0075)
+
+`GET /api/v1/change-plan?ci=<sys_id>&ci=…&start=…&end=…&type=normal&title=…` okur ve hiçbir kaydı değiştirmez.
+
+- Sınırlar: en çok 20 CI; pencere saat dilimli verilir, başlangıç ve bitiş birlikte.
+- Yanıt:
+  - `title`, `summary`;
+  - `sections` (`kapsam`, `etki`, `risk`, `onay`, `zamanlama`, `sira`, `on-kontrol`, `bildirim`, `dogrulama`, `geri-donus`,
+    `bilinmeyen`; her maddede `text`, `tone`, `check`);
+  - `notify`, `suggested_window`;
+  - `servicenow`: `justification`, `implementation_plan`, `risk_impact_analysis`, `backout_plan` ve `test_plan` için düz
+    metin; Evren yazmaz;
+  - `text` (bütün taslak), `risk`, `approval`, `collisions`.
+- Hatalar: `400 ci_gerekli`, `400 gecersiz_sys_id`, `400 gecersiz_pencere`, `404 bulunamadi`.
+- Kurum asistanı aynı taslağı MCP `draft_change_plan` aracıyla alır.
+
 ### Elle düzenleme
 
 `PATCH /api/v1/ci/{sys_id}` (ADR-0012), yetki `cmdb_ci/write`:

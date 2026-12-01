@@ -29,7 +29,7 @@ uses:                     # kullanım → durum (enabled | pilot | disabled), mo
   eslesme-aciklama: {state: pilot, data_sensitivity: internal, require_model: true}   # F3-03 (Z1.7, ADR-0072)
   anomali-aciklama: {state: pilot, data_sensitivity: internal, require_model: true}   # F3-04 (Z1.8, ADR-0073)
   dogal-dil-sorgu: {state: pilot, data_sensitivity: internal, require_model: true}   # F3-02 (Z1.9, ADR-0074)
-  operasyon-yardimcisi: {state: disabled}   # F3-09 (Z1.10)
+  operasyon-yardimcisi: {state: pilot, data_sensitivity: internal, require_model: false}   # F3-09 (Z1.10, ADR-0075)
 assessments:              # kullanım başına bir etki değerlendirmesi; olasılık ve şiddet 1–3
   - use: kurum-asistani
     assessed_on: 2026-12-01
@@ -89,5 +89,23 @@ assessments:              # kullanım başına bir etki değerlendirmesi; olası
       çalıştırır; liste kişinin yetkisiyle süzülür; kurallı yorum her zaman yanında; her istek denetim izinde.
     residual_likelihood: 1
     residual_severity: 1
+    source: İlk değerlendirme Evren ekibince hazırlandı; pilot dönemi sonunda kurumun yapay zekâ yönetişim sorumlusunca
+      gözden geçirilmeli (U10).
+  - use: operasyon-yardimcisi
+    assessed_on: 2026-12-01
+    next_review: 2027-06-01
+    affected: Değişiklik planlayan ve olay inceleyen operasyon ekipleri; dolaylı olarak değişiklik kurulu ve etkilenen
+      hizmetlerin kullanıcıları.
+    harms: Asistan taslaktaki riski ya da etkiyi eksik aktarırsa değişiklik yanlış onaylanır veya yanlış zamanda yapılır;
+      uygulama ve geri dönüş adımı uydurulması; zamanca örtüşen bir değişikliğin olayın nedeni sanılması; araç içeriğindeki
+      metinle istem enjeksiyonu.
+    likelihood: 2
+    severity: 2
+    mitigations: Araçlar yalnız okur ve kişinin yetkisiyle süzülür; taslak, risk ve senaryo kurallıdır (Evren'de model
+      çalışmaz), aynı sonuç ekranda görülür; taslak uygulama ve geri dönüş adımı içermez, ekibe bıraktığını açıkça yazar;
+      iş akışı şablonları uydurmayı ve neden-sonuç iddiasını yasaklar; ServiceNow'a yazılmaz, onay ServiceNow'da kalır;
+      her araç çağrısı denetim izinde.
+    residual_likelihood: 1
+    residual_severity: 2
     source: İlk değerlendirme Evren ekibince hazırlandı; pilot dönemi sonunda kurumun yapay zekâ yönetişim sorumlusunca
       gözden geçirilmeli (U10).

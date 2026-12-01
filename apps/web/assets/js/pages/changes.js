@@ -88,7 +88,8 @@ export async function renderChanges(view, param) {
   const status = h('p', { class: 'muted small', id: 'changeStatus', 'aria-live': 'polite' });
   const listBox = h('div', { id: 'changeList' });
   const freezeBox = h('p', { class: 'muted small', id: 'changeFreeze' });
-  append(view, [intro, h('div', { class: 'toolbar' }, switcher, search), cards, status, listBox, freezeBox]);
+  const planLink = h('a', { class: 'btn secondary small', id: 'changePlanLink', href: '#/degisiklik-plani' }, 'Plan taslağı oluştur');
+  append(view, [intro, h('div', { class: 'toolbar' }, switcher, search, planLink), cards, status, listBox, freezeBox]);
 
   async function open(number, opener) {
     selected = number;

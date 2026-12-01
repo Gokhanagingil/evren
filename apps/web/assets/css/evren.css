@@ -916,3 +916,17 @@ p.reason { margin: 6px 0 0; }
 
 /* Maliyet (Z1.4b): tutarlar uzun olabilir; kartta küçük ve satıra sığar */
 #costCards .metric-number { font-size: 1.35rem; overflow-wrap: anywhere; }
+
+/* Değişiklik planı taslağı (Z1.10, ADR-0075): form dört alan (mobilde tek sütun), bölüm maddeleri tonlu, kopyalanacak metin */
+.plan-form { grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 8px 0 4px; }
+@media (max-width: 900px) { .plan-form { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 720px) { .plan-form { grid-template-columns: 1fr; } }
+.plan-title { font-size: 17px; margin: 14px 0 6px; overflow-wrap: anywhere; }
+.plan-title:focus { outline: none; }
+.plan-list li { overflow-wrap: anywhere; }
+.plan-text.tone-bad { color: var(--bad); }
+.plan-sn { border: 1px solid var(--stroke); border-radius: 8px; padding: 8px 10px; margin: 0 0 8px; background: var(--surface); min-width: 0; }
+.plan-sn-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 6px; }
+.plan-sn-head .btn { margin-left: auto; }
+.plan-copy { width: 100%; box-sizing: border-box; font: 12.5px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  resize: vertical; }

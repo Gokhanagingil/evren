@@ -70,6 +70,17 @@ Sahiplerine görev açmak için Sağlık → Kurallar'da "Desteği biten veya bi
 
 **Kapsama** eksikse toplam da eksiktir. **Eksik maliyet dosyasını indir** ile maliyeti olmayan CI'ları alın, `cost` sütununu doldurun ve **Toplu güncelle…** ile yükleyin. Para birimi ve maliyetin anlamı (aylık ya da yıllık) [politikadadır](#/politikalar/cost).
 
+## Değişiklik planı taslağı
+
+Değişikliği açmadan önce **Değişiklikler → Plan taslağı oluştur**'a ya da CI panelindeki **Değişiklik planı**'na basın. CI'ları, pencereyi ve türü seçin. Evren şunları yazar:
+
+- kesilecek ve kapasite kaybıyla çalışacak hizmetler;
+- risk, onay, dondurma ve çakışmalar; örtüşme varsa en yakın uygun pencere;
+- kümede aynı anda en çok kaç üyenin bakımda olabileceği (**Uygulama sırası**);
+- ön kontroller, bildirim ve doğrulama.
+
+**ServiceNow'a aktarım** metinlerini değişiklik formuna kopyalayın; Evren ServiceNow'a yazmaz. Uygulama ve geri dönüş adımlarını ekibiniz yazar.
+
 ## Ya şöyle olursa?
 
 [Senaryo](#/senaryo) sekmesinde bir veya birkaç CI ya da bir konum seçip **Simüle et**'e basın. Evren hangi hizmetlerin kesileceğini, hangilerinin yalnız kapasite kaybedeceğini gösterir. Bir kümenin bir düğümü düşerse küme ve ona bağlı hizmet çalışmaya devam eder; kümenin bütün düğümleri düşerse hizmet kesilir.
@@ -88,6 +99,7 @@ Onaylı bir değişiklik kaydı olmadan yapılan değişiklikler CI listesinde *
 - [Yetkisiz değişiklik tespiti (karar kaydı)](belge:adr/0025-yetkisiz-degisiklik-tespiti)
 - [Değişiklik zekâsı (karar kaydı)](belge:adr/0065-degisiklik-zekasi)
 - [Ya şöyle olursa? (karar kaydı)](belge:adr/0066-ya-soyle-olursa)
+- [Operasyon yardımcısı ve değişiklik planı taslağı (karar kaydı)](belge:adr/0075-operasyon-yardimcisi)
 - [Politikaların panelden yönetimi (karar kaydı)](belge:adr/0067-politikalarin-panelden-yonetimi)
 - [Yaşam sonu radarı (karar kaydı)](belge:adr/0068-yasam-sonu-radari)
 - [Hizmet ve birim bazında maliyet (karar kaydı)](belge:adr/0069-hizmet-ve-birim-bazinda-maliyet)
