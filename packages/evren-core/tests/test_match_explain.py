@@ -8,7 +8,7 @@ import pytest
 
 from evren_core.connectors.http import HttpResponse
 from evren_core.llm import ModelError, OpenAICompatibleModel, TemplateModel
-from evren_core.match_explain import explain, facts, parse_model_output, prompt, suggest
+from evren_core.match_explain import explain, facts, parse_model_output, pct, prompt, suggest
 
 A, B = "a" * 32, "b" * 32
 
@@ -111,3 +111,27 @@ def test_openai_compatible_client_sends_constrained_request_and_reads_key_from_f
         OpenAICompatibleModel("https://llm.ornek.test", "m", transport=FakeTransport(payload={"x": 1})).complete("s", "u")
     with pytest.raises(ModelError, match="ulaşılamadı"):
         OpenAICompatibleModel("https://llm.ornek.test", "m", transport=FakeTransport(500, {})).complete("s", "u")
+
+
+def test_extreme_probability_namesakes_and_sides_are_explained():
+    """Uç olasılık %0/%100 yazılmaz; aynı adda iki aday mükerrer uyarısı verir; tek taraflı bilginin tarafı yazılır."""
+    item = {"kind": "review", "data_source": "Zabbix", "class_label": "Linux sunucu",
+            "summary": "İnceleme kuyruğuna alındı (öncelik 300: name)",
+            "record": {"name": "ist-db-01", "os": "Linux", "serial_number": "CZ1234ABCD"},
+            "lookup": {"mac": ["3c:52:82:11:22:33"]},
+            "candidates": [{"sys_id": "a" * 32, "name": "ist-db-01", "probability": 0.996,
+                            "attributes": {"name": "IST-DB-01", "os": "Red Hat Enterprise Linux 9",
+                                           "bios_uuid": "4c4c4544-0042-3510-8048-b4c04f4d4e31"}},
+                           {"sys_id": "b" * 32, "name": "ist-db-01", "probability": 0.004,
+                            "attributes": {"name": "ist-db-01"}}]}
+    out = explain(facts(item))
+    para = out["paragraph"]
+    assert "olasılık %99'un üstünde" in para and "%100" not in para
+    assert "Aynı adda 2 aday CI var" in para
+    assert "Kayıtta olup CI'da olmayan: seri numarası." in para
+    assert "CI'da olup kayıtta olmayan: BIOS UUID." in para
+    assert "MAC" not in para  # adayda MAC taşınmaz; "CI'da yok" denmez
+    s = out["suggestion"]
+    assert s["decision"] == "unsure" and any("mükerrer" in r for r in s["reasons"])
+    assert any("Olasılık puanı yüksek" in r for r in s["reasons"])
+    assert pct(0.004) == "%1'in altında" and pct(0.5) == "%50" and pct(None) == ""

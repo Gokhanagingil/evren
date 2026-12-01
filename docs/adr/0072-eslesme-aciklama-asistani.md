@@ -39,7 +39,7 @@ Model, ancak kanıtların karışık olduğu durumlarda ikinci bir göz olarak d
 | Yalnız ad ya da FQDN uyuşuyor | Karar yok, doğrula | Düşük |
 | Kimlik verisi yetersiz | Kaynakta düzelt | Yüksek |
 
-IP değişebildiği için çelişki sayılmaz. Zayıf MAC kanıt değildir.
+IP değişebildiği için çelişki sayılmaz. Zayıf MAC kanıt değildir. Aday CI'ın özniteliklerinde MAC taşınmaz (ağ bağdaştırıcısındadır); karşılaştırılamayan MAC "CI'da yok" sayılmaz. Aynı adda birden çok aday varsa mükerrer kayıt uyarısı yazılır. Olasılığın uçları "%1'in altında" ve "%99'un üstünde" diye yazılır.
 
 Arayüzde kuyruk kaydının panelinde "Neden kuyrukta?" bölümü olarak görünür. Öneri merge ise önerilen aday seçili gelir. Karar düğmeleri değişmez: karar kişinindir.
 

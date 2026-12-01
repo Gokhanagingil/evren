@@ -90,7 +90,8 @@ class Fake:
 
 
 def test_out_of_bounds_answer_unsure_answer_and_unapproved_model(item):
-    with ai_client("ea-analist2") as c:
+    user = f"ea-analist-{item['tag']}"  # denetim olayları kişiye göre sayılır: her koşuda yeni kişi
+    with ai_client(user) as c:
         app = c.app
         other = uuid.uuid4().hex
         app.state.ai_model = Fake("evren-sablon", f'{{"decision": "merge", "ci_sys_id": "{other}", '
@@ -107,7 +108,7 @@ def test_out_of_bounds_answer_unsure_answer_and_unapproved_model(item):
     with psycopg.connect() as conn:
         rows = conn.execute("""SELECT action, detail FROM audit.security_event
                                 WHERE action IN ('ai_output_rejected', 'ai_match_opinion', 'ai_use_denied')
-                                  AND principal = 'dev:ea-analist2' ORDER BY id""").fetchall()
+                                  AND principal = %s ORDER BY id""", (f"dev:{user}",)).fetchall()
         assert [a for a, _ in rows] == ["ai_output_rejected", "ai_match_opinion", "ai_use_denied"]
         assert "unut" not in str(rows[0][1]) and rows[0][1]["reason"] == "Model adaylar dışında bir CI önerdi."
         assert conn.execute("SELECT count(*) FROM ai.proposal WHERE target = %s", (item["id"],)).fetchone()[0] == 0

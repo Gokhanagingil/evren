@@ -80,6 +80,7 @@ class Candidate:
     agree: list[str] = field(default_factory=list)       # alan
     conflict: list[tuple[str, str, str]] = field(default_factory=list)  # (alan, kayıttaki, CI'daki)
     one_sided: list[str] = field(default_factory=list)   # yalnız bir tarafta değeri olan güçlü alanlar
+    record_only: list[str] = field(default_factory=list)  # bunlardan kayıtta olup CI'da olmayanlar
 
     @property
     def strong_agree(self) -> list[str]:
@@ -136,13 +137,36 @@ def facts(item: Mapping[str, Any]) -> Facts:
                     cand.agree.append(f)
                 elif f != "ip_address":  # IP değişir; farklı olması çelişki sayılmaz
                     cand.conflict.append((f, _short(record.get(f)), _short(attrs.get(f))))
-            elif (a or b) and f in STRONG:
+            elif (a or b) and f in STRONG and (f != "mac" or "mac" in attrs):
+                # aday özniteliklerinde MAC taşınmaz (ağ bağdaştırıcısındadır): karşılaştırılamayan "eksik" sayılmaz
                 cand.one_sided.append(f)
+                if a:
+                    cand.record_only.append(f)
         cands.append(cand)
     cands.sort(key=lambda c: -(c.probability or 0))
     return Facts(str(item.get("kind") or "review"), str(item.get("data_source") or ""),
                  str(item.get("class_label") or ""), str(item.get("summary") or ""), list(item.get("reasons") or []),
                  record, cands, [str(f.get("code")) for f in item.get("features") or [] if isinstance(f, Mapping)])
+
+
+def pct(p: float | None) -> str:
+    """Olasılığın okunur yazımı: uçlar yuvarlamayla %0 ya da %100 görünmez."""
+    if p is None:
+        return ""
+    if p < 0.01:
+        return "%1'in altında"
+    if p > 0.99:
+        return "%99'un üstünde"
+    return f"%{round(p * 100)}"
+
+
+def _namesakes(f: Facts) -> list[Candidate]:
+    """En güçlü adayla aynı adı taşıyan öteki adaylar (CMDB'de mükerrer olabilir)."""
+    if not f.candidates:
+        return []
+    best = f.candidates[0]
+    key = best.name.strip().lower()
+    return [c for c in f.candidates[1:] if key and c.name.strip().lower() == key and c.sys_id != best.sys_id]
 
 
 def _names(fields_: Iterable[str]) -> str:
@@ -179,9 +203,15 @@ def suggest(f: Facts) -> dict[str, Any]:
                 "reasons": [why + "; büyük olasılıkla farklı bir makine: ad yeniden kullanılmış ya da makine yeniden "
                             "kurulmuş olabilir. Emin değilseniz kaynakta seri ve UUID'yi doğrulayın."]}
     if best.agree:
-        return {"decision": "unsure", "ci_sys_id": best.sys_id, "confidence": "low",
-                "reasons": [f"{best.name} ile yalnız {_names(best.agree)} uyuşuyor; ad tek başına kimlik değildir. "
-                            "Seri numarası, UUID ya da MAC ile doğrulayıp karar verin."]}
+        reasons = [f"{best.name} ile yalnız {_names(best.agree)} uyuşuyor; ad tek başına kimlik değildir. "
+                   "Seri numarası, UUID ya da MAC ile doğrulayıp karar verin."]
+        if best.probability is not None and best.probability >= 0.8:
+            reasons.append(f"Olasılık puanı yüksek ({pct(best.probability)}) ama yalnız zayıf bilgilere dayanıyor; "
+                           "bu yüzden kural kaydı kendiliğinden birleştirmedi.")
+        if same := _namesakes(f):
+            reasons.append(f"Aynı adda {len(same) + 1} CI var: CMDB'de mükerrer kayıt olabilir. Önce hangisinin "
+                           "gerçek olduğunu bulun (Sağlık → Mükerrer adayları).")
+        return {"decision": "unsure", "ci_sys_id": best.sys_id, "confidence": "low", "reasons": reasons}
     return {"decision": "unsure", "ci_sys_id": None, "confidence": "low",
             "reasons": ["Kayıtla adaylar arasında karşılaştırılabilir kimlik bilgisi yok; kaynakta seri ya da UUID "
                         "tamamlanırsa karar kolaylaşır."]}
@@ -194,14 +224,20 @@ def explain(f: Facts) -> dict[str, Any]:
         parts.append(f"Kuyrukta çünkü: {f.summary.rstrip('.')}.")
     if f.candidates:
         best = f.candidates[0]
-        pct = f" (olasılık %{round((best.probability or 0) * 100)})" if best.probability is not None else ""
-        parts.append(f"En güçlü aday {best.name}{pct}.")
+        p = f" (olasılık {pct(best.probability)})" if best.probability is not None else ""
+        parts.append(f"En güçlü aday {best.name}{p}.")
+        if same := _namesakes(f):
+            parts.append(f"Aynı adda {len(same) + 1} aday CI var; CMDB'de mükerrer kayıt olabilir.")
         if best.agree:
             parts.append(f"Uyuşan: {_names(best.agree)}.")
         if best.conflict:
             parts.append("Çelişen: " + "; ".join(f"{FIELDS[x][0]} ({a} ↔ {b})" for x, a, b in best.conflict) + ".")
-        if best.one_sided:
-            parts.append(f"Yalnız bir tarafta olan: {_names(best.one_sided)}.")
+        rec_only = [x for x in best.one_sided if x in best.record_only]
+        ci_only = [x for x in best.one_sided if x not in best.record_only]
+        if rec_only:
+            parts.append(f"Kayıtta olup CI'da olmayan: {_names(rec_only)}.")
+        if ci_only:
+            parts.append(f"CI'da olup kayıtta olmayan: {_names(ci_only)}.")
     elif f.kind != "insufficient":
         parts.append("Görebildiğiniz bir aday CI yok.")
     s = suggest(f)
