@@ -40,6 +40,11 @@ class ReviewBody(BaseModel):
 
 @router.post("/anomalies/{sys_id}/review", dependencies=[Depends(require_csrf)])
 def review_anomaly(sys_id: str, body: ReviewBody, ctx: Ctx = Depends(context)) -> dict[str, Any]:
+    return apply_review(ctx, sys_id, body)
+
+
+def apply_review(ctx: Ctx, sys_id: str, body: ReviewBody) -> dict[str, Any]:
+    """İnceleme kararı (uç ve yapay zekâ önerisinin kabulü aynı yoldan; ADR-0073)."""
     if not re.fullmatch(r"[0-9a-f]{32}", sys_id):
         raise ApiError(400, "gecersiz_sys_id", "sys_id 32 haneli küçük harf onaltılık olmalı.")
     ctx.require("anomaly", "anomaly_review")

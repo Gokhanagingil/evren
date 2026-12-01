@@ -133,6 +133,13 @@ def t_explain_match(ctx: Ctx, a: dict[str, Any]) -> Any:
     return {**item, "explanation": explain(facts(item))}
 
 
+def t_explain_anomaly(ctx: Ctx, a: dict[str, Any]) -> Any:
+    from .anomalies import explain_anomaly
+    out = _call(explain_anomaly, _sysid(a, "anomaly_id"), ctx)
+    out.pop("ai", None)  # asistan kendi modelidir; Evren'in ikinci görüş durumu ona gerekmez
+    return out
+
+
 def t_cmdb_health(ctx: Ctx, a: dict[str, Any]) -> Any:
     from .quality import health
     return _call(health, ctx)
@@ -222,6 +229,9 @@ TOOLS: dict[str, Tool] = {t.name: t for t in [
     Tool("explain_match", "Eşleştirme açıklaması", "Eşleştirme kuyruğundaki kaydın kanıtları (Türkçe), skoru, "
          "adayları ve Evren'in kurallı açıklaması ile önerilen kararı (uyuşan ve çelişen kimlik bilgileri).",
          _obj({"match_candidate_id": _SYSID_S}, ["match_candidate_id"]), t_explain_match),
+    Tool("explain_anomaly", "Anomali açıklaması", "Anomalinin ne olduğu ve kurallı olası nedenleri (güçlüden zayıfa; "
+         "her birinin kanıtı ve ne yapılacağı). İpuçları karar değildir; incelemeyi Veri sorumlusu yapar.",
+         _obj({"anomaly_id": _SYSID_S}, ["anomaly_id"]), t_explain_anomaly),
     Tool("cmdb_health", "CMDB sağlığı", "Genel puan; tamlık, doğruluk, uyum ve kapsam boyutları.", _obj({}),
          t_cmdb_health),
     Tool("coverage_gaps", "Kapsam boşlukları", "Bir kaynak rolünün görmediği sunucular: izlenmeyen, uç nokta "

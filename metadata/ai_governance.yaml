@@ -27,7 +27,7 @@ models:                   # onaylı modeller; öneride bildirilen model adı "ma
 uses:                     # kullanım → durum (enabled | pilot | disabled), modele giden verinin hassasiyeti, model zorunlu mu
   kurum-asistani: {state: enabled, data_sensitivity: internal, require_model: true}
   eslesme-aciklama: {state: pilot, data_sensitivity: internal, require_model: true}   # F3-03 (Z1.7, ADR-0072)
-  anomali-aciklama: {state: disabled}       # F3-04 (Z1.8)
+  anomali-aciklama: {state: pilot, data_sensitivity: internal, require_model: true}   # F3-04 (Z1.8, ADR-0073)
   dogal-dil-sorgu: {state: disabled}        # F3-02 (Z1.9)
   operasyon-yardimcisi: {state: disabled}   # F3-09 (Z1.10)
 assessments:              # kullanım başına bir etki değerlendirmesi; olasılık ve şiddet 1–3
@@ -56,6 +56,22 @@ assessments:              # kullanım başına bir etki değerlendirmesi; olası
     mitigations: Modele yalnız karşılaştırma olguları gider (kişinin okuyabildiği adaylar, iç veri); yanıt yalnız
       adaylardan birini seçebilen yapılandırılmış JSON, dışındaysa reddedilir; öneri kaydı olur, kişi karar verir;
       kurallı açıklama ve öneri modelsiz olarak her zaman yanında görünür; birleştirme ayrılabilir; her istek denetim izinde.
+    residual_likelihood: 1
+    residual_severity: 2
+    source: İlk değerlendirme Evren ekibince hazırlandı; pilot dönemi sonunda kurumun yapay zekâ yönetişim sorumlusunca
+      gözden geçirilmeli (U10).
+  - use: anomali-aciklama
+    assessed_on: 2026-12-01
+    next_review: 2027-06-01
+    affected: Anomalileri inceleyen veri sorumluları; dolaylı olarak değişiklik süreci ve kaynak sahipleri.
+    harms: Yanlış kök neden seçilip anomali incelendi sayılırsa gerçek bir yetkisiz değişiklik ya da kaynak sorunu
+      gözden kaçar; anomali açıklamasındaki metinle istem enjeksiyonu; modelin olgularda olmayan bir neden uydurması.
+    likelihood: 2
+    severity: 2
+    mitigations: Modele yalnız anomali kanıtı ve kurallı ipuçları gider (iç veri, kişisel veri yok); yanıt yalnız
+      ipuçlarından birini seçebilen yapılandırılmış JSON, dışındaysa reddedilir; yanlış alarm önerilemez (veritabanı
+      kısıtı); öneri kaydı olur, Veri sorumlusu karar verir; kurallı ipuçları modelsiz olarak her zaman görünür;
+      incelendi kararı geri açılabilir; her istek denetim izinde.
     residual_likelihood: 1
     residual_severity: 2
     source: İlk değerlendirme Evren ekibince hazırlandı; pilot dönemi sonunda kurumun yapay zekâ yönetişim sorumlusunca

@@ -505,6 +505,17 @@ Yeni uçlar: `GET /api/v1/match-queue/{id}/explain` (okur) ve `POST …/second-o
 | R | Yapay zekânın kendi önerisini isteyen kişi adına onaylatması | Öneren `yz:eslesme-aciklama`; isteyen girdi özetinde ve denetim izinde; karar kişinindir ve gerekçe ister | `ai.proposal.proposed_by`, `input_summary.requested_by` |
 | D | Model çağrısıyla API'nin tıkanması | Kayıt başına tek bekleyen öneri; zaman aşımı 30 sn, yeniden deneme yok, yanıt en çok 400 belirteç; yalnız Eşleştirme analisti | `llm.MAX_TOKENS`, `second_opinion` |
 
+### Anomali açıklamaları (ADR-0073)
+
+Yeni uçlar: `GET /api/v1/anomalies`, `GET …/{id}/explain` (okur), `POST …/{id}/second-opinion` (Veri sorumlusu); MCP `explain_anomaly`.
+
+| Tehdit | Senaryo | Denetim | Nerede |
+| --- | --- | --- | --- |
+| T/R | Modelin yetkisiz bir değişikliği "yanlış alarm" diye kapattırması (gizleme) | Model yalnız kurallı ipuçlarından birini seçer; öneri yalnız "incelendi" olabilir (API ve veritabanı kısıtı); kabul kişinin yetkisiyle inceleme ucundan; incelendi kararı geri açılabilir | `anomaly_explain.parse_model_output`, göç 0071, `proposals.decide_proposal` |
+| T | Anomali açıklamasındaki metinle istem enjeksiyonu | Sistem istemi alanları veri sayar; açıklama 600 karakterle sınırlı; sınır dışı yanıt reddedilir ve metni saklanmaz (`ai_output_rejected`) | `routers/anomalies.py` |
+| I | Anomali listesinden ya da ilişkili kayıtlardan görülemeyen CI'ın öğrenilmesi | Koşullu okuyanın göremediği CI'ın anomalisi listelenmez ve açıklaması 404; ilişkili CI adları "Görülemeyen CI"; sayılar da yalnız görülenlerden | `anomalies._row`, `_context`, `list_anomalies` |
+| I | Modele kısıtlı veri gitmesi | Defender duruşu ve maruziyet anomaliye girmez; modele yalnız tür, önem, CI adı ve sınıfı, kaynak, açıklama ve ipuçları gider (iç veri) | `Facts.to_prompt` |
+
 ## Açık işler
 
 - Kurum sır kasası entegrasyonu ve SIEM ürününe özgü teslim (konu sözleşmesi hazır: `evren.audit.v1`; HEC veya Syslog/CEF ürün seçilince) — açık soru.

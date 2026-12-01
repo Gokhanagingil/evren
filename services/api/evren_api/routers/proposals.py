@@ -26,7 +26,7 @@ from ..errors import ApiError
 
 router = APIRouter(prefix="/api/v1", tags=["öneri"])
 
-KIND_TR = {"ci_update": "CI değişikliği", "match_decision": "Eşleştirme kararı"}
+KIND_TR = {"ci_update": "CI değişikliği", "match_decision": "Eşleştirme kararı", "anomaly_review": "Anomali incelemesi"}
 STATUS_TR = {"pending": "Karar bekliyor", "accepted": "Kabul edildi", "rejected": "Reddedildi",
              "failed": "Uygulanamadı"}
 DECISION_TR = {"merge": "Birleştir", "new_ci": "Yeni CI", "fix_at_source": "Kaynakta düzelt"}
@@ -93,8 +93,21 @@ def create_proposal(ctx: Ctx, *, kind: str, target: str, payload: dict[str, Any]
                 "SELECT 1 FROM cmdb.cmdb_ci WHERE sys_id = %s", (payload.get("ci_sys_id"),)).fetchone():
             raise ApiError(404, "bulunamadi", "Birleştirilecek CI bulunamadı.")
         label = str(row[1])[:255]
+    elif kind == "anomaly_review":
+        ctx.require("cmdb_ci", "read")
+        if payload.get("status") != "acknowledged" or not payload.get("hypothesis"):
+            raise ApiError(422, "gecersiz_oneri", "Anomali önerisi yalnız 'incelendi' ve bir ipucuyla olabilir.")
+        row = ctx.conn.execute("""SELECT a.status, a.kind, c.name FROM insight.anomaly a
+                                    LEFT JOIN cmdb.cmdb_ci c ON c.sys_id = a.ci_sys_id WHERE a.sys_id = %s""",
+                               (target,)).fetchone()
+        if row is None:
+            raise ApiError(404, "bulunamadi", "Anomali bulunamadı.")
+        if row[0] != "open":
+            raise ApiError(409, "durum_uygun_degil", "Anomali açık değil.")
+        from evren_core.anomaly_explain import KIND_TR as ANOMALY_TR
+        label = f"{ANOMALY_TR.get(row[1], row[1])}" + (f": {row[2]}" if row[2] else "")
     else:
-        raise ApiError(422, "gecersiz_tur", "Öneri türü ci_update veya match_decision olmalı.")
+        raise ApiError(422, "gecersiz_tur", "Öneri türü ci_update, match_decision veya anomaly_review olmalı.")
     pending = ctx.conn.execute("SELECT count(*) FROM ai.proposal WHERE proposed_by = %s AND status = 'pending'",
                                (me,)).fetchone()[0]
     if pending >= MAX_PENDING:
@@ -118,6 +131,8 @@ def create_proposal(ctx: Ctx, *, kind: str, target: str, payload: dict[str, Any]
 def _can_decide(ctx: Ctx, kind: str, cls: str | None) -> bool:
     if kind == "ci_update":
         return ctx.grant(cls or "cmdb_ci", "write").allowed
+    if kind == "anomaly_review":
+        return ctx.grant("anomaly", "anomaly_review").allowed
     return ctx.grant("match_queue", "review_match").allowed
 
 
@@ -137,7 +152,8 @@ def list_proposals(ctx: Ctx = Depends(context), status: Literal["pending", "deci
     for r in rows:
         payload = r[5] or {}
         summary = (", ".join(f"{k} → {v}" for k, v in (payload.get("changes") or {}).items())[:300]
-                   if r[2] == "ci_update" else DECISION_TR.get(payload.get("decision"), payload.get("decision")))
+                   if r[2] == "ci_update" else f"İncelendi — olası neden: {payload.get('label')}"
+                   if r[2] == "anomaly_review" else DECISION_TR.get(payload.get("decision"), payload.get("decision")))
         items.append({"sys_id": r[0], "number": r[1], "kind": r[2], "kind_label": KIND_TR[r[2]], "target": r[3],
                       "target_label": r[4], "payload": payload, "summary": summary, "rationale": r[6], "model": r[7],
                       "prompt_version": r[8], "channel": r[9], "proposed_by": r[10], "proposed_at": r[11],
@@ -184,6 +200,7 @@ class DecideIn(BaseModel):
 @router.post("/proposals/{sys_id}/decide", dependencies=[Depends(require_csrf)])
 def decide_proposal(sys_id: str, body: DecideIn, ctx: Ctx = Depends(context)) -> dict[str, Any]:
     from .ci import ManualEditRequest, edit_ci
+    from .insight import ReviewBody, apply_review
     from .queue import Decision, decide
 
     me = ctx.principal.audit_id
@@ -205,6 +222,13 @@ def decide_proposal(sys_id: str, body: DecideIn, ctx: Ctx = Depends(context)) ->
         if kind == "ci_update":
             res = edit_ci(target, ManualEditRequest(attributes=payload["changes"], idempotency_key=key,
                                                     note=f"{number} önerisi: {note}"[:2000]), ctx)
+        elif kind == "anomaly_review":
+            out = apply_review(ctx, target, ReviewBody(
+                status="acknowledged", note=f"{number} önerisi — olası neden: {payload.get('label')}. {note}"[:2000]))
+            if not out["changed"] and out["status"] != "acknowledged":
+                raise ApiError(409, "durum_uygun_degil", "Anomali artık açık değil.")
+            _finish(ctx, sys_id, "accepted", note, {"status": out["status"], "message": "Anomali incelendi."})
+            return {"status": "accepted", "message": f"{number} kabul edildi: anomali incelendi olarak işaretlendi."}
         else:
             res = decide(target, Decision(decision=payload["decision"], ci_sys_id=payload.get("ci_sys_id"),
                                           note=f"{number} önerisi: {note}"[:2000], idempotency_key=key), ctx)

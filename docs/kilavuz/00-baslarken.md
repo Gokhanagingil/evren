@@ -7,6 +7,7 @@ Evren, kurumun altyapısını tek ve güvenilir bir kayıtta toplar. Keşif, san
 - [Bir sunucuyu veya uygulamayı bulmak](kilavuz:ci-bulma)
 - [Yeni bir kayıt eklemek ya da düzeltmek](kilavuz:ci-ekleme)
 - [Evren'in sorduğu eşleştirme sorularını yanıtlamak](kilavuz:eslestirme)
+- [Anomalileri incelemek: neden açıldı, ne yapmalı](kilavuz:anomaliler)
 - [Sorumlu olduğunuz kayıtları onaylamak](kilavuz:yasam-dongusu)
 - [Veri modeline sınıf veya alan eklemek](kilavuz:veri-modeli)
 - [Yeni bir veri kaynağı bağlamak](kilavuz:entegrasyonlar)

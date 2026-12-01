@@ -51,6 +51,7 @@ ACTIONS: dict[str, tuple[str, str]] = {
     "license_create": ("Lisans hakkı eklendi", "cmdb"), "license_update": ("Lisans hakkı değişti", "cmdb"),
     "license_retire": ("Lisans hakkı emekliye ayrıldı", "cmdb"), "license_import": ("Lisans hakları yüklendi", "cmdb"),
     "ai_match_opinion": ("Yapay zekâ eşleştirmede karar önermedi", "governance"),
+    "ai_anomaly_opinion": ("Yapay zekâ anomali için ipucu seçmedi", "governance"),
     "ai_output_rejected": ("Yapay zekâ yanıtı reddedildi", "governance"),
     "ai_model_error": ("Dil modeline ulaşılamadı", "ops"),
     "ci_split": ("Birleştirme ayırma", "cmdb"), "ci_retire_decision": ("Emekliye ayırma / koruma kararı", "cmdb"),

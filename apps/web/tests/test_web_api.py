@@ -4005,3 +4005,109 @@ def test_queue_item_explains_itself_and_asks_ai_for_a_second_opinion(browser, ai
     mp.wait_for_selector("#view table")
     assert mp.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
     mobile.close()
+
+
+@pytest.fixture(scope="module")
+def ai_steward_url():
+    """Veri sorumlusu, dil modeli olarak şablon simülatörüyle (Z1.8, ADR-0073)."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    settings = Settings.from_env({"EVREN_AUTH_MODE": "dev", "EVREN_DEV_ROLES": "evren_data_steward,evren_reader",
+                                  "EVREN_DEV_USER": "yz-vs-arayuz", "EVREN_DEV_NAME": "YZ Veri Sorumlusu",
+                                  "EVREN_DB_POOL_SIZE": "3", "EVREN_AI_MODEL": "simulate"})
+    server = uvicorn.Server(uvicorn.Config(create_app(settings), host="127.0.0.1", port=port, log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    for _ in range(100):
+        if server.started:
+            break
+        time.sleep(0.05)
+    yield f"http://127.0.0.1:{port}"
+    server.should_exit = True
+    thread.join(timeout=5)
+
+
+def test_anomalies_page_explains_hints_asks_ai_and_reviews(browser, ai_steward_url):
+    """Z1.8 (ADR-0073): Anomaliler sekmesi bütün türleri listeler; satır klavyeyle açılır, olası nedenler güçlüden
+    zayıfa (aynı saatlerde başka CI'larda da aynı değişiklik → toplu işlem); "Yapay zekâya sor" öneri kaydı açar;
+    "Yanlış alarm…" gerekçe ister; mobilde yatay taşma yok."""
+    import uuid as _uuid
+    from datetime import UTC as _UTC
+    from datetime import datetime as _dt
+
+    import psycopg
+    from psycopg.types.json import Jsonb
+
+    tag = _uuid.uuid4().hex[:6]
+    seed = int(_uuid.uuid4().hex[:8], 16)  # geçmişte rastgele pencere ve benzersiz değer (kirli veritabanında çakışmasın)
+    at = _dt(2020, 1, 1, 9, tzinfo=_UTC) + timedelta(days=seed % 300, minutes=seed % 500)
+    new_ram = 10**6 + seed % 9_000_000
+    with psycopg.connect(autocommit=True) as conn:
+        ids = []
+        for i in range(4):
+            ci = conn.execute("INSERT INTO cmdb.cmdb_ci (sys_class_name, name) VALUES ('cmdb_ci_linux_server', %s) "
+                              "RETURNING sys_id", (f"an-arayuz-{tag}-{i}",)).fetchone()[0]
+            a = conn.execute(
+                """INSERT INTO insight.anomaly (kind, severity, ci_sys_id, data_source, detected_at, details, explanation)
+                   VALUES ('unauthorized_change', 'critical', %s, 'BMC', %s, %s, %s) RETURNING sys_id""",
+                (ci, at, Jsonb({"attributes": [{"attribute": "ram", "old": 8192, "new": new_ram}], "considered": []}),
+                 f"an-arayuz-{tag}-{i}: bellek değişti. Kaynak: BMC.")).fetchone()[0]
+            conn.execute("""INSERT INTO insight.config_change (ci_sys_id, sys_class_name, attribute, old_value, new_value,
+                                                              data_source, observed_at, verdict, anomaly_sys_id)
+                            VALUES (%s, 'cmdb_ci_linux_server', 'ram', '8192', %s, 'BMC', %s, 'unauthorized', %s)""",
+                         (ci, Jsonb(new_ram), at, a))
+            ids.append(a)
+        vol = conn.execute(
+            """INSERT INTO insight.anomaly (kind, severity, data_source, detected_at, details, explanation)
+               VALUES ('source_volume', 'critical', 'NNMi', now(), %s, %s) RETURNING sys_id""",
+            (Jsonb({"records": 0, "baseline": 50.0, "reasons": ["Kayıt sayısı 0"]}),
+             f"Devre kesici: çalışma boş döndü ({tag})")).fetchone()[0]
+    context = browser.new_context(viewport={"width": 1440, "height": 900}, locale="tr-TR")
+    pg = context.new_page()
+    problems: list[str] = []
+    pg.on("console", lambda m: problems.append(m.text) if m.type in ("error", "warning") else None)
+    pg.on("pageerror", lambda e: problems.append(str(e)))
+    try:
+        pg.goto(ai_steward_url + "/#/anomaliler")
+        expect(pg.locator("#anomalyCards")).to_contain_text("Açık anomali")
+        expect(pg.locator("#anomalyList")).to_contain_text("Yetkisiz değişiklik")
+        pg.locator("#anomalyKind").select_option("source_volume")
+        expect(pg.locator("#anomalyList")).not_to_contain_text("Yetkisiz değişiklik")  # süzgeç uygulandı
+        row = pg.locator("#anomalyList tr", has_text=f"boş döndü ({tag})")
+        row.focus()
+        pg.keyboard.press("Enter")
+        expect(pg.locator("#anomalyHints")).to_contain_text("Çalışma boş döndü: erişim ya da kimlik hatası")
+        expect(pg.locator("#anomalyHints")).to_contain_text("Ne yapmalı:")
+        pg.keyboard.press("Escape")
+        pg.goto(ai_steward_url + f"/#/anomaliler/{ids[0]}")
+        expect(pg.locator("#anomalyParagraph")).to_contain_text("En güçlü ipucu: Toplu işlem")
+        expect(pg.locator("#anomalyHint-toplu_islem")).to_contain_text("3 başka CI")
+        pg.locator("#anomalyAiAsk").focus()
+        pg.keyboard.press("Enter")
+        expect(pg.locator("#anomalyAiProposal")).to_contain_text("Yapay zekâ önerisi")
+        expect(pg.locator("#anomalyAiProposal")).to_contain_text("Toplu işlem")
+        expect(pg.locator("#anomalyAiAsk")).to_have_count(0)
+        shot(pg, "web_api_anomaly_explain")
+        pg.goto(ai_steward_url + f"/#/anomaliler/{ids[1]}")
+        pg.locator("#anomalyFalse").click()
+        pg.locator("#anomalyNoteSend").click()
+        expect(pg.locator("#anomalyNote")).to_have_attribute("aria-invalid", "true")  # gerekçe zorunlu
+        pg.locator("#anomalyNote").fill("Kaynak belleği iki birimle raporluyor.")
+        pg.keyboard.press("Enter")
+        expect(pg.locator("#detail")).to_contain_text("Yanlış alarm")
+        pg.goto(ai_steward_url + "/#/oneriler")
+        expect(pg.locator("#view")).to_contain_text(f"an-arayuz-{tag}-0")
+        assert not problems, problems
+    finally:
+        context.close()
+        with psycopg.connect(autocommit=True) as conn:
+            conn.execute("UPDATE insight.anomaly SET status = 'resolved' WHERE sys_id = ANY(%s)", ([*ids, vol],))
+            conn.execute("UPDATE ai.proposal SET status = 'rejected', decided_by = 'test-temizlik', decided_at = now(), "
+                         "decision_note = 'Test sonunda kapatıldı.' WHERE target = ANY(%s) AND status = 'pending'", (ids,))
+    mobile = browser.new_context(viewport={"width": 390, "height": 844}, locale="tr-TR")
+    mp = mobile.new_page()
+    mp.goto(ai_steward_url + "/#/anomaliler")
+    mp.wait_for_selector("#anomalyCards")
+    assert mp.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+    mobile.close()

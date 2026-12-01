@@ -32,9 +32,9 @@ function decideDialog(p, decision, reload) {
     }
   });
   const intro = decision === 'accept'
-    ? (p.kind === 'ci_update'
-      ? 'Değerler Manual kaynağı olarak uzlaştırmaya girer; CI uzlaştırıcı uygulayınca güncellenir.'
-      : 'Eşleştirme kararı sizin adınıza kuyruğa işlenir.')
+    ? ({ ci_update: 'Değerler Manual kaynağı olarak uzlaştırmaya girer; CI uzlaştırıcı uygulayınca güncellenir.',
+      anomaly_review: 'Anomali sizin adınıza "incelendi" olur; olası neden ve gerekçeniz inceleme notuna yazılır. Gerekirse sonra yeniden açılabilir.' }[p.kind]
+      || 'Eşleştirme kararı sizin adınıza kuyruğa işlenir.')
     : 'Öneri reddedilir; Evren\'de hiçbir şey değişmez.';
   dialog({ title: `${p.number}: ${decision === 'accept' ? 'kabul et' : 'reddet'}`,
     body: [h('p', {}, intro), h('label', { class: 'field', for: 'proposalNote' }, 'Gerekçe'), note, error],
@@ -43,7 +43,8 @@ function decideDialog(p, decision, reload) {
 
 function card(p, reload) {
   const target = p.kind === 'ci_update' ? h('a', { href: `#/ci/${p.target}` }, p.target_label || p.target)
-    : h('a', { href: `#/kuyruk/${p.target}` }, p.target_label || 'kuyruk kaydı');
+    : p.kind === 'anomaly_review' ? h('a', { href: `#/anomaliler/${p.target}` }, p.target_label || 'anomali')
+      : h('a', { href: `#/kuyruk/${p.target}` }, p.target_label || 'kuyruk kaydı');
   return h('li', { class: 'proposal', id: `proposal-${p.number}` },
     h('div', { class: 'proposal-head' },
       h('strong', {}, `${p.number} · ${p.kind_label}`), pill(p.status_label, STATUS_TONE[p.status]),

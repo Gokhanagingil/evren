@@ -471,6 +471,17 @@ export function matchSecondOpinion(id) {
   return api(`/api/v1/match-queue/${encodeURIComponent(id)}/second-opinion`, { method: 'POST' });
 }
 
+/** Anomaliler (Z1.8, ADR-0073): bütün türler, kurallı açıklama ve kök neden ipuçları, yapay zekâdan görüş. */
+export function anomalyList(view = 'open', kind = '') {
+  const q = new URLSearchParams({ view });
+  if (kind) q.set('kind', kind);
+  return api(`/api/v1/anomalies?${q}`);
+}
+export const anomalyExplain = (id) => api(`/api/v1/anomalies/${encodeURIComponent(id)}/explain`);
+export function anomalySecondOpinion(id) {
+  return api(`/api/v1/anomalies/${encodeURIComponent(id)}/second-opinion`, { method: 'POST' });
+}
+
 /** Lisans yönetimi (Z1.6, ADR-0071): uyum, haklar; hak girişi, değişiklik (gerekçeli), emeklilik ve CSV ile yükleme. */
 export const licenseView = () => api('/api/v1/licenses');
 export const licenseEntitlement = (id) => api(`/api/v1/licenses/entitlements/${encodeURIComponent(id)}`);

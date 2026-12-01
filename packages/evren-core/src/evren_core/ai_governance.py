@@ -68,8 +68,10 @@ USES: dict[str, dict[str, Any]] = {
         "kinds": ("match_decision",), "mcp": False, "plan": None},
     "anomali-aciklama": {
         "label": "Anomali açıklamaları",
-        "purpose": "Yetkisiz değişiklik ve sağlık eğilimi bulgularına kök neden ipucu yazar.",
-        "kinds": (), "mcp": False, "plan": "F3-04"},
+        "purpose": "Anomali için görüş: kurallı kök neden ipuçlarından en olasını seçer ve gerekçesini yazar. Yanıt "
+                   "yalnız ipuçlarından birini seçebilir ve yanlış alarm öneremez; öneri kaydı olur, Veri sorumlusu "
+                   "karar verir (ADR-0073).",
+        "kinds": ("anomaly_review",), "mcp": False, "plan": None},
     "dogal-dil-sorgu": {
         "label": "Doğal dille CI sorgulama",
         "purpose": "Doğal dildeki soruyu yetki süzgeçli CMDB sorgusuna çevirir.",

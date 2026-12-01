@@ -110,13 +110,16 @@ def attention(ctx: Ctx = Depends(context)) -> dict[str, Any]:
                 items.append(_item("staleness", "Emekliye ayırma adayı", n, "#/eskime",
                                    "Gözlemci kaynakların hiçbiri uzun süredir görmüyor; emekliye ayırın veya koruyun."))
         if ctx.grant("anomaly", "anomaly_review").allowed:
-            cur.execute("""SELECT count(*) FROM insight.anomaly
-                            WHERE kind = 'unauthorized_change' AND status IN ('open', 'acknowledged')""")
-            n = cur.fetchone()[0]
+            # Bütün anomali türleri (Z1.8, ADR-0073): yetkisiz değişiklik, kaynak hacmi sapması, emekli CI'ın yeniden
+            # görülmesi, reddedilen sahiplik onayı; her biri açıklaması ve kök neden ipuçlarıyla Anomaliler sekmesinde
+            from evren_core.anomaly_explain import KIND_TR
+            cur.execute("SELECT kind, count(*) FROM insight.anomaly WHERE status = 'open' GROUP BY 1 ORDER BY 2 DESC")
+            byk = cur.fetchall()
+            n = sum(c for _k, c in byk)
             if n:
-                items.append(_item("unauthorized", "İncelenmemiş yetkisiz değişiklik", n,
-                                   "#/ci/kapsam=yetkisiz-degisiklik",
-                                   "Onaylı bir değişiklik kaydı olmadan yapılan değişiklikler.", "bad"))
+                items.append(_item("anomalies", "İncelenmemiş anomali", n, "#/anomaliler",
+                                   ", ".join(f"{KIND_TR.get(k, k)} {c}" for k, c in byk) +
+                                   ". Her birinde olası neden ve ne yapılacağı yazar.", "bad"))
         if ctx.grant("data_source", "connector_admin").allowed:
             # Belirteç özeti içermeyen görünüm (göç 0018); API ham kimlik tablosunu okuyamaz
             cur.execute("""SELECT count(*) FROM ingest.connector_credential_status

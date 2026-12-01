@@ -35,6 +35,7 @@ Evren iki yoldan bağlanır:
 | `cmdb_health` | okuma | `class`, `period` | Tamlık/doğruluk/uyum/kapsam metrikleri |
 | `coverage_gaps` | okuma | `source_a`, `source_b`, `class` | A'da olup B'de olmayan CI'lar |
 | `list_anomalies` | okuma | `kind`, `status`, `period` | Anomali kayıtları |
+| `explain_anomaly` | okuma | `anomaly_id` | Anomalinin ne olduğu ve kurallı olası nedenleri (güven, kanıt, ne yapmalı; ADR-0073); karar Veri sorumlusunun |
 | `propose_ci_update` | öneri | `sys_id`, `changes`, `rationale` | Öneri kimliği (onay bekler) |
 | `propose_match_decision` | öneri | `match_candidate_id`, `decision`, `rationale` | Öneri kimliği (onay bekler) |
 

@@ -63,6 +63,19 @@ Hepsi aynı yetki modelinden (docs/07) ve aynı golden record'dan geçer.
   - `openai` için `EVREN_AI_MODEL_URL` ve `EVREN_AI_MODEL_NAME` gerekir; isteğe bağlı `EVREN_AI_MODEL_KEY_FILE` ve `EVREN_AI_MODEL_CA_FILE`.
   - Yalnız HTTPS; `EVREN_AI_MODEL_ALLOW_HTTP=1` yalnız geliştirme içindir.
 
+### Anomaliler ve kök neden ipuçları (ADR-0073)
+
+- `GET /api/v1/anomalies?view=open|reviewed|all&kind=&limit=` (okur): bütün anomali türleri.
+  - Her kayıtta `kind_label`, `severity_label`, `status_label`, `summary`; ayrıca açık anomalilerin türe göre sayısı (`open_by_kind`).
+  - Kişinin okuyamadığı CI'ın anomalisi listelenmez.
+- `GET /api/v1/anomalies/{id}/explain` (okur): kurallı açıklama, modelsiz.
+  - `paragraph` ve `hypotheses[]`: `id`, `label`, `confidence`, `evidence[]`, `action`.
+  - `next_step`, inceleme bilgisi ve `ai` (`available`, `can_request`, `pending`).
+- `POST /api/v1/anomalies/{id}/second-opinion` (Veri sorumlusu, yalnız açık anomali): kapıdan geçer (kullanım "anomali-aciklama").
+  - Model yalnız ipuçlarından birini seçebilir; seçim `ai.proposal` kaydı olur (tür `anomaly_review`, yük `{"status": "acknowledged", "hypothesis", "label"}`).
+  - Kabul, inceleme ucundan geçer (`POST /api/v1/anomalies/{id}/review`). Yanlış alarm önerilemez.
+  - Hatalar: `502 model_yaniti_gecersiz`, `409 model_yok`, `409 ipucu_yok`, `403 yz_kapisi`.
+
 ### Elle düzenleme
 
 `PATCH /api/v1/ci/{sys_id}` (ADR-0012), yetki `cmdb_ci/write`:

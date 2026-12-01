@@ -1,7 +1,8 @@
 """Dil modeli istemcileri (Z1.7, ADR-0072). Evren modele bağlı değildir: onaylı model kurumda seçilir (U10).
 
 * ``TemplateModel``: model değil, kurallı şablon "simülatörü". Geliştirme, test ve önizlemede yapay zekâ akışını (kapı,
-  istem, yanıt denetimi, öneri kaydı) uçtan uca çalıştırır; yanıtı ``match_explain.suggest`` ile üretir. Kimliği
+  istem, yanıt denetimi, öneri kaydı) uçtan uca çalıştırır; yanıtı ``match_explain.suggest`` ile ya da en güçlü
+  kurallı anomali ipucuyla üretir (ADR-0073). Kimliği
   ``evren-sablon``; politikada onaylı model olarak görünmesi gerekir (tohumda var, üretimde kaldırılabilir).
 * ``OpenAICompatibleModel``: şirket içi model sunucularının çoğunun konuştuğu ``POST {url}/v1/chat/completions``
   sözleşmesi (vLLM, Ollama, Azure OpenAI uyumlu uçlar). Anahtar dosyadan, her istekte okunur; yönlendirme izlenmez;
@@ -44,6 +45,15 @@ class TemplateModel:
 
         self.calls += 1
         doc = json.loads(user)
+        if "ipuclari" in doc:  # anomali açıklaması (ADR-0073): en güçlü kurallı ipucunu seçer
+            hs = doc.get("ipuclari") or []
+            if not hs:
+                return json.dumps({"hypothesis": "unsure", "rationale": "Şablon simülatörü (model değil): kurallı "
+                                   "ipucu yok, karar için kanıtı inceleyin."}, ensure_ascii=False)
+            top = hs[0]
+            return json.dumps({"hypothesis": top["id"], "rationale": "Şablon simülatörü (model değil): en güçlü kurallı "
+                               f"ipucu seçildi — {top['ipucu']} (güven {str(top.get('guven', '')).lower()})."},
+                              ensure_ascii=False)
         k = doc.get("kayit") or {}
         names = {label: key for key, (label, _strong) in FIELDS.items()}
         cands = []

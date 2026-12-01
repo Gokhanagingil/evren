@@ -2,7 +2,7 @@
 
 > Bu dosya `apps/web/content/roadmap.json` dosyasından üretilir (`python tools/build_plan.py`); elle düzenlemeyin. Aynı plan uygulamadaki **Yol Haritası** sayfasında, mimari ise **Büyük Resim** ve **Mimari Harita** sayfalarındadır.
 
-**Son güncelleme:** 01.12.2026 · **Etkin faz:** F0 — Temel ve gölge mod · **İlerleme:** 52/87 adım tamamlandı
+**Son güncelleme:** 01.12.2026 · **Etkin faz:** F0 — Temel ve gölge mod · **İlerleme:** 53/87 adım tamamlandı
 
 ## Nasıl izlenir
 
@@ -29,7 +29,7 @@
 - [x] **P1** Pilot senaryosu — kapalı döngü kapsam güvencesi: üretimde çalışan ama izlenmeyen veya uç nokta koruması olmayan sunucuyu bul, taşıdığı uygulama/hizmeti, kaynak başına son görülmeyi ve sorumluyu tek ekranda göster, sorumluya görev aç, giderildiğini sonraki kaynak çalışmasında doğrulayıp kanıtla kapat — _Tamamlandı_ (ilgili: F1-30)
 - [x] **S1** Temel sağlamlaştırma (F1 kalanları): ölçek ve yük testi (40.000 sunucu + 100.000 ağ cihazı, sentetik); eşleştirme kuyruğunda toplu karar ve atama; ilişki tipi ve izinli ilişki kuralının değişiklik setiyle yönetimi; bağımlı CI kapsamının genişletilmesi (yazılım, dosya sistemi); ServiceNow'da elle yapılan değişikliklerin çekilmesi (simülatörle); hazırlama rolü ve self-service bağlayıcısı (simülatörle); yetkide ABAC koşulları; sağlık panosunun kalan ölçümleri (mükerrer adayı, kopuk referans, sahiplik onayı oranı); çalışma kapanışında ilişki yazımının toplu yapılması — _Tamamlandı_ (ilgili: F1-20, F1-29, F1-22, F1-23, F1-12, F1-31, F1-10, F1-09, F1-33)
 - [x] **A1** Evren ana kaynak (F2): yedekleme, felaket kurtarma ve yüksek erişilebilirlik (PostgreSQL PITR, Kafka, OpenSearch; geri yükleme tatbikatı); değişim geçmişi bölüm yönetimi; olay akışı ve imzalı webhook; görev kanalının Evren'e devri; GRC Platformu entegrasyonu (CMDB modülünün Evren'den beslenmesi, kanıt aktarımı); maruziyet yönetimi (zafiyet × kritiklik × hizmet); öznitelik güven puanı; self-service'in Evren'den okuması — _Tamamlandı_ (ilgili: F2-09, F2-10, F2-06, F2-11, F2-08, F2-12, F2-13, F2-14)
-- [ ] **Z1** Zekâ (F3): değişiklik zekâsı (risk puanı, planlanan ↔ gözlenen); dondurma takvimi, risk eşikleri ve onay kurallarının panelden yönetimi; yaşam sonu, lisans ve maliyet radarı; lisans yönetimi (SAM) ve GRC köprüsü; "ya şöyle olursa?" simülasyonu; eşleşme açıklama asistanı; anomali açıklamaları; doğal dille CI sorgulama; operasyon yardımcısı (MCP); yapay zekâ etki değerlendirmesi ve ISO/IEC 42001 eşlemesi. Model bağımsız ve simülatörle; onaylı model seçimi şirket ortamında — _Devam ediyor_ (ilgili: F3-06, F3-08, F3-10, F3-07, F3-05, F3-11, F3-03, F3-04, F3-02, F3-09) — tahmin: 14 adım · ~28–35 saat (tamamlandı: Z1.1, Z1.2, Z1.2b, Z1.3, Z1.3b, Z1.4, Z1.4b, Z1.5, Z1.6, Z1.6b, Z1.7; kalan 3 adım: Z1.8–Z1.10 · ~6–8 saat)
+- [ ] **Z1** Zekâ (F3): değişiklik zekâsı (risk puanı, planlanan ↔ gözlenen); dondurma takvimi, risk eşikleri ve onay kurallarının panelden yönetimi; yaşam sonu, lisans ve maliyet radarı; lisans yönetimi (SAM) ve GRC köprüsü; "ya şöyle olursa?" simülasyonu; eşleşme açıklama asistanı; anomali açıklamaları; doğal dille CI sorgulama; operasyon yardımcısı (MCP); yapay zekâ etki değerlendirmesi ve ISO/IEC 42001 eşlemesi. Model bağımsız ve simülatörle; onaylı model seçimi şirket ortamında — _Devam ediyor_ (ilgili: F3-06, F3-08, F3-10, F3-07, F3-05, F3-11, F3-03, F3-04, F3-02, F3-09) — tahmin: 14 adım · ~28–35 saat (tamamlandı: Z1.1, Z1.2, Z1.2b, Z1.3, Z1.3b, Z1.4, Z1.4b, Z1.5, Z1.6, Z1.6b, Z1.7, Z1.8; kalan 2 adım: Z1.9–Z1.10 · ~4–6 saat)
 - [ ] **E1** ESM omurgası (F4): task veri modeli (ServiceNow task deseni); metadata ile süreç uygulaması kurma (kayıt türü, form, onay, SLA; üç adım); süreç olaylarının ortak denetim izi; ESM süreç kataloğu ve ISO/IEC 20000-1 eşlemesi; olay → CI bağlama; alarm korelasyonu ve hizmet sağlığı; Teams ve e-postadan etkileşimli onay; kapalı döngü self servis; deneyim göstergeleri (XLA); otomasyon kataloğu; Incident/Change pilot kapsamı ve lisans çıkış planı — _Planlandı_ (ilgili: F4-02, F4-06, F4-04, F4-05, F4-01, F4-07, F4-08, F4-09, F4-10, F4-11, F4-03) — tahmin: 13 adım · ~26–32 saat
 - [ ] **D1** Şirket sunucularına aktarım paketi: üretim kurulumu (konteyner, yapılandırma şablonu, sır dosyaları), yükseltme ve geri dönüş yönergesi, kurulum sonrası duman testi, tek seferlik "sizden gerekenler" listesi (Entra kaydı, ServiceNow ve kaynak hesapları, ağ), kullanım kılavuzunun son hâli, son güvenlik gözden geçirmesi — _Planlandı_ (ilgili: F1-27) — tahmin: 3 adım · ~6–8 saat
 - [ ] **U10** Canlı kabul: Entra, ServiceNow, kaynak hesapları ve hedef ortam bilgileriyle bağlantılar ve kabul testleri — _Planlandı_ (ilgili: F0-07, F0-08, F0-09, F2-09, F1-27) — tahmin: proje sahibi: şirket sunucularına aktarım, Entra, hesaplar, gerçek veri (tahmine dahil değil; Evren tarafında destek)
@@ -272,7 +272,7 @@ Evren ana kaynak olur. ServiceNow CMDB'yi IRE API üzerinden besler. Task kayıt
 
 ## F3 · CI seçici ve yapay zekâ
 
-_Ay 9–12 · Eyl – Kas 2027 (öneri)_ · 7/11 adım
+_Ay 9–12 · Eyl – Kas 2027 (öneri)_ · 8/11 adım
 
 ServiceNow formlarında CI seçimi Evren aramasıyla yapılır. Yapay zekâ önerileri insan onayıyla, ISO/IEC 42001 uyumlu biçimde devreye alınır.
 
@@ -281,7 +281,7 @@ ServiceNow formlarında CI seçimi Evren aramasıyla yapılır. Yapay zekâ öne
 - [ ] **F3-02** Doğal dil ile CI sorgulama — _Planlandı_
   - Sizden gereken: Onaylı yapay zekâ modeli ve veri yerleşimi politikası
 - [x] **F3-03** Eşleşme açıklama ve öneri asistanı
-- [ ] **F3-04** Anomali açıklamaları ve kök neden ipuçları — _Planlandı_
+- [x] **F3-04** Anomali açıklamaları ve kök neden ipuçları
 - [x] **F3-05** Yapay zekâ etki değerlendirmesi ve ISO/IEC 42001 kontrol eşlemesi
   - Not: 01.12.2026 Z1.5 (ADR-0070, göç 0068): politika metadata/ai_governance.yaml (on birinci politika, panelden, dört göz): kullanım durumları (kullanımları kod tanımlar; planlı yetenek açılamaz), onaylı modeller (önek, dağıtım yeri, en hassas veri, GRC tedarikçi kodu), kullanım başına etki değerlendirmesi (etkilenenler, zararlar, olasılık × şiddet, önlemler, kalan risk, gözden geçirme tarihi), kabul edilen kalan risk, karar süresi. Kapı her istekte öneri ucunda ve MCP çağrısında (açık kullanım, geçerli değerlendirme, onaylı model, veri hassasiyeti; ret 403 yz_kapisi ve denetim izinde ai_use_denied); öneriye kullanım ve model kimliği yazılır (değiştirilemez). YZ-01 (değerlendirmesi geçersiz açık kullanım) ve YZ-02 (süresinde karara bağlanmayan öneri; görev çalışanı içeriksiz görünümlerden okur) GRC'ye kanıt. ISO/IEC 42001 Annex A'nın 14 maddesi Evren'deki karşılıklarıyla (Evren'in kendi özeti; numaralar ikincil kaynaklardan, lisanslı metinle doğrulanmalı). Yönetim → Yapay zekâ sekmesi. Sınır: tohum değerlendirme ve model kurumca gözden geçirilmeli (U10).
 - [x] **F3-06** Değişiklik zekâsı: risk puanı (etki alanı, CI geçmişi, dondurma penceresi, bağımlı CI'larda çakışan değişiklik), kapanışta planlanan ↔ gözlenen doğrulama, değişiklik–olay bağı

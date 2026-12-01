@@ -42,7 +42,8 @@ def _doc(md, **changes):
 def test_seed_policy_is_valid_and_only_built_use_is_open(md):
     assert validate_ai_governance(md.ai_governance) == []
     pol = md.ai_policy
-    assert [u for u, s in pol.uses.items() if s["state"] != "disabled"] == ["kurum-asistani", "eslesme-aciklama"]
+    assert [u for u, s in pol.uses.items() if s["state"] != "disabled"] == ["kurum-asistani", "eslesme-aciklama",
+                                                                            "anomali-aciklama"]
     assert all(USES[u]["plan"] for u, s in pol.uses.items() if s["state"] == "disabled")
     st = status_of(pol, "kurum-asistani", TODAY)
     assert st["usable"] and st["assessment"]["inherent"] == "medium" and st["assessment"]["residual"] == "low"
@@ -64,7 +65,7 @@ def test_gate_accepts_approved_model_and_rejects_every_failure(md):
     assert gate(pol, "kurum-asistani", today=TODAY, with_model=False).allowed  # MCP okuması: model bilinmez
     expired = gate(pol, "kurum-asistani", model="kurum-llm", today=date(2027, 6, 2))
     assert expired.codes == ("degerlendirme_suresi_doldu",) and "01.06.2027" in expired.message
-    off = gate(pol, "anomali-aciklama", today=TODAY, with_model=False)
+    off = gate(pol, "dogal-dil-sorgu", today=TODAY, with_model=False)
     assert off.codes == ("kullanim_kapali", "degerlendirme_yok")
     assert gate(pol, "olmayan", today=TODAY).codes == ("kullanim_yok",)
     # Kalan risk eşiği ve veri hassasiyeti
@@ -81,7 +82,7 @@ def test_gate_accepts_approved_model_and_rejects_every_failure(md):
 @pytest.mark.parametrize(("mutate", "fragment"), [
     (lambda d: d.update(max_residual="çok"), "max_residual"),
     (lambda d: d.update(decision_days=0), "decision_days"),
-    (lambda d: d["uses"].update({"anomali-aciklama": {"state": "enabled"}}), "henüz yok"),
+    (lambda d: d["uses"].update({"dogal-dil-sorgu": {"state": "enabled"}}), "henüz yok"),
     (lambda d: d["uses"].update({"yeni-yetenek": {"state": "disabled"}}), "katalogda olmayan"),
     (lambda d: d["models"].append({"id": "kurum-llm-2", "label": "İkinci", "match": "kurum-llm-v2",
                                    "deployment": "on_prem", "max_sensitivity": "internal"}), "çakışıyor"),
@@ -115,20 +116,20 @@ def test_iso_mapping_is_own_words_and_reports_gaps(md):
 def test_panel_edit_and_yz01_follow_policy(md):
     spec = POLICIES["ai_governance"]
     use_fields = [f["path"] for f in spec.form["uses"]["fields"]]
-    assert use_fields == [[u, k] for u in ("kurum-asistani", "eslesme-aciklama")
+    assert use_fields == [[u, k] for u in ("kurum-asistani", "eslesme-aciklama", "anomali-aciklama")
                           for k in ("state", "data_sensitivity", "require_model")]  # yalnız var olan yetenekler panelde
     rows = [dict(a) for a in md.ai_governance["assessments"]]
     rows[0]["next_review"] = "2026-11-30"  # bugünden önce: geçersiz
     rows[0]["assessed_on"] = "2026-06-01"
     out = apply_changes(md, [Change("set_policy", "ai_governance", "assessments", {"value": rows})])
     r = ctl.evaluate_builtin(None, out, "YZ-01")
-    assert (r.status, r.exceptions, r.sample_size) == ("fail", 1, 2)  # açık iki kullanımdan biri geçersiz
+    assert (r.status, r.exceptions, r.sample_size) == ("fail", 1, 3)  # açık üç kullanımdan biri geçersiz
     assert r.evidence[0]["sys_id"] == "kurum-asistani" and "30.11.2026" in r.evidence[0]["reason"]
     assert ctl.evaluate_builtin(None, md, "YZ-01").status == "pass"
     off = apply_changes(md, [Change("set_policy", "ai_governance", "uses", {"value": {
         **md.ai_governance["uses"], "kurum-asistani": {"state": "disabled", "data_sensitivity": "internal",
                                                        "require_model": True},
-        "eslesme-aciklama": {"state": "disabled"}}})])
+        "eslesme-aciklama": {"state": "disabled"}, "anomali-aciklama": {"state": "disabled"}}})])
     assert ctl.evaluate_builtin(None, off, "YZ-01").status == "not_applicable"
     item = section_items("ai_governance", "assessments", md.ai_governance["assessments"])[0]
     assert item["label"] == USES["kurum-asistani"]["label"] and "Olasılık (önlemlerden önce) 2 · Orta" in item["text"]
