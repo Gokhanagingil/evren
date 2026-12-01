@@ -36,7 +36,7 @@ class LicenseTasks:
         self.md = md
         self.event = event
         self.interval = interval
-        self._last = 0.0
+        self._last = float("-inf")  # hiç çalışmadı: ilk tur makinenin açık kalma süresinden bağımsız
         self.last: dict[str, Any] = {"state": "çalışmadı"}
 
     def cycle(self, conn: psycopg.Connection[Any], totals: dict[str, int], *, force: bool = False,

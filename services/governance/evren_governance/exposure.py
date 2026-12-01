@@ -45,7 +45,7 @@ class ExposureTasks:
         self._policy = policy
         self.event = event
         self.interval = interval
-        self._last = 0.0
+        self._last = float("-inf")  # hiç çalışmadı: ilk tur makinenin açık kalma süresinden bağımsız
         self.last: dict[str, Any] = {"state": "çalışmadı"}
 
     @property

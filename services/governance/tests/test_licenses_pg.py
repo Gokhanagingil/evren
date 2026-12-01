@@ -230,3 +230,18 @@ def test_grc_supplier_and_contract_mirror(tx):
         with pytest.raises(psycopg.errors.InsufficientPrivilege), tx.transaction():
             tx.execute(f"SET LOCAL ROLE {role}")
             tx.execute("DELETE FROM sam.grc_supplier")
+
+
+def test_first_cycle_runs_even_on_a_freshly_booted_machine(tx, monkeypatch):
+    """time.monotonic() makinenin açık kalma süresidir; aralıktan kısa süredir açık makinede ilk tur atlanmamalı."""
+    import time as _time
+
+    monkeypatch.setattr(_time, "monotonic", lambda: 120.0)
+    md, pid, _ = world(tx)
+    w = LicenseTasks(md, event)  # varsayılan aralık 1 saat, zorlamasız
+    as_worker(tx)
+    w.cycle(tx, {})
+    ex = exporter(GrcSimulator())
+    assert ex.refresh_reference(tx) == 8 and ex.refresh_controls(tx) > 0
+    as_owner(tx)
+    assert w.last["state"] == "ok" and len(tasks(tx, f"product:{pid}")) == 1

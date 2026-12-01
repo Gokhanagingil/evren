@@ -59,8 +59,9 @@ class GrcExporter:
         self.public_url = public_url
         self.simulator = simulator
         self.batch = batch
-        self._refreshed = 0.0
-        self._ref_refreshed = 0.0
+        # hiç okunmadı: ilk tur makinenin açık kalma süresinden (time.monotonic) bağımsız çalışsın
+        self._refreshed = float("-inf")
+        self._ref_refreshed = float("-inf")
 
     @classmethod
     def from_config(cls, config: Any, metadata: Metadata) -> GrcExporter:
