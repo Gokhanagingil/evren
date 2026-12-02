@@ -360,23 +360,67 @@ def evaluate_quality_rule(conn: Any, md: Any, rule: str, *, states: dict[str, st
         if check_kind == "coverage_gap" else []
     deps = [s.name for r in roles if isinstance(r, str) for s in md.sources.sources_in_role(r)]
     collection = {"done": "complete", "inconclusive": "partial"}.get(run_status, "error")
-    counts = conn.execute("""SELECT count(*) FILTER (WHERE state = 'open'), count(*) FILTER (WHERE state = 'excepted')
+    # GRC'ye bağlı kural (C1.7, ADR-0088): Evren'deki istisna GRC'deki politika istisnasına (kod) dayanmalıdır. Kodsuz
+    # istisna GRC'nin bilmediği bir sapmadır, istisna sayılır; kodlu istisna kanıtta koduyla ve GRC doğrulamasıyla gider.
+    link = conn.execute("SELECT grc_control_id FROM gov.grc_link WHERE control = %s AND state <> 'retired'",
+                        (f"quality:{rule}",)).fetchone()
+    counts = conn.execute("""SELECT count(*) FILTER (WHERE state = 'open'), count(*) FILTER (WHERE state = 'excepted'),
+                                    count(*) FILTER (WHERE state = 'excepted' AND grc_exception IS NULL),
+                                    count(*) FILTER (WHERE state = 'open' AND exception_requested_at IS NOT NULL)
                                FROM insight.finding WHERE rule = %s AND state <> 'resolved'""", (rule,)).fetchone()
-    open_n, excepted = int(counts[0]), int(counts[1])
-    rows = conn.execute("""SELECT f.ci_sys_id, ci.name FROM insight.finding f JOIN cmdb.cmdb_ci ci
-                                ON ci.sys_id = f.ci_sys_id
-                            WHERE f.rule = %s AND f.state = 'open' ORDER BY lower(ci.name), ci.sys_id LIMIT %s""",
-                        (rule, EVIDENCE_LIMIT)).fetchall()
-    sample = max(int(in_scope or 0), open_n)  # eski çalışmadan kalan açık bulgu kapsamı aşmasın
-    status = _status(collection, open_n, sample)
+    open_n, excepted, unbacked, requested = (int(x) for x in counts)
+    deviations = open_n + (unbacked if link else 0)
+    rows = conn.execute("""SELECT f.ci_sys_id, ci.name, f.state, f.exception_requested_at IS NOT NULL
+                             FROM insight.finding f JOIN cmdb.cmdb_ci ci ON ci.sys_id = f.ci_sys_id
+                            WHERE f.rule = %s AND (f.state = 'open' OR (%s AND f.state = 'excepted'
+                                                                       AND f.grc_exception IS NULL))
+                            ORDER BY f.state, lower(ci.name), ci.sys_id LIMIT %s""",
+                        (rule, link is not None, EVIDENCE_LIMIT)).fetchall()
+    granted = exceptions_granted(conn, rule, link[0] if link else None)
+    sample = max(int(in_scope or 0), open_n + excepted)  # eski çalışmadan kalan bulgu kapsamı aşmasın
+    status = _status(collection, deviations, sample)
+    why = desc or "Kalite ve uyum kuralının bulguları."
+    if excepted:
+        backed = sum(1 for g in granted if g["grc_exception"])
+        why += (f" {excepted} CI istisnada" + (f"; {backed} tanesi GRC politika istisnasına dayanıyor"
+                                               if link else "") + ".")
+        if link and unbacked:
+            why += f" GRC'de karşılığı olmayan {unbacked} istisna sapma sayıldı."
+    if requested:
+        why += f" {requested} bulgu için sorumlu istisna talep etti; karar bekliyor (sapma sayılır)."
+    state_of = {"open": "open", "excepted": "excepted_without_grc"}
     return ControlResult(
-        f"quality:{rule}", name, "quality", status, desc or "Kalite ve uyum kuralının bulguları.",
-        [{"sys_id": a, "name": b} for a, b in rows], open_n, sample, open_n,
+        f"quality:{rule}", name, "quality", status, why,
+        [{"sys_id": a, "name": b, "state": "exception_requested" if req else state_of[st]} for a, b, st, req in rows],
+        deviations, sample, deviations,
         {"source_system": "Evren", "query_reference": f"evren.quality_rule={name}^state=open",
          "collection_status": collection, "depends_on": ", ".join(deps) or None,
          "evaluated_at": (finished or now).isoformat(), "rule_run": run_id, "dimension": dimension,
-         "excepted": excepted, **({"note": note} if note and collection != "complete" else {})},
-        severity=severity)
+         "excepted": excepted, "excepted_without_grc": unbacked if link else None, "exception_requests": requested,
+         **({"note": note} if note and collection != "complete" else {})},
+        severity=severity, extra={"exceptions_granted": granted[:EVIDENCE_LIMIT]} if granted else {})
+
+
+def exceptions_granted(conn: Any, rule: str, grc_control_id: int | None) -> list[dict[str, Any]]:
+    """Kuralın geçerli istisnaları: CI, bitiş, veren, gerekçe, GRC kodu ve GRC'deki durumu. ``grc_verified``:
+    yansımada onaylı, aynı GRC kontrolüne bağlı ve bitişi geçmemiş (``True``); yansıma yoksa ``None`` (bilinmiyor)."""
+    synced = conn.execute("SELECT synced_at FROM gov.grc_exception_sync").fetchone()
+    mirror = bool(synced and synced[0])
+    out = []
+    for ci, ci_name, until, by, note, code, g_status, g_control, g_end in conn.execute(
+            """SELECT f.ci_sys_id, ci.name, f.exception_until, f.exception_by, f.exception_note, f.grc_exception,
+                      e.status, e.control_id, e.end_date
+                 FROM insight.finding f JOIN cmdb.cmdb_ci ci ON ci.sys_id = f.ci_sys_id
+                 LEFT JOIN gov.grc_exception e ON e.code = f.grc_exception
+                WHERE f.rule = %s AND f.state = 'excepted' ORDER BY lower(ci.name), ci.sys_id""", (rule,)).fetchall():
+        verified = None
+        if code and mirror:
+            verified = (g_status == "approved" and (grc_control_id is None or g_control == grc_control_id)
+                        and (g_end is None or g_end >= datetime.now(UTC).date()))
+        out.append({"sys_id": ci, "name": ci_name, "until": until.isoformat() if until else None, "by": by,
+                    "note": (note or "")[:300], "grc_exception": code, "grc_verified": verified,
+                    "grc_status": g_status, "grc_end_date": g_end.isoformat() if g_end else None})
+    return out
 
 
 def evaluate_campaign(conn: Any, campaign: str, *, now: datetime | None = None) -> ControlResult | None:

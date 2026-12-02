@@ -343,7 +343,8 @@ class RuleEvaluator:
     def open_tasks(self, conn: psycopg.Connection[Any], rid: str, name: str, title: str, instructions: str,
                    due_days: int, channel: str | None) -> int:
         """Açık (ayıklamada olmayan) ve açık görevi olmayan bulgulara görev. Sorumlu görevi reddettiyse, CI'ın
-        sorumlusu değişene kadar yeni görev açılmaz (bulgu Konfigürasyon yöneticisinin listesinde kalır). Kapsam
+        sorumlusu değişene kadar yeni görev açılmaz (bulgu Konfigürasyon yöneticisinin listesinde kalır). GRC'ye bağlı
+        kuralda sorumlunun istisna talebi karara bağlanana kadar da görev açılmaz (C1.7, ADR-0088). Kapsam
         bulgusunun bütün eksik rolleri kimlik boşluğuysa (``identity_only``) sahibine görev açılmaz: sorun eşleştirmede,
         eşleştirme kuyruğunun kararıyla kapanır (ADR-0046)."""
         rows = conn.execute(
@@ -353,6 +354,7 @@ class RuleEvaluator:
                         ORDER BY t.closed_at DESC LIMIT 1)
                  FROM insight.finding f JOIN cmdb.cmdb_ci c ON c.sys_id = f.ci_sys_id
                 WHERE f.rule = %s AND f.state = 'open'
+                  AND f.exception_requested_at IS NULL  -- istisna talebi Konfigürasyon yöneticisinde (C1.7)
                   AND NOT coalesce((f.details->>'identity_only')::boolean, false)
                   AND NOT EXISTS (SELECT 1 FROM gov.task t WHERE t.source = 'rule' AND t.source_ref = f.sys_id
                                      AND t.state = 'open')""", (rid,)).fetchall()

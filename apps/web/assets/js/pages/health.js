@@ -2,7 +2,7 @@
 // Genel bakış: genel puan ve dört boyut (tamlık, doğruluk, uyum, kapsam), her boyutun ölçümleri, 30 günlük eğilim.
 // Kurallar: Konfigürasyon yöneticisi panelden kural tanımlar (şablondan başlayarak), önizler, etkinleştirir; görev
 // çalışanı değerlendirir, bulgu açar ve sorumluya görev verir. Bulgular: neden, sorumlu ve görev; istisna.
-import { h, s, append, clear, dataTable, formatDateTime, formatNumber, kv, metric, pill, priorityPill, section, tabs } from '../lib/dom.js';
+import { h, s, append, clear, dataTable, formatDate, formatDateTime, formatNumber, kv, metric, pill, priorityPill, section, tabs } from '../lib/dom.js';
 import { closeDetail, closeOverlay, dialog, openDetail, setHeader, toast } from '../lib/shell.js';
 import { coverageFileSection } from './coverage-file.js';
 import {
@@ -672,8 +672,9 @@ async function findingsTab(body, { onRoute, filter }) {
   let dim = '';
   const list = h('div', { id: 'findingList' });
   const search = h('input', { type: 'search', class: 'searchbar', id: 'findingSearch', placeholder: 'CI adı', 'aria-label': 'Bulgu ara' });
-  const stateSel = h('select', { id: 'findingState', 'aria-label': 'Durum' }, [['current', 'Açık ve istisna'], ['open', 'Açık'], ['excepted', 'İstisna'],
-    ['resolved', 'Giderilen'], ['all', 'Hepsi']].map(([v, l]) => h('option', { value: v, selected: v === state }, l)));
+  const stateSel = h('select', { id: 'findingState', 'aria-label': 'Durum' }, [['current', 'Açık ve istisna'], ['open', 'Açık'],
+    ['requested', 'İstisna talebi'], ['excepted', 'İstisna'], ['resolved', 'Giderilen'], ['all', 'Hepsi']]
+    .map(([v, l]) => h('option', { value: v, selected: v === state }, l)));
   const dimSel = h('select', { id: 'findingDim', 'aria-label': 'Boyut' }, h('option', { value: '' }, 'Bütün boyutlar'),
     [['completeness', 'Tamlık'], ['correctness', 'Doğruluk'], ['compliance', 'Uyum'], ['coverage', 'Kapsam']].map(([v, l]) => h('option', { value: v }, l)));
   const scope = filter.rule || filter.triage ? h('p', { class: 'notice', id: 'findingScope' },
@@ -683,7 +684,9 @@ async function findingsTab(body, { onRoute, filter }) {
   append(clear(body), [scope, h('div', { class: 'toolbar' }, search, stateSel, dimSel), list]);
 
   async function load() {
-    const res = await findingsList({ state, q, dimension: dim || null, rule: filter.rule || null, triage: filter.triage || false });
+    const requested = state === 'requested';  // GRC'ye bağlı kuralda sorumlunun istisna talebi (C1.7)
+    const res = await findingsList({ state: requested ? 'open' : state, q, dimension: dim || null, rule: filter.rule || null,
+      triage: filter.triage || false, requested });
     clear(list).append(dataTable({
       label: 'Bulgular', idOf: (f) => f.sys_id, selectedId: () => selected,
       empty: state === 'current' ? 'Açık bulgu yok.' : 'Bu görünümde bulgu yok.',
@@ -694,7 +697,8 @@ async function findingsTab(body, { onRoute, filter }) {
           h('div', { class: 'cell-sub' }, f.priority?.service ? f.priority.service.name : `Kural önemi: ${f.rule.severity_tr}`)),
         sortValue: (f) => (f.priority?.priority ?? 9) * 10 - ['low', 'medium', 'high', 'critical'].indexOf(f.rule.severity) },
         { key: 'task', label: 'Görev', sortable: false, render: (f) => (f.task ? h('div', {}, f.task.number, h('div', { class: 'cell-sub' }, f.task.assignee || 'Atanmamış')) : '—') },
-        { key: 'state', label: 'Durum', render: (f) => h('div', { class: 'pills' }, pill(f.state_tr, findingTone(f)), f.triage ? pill('Sorumlusu reddetti', 'bad') : null) },
+        { key: 'state', label: 'Durum', render: (f) => h('div', { class: 'pills' }, pill(f.state_tr, findingTone(f)), f.triage ? pill('Sorumlusu reddetti', 'bad') : null,
+          f.exception_request ? pill('İstisna talebi', 'warn') : null) },
       ],
       rows: res.items, onOpen: (f, tr) => open(f.sys_id, tr),
     }));
@@ -714,24 +718,49 @@ async function findingsTab(body, { onRoute, filter }) {
     if (f.can_except) {
       footer.push(h('button', { class: 'btn secondary', type: 'button', id: 'findingExcept', onclick: () => {
         const days = h('input', { type: 'number', id: 'qDays', min: '1', max: '730', value: '180' });
-        reasonDialog({ title: `İstisna: ${f.ci.name}`, intro: 'Bu durum bilinçli olarak kabul edilir: bulgu süre boyunca istisna olur, açık görevi iptal edilir. Süre dolunca bulgu yeniden açılır.',
-          button: 'İstisna tanı', placeholder: 'Ör. göç bitene kadar bilinçli, TALEP-33',
-          extra: [h('label', { class: 'field', for: 'qDays' }, 'Süre (gün)'), days],
-          run: async (reason) => { const res = await findingException(f.sys_id, reason, Number(days.value) || 180); toast(res.message); await refresh(); } });
-      } }, 'İstisna tanı'));
+        const extra = [h('label', { class: 'field', for: 'qDays' }, 'Süre (gün)'), days];
+        let code = null;
+        if (f.grc) {
+          // GRC'ye bağlı kural (C1.7, ADR-0088): istisna GRC'deki onaylı politika istisnasına dayanır
+          const synced = Boolean(f.grc_sync?.synced_at);
+          code = synced && f.grc_exceptions?.length
+            ? h('select', { id: 'qGrcCode', 'aria-describedby': 'qGrcHelp' }, h('option', { value: '' }, 'Seçin…'),
+              f.grc_exceptions.map((e) => h('option', { value: e.code }, `${e.code} · ${e.title}${e.end_date ? ` · ${formatDate(e.end_date)} tarihine kadar` : ''}`)))
+            : h('input', { type: 'text', id: 'qGrcCode', maxlength: '40', placeholder: 'Ör. IST-2026-0004', 'aria-describedby': 'qGrcHelp' });
+          extra.unshift(h('label', { class: 'field', for: 'qGrcCode' }, 'GRC politika istisnası'), code,
+            h('p', { class: 'muted small', id: 'qGrcHelp' }, synced
+              ? (f.grc_exceptions?.length ? 'GRC Platformu\'nda bu kontrole bağlı onaylı istisnalar. Süre GRC\'deki bitişi aşmaz.'
+                : 'GRC\'de bu kontrole bağlı onaylı istisna yok. Önce GRC Platformu\'nda politika istisnasını açtırıp onaylatın.')
+              : `GRC Platformu istisna listesini Evren'e açmıyor${f.grc_sync?.error ? '' : ' (henüz okunmadı)'}: kod yalnız biçimce denetlenir, kanıtta "doğrulanmadı" diye gider.`));
+        }
+        reasonDialog({ title: `İstisna: ${f.ci.name}`, intro: f.grc
+          ? `Bu kural GRC kontrolüne bağlı (${f.grc.label || f.grc.id}). İstisna GRC Platformu'ndaki politika istisnasına dayanır; kanıt dosyası istisnayı koduyla taşır. Açık görev iptal edilir, süre dolunca bulgu yeniden açılır.`
+          : 'Bu durum bilinçli olarak kabul edilir: bulgu süre boyunca istisna olur, açık görevi iptal edilir. Süre dolunca bulgu yeniden açılır.',
+          button: 'İstisna tanı', placeholder: 'Ör. göç bitene kadar bilinçli, TALEP-33', extra,
+          run: async (reason) => {
+            const grc = code ? code.value.trim() : null;
+            if (code && !grc) { code.setAttribute('aria-invalid', 'true'); code.focus(); throw new Error('GRC politika istisnasının kodu gerekli.'); }
+            const res = await findingException(f.sys_id, reason, Number(days.value) || 180, grc);
+            toast(res.message); await refresh();
+          } });
+      } }, f.state === 'excepted' ? 'GRC kodunu ekle' : 'İstisna tanı'));
     }
     if (f.can_reopen) {
+      const req = Boolean(f.exception_request);
       footer.push(h('button', { class: 'btn secondary', type: 'button', id: 'findingReopen', onclick: () => reasonDialog({
-        title: `Yeniden aç: ${f.ci.name}`, intro: 'Bulgu açılır; kuralın bir sonraki değerlendirmesinde sorumluya görev gider.', button: 'Yeniden aç',
-        placeholder: 'Ör. sahip düzeltildi, istisna kararı geri alındı',
-        run: async (reason) => { const res = await findingReopen(f.sys_id, reason); toast(res.message); await refresh(); } }) }, 'Yeniden aç'));
+        title: `${req ? 'Talebi reddet' : 'Yeniden aç'}: ${f.ci.name}`,
+        intro: req ? 'İstisna talebi reddedilir; kuralın bir sonraki değerlendirmesinde sorumluya yeniden görev gider.'
+          : 'Bulgu açılır; kuralın bir sonraki değerlendirmesinde sorumluya görev gider.', button: req ? 'Talebi reddet' : 'Yeniden aç',
+        placeholder: req ? 'Ör. GRC\'de istisna yok; sunucu yükseltilmeli' : 'Ör. sahip düzeltildi, istisna kararı geri alındı',
+        run: async (reason) => { const res = await findingReopen(f.sys_id, reason); toast(res.message); await refresh(); } }) }, req ? 'Talebi reddet' : 'Yeniden aç'));
     }
     openDetail({
       kicker: `Bulgu · ${f.rule.dimension_tr}`, title: f.ci.name, opener,
       onClose: () => { selected = null; onRoute(filter.rule ? `bulgular/kural/${filter.rule}` : filter.triage ? 'bulgular/ayiklama' : 'bulgular'); },
       body: [
         h('div', { class: 'pills' }, pill(f.state_tr, findingTone(f)), pill(f.rule.severity_tr, SEV_TONE[f.rule.severity]),
-          f.triage ? pill('Sorumlusu reddetti', 'bad') : null),
+          f.triage ? pill('Sorumlusu reddetti', 'bad') : null, f.exception_request ? pill('İstisna talebi', 'warn') : null,
+          f.grc ? pill(`GRC: ${f.grc.label || f.grc.id}`, 'neutral') : null),
         f.state === 'resolved' ? h('p', { class: 'muted small', id: 'findingText' }, `Kapanmadan önceki durum: ${f.text}`)
           : h('p', { class: 'notice', id: 'findingText' }, f.text),
         f.triage ? h('p', { class: 'notice warn' }, 'Sorumlu bu görevin kendisine ait olmadığını söyledi. CI\'ın sahibini düzeltince görev yeni sorumluya kendiliğinden açılır.') : null,
@@ -739,7 +768,10 @@ async function findingsTab(body, { onRoute, filter }) {
         closureSection(f),
         prioritySection(f),
         f.rule.check_kind === 'coverage_gap' && f.state !== 'resolved' ? coverageFileSection(f.ci.sys_id) : null,
-        f.exception ? h('p', { class: 'notice' }, `İstisna ${formatDateTime(f.exception.until)} tarihine kadar · ${f.exception.by}: ${f.exception.note || ''}`) : null,
+        f.exception_request ? h('p', { class: 'notice warn', id: 'findingRequest' }, h('strong', {}, 'İstisna talebi. '),
+          `${f.exception_request.by} · ${formatDateTime(f.exception_request.at)}: ${f.exception_request.note || 'gerekçe yok'}. Kural GRC kontrolüne bağlı olduğu için sorumlu istisna veremez; GRC'deki politika istisnasının koduyla "İstisna tanı" deyin ya da talebi reddedin. Karar verilene kadar kontrolde sapma sayılır.`) : null,
+        f.exception ? h('p', { class: 'notice', id: 'findingException' }, `İstisna ${formatDateTime(f.exception.until)} tarihine kadar · ${f.exception.by}: ${f.exception.note || ''}`,
+          f.exception.grc_exception ? ` · GRC istisnası ${f.exception.grc_exception}` : (f.grc ? ' · GRC kodu yok: kontrolde sapma sayılır' : '')) : null,
         section('Bulgu', kv([['CI', h('a', { href: `#/ci/${f.ci.sys_id}` }, f.ci.name)], ['Sınıf', f.ci.class_label],
           ['Kural', h('a', { href: `#/saglik/kurallar/${f.rule.sys_id}` }, f.rule.name)], ['Neden önemli', f.rule.why || '—'],
           ['İlk görülme', formatDateTime(f.first_seen_at)], ['Son görülme', formatDateTime(f.last_seen_at)],

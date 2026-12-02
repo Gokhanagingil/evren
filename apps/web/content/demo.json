@@ -1516,6 +1516,54 @@
     "sentence": "Önce Elle giriş, sonra ITSM / mevcut CMDB, Hazırlama (talep ve otomasyon)."
    },
    {
+    "applies_to": "cmdb_ci_service",
+    "class_label": "Servis",
+    "description": "İş kritikliği — iş kararıdır; keşif yazamaz (C1.7, ADR-0088)",
+    "attributes": [
+     {
+      "name": "busines_criticality",
+      "label": "İş kritikliği"
+     }
+    ],
+    "priorities": {
+     "Manual": 10,
+     "ITSM": 50
+    },
+    "sources": {
+     "Manual": [
+      "Manual"
+     ],
+     "ITSM": [
+      "ServiceNow"
+     ]
+    },
+    "sentence": "Önce Elle giriş, sonra ITSM / mevcut CMDB."
+   },
+   {
+    "applies_to": "cmdb_ci_business_app",
+    "class_label": "İş uygulaması",
+    "description": "İş uygulamasının kritikliği — sahibi ve süreç belirler; keşif yazamaz (C1.7, ADR-0088)",
+    "attributes": [
+     {
+      "name": "business_criticality",
+      "label": "İş kritikliği"
+     }
+    ],
+    "priorities": {
+     "Manual": 10,
+     "ITSM": 50
+    },
+    "sources": {
+     "Manual": [
+      "Manual"
+     ],
+     "ITSM": [
+      "ServiceNow"
+     ]
+    },
+    "sentence": "Önce Elle giriş, sonra ITSM / mevcut CMDB."
+   },
+   {
     "applies_to": "cmdb_ci",
     "class_label": "Konfigürasyon Öğesi",
     "description": "Sahiplik onayı — yalnızca Evren'deki onay akışı yazar (U6, F1-17); ServiceNow'dan gelmez",

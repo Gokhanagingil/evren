@@ -563,6 +563,13 @@ def test_segregation_of_duties_enforced():
                                  "snapshot, snapshot_sha256) VALUES (repeat('a', 32), repeat('b', 32), 'x', 'confirmed', "
                                  "'[]', 'yetki sınaması beyanı', '{}', repeat('0', 64))"),
         ("evren_readonly", "SELECT count(*) FROM gov.task_review"),
+        # GRC politika istisnası yansıması (C1.7, ADR-0088): yalnız görev çalışanı yazar; API istisnaya kodu yazar
+        ("evren_app_api", "INSERT INTO gov.grc_exception (code, title, status) VALUES ('IST-X', 'x', 'approved')"),
+        ("evren_app_api", "UPDATE gov.grc_exception_sync SET items = 0"),
+        ("evren_app_api", "UPDATE insight.finding SET rule = rule WHERE false"),
+        ("evren_app_governance", "UPDATE insight.finding SET grc_exception = 'IST-X' WHERE false"),
+        ("evren_app_governance", "UPDATE insight.finding SET exception_requested_at = now() WHERE false"),
+        ("evren_readonly", "SELECT count(*) FROM gov.grc_exception"),
         ("evren_app_connector", "SELECT count(*) FROM gov.task_review"),
         ("evren_app_governance", "UPDATE gov.campaign SET checklist = '[]' WHERE false"),
         # 0084 (ADR-0086): atama silinmez, hakkı ve CI'ı değişmez; görev çalışanı ve denetçi yazamaz, okuyucu göremez
@@ -845,6 +852,12 @@ def test_least_privilege_boundaries(role, statement):
         # 0085 (ADR-0087): API kontrol listesini yazar ve kanıt ekler; görev çalışanı (GRC kanıtı) ve denetçi okur
         ("evren_app_api", "UPDATE gov.campaign SET checklist = '[]' WHERE false"),
         ("evren_app_governance", "SELECT task, outcome, checklist, snapshot_sha256 FROM gov.task_review"),
+        ("evren_app_api", "UPDATE insight.finding SET grc_exception = NULL, exception_requested_by = NULL, "
+                          "exception_requested_at = NULL, exception_request_note = NULL WHERE false"),
+        ("evren_app_api", "SELECT code, status, control_id, end_date FROM gov.grc_exception"),
+        ("evren_app_governance", "DELETE FROM gov.grc_exception WHERE false"),
+        ("evren_app_governance", "UPDATE gov.grc_exception_sync SET tried_at = now() WHERE false"),
+        ("evren_auditor_ro", "SELECT code, status FROM gov.grc_exception"),
         ("evren_auditor_ro", "SELECT reviewer, reviewed_at, statement, snapshot FROM gov.task_review"),
         # 0084 (ADR-0086): API atar ve kaldırır; görev çalışanı (uyum, LIS-01) ve denetçi okur
         ("evren_app_api", "UPDATE sam.alm_entitlement_asset SET state = 'removed', removed_by = 'x', removed_at = now(), "

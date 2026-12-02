@@ -203,6 +203,9 @@ def get_task(sys_id: str, ctx: Ctx = Depends(context)) -> dict[str, Any]:
                             {"id": "not_applicable", "label": "Geçerli değil (süreli istisna)"},
                             {"id": "rejected", "label": "Reddedildi (sorumlusu ben değilim)"}]
         item["finding"] = _finding(ctx, item.get("source_ref"))
+        if (item["finding"] or {}).get("grc"):
+            # GRC'ye bağlı kural (C1.7, ADR-0088): "geçerli değil" istisna değil, istisna talebidir
+            item["outcomes"][1]["label"] = "Geçerli değil (istisna talebi; GRC istisnasıyla karara bağlanır)"
     else:
         item["outcomes"] = [{"id": k, "label": OUTCOMES[k]} for k in DECISIONS]
     with ctx.conn.cursor() as cur:
@@ -222,14 +225,17 @@ def _finding(ctx: Ctx, finding: str | None) -> dict[str, Any] | None:
     if not finding:
         return None
     row = ctx.conn.execute("""SELECT f.sys_id, f.state, q.sys_id, q.name, q.description, q.exception_days, f.details,
-                                     f.exception_until
+                                     f.exception_until, f.exception_requested_at,
+                                     (SELECT coalesce(l.grc_control_label, l.grc_control_id::text) FROM gov.grc_link l
+                                       WHERE l.control = 'quality:' || q.sys_id AND l.state <> 'retired')
                                 FROM insight.finding f JOIN insight.quality_rule q ON q.sys_id = f.rule
                                WHERE f.sys_id = %s""", (finding,)).fetchone()
     if row is None:
         return None
     return {"sys_id": row[0], "state": row[1], "rule": {"sys_id": row[2], "name": row[3], "why": row[4]},
             "exception_days": row[5], "summary": (row[6] or {}).get("text") or "",
-            "exception_until": row[7].isoformat() if row[7] else None}
+            "exception_until": row[7].isoformat() if row[7] else None,
+            "exception_requested_at": row[8].isoformat() if row[8] else None, "grc": row[9]}
 
 
 class AssigneeIn(BaseModel):

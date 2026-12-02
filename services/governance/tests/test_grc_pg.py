@@ -296,6 +296,71 @@ def test_quality_rule_result_carries_severity_and_inconclusive_run(tx, sim):
     assert "severity" not in last and deliveries(tx, lid)[-1]["status"] == "inconclusive"
 
 
+def test_grc_policy_exceptions_mirror_reopens_lapsed_and_shape_the_control(tx, sim):
+    """C1.7 (ADR-0088): GRC makine anahtarına politika istisnalarını açmıyorsa (bugünkü GRC) yansıma boş kalır ve
+    nedeni yazılır; açınca yansıma dolar, GRC'de süresi dolan istisnaya dayanan Evren istisnası kalkar (bulgu açılır).
+    GRC'ye bağlı kuralda kodsuz istisna sapma sayılır, kodlu istisna kanıtta koduyla ve doğrulamayla gider."""
+    from evren_core import controls
+    from evren_core.grc import snapshot_content
+
+    tx.execute("DELETE FROM gov.grc_exception")
+    tx.execute("UPDATE gov.grc_exception_sync SET synced_at = NULL, items = 0, error = NULL")
+    rid = tx.execute("""INSERT INTO insight.quality_rule (name, check_kind, scope_class, dimension, severity, task_title,
+                                                         created_by)
+                        VALUES (%s, 'missing_fields', 'cmdb_ci_linux_server', 'compliance', 'high', 'Eksik alan',
+                                'test') RETURNING sys_id""", (f"GRC istisna {uuid.uuid4().hex[:6]}",)).fetchone()[0]
+    tx.execute("""INSERT INTO insight.quality_rule_run (rule, trigger, finished_at, status, in_scope, matched)
+                  VALUES (%s, 'manual', now(), 'done', 6, 3)""", (rid,))
+    findings = {}
+    for key, code in (("approved", "IST-2026-0004"), ("lapsed", "IST-2026-0009"), ("nocode", None)):
+        findings[key] = tx.execute(
+            """INSERT INTO insight.finding (rule, ci_sys_id, state, exception_until, exception_by, exception_note,
+                                            grc_exception)
+               VALUES (%s, %s, 'excepted', now() + interval '60 days', 'yonetici', 'Bilinçli kabul', %s)
+               RETURNING sys_id""", (rid, unowned_prod_server(tx), code)).fetchone()[0]
+    link(tx, f"quality:{rid}", KTL_QUALITY)
+    ex = exporter(sim)
+    as_worker(tx)
+    totals: dict[str, int] = {}
+    assert ex.refresh_exceptions(tx, totals, force=True) == 0          # GRC: 403 (kaynakta machine="")
+    as_owner(tx)
+    sync = tx.execute("SELECT synced_at, error FROM gov.grc_exception_sync").fetchone()
+    assert sync[0] is None and "403" in sync[1]
+    # Yansıma yokken kodlu istisnanın GRC'de doğrulanıp doğrulanmadığı bilinmez; kodsuz istisna sapmadır
+    before = controls.evaluate_quality_rule(tx, MD, rid)
+    assert (before.status, before.exceptions) == ("fail", 1)
+    assert {g["grc_exception"]: g["grc_verified"] for g in before.extra["exceptions_granted"]} == {
+        "IST-2026-0004": None, "IST-2026-0009": None, None: None}
+
+    sim.exceptions_readable = True                                      # GRC'de machine="r" açıldı
+    as_worker(tx)
+    assert ex.refresh_exceptions(tx, totals, force=True) == 3
+    as_owner(tx)
+    states = dict(tx.execute("SELECT sys_id, state FROM insight.finding WHERE rule = %s", (rid,)).fetchall())
+    assert (states[findings["approved"]], states[findings["lapsed"]], states[findings["nocode"]]) == (
+        "excepted", "open", "excepted")
+    assert totals["grc_exception_reopened"] >= 1  # başka testlerin kodlu istisnaları da (yansımada yoklar)
+    after = controls.evaluate_quality_rule(tx, MD, rid)
+    assert (after.status, after.exceptions) == ("fail", 2)              # yeniden açılan + kodsuz istisna
+    granted = {g["grc_exception"]: g for g in after.extra["exceptions_granted"]}
+    assert granted["IST-2026-0004"]["grc_verified"] is True and granted[None]["grc_verified"] is None
+    assert after.provenance["excepted_without_grc"] == 1 and "GRC'de karşılığı olmayan 1 istisna" in after.why
+    ci_of = dict(tx.execute("SELECT sys_id, ci_sys_id FROM insight.finding WHERE rule = %s", (rid,)).fetchall())
+    states_in_evidence = {e["sys_id"]: e["state"] for e in after.evidence}  # kanıtta CI kimliği
+    assert states_in_evidence == {ci_of[findings["lapsed"]]: "open", ci_of[findings["nocode"]]: "excepted_without_grc"}
+    content = snapshot_content(after, grc_control_id=KTL_QUALITY, grc_control_label="KTL-0106")
+    assert [g["grc_exception"] for g in content["exceptions_granted"]].count("IST-2026-0004") == 1
+
+    # GRC boş liste dönerse önceki yansıma korunur (yanlışlıkla toplu yeniden açma olmaz)
+    sim.policy_exceptions.clear()
+    as_worker(tx)
+    assert ex.refresh_exceptions(tx, totals, force=True) == 0
+    as_owner(tx)
+    assert tx.execute("SELECT count(*) FROM gov.grc_exception").fetchone()[0] == 3
+    assert tx.execute("SELECT state FROM insight.finding WHERE sys_id = %s",
+                      (findings["approved"],)).fetchone()[0] == "excepted"
+
+
 def test_grc_control_list_is_cached_automatic_only(tx, sim):
     tx.execute("DELETE FROM gov.grc_control")  # başka testlerin önbelleği (işlem sonunda geri alınır)
     ex = exporter(sim)

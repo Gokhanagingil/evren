@@ -280,6 +280,18 @@ sources:
     title: 'Topluluk: attested alanı güncellenmiyor'
     url: https://www.servicenow.com/community/cmdb-forum/attestation-ci-attested-field-is-not-updating-to-true-and/m-p/2839686
     kind: topluluk
+  comm_ba_criticality_choices:
+    title: 'Topluluk: Business criticality seçimleri iş uygulaması ile hizmette farklı (cmdb_ci_business_app.business_criticality)'
+    url: https://www.servicenow.com/community/developer-forum/why-business-criticality-drop-down-option-different-for/m-p/3237303
+    kind: topluluk
+  comm_ba_vs_service_criticality:
+    title: 'Topluluk: Business Criticality on Business Application vs Application Service'
+    url: https://www.servicenow.com/community/enterprise-architecture-forum/business-criticality-on-business-application-vs-business/m-p/2937199
+    kind: topluluk
+  erm4sn_business_app:
+    title: 'cmdb_ci_business_app tablo dökümü (erm4sn)'
+    url: https://demo.erm4sn.com/table/640/fb335062a7bdf9365c6a421d56547663
+    kind: ucuncu
   comm_app_owner:
     title: 'Topluluk: IT application owner betiği'
     url: https://www.servicenow.com/community/now-platform-articles/script-find-list-of-it-application-owners-without-itil-role/ta-p/2319822
@@ -1062,6 +1074,19 @@ items:
   note: Etiket belgede; sütun adı görülmedi
   sources:
   - sn_business_app
+- kind: fields
+  key: cmdb_ci_business_app.business_criticality
+  verdict: partial
+  documented: business_criticality (Business criticality)
+  note: 'C1.7 (02.12.2026). Resmi belgede etiket Owners bölümünde ("Determines how critical the application is to the business").
+    Sütun adı topluluk ve sözlük dökümünde doğru yazımla business_criticality; hizmetteki busines_criticality ayrı alandır.
+    Seçimler kurumdan kuruma değişir (1 - most critical … 4 - not critical yaygın); kurum örneğinde sn_metadata_export ile denetlenir.
+    servicenow.com sayfaları bu ortamda açılamadı; arama özetleri üzerinden.'
+  sources:
+  - sn_business_app
+  - comm_ba_criticality_choices
+  - comm_ba_vs_service_criticality
+  - erm4sn_business_app
 - kind: fields
   key: cmdb_ci_rack.rack_units
   verdict: partial

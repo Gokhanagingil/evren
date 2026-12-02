@@ -35,6 +35,16 @@ rules:
                  life_cycle_stage, life_cycle_stage_status, category, subcategory, asset_tag, cost_center, cost, cost_cc]
     priorities: {Manual: 10, ITSM: 50, Provisioning: 60}
 
+  - applies_to: cmdb_ci_service
+    description: İş kritikliği — iş kararıdır; keşif yazamaz (C1.7, ADR-0088)
+    attributes: [busines_criticality]
+    priorities: {Manual: 10, ITSM: 50}
+
+  - applies_to: cmdb_ci_business_app
+    description: İş uygulamasının kritikliği — sahibi ve süreç belirler; keşif yazamaz (C1.7, ADR-0088)
+    attributes: [business_criticality]
+    priorities: {Manual: 10, ITSM: 50}
+
   - applies_to: cmdb_ci
     description: Sahiplik onayı — yalnızca Evren'deki onay akışı yazar (U6, F1-17); ServiceNow'dan gelmez
     attributes: [attested, attested_by, attested_date, attestation_status]

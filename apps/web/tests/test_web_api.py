@@ -5027,3 +5027,54 @@ def test_operating_systems_page_drill_down_and_detail(page, base_url):
     pg.goto(base_url + "/#/isletim-sistemleri")
     expect(pg.locator("#osMetrics")).to_be_visible()
     assert pg.evaluate("document.documentElement.scrollWidth") <= 375
+
+
+def test_grc_linked_finding_request_and_exception_need_grc_code(browser, config_manager_url):
+    """C1.7 (ADR-0088): GRC'ye bağlı kuralda sorumlunun istisna talebi bulguda görünür; istisna penceresi GRC politika
+    istisnasının kodunu ister (yansıma yokken metin alanı, kod biçimce denetlenir); kodsuz gönderim engellenir;
+    klavyeyle kullanılır. Talebin reddi aynı panelden."""
+    import random
+    import uuid as _uuid
+
+    import psycopg
+
+    tag = _uuid.uuid4().hex[:6]
+    grc_id = random.randint(900_000, 999_999)
+    with psycopg.connect(autocommit=True) as conn:
+        conn.execute("UPDATE gov.grc_exception_sync SET synced_at = NULL")
+        rid = conn.execute("""INSERT INTO insight.quality_rule (name, check_kind, scope_class, dimension, severity,
+                                                               task_title, created_by)
+                              VALUES (%s, 'missing_fields', 'cmdb_ci_linux_server', 'compliance', 'high', 'Eksik',
+                                      'test') RETURNING sys_id""", (f"GRC arayüz kuralı {tag}",)).fetchone()[0]
+        conn.execute("""INSERT INTO gov.grc_link (control, grc_control_id, grc_control_label, frequency, note, created_by)
+                        VALUES (%s, %s, 'KTL-ARAYUZ', 'daily', 'Arayüz sınaması bağı', 'test')""", (f"quality:{rid}", grc_id))
+        ci = conn.execute("""INSERT INTO cmdb.cmdb_ci (sys_class_name, name, used_for, install_status)
+                             VALUES ('cmdb_ci_linux_server', %s, 'Production', 1) RETURNING sys_id""",
+                          (f"grc-arayuz-{tag}",)).fetchone()[0]
+        fid = conn.execute("""INSERT INTO insight.finding (rule, ci_sys_id, details, exception_requested_by,
+                                                           exception_requested_at, exception_request_note)
+                              VALUES (%s, %s, '{"text": "Destek grubu eksik"}', 'dev:sahip', now(),
+                                      'Bu sunucu ay sonunda kapanacak') RETURNING sys_id""", (rid, ci)).fetchone()[0]
+    context = browser.new_context(viewport={"width": 1440, "height": 900}, locale="tr-TR")
+    pg = context.new_page()
+    problems: list[str] = []
+    pg.on("pageerror", lambda e: problems.append(str(e)))
+    try:
+        pg.goto(config_manager_url + f"/#/saglik/bulgular/{fid}")
+        expect(pg.locator("#findingRequest")).to_contain_text("ay sonunda kapanacak")
+        expect(pg.locator("#detailContent")).to_contain_text("GRC: KTL-ARAYUZ")
+        expect(pg.locator("#findingReopen")).to_have_text("Talebi reddet")
+        pg.locator("#findingExcept").click()
+        expect(pg.locator("#qGrcCode")).to_be_visible()
+        expect(pg.locator(".dialog")).to_contain_text("yalnız biçimce denetlenir")
+        pg.locator("#qWhy").fill("Göç takviminde bilinçli kabul edildi")
+        pg.locator("#qWhy").press("Enter")
+        expect(pg.locator("#qWhyError")).to_contain_text("GRC politika istisnasının kodu gerekli")
+        pg.locator("#qGrcCode").fill(f"IST-2026-{tag.upper()}")
+        pg.locator("#qWhySend").click()
+        expect(pg.locator("#findingException")).to_contain_text(f"GRC istisnası IST-2026-{tag.upper()}")
+        assert not problems, problems
+    finally:
+        context.close()
+        with psycopg.connect(autocommit=True) as conn:
+            conn.execute("UPDATE gov.grc_link SET state = 'retired' WHERE control = %s", (f"quality:{rid}",))

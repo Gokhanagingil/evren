@@ -30,6 +30,12 @@ Yalnız doğrulanmış veri (A1.7, ADR-0063; Evren eki, ServiceNow'da yoktur): C
 güven düzeyi yetmeyen alanların değeri boş (``""``) döner; satır gizlenmez. Boşaltılan değer sayısı
 ``X-Evren-Trust-Masked`` başlığındadır. Sistem alanları (``sys_*``) ve Evren'in türettiği alanlar süzülmez.
 
+Hesaplanan yaşam sonu sütunları (C1.7, ADR-0088; Evren eki): CI tablolarında ``sysparm_fields`` içinde
+``evren_os_end_of_support`` (işletim sisteminin) ve ``evren_end_of_support`` (CI'ın kendi ürününün: yazılım ya da donanım
+modeli) istenirse yaşam sonu kataloğundaki geçerli destek bitişi (``YYYY-MM-DD``; eşlenmeyen CI'da ``""``) döner. Salt
+okunurdur, sorguda kullanılamaz; yalnız açıkça istenince hesaplanır (alan listesi verilmeyen istekte yoktur). GRC
+Platformu'nun yaşam sonu kuralları (``u_os_end_of_support``, ``u_end_of_support`` eşlemesi) bunlara bağlanır.
+
 Güvenlik:
 
 * Okuma izni tabloya göre; reddedilen alt sınıfın kayıtları üst tablo sorgusunda da yoktur.
@@ -51,6 +57,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse
 
 from evren_core.encoded_query import FieldRef, QueryError, compile_sql, parse
+from evren_core.lifecycle import SUPPORT_END_FIELDS, support_end_sql
 from evren_core.metadata import metadata_field_resolver
 from evren_core.reference import REFERENCE_TABLES
 from evren_core.trust import MIN_LEVELS
@@ -388,7 +395,10 @@ def table_list(table: str, request: Request, ctx: Ctx = Depends(sn_context),
     display = _display_value(sysparm_display_value)
     plan = _Plan(ctx, table)
     fields = plan.pick(sysparm_fields)
-    query_fields = _trust_fields(plan, fields, sysparm_evren_min_trust)
+    computed = _computed(plan, sysparm_fields)
+    if computed and fields == ["sys_id"] and not _named(sysparm_fields, "sys_id"):
+        fields = []  # yalnız hesaplanan sütun istendi: sys_id yalnız eşleme için sorgulanır
+    query_fields = _with_sys_id(_trust_fields(plan, fields, sysparm_evren_min_trust), computed)
     try:
         where, params, order = compile_sql(parse(sysparm_query), plan.resolver, plan.descendants)
     except QueryError as exc:
@@ -400,7 +410,50 @@ def table_list(table: str, request: Request, ctx: Ctx = Depends(sn_context),
                "Link": _links(request, offset=sysparm_offset, limit=sysparm_limit, total=total)}
     if sysparm_evren_min_trust:
         headers["X-Evren-Trust-Masked"] = str(_apply_trust(ctx, rows, fields, query_fields, sysparm_evren_min_trust))
+    _fill_computed(ctx, rows, computed, display, keep_sys_id="sys_id" in fields)
     return JSONResponse({"result": rows}, headers=headers)
+
+
+def _named(raw: str | None, name: str) -> bool:
+    return bool(raw) and name in {f.strip() for f in raw.split(",")}
+
+
+def _computed(plan: _Plan, raw: str | None) -> list[str]:
+    """İstenen hesaplanan yaşam sonu sütunları (yalnız CI tablolarında ve açıkça adı verilince)."""
+    if not raw or plan.key != "c.sys_id":
+        return []
+    return [f for f in dict.fromkeys(x.strip() for x in raw.split(",")) if f in SUPPORT_END_FIELDS]
+
+
+def _with_sys_id(fields: list[str], computed: list[str]) -> list[str]:
+    return fields if not computed or "sys_id" in fields else [*fields, "sys_id"]
+
+
+def _fill_computed(ctx: Ctx, rows: list[dict[str, Any]], computed: list[str], display: str, *,
+                   keep_sys_id: bool) -> None:
+    """Hesaplanan sütunları sayfanın CI'ları için tek sorguyla doldurur (yürürlükteki yaşam sonu kataloğuyla)."""
+    if not computed:
+        return
+    ids = [(r["sys_id"]["value"] if isinstance(r.get("sys_id"), dict) else r.get("sys_id")) for r in rows]
+    found: dict[str, tuple[Any, ...]] = {}
+    if ids:
+        md = ctx.policy_md
+        exprs, params = [], []
+        for f in computed:
+            sql, p = support_end_sql(md, md.lifecycle_policy, f)
+            exprs.append(sql)
+            params += p
+        cur = ctx.conn.execute(f"SELECT c.sys_id, {', '.join(exprs)} FROM cmdb.cmdb_ci c "  # noqa: S608  # nosec B608
+                               "WHERE c.sys_id = ANY(%s)", [*params, ids])  # ifadeler sözlükten, değerler parametre
+        found = {str(r[0]): tuple(r[1:]) for r in cur.fetchall()}
+    for r, sid in zip(rows, ids, strict=True):
+        values = found.get(str(sid), (None,) * len(computed))
+        for f, v in zip(computed, values, strict=True):
+            text = _text(v)
+            r[f] = text if display == "false" else ({"display_value": text, "value": text} if display == "all"
+                                                    else text)
+        if not keep_sys_id:
+            r.pop("sys_id", None)
 
 
 def _trust_fields(plan: _Plan, fields: list[str], minimum: str | None) -> list[str]:
@@ -433,7 +486,10 @@ def table_get(table: str, sys_id: str, request: Request, ctx: Ctx = Depends(sn_c
     display = _display_value(sysparm_display_value)
     plan = _Plan(ctx, table)
     fields = plan.pick(sysparm_fields)
-    query_fields = _trust_fields(plan, fields, sysparm_evren_min_trust)
+    computed = _computed(plan, sysparm_fields)
+    if computed and fields == ["sys_id"] and not _named(sysparm_fields, "sys_id"):
+        fields = []
+    query_fields = _with_sys_id(_trust_fields(plan, fields, sysparm_evren_min_trust), computed)
     rows: list[dict[str, Any]] = []
     if len(sys_id) == 32 and set(sys_id) <= _HEX:
         rows, _ = plan.select(ctx, request, where=f"{plan.key} = %s", params=[sys_id], order="",
@@ -444,4 +500,5 @@ def table_get(table: str, sys_id: str, request: Request, ctx: Ctx = Depends(sn_c
     headers = {}
     if sysparm_evren_min_trust:
         headers["X-Evren-Trust-Masked"] = str(_apply_trust(ctx, rows, fields, query_fields, sysparm_evren_min_trust))
+    _fill_computed(ctx, rows, computed, display, keep_sys_id="sys_id" in fields)
     return JSONResponse({"result": rows[0]}, headers=headers)

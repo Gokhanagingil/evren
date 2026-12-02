@@ -36,6 +36,13 @@ choices:
       - {value: Demonstration, label: Demonstration, label_tr: Demo}
       - {value: Training, label: Training, label_tr: Eğitim}
       - {value: Disaster recovery, label: Disaster recovery, label_tr: Felaket kurtarma}
+  - table: cmdb_ci_business_app
+    element: business_criticality      # C1.7, ADR-0088; kurum örneğinde farklı olabilir (sn_metadata_export ile denetlenir)
+    values:
+      - {value: 1 - most critical, label: 1 - most critical, label_tr: 1 - En kritik}
+      - {value: 2 - somewhat critical, label: 2 - somewhat critical, label_tr: 2 - Kritik}
+      - {value: 3 - less critical, label: 3 - less critical, label_tr: 3 - Az kritik}
+      - {value: 4 - not critical, label: 4 - not critical, label_tr: 4 - Kritik değil}
   - table: cmdb_ci
     element: discovery_source
     values:

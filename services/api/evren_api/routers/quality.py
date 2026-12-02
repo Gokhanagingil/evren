@@ -7,7 +7,7 @@ istisnayı kaldırır. Kuralı görev çalışanı değerlendirir; API bulgu aç
 from __future__ import annotations
 
 import re
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
 import psycopg
@@ -455,7 +455,10 @@ SELECT f.sys_id, f.state, f.triage, f.details, f.first_seen_at, f.last_seen_at, 
                                   'assignee', coalesce(u.name, u.user_name, g.name))
           FROM gov.task t LEFT JOIN ref.sys_user u ON u.sys_id = t.assignee_user
           LEFT JOIN ref.sys_user_group g ON g.sys_id = t.assignee_group
-         WHERE t.source = 'rule' AND t.source_ref = f.sys_id ORDER BY t.created_at DESC LIMIT 1)
+         WHERE t.source = 'rule' AND t.source_ref = f.sys_id ORDER BY t.created_at DESC LIMIT 1),
+       f.grc_exception, f.exception_requested_by, f.exception_requested_at, f.exception_request_note,
+       (SELECT jsonb_build_object('id', l.grc_control_id, 'label', l.grc_control_label) FROM gov.grc_link l
+         WHERE l.control = 'quality:' || q.sys_id AND l.state <> 'retired')
   FROM insight.finding f JOIN insight.quality_rule q ON q.sys_id = f.rule JOIN cmdb.cmdb_ci c ON c.sys_id = f.ci_sys_id"""
 
 
@@ -469,7 +472,12 @@ def _finding(r: tuple[Any, ...], ctx: Ctx) -> dict[str, Any]:
         "text": details.get("text") or details.get("summary") or "", "details": details,
         "first_seen_at": r[4].isoformat(), "last_seen_at": r[5].isoformat(),
         "resolved_at": r[6].isoformat() if r[6] else None,
-        "exception": ({"until": r[7].isoformat(), "by": r[8], "note": r[9]} if r[1] == "excepted" and r[7] else None),
+        "exception": ({"until": r[7].isoformat(), "by": r[8], "note": r[9], "grc_exception": r[20]}
+                      if r[1] == "excepted" and r[7] else None),
+        # İstisna talebi (C1.7, ADR-0088): GRC'ye bağlı kuralda sorumlunun "geçerli değil" kararı
+        "exception_request": ({"by": r[21], "at": r[22].isoformat(), "note": r[23]} if r[22] and r[1] == "open"
+                              else None),
+        "grc": r[24],
         "rule": {"sys_id": r[10], "name": r[11], "dimension": r[12], "dimension_tr": DIMENSION_TR.get(r[12], r[12]),
                  "severity": r[13], "severity_tr": SEVERITY_TR.get(r[13], r[13]), "check_kind": r[14], "why": r[15]},
         "ci": {"sys_id": r[16], "name": r[17], "class": r[18], "class_label": ctx.state.presenter.class_label(r[18])},
@@ -481,7 +489,8 @@ def _finding(r: tuple[Any, ...], ctx: Ctx) -> dict[str, Any]:
 def list_findings(ctx: Ctx = Depends(context), rule: str | None = Query(None, pattern=r"^[0-9a-f]{32}$"),
                   ci: str | None = Query(None, pattern=r"^[0-9a-f]{32}$"),
                   state: Literal["current", "open", "excepted", "resolved", "all"] = "current",
-                  triage: bool = False, dimension: Literal["completeness", "correctness", "compliance", "coverage"] | None = None,
+                  triage: bool = False, requested: bool = False,
+                  dimension: Literal["completeness", "correctness", "compliance", "coverage"] | None = None,
                   q: str = Query("", max_length=120), limit: int = Query(100, ge=1, le=500),
                   offset: int = Query(0, ge=0)) -> dict[str, Any]:
     """Bulgular. ``current`` = açık + istisna. CI okuma izni gerekir; okunamayan sınıftaki CI listelenmez."""
@@ -498,6 +507,8 @@ def list_findings(ctx: Ctx = Depends(context), rule: str | None = Query(None, pa
             params.append(val)
     if triage:
         conds.append("f.state = 'open' AND f.triage")
+    if requested:
+        conds.append("f.state = 'open' AND f.exception_requested_at IS NOT NULL")
     if q.strip():
         conds.append("c.name ILIKE %s")
         params.append("%" + q.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
@@ -509,14 +520,16 @@ def list_findings(ctx: Ctx = Depends(context), rule: str | None = Query(None, pa
                                  f.first_seen_at LIMIT %s OFFSET %s""", (*params, limit + 1, offset))
         rows = cur.fetchall()
         cur.execute(f"""SELECT count(*) FILTER (WHERE f.state = 'open'), count(*) FILTER (WHERE f.state = 'excepted'),
-                               count(*) FILTER (WHERE f.state = 'open' AND f.triage)
+                               count(*) FILTER (WHERE f.state = 'open' AND f.triage),
+                               count(*) FILTER (WHERE f.state = 'open' AND f.exception_requested_at IS NOT NULL)
                           FROM insight.finding f JOIN insight.quality_rule q ON q.sys_id = f.rule
                          WHERE f.state <> 'resolved' {"AND f.rule = %s" if rule else ""}""",  # noqa: S608 - sabit
                     [rule] if rule else [])
-        n_open, n_exc, n_tri = cur.fetchone()  # type: ignore[misc]
+        n_open, n_exc, n_tri, n_req = cur.fetchone()  # type: ignore[misc]
     items = [_finding(r, ctx) for r in rows[:limit]]
     items = [i for i in items if ctx.grant(i["ci"]["class"], "read").allowed]
-    return {"items": items, "more": len(rows) > limit, "counts": {"open": n_open, "excepted": n_exc, "triage": n_tri},
+    return {"items": items, "more": len(rows) > limit,
+            "counts": {"open": n_open, "excepted": n_exc, "triage": n_tri, "requested": n_req},
             "can_admin": _admin(ctx)}
 
 
@@ -552,14 +565,59 @@ def get_finding(sys_id: str, ctx: Ctx = Depends(context)) -> dict[str, Any]:
                           "closed_at": g.isoformat() if g else None, "assignee": h, "assignee_basis": i}
                          for a, b, c, d, e, f, g, h, i in cur.fetchall()]
     admin = _admin(ctx)
-    item["can_except"] = admin and item["state"] == "open"
-    item["can_reopen"] = admin and (item["state"] == "excepted" or (item["state"] == "open" and item["triage"]))
+    no_code = item["state"] == "excepted" and item["grc"] and not (item["exception"] or {}).get("grc_exception")
+    item["can_except"] = admin and (item["state"] == "open" or bool(no_code))
+    item["can_reopen"] = admin and (item["state"] == "excepted" or (
+        item["state"] == "open" and (item["triage"] or item["exception_request"] is not None)))
+    if item["grc"]:
+        item["grc_exceptions"], item["grc_sync"] = _grc_exception_choices(ctx, item["grc"]["id"],
+                                                                           (item["exception"] or {}).get("grc_exception"))
     return item
+
+
+def _grc_exception_choices(ctx: Ctx, control_id: int, current: str | None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """GRC'deki onaylı ve bu kontrole bağlı politika istisnaları (yansımadan; C1.7) ve yansımanın durumu."""
+    sync = ctx.conn.execute("SELECT synced_at, items, error, tried_at FROM gov.grc_exception_sync").fetchone()
+    rows = ctx.conn.execute(
+        """SELECT code, title, end_date, status, control_id FROM gov.grc_exception
+            WHERE (status = 'approved' AND (control_id = %s OR control_id IS NULL)
+                   AND (end_date IS NULL OR end_date >= current_date)) OR code = %s
+            ORDER BY end_date NULLS LAST, code LIMIT 200""", (control_id, current)).fetchall()
+    return ([{"code": a, "title": b, "end_date": c.isoformat() if c else None, "status": d, "control_id": e}
+             for a, b, c, d, e in rows],
+            {"synced_at": sync[0].isoformat() if sync and sync[0] else None, "items": sync[1] if sync else 0,
+             "error": sync[2] if sync else None})
 
 
 class ExceptionIn(BaseModel):
     reason: str = Field(min_length=1, max_length=2000)
     days: int = Field(default=180, ge=1, le=730)
+    grc_exception: str | None = Field(default=None, pattern=r"^[A-Za-z0-9._-]{2,40}$")
+
+
+GRC_STATUS_TR = {"requested": "talep edildi", "rejected": "reddedildi", "expired": "süresi doldu",
+                 "revoked": "geri alındı"}
+
+
+def _grc_check(ctx: Ctx, code: str, control_id: int | None) -> tuple[datetime | None, bool | None]:
+    """GRC istisna kodunu yansımaya karşı denetler (C1.7). Döner (GRC bitişi, doğrulandı mı). Yansıma hiç
+    eşitlenmemişse kod yalnız biçimce kabul edilir (``None``: doğrulanamadı)."""
+    sync = ctx.conn.execute("SELECT synced_at FROM gov.grc_exception_sync").fetchone()
+    if not sync or not sync[0]:
+        return None, None
+    row = ctx.conn.execute("SELECT status, control_id, end_date FROM gov.grc_exception WHERE code = %s",
+                           (code,)).fetchone()
+    if row is None:
+        raise ApiError(422, "grc_istisna_yok", f"GRC Platformu'nda {code} kodlu politika istisnası yok.")
+    status, ctl, end = row
+    if status != "approved":
+        raise ApiError(422, "grc_istisna_onayli_degil",
+                       f"GRC'deki {code} istisnası onaylı değil ({GRC_STATUS_TR.get(status, status)}).")
+    if control_id is not None and ctl is not None and ctl != control_id:
+        raise ApiError(422, "grc_istisna_baska_kontrol", f"GRC'deki {code} istisnası başka bir kontrole bağlı.")
+    if end is not None and end < datetime.now(UTC).date():
+        raise ApiError(422, "grc_istisna_suresi_doldu", f"GRC'deki {code} istisnasının süresi dolmuş.")
+    return (datetime.combine(end, datetime.max.time(), UTC) if end else None), True
 
 
 @router.post("/findings/{sys_id}/exception", dependencies=[Depends(require_csrf)])
@@ -571,13 +629,33 @@ def except_finding(sys_id: str, body: ExceptionIn, ctx: Ctx = Depends(context)) 
         raise ApiError(422, "gerekce_gerekli", f"İstisna gerekçesi en az {MIN_TEXT} karakter olmalı.")
     actor = ctx.principal.audit_id
     with ctx.conn.transaction(), ctx.conn.cursor() as cur:
-        cur.execute("""UPDATE insight.finding SET state = 'excepted', triage = false,
-                              exception_until = now() + make_interval(days => %s), exception_by = %s, exception_note = %s
-                        WHERE sys_id = %s AND state = 'open' RETURNING exception_until""",
-                    (body.days, actor, body.reason.strip(), sys_id))
+        cur.execute("""SELECT f.state, f.grc_exception, l.grc_control_id, l.grc_control_label
+                         FROM insight.finding f
+                         LEFT JOIN gov.grc_link l ON l.control = 'quality:' || f.rule AND l.state <> 'retired'
+                        WHERE f.sys_id = %s FOR UPDATE OF f""", (sys_id,))
+        cur_row = cur.fetchone()
+        if cur_row is None:
+            raise ApiError(404, "bulunamadi", "Bulgu bulunamadı.")
+        state, has_code, grc_id, grc_label = cur_row
+        code = body.grc_exception
+        # GRC'ye bağlı kuralda istisna GRC'deki politika istisnasına dayanır (C1.7, ADR-0088)
+        if grc_id is not None and not code:
+            raise ApiError(422, "grc_istisna_gerekli",
+                           f"Bu kural GRC kontrolüne bağlı ({grc_label or grc_id}): istisna GRC Platformu'ndaki "
+                           "politika istisnasının koduyla verilir (ör. IST-2026-0004).")
+        if not (state == "open" or (state == "excepted" and grc_id is not None and not has_code and code)):
+            raise ApiError(409, "acik_degil", "Yalnızca açık bulgu istisna yapılır (GRC kodu eksik istisnaya kod "
+                                              "eklenebilir).")
+        grc_end, verified = _grc_check(ctx, code, grc_id) if code else (None, None)
+        until = datetime.now(UTC) + timedelta(days=body.days)
+        if grc_end is not None and grc_end < until:
+            until = grc_end  # Evren'deki istisna GRC'dekini aşmaz
+        cur.execute("""UPDATE insight.finding SET state = 'excepted', triage = false, exception_until = %s,
+                              exception_by = %s, exception_note = %s, grc_exception = %s, exception_requested_by = NULL,
+                              exception_requested_at = NULL, exception_request_note = NULL
+                        WHERE sys_id = %s RETURNING exception_until""",
+                    (until, actor, body.reason.strip(), code, sys_id))
         row = cur.fetchone()
-        if row is None:
-            raise ApiError(409, "acik_degil", "Yalnızca açık bulgu istisna yapılır.")
         cur.execute("""UPDATE gov.task SET state = 'done', outcome = 'cancelled', closed_by = %s, closed_at = now(),
                               outcome_note = %s
                         WHERE source = 'rule' AND source_ref = %s AND state = 'open' RETURNING sys_id""",
@@ -588,9 +666,13 @@ def except_finding(sys_id: str, body: ExceptionIn, ctx: Ctx = Depends(context)) 
             cur.execute("SELECT pg_notify('evren_task', %s)", (task,))
         cur.execute("INSERT INTO audit.security_event (principal, action, resource, decision, detail) "
                     "VALUES (%s, 'finding_exception', %s, 'allow', %s)",
-                    (actor, f"finding:{sys_id}", Jsonb({"days": body.days, "reason": body.reason.strip()})))
-    until = row[0].strftime("%d.%m.%Y")
-    return {"sys_id": sys_id, "state": "excepted", "message": f"Bulgu {until} tarihine kadar istisna; süre dolunca yeniden açılır."}
+                    (actor, f"finding:{sys_id}", Jsonb({"days": body.days, "reason": body.reason.strip(),
+                                                         "grc_exception": code, "grc_verified": verified})))
+    until_tr = row[0].strftime("%d.%m.%Y")
+    grc = (f" GRC istisnası {code}" + (" doğrulandı." if verified else " (GRC'den doğrulanamadı; yalnız biçim denetlendi).")
+           if code else "")
+    return {"sys_id": sys_id, "state": "excepted", "grc_exception": code, "grc_verified": verified,
+            "message": f"Bulgu {until_tr} tarihine kadar istisna; süre dolunca yeniden açılır.{grc}"}
 
 
 @router.post("/findings/{sys_id}/reopen", dependencies=[Depends(require_csrf)])
@@ -602,12 +684,15 @@ def reopen_finding(sys_id: str, body: ReasonIn, ctx: Ctx = Depends(context)) -> 
         raise ApiError(422, "gerekce_gerekli", f"Gerekçe en az {MIN_TEXT} karakter olmalı.")
     actor = ctx.principal.audit_id
     with ctx.conn.transaction(), ctx.conn.cursor() as cur:
-        cur.execute("""UPDATE insight.finding SET state = 'open', triage = false
-                        WHERE sys_id = %s AND (state = 'excepted' OR (state = 'open' AND triage)) RETURNING rule""",
+        cur.execute("""UPDATE insight.finding SET state = 'open', triage = false, exception_requested_by = NULL,
+                              exception_requested_at = NULL, exception_request_note = NULL
+                        WHERE sys_id = %s AND (state = 'excepted' OR (state = 'open' AND
+                                               (triage OR exception_requested_at IS NOT NULL))) RETURNING rule""",
                     (sys_id,))
         row = cur.fetchone()
         if row is None:
-            raise ApiError(409, "acilamaz", "Yalnızca istisnadaki veya sorumlusu reddetmiş bulgu yeniden açılır.")
+            raise ApiError(409, "acilamaz", "Yalnızca istisnadaki, istisna talep edilmiş veya sorumlusu reddetmiş "
+                                            "bulgu yeniden açılır.")
         cur.execute("INSERT INTO audit.security_event (principal, action, resource, decision, detail) "
                     "VALUES (%s, 'finding_reopen', %s, 'allow', %s)",
                     (actor, f"finding:{sys_id}", Jsonb({"reason": body.reason.strip()})))

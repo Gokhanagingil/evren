@@ -628,6 +628,19 @@ Yeni dış arayüz: `GET/POST /api/v1/tasks/{id}/review`; kampanyada `checklist`
 | R | Maddeleri okumadan toplu "doğrulandı" ile kanıtsız kapanış | Kontrol listeli görev tek görev ucunda (409) ve toplu kapatmada kapalı; teyit bütün maddeler ve beyan işaretlenmeden kabul edilmez (422) | `routers/tasks.complete_task`, `bulk_complete` |
 | I | Anlık görüntüyle görme yetkisi olmayan alanın ya da CI adının kanıta (ve GRC'ye) girmesi | Görüntüye kişinin görebildiği alanlar girer; görülemeyen ilişkili CI'ın adı yazılmaz; GRC'ye yalnız kanıtın özü gider (alan değeri yok) | `routers/reviews._visible_fields`, `_relations`, `evren_core.app_review.review_summary` |
 
+### GRC ile sıkı bağ (ADR-0088)
+
+Yeni dış arayüz: Table API'de hesaplanan yaşam sonu sütunları; görev çalışanından GRC'ye `GET /api/tdr/policy_exceptions`
+(makine anahtarıyla, yalnız okuma). Yeni tablolar `gov.grc_exception`, `gov.grc_exception_sync`; bulguda GRC kodu ve
+istisna talebi (göç 0086).
+
+| Tehdit | Senaryo | Denetim | Nerede |
+| --- | --- | --- | --- |
+| E/R | Sahibin kendi bulgusunu "geçerli değil" ile istisna yapıp GRC kontrolünü geçirmesi | GRC'ye bağlı kuralda karar yalnız istisna talebidir (tetikleyici); istisnayı Konfigürasyon yöneticisi GRC koduyla verir; talep kontrolde sapma sayılır | göç 0086 `gov.tg_task_decides_finding`, `test_not_applicable_on_grc_linked_rule_is_a_request_not_an_exception` |
+| R/T | GRC'de karşılığı olmayan, süresi dolmuş ya da başka kontrolün istisnasıyla kontrolü geçirme | Kod yansımaya karşı denetlenir (yok, onaylı değil, başka kontrol, süresi dolmuş → 422); süre GRC'dekini aşmaz; GRC'de kalkan istisna Evren'de kalkar; kodsuz istisna sapma sayılır, kanıtta görünür | `routers/quality._grc_check`, `evren_governance.grc.refresh_exceptions`, `evren_core.controls.evaluate_quality_rule` |
+| T | GRC'nin boş ya da yarım liste döndürmesiyle istisnaların toplu kalkması | Boş liste önceki yansımayı korur; sayfalama sınırı aşılırsa yansıma yazılmaz | `refresh_exceptions`, `GrcClient._list` |
+| I | Yaşam sonu sütunuyla görülemeyen CI hakkında bilgi | Sütun yalnız okunabilen satırlar için hesaplanır; sorguda kullanılamaz (görünmeyen değer süzgeçle sezdirilemez) | `routers/sn_table._fill_computed`, `test_grc_mapping_for_evren_reads_criticality_and_end_of_support` |
+
 ## Açık işler
 
 - Kurum sır kasası entegrasyonu ve SIEM ürününe özgü teslim (konu sözleşmesi hazır: `evren.audit.v1`; HEC veya Syslog/CEF ürün seçilince) — açık soru.

@@ -26,10 +26,12 @@ __all__ = [
     "KIND_TR",
     "STATES",
     "STATE_TR",
+    "SUPPORT_END_FIELDS",
     "LifecyclePolicy",
     "Product",
     "load_lifecycle",
     "norm",
+    "support_end_sql",
     "validate_lifecycle",
 ]
 
@@ -276,6 +278,19 @@ def validate_lifecycle(doc: Mapping[str, Any] | None, *, hierarchy: Any = None,
 
 
 # ------------------------------------------------------------------ SQL (radar ve kalite kuralı)
+#: Table API'de Evren'in hesapladığı, salt okunur yaşam sonu sütunları (C1.7, ADR-0088; ServiceNow'da yoktur). GRC
+#: Platformu'nun yaşam sonu kuralları bunları okur: işletim sisteminin ve CI'ın kendi ürününün (yazılım ya da donanım
+#: modeli) kurum için geçerli destek bitişi (ek sözleşme varsa o). Ürün eşlemesi radar ve kalite kuralıyla aynıdır.
+SUPPORT_END_FIELDS = {"evren_os_end_of_support": ("os",), "evren_end_of_support": ("software", "hardware")}
+
+
+def support_end_sql(md: Any, policy: LifecyclePolicy, field: str, alias: str = "c") -> tuple[str, list[Any]]:
+    """``SUPPORT_END_FIELDS`` sütununun SQL ifadesi: eşleşen ürünün geçerli bitişi (``YYYY-MM-DD``) ya da NULL."""
+    kinds = SUPPORT_END_FIELDS[field]
+    return classify_sql(md, [p for p in policy.products if p.kind in kinds], alias,
+                        value=lambda p: p.end.isoformat())
+
+
 def match_sql(md: Any, product: Product, alias: str = "c") -> tuple[str, list[Any]]:
     """Ürünün eşleme koşulu (Python ``classify`` ile aynı anlam). Alanlar sözlükten çözülür; değerler parametre."""
     from .metadata import metadata_field_resolver

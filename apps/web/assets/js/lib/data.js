@@ -757,8 +757,9 @@ export function ruleUpdate(id, body) {
 export function ruleRun(id, reason) {
   return api(`/api/v1/quality/rules/${encodeURIComponent(id)}/run`, { method: 'POST', body: JSON.stringify({ reason }) });
 }
-export function findingsList({ state = 'current', q = '', dimension = null, rule = null, triage = false } = {}) {
+export function findingsList({ state = 'current', q = '', dimension = null, rule = null, triage = false, requested = false } = {}) {
   const p = new URLSearchParams({ state });
+  if (requested) p.set('requested', 'true');
   if (q) p.set('q', q);
   if (dimension) p.set('dimension', dimension);
   if (rule) p.set('rule', rule);
@@ -766,8 +767,9 @@ export function findingsList({ state = 'current', q = '', dimension = null, rule
   return api(`/api/v1/quality/findings?${p}`);
 }
 export const findingDetail = (id) => api(`/api/v1/quality/findings/${encodeURIComponent(id)}`);
-export function findingException(id, reason, days) {
-  return api(`/api/v1/quality/findings/${encodeURIComponent(id)}/exception`, { method: 'POST', body: JSON.stringify({ reason, days }) });
+export function findingException(id, reason, days, grcException = null) {
+  return api(`/api/v1/quality/findings/${encodeURIComponent(id)}/exception`, { method: 'POST',
+    body: JSON.stringify({ reason, days, ...(grcException ? { grc_exception: grcException } : {}) }) });
 }
 export function findingReopen(id, reason) {
   return api(`/api/v1/quality/findings/${encodeURIComponent(id)}/reopen`, { method: 'POST', body: JSON.stringify({ reason }) });

@@ -68,7 +68,7 @@ sunucularına aktarımda gelir. Test sunucusuna **gerçek kurum verisi konmaz**;
 | NNMi | Web servis kullanıcısı ve NNMi sürümü | F1-03 |
 | Defender | Entra uygulama izinleri `Machine.Read.All`, `Vulnerability.Read.All`; vekil sunucu çıkış izni | F1-02, F2-12 |
 | Self-service ve Automic | Veri erişimi (API ya da salt okunur görünüm), Automic salt okuma hesabı, talep türleri ve form alanları | F1-31 |
-| GRC Platformu | CMDB modülünün Evren bağlantısıyla yapılandırılması, makine anahtarı, otomatik kontrollerin seçimi | F2-08, F2-16 |
+| GRC Platformu | CMDB modülünün Evren bağlantısıyla yapılandırılması, makine anahtarı, otomatik kontrollerin seçimi. GRC deposunda önerilen değişiklikler (docs/16): G1 eşleme ayarı (yaşam sonu sütunları `evren_os_end_of_support`/`evren_end_of_support`, iş uygulamasında `business_criticality`), G2 haftalık tam senkron (emekli CI'ların eskimiş işaretlenmesi), G3 politika istisnalarına makine okuması (`machine="r"`). Karar: test sunucusunda GRC'nin Evren'i okuması için Entra'yı beklemek (önerim) ya da yerel kipte süreli makine belirteci | F2-08, F2-16 |
 | Lisanslar | Lisans haklarının ilk yükleme dosyası (satın alma ve sözleşme kayıtları); GRC'de tedarikçi ve sözleşme kayıtları | F3-11 |
 | Kurum dizini (kişi ve grup) | Entra ID'de Graph `User.Read.All` ve `GroupMember.Read.All` uygulama izni ya da on-prem Active Directory için salt okunur LDAPS bağlama hesabı; hangisinin esas olacağı kararı | F1-42 |
 

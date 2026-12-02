@@ -296,6 +296,13 @@ Okuma: CI okuma izni (`cmdb_ci` / `read`); okunamayan sınıftaki CI'ın bulgusu
 - `PATCH /api/v1/quality/rules/{sys_id}`: düzenleme (yalnızca taslak/duraklatılmış) ve/veya `{state, reason (≥ 10)}`. `POST /api/v1/quality/rules/{sys_id}/run`: `{reason}` → 202.
 - `GET /api/v1/quality/findings?rule=&ci=&state=current|open|excepted|resolved|all&triage=&dimension=&q=`: bulgular (CI, kural, neden `text`, son görev, istisna) ve sayılar. `GET /api/v1/quality/findings/{sys_id}`: ayrıntı ve bütün görevleri, `can_except`, `can_reopen`.
 - `POST /api/v1/quality/findings/{sys_id}/exception`: `{reason (≥ 10), days (1–730)}`; açık görevi iptal edilir. `POST /api/v1/quality/findings/{sys_id}/reopen`: `{reason}`; istisnayı kaldırır veya ayıklamayı bitirir.
+- GRC'ye bağlı kural (C1.7, ADR-0088):
+  - Sorumlunun `not_applicable` kararı istisna değil istisna talebidir; bulguda `exception_request {by, at, note}` döner. Listede `requested=true` süzgeci ve `counts.requested` vardır. Talep varken kural yeni görev açmaz.
+  - `exception` gövdesinde `grc_exception` (GRC politika istisnası kodu, `^[A-Za-z0-9._-]{2,40}$`) zorunludur; yoksa 422 `grc_istisna_gerekli`.
+  - Kod GRC yansımasına karşı denetlenir; hatalar 422 ile döner: `grc_istisna_yok`, `grc_istisna_onayli_degil`, `grc_istisna_baska_kontrol`, `grc_istisna_suresi_doldu`.
+  - Süre GRC'deki bitişi aşmaz. Yansıma hiç eşitlenmemişse kod yalnız biçimce denetlenir ve yanıt `grc_verified: null` döner.
+  - Kodsuz eski istisnaya kod eklenebilir. `reopen` talebi reddeder.
+  - Ayrıntıda şunlar döner: `grc {id, label}`, `grc_exceptions` (bu kontrole bağlı onaylı istisnalar), `grc_sync {synced_at, items, error}`.
 - Kural görevinde (`kind: finding`) `GET /api/v1/tasks/{sys_id}` → `finding` (kural, neden, istisna süresi) ve kararlar: Düzeltildi, Geçerli değil (süreli istisna), Reddedildi (sorumlusu ben değilim). `GET /api/v1/ci/{sys_id}` → `findings`.
 
 ### Maruziyet (ADR-0062)
@@ -646,6 +653,8 @@ Parametreler:
   - `all`: `{"display_value", "value"}` döner; referansta `link` de vardır.
   - Okunamayan CI'ın adı görünen değerde de görünmez (boş).
 - `sysparm_evren_min_trust` (ADR-0063; Evren eki, ServiceNow'da yoktur): yalnız CI tablolarında, `verified` (yalnız doğrulanmış) veya `single` (doğrulanmış ya da tek kaynak).
+- Hesaplanan yaşam sonu sütunları (C1.7, ADR-0088; Evren eki): CI tablolarında `sysparm_fields` içinde `evren_os_end_of_support` (işletim sistemi) ve `evren_end_of_support` (CI'ın kendi ürünü: yazılım ya da donanım modeli). Değer yaşam sonu kataloğundaki geçerli bitiştir (`YYYY-MM-DD`; eşlenmeyen CI'da `""`). Salt okunurdur, sorguda kullanılamaz (400); alan listesi verilmeyen istekte yoktur. GRC Platformu'nun `cmdb.servicenow` eşlemesinde `u_os_end_of_support` ve `u_end_of_support` yerine kullanılır (docs/16).
+- İş uygulamasının kritikliği `cmdb_ci_business_app.business_criticality`dir (ServiceNow'daki doğru yazımla; hizmetteki `busines_criticality` ayrı alandır).
   - Güven düzeyi yetmeyen alanın değeri `""` döner; satır gizlenmez.
   - Boşaltılan değer sayısı `X-Evren-Trust-Masked` başlığındadır.
   - Sistem alanları (`sys_*`) ve Evren'in türettiği alanlar süzülmez. Nokta yürüyüşlü alan kök alanın düzeyini alır.

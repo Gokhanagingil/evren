@@ -354,3 +354,42 @@ def test_grc_platform_cmdb_sync_reads_evren_like_servicenow(reader, world):
     mine = [r for r in rels if _grc_value(r, "parent") == world["app"]]
     assert {(_grc_value(r, "child"), _grc_display(r, "type")) for r in mine} == {
         (world["lin1"], RUNS_ON), (world["win"], RUNS_ON)}
+
+
+# GRC'nin Evren için eşlemesi (C1.7, ADR-0088): iş uygulamasının kritikliği doğru yazımlı ServiceNow sütunundan
+# (business_criticality), yaşam sonu tarihleri Evren'in hesaplanan sütunlarından (kurumun u_ alanları yerine).
+GRC_EVREN_FIELDS = {**GRC_FIELDS, "os_eos_date": "evren_os_end_of_support", "eos_date": "evren_end_of_support"}
+
+
+def test_grc_mapping_for_evren_reads_criticality_and_end_of_support(reader, world):
+    tag = world["tag"]
+    with owner() as o:
+        o.execute("""UPDATE cmdb.cmdb_ci SET class_attributes = class_attributes || '{"os": "Red Hat Enterprise Linux",
+                     "os_version": "8.6"}'::jsonb WHERE sys_id = %s""", (world["lin1"],))
+        ba = o.execute("""INSERT INTO cmdb.cmdb_ci (sys_class_name, name, used_for, install_status, class_attributes)
+                          VALUES ('cmdb_ci_business_app', %s, 'Production', 1,
+                                  '{"business_criticality": "1 - most critical"}') RETURNING sys_id""",
+                       (f"{tag}-is-uygulamasi",)).fetchone()[0]
+    wanted = ["sys_id", "sys_updated_on", *GRC_EVREN_FIELDS.values()]
+    rows = {_grc_value(r, "sys_id"): r for r in _grc_table(reader, "cmdb_ci_server", wanted,
+                                                           f"install_status!=7^nameSTARTSWITH{tag}")}
+    lin1 = rows[world["lin1"]]
+    assert _grc_value(lin1, "evren_os_end_of_support") == "2029-05-31"     # RHEL 8: katalogdaki bitiş
+    assert _grc_display(lin1, "evren_os_end_of_support") == "2029-05-31"
+    assert _grc_value(lin1, "evren_end_of_support") is None                # donanım modeli katalogda yok
+    assert _grc_value(rows[world["lin2"]], "evren_os_end_of_support") is None  # işletim sistemi girilmemiş
+    apps = list(_grc_table(reader, "cmdb_ci_business_app",
+                           ["sys_id", "name", "business_criticality", "busines_criticality", "owned_by"],
+                           f"nameSTARTSWITH{tag}"))
+    assert [(_grc_value(a, "sys_id"), _grc_value(a, "business_criticality")) for a in apps] == [(ba, "1 - most critical")]
+    assert "busines_criticality" not in apps[0]       # hizmetteki yazım iş uygulamasında yok: ServiceNow gibi atlanır
+    # yalnız hesaplanan sütun istenince sys_id gönderilmez; tek kayıtta da çalışır; sorguda kullanılamaz
+    only = reader.get(f"/api/now/table/cmdb_ci_server/{world['lin1']}",
+                      params={"sysparm_fields": "evren_os_end_of_support"}).json()["result"]
+    assert only == {"evren_os_end_of_support": "2029-05-31"}
+    bad = reader.get("/api/now/table/cmdb_ci_server", params={"sysparm_query": "evren_os_end_of_support<2030-01-01"})
+    assert bad.status_code == 400
+    # CI dışı tabloda sütun yok sayılır (ServiceNow gibi bilinmeyen alan)
+    rel = reader.get("/api/now/table/cmdb_rel_ci", params={"sysparm_fields": "sys_id,evren_end_of_support",
+                                                           "sysparm_limit": 1}).json()["result"]
+    assert all("evren_end_of_support" not in r for r in rel)

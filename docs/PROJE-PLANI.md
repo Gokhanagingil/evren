@@ -2,7 +2,7 @@
 
 > Bu dosya `apps/web/content/roadmap.json` dosyasından üretilir (`python tools/build_plan.py`); elle düzenlemeyin. Aynı plan uygulamadaki **Yol Haritası** sayfasında, mimari ise **Büyük Resim** ve **Mimari Harita** sayfalarındadır.
 
-**Son güncelleme:** 02.12.2026 · **Etkin faz:** F0 — Temel ve gölge mod · **İlerleme:** 64/100 adım tamamlandı
+**Son güncelleme:** 02.12.2026 · **Etkin faz:** F0 — Temel ve gölge mod · **İlerleme:** 65/100 adım tamamlandı
 
 ## Nasıl izlenir
 
@@ -70,7 +70,6 @@
 | F2-01 | ServiceNow tarafında Evren veri kaynağı için platform ekibi onayı | Devam ediyor |
 | F2-04 | ServiceNow hesap yöneticisiyle abonelik birimi görüşmesi | Planlandı |
 | F2-07 | Kurum MCP uygulamasının Evren bağlantısı için Entra uygulama kaydı ve uygulama rolleri | Devam ediyor |
-| F2-16 | GRC Platformu tarafında gereken değişikliklerin GRC deposunda yapılması (analizde listelenir) | Planlandı |
 | F2-17 | evren-test ortamına gizli değerler: EVREN_SSH_HOST, EVREN_SSH_USER, EVREN_SSH_KEY, EVREN_SSH_KNOWN_HOSTS, EVREN_ADMIN_INITIAL_PASSWORD; Hetzner güvenlik duvarında 8443/tcp; sunucuda ~2 GB (lite) ya da ~8 GB (full) boş bellek (docs/15-test-sunucusu.md) | Devam ediyor |
 | F3-01 | MID Server veya API ağ geçidi kapasitesi | Planlandı |
 
@@ -252,7 +251,7 @@ Beş kaynağın tamamı canlı. Öznitelik düzeyinde uzlaştırma, devre kesici
 
 ## F2 · Evren ana kaynak, ServiceNow replika
 
-_Ay 6–9 · Haz – Ağu 2027 (öneri)_ · 9/17 adım
+_Ay 6–9 · Haz – Ağu 2027 (öneri)_ · 10/17 adım
 
 Evren ana kaynak olur. ServiceNow CMDB'yi IRE API üzerinden besler. Task kayıtları ve business rule'lar değişmeden çalışmaya devam eder.
 
@@ -284,9 +283,8 @@ Evren ana kaynak olur. ServiceNow CMDB'yi IRE API üzerinden besler. Task kayıt
 - [x] **F2-13** Her öznitelikte güven puanı (kaynak bilgisinden): API ve raporlarda "yalnızca doğrulanmış veri" süzgeci
   - Not: 01.12.2026 (A1.7, ADR-0063): puan değil düzey ve gerekçe — Doğrulanmış (yetkili ve taze kaynak; başka bağımsız kaynak aynı değeri bildiriyor ya da yönetişim alanında sahiplik onayı geçerli), Tek kaynak, Zayıf (eski, kuralsız, tazeleme yedeği, görülmeyen kayıt, eski elle değer), Çelişkili (yetkili başka kaynak taze gözlemde farklı değer), Bilinmiyor. Değerler normalleştirilerek karşılaştırılır; sağlıksız ve istisnalı kaynak doğrulamaz. Saklanmaz, okuma anında kaynak bilgisinden türetilir (uzlaştırıcı yalnız kararın türünü yazar). CI ayrıntısında her öznitelikte güven ve özet; Table API'de sysparm_evren_min_trust (verified/single; alan boşaltır, satır gizlemez, X-Evren-Trust-Masked). İtirazla yapılmayanlar: tek sayı, saklama, kaynak katsayısı, satır gizleme, yapay zekâ güveni. Ertelenen: sağlık panosunda doğrulanmış değer oranı (ölçek maliyeti) ve REST CI listesinde süzgeç.
 - [ ] **F2-15** ServiceNow uyumlu API genişletmesi (yalnızca gerçek bir tüketici isterse): görünen değer (sysparm_display_value), dot-walk, IRE related öğeleri, değişiklik ve görev tabloları — _Planlandı_
-- [ ] **F2-16** GRC Platformu ile sıkı bağ: iki yönlü boşluk analizi (CI envanteri, uygulama ve sahip verisi, kritiklik, kontrol ve kanıt, risk kabulü ve istisna) ve Evren tarafındaki eksiklerin kapatılması — _Planlandı_
-  - Not: 02.12.2026: proje sahibinin listesiyle eklendi (izlek C1).
-  - Sizden gereken: GRC Platformu tarafında gereken değişikliklerin GRC deposunda yapılması (analizde listelenir)
+- [x] **F2-16** GRC Platformu ile sıkı bağ: iki yönlü boşluk analizi (CI envanteri, uygulama ve sahip verisi, kritiklik, kontrol ve kanıt, risk kabulü ve istisna) ve Evren tarafındaki eksiklerin kapatılması
+  - Not: 02.12.2026: proje sahibinin listesiyle eklendi (izlek C1). Tamamlandı (C1.7, ADR-0088; analiz docs/16): 18 temas noktası incelendi. Evren tarafında dört eksik kapatıldı: iş uygulamasının kritikliği (business_criticality; GRC riskin etkisini buradan alır), Table API'de hesaplanan yaşam sonu sütunları (ADR-0061'in vaadi), GRC'ye bağlı kuralda bulgu istisnasının GRC politika istisnasına bağlanması (sahibin geçerli değil kararı talep olur, kodsuz istisna sapma sayılır) ve GRC'de kalkan istisnanın Evren'de kalkması (yansıma). GRC deposunda önerilen değişiklikler (G1 eşleme ayarı, G2 haftalık tam senkron, G3 politika istisnalarına makine okuması; ileride G4 CI bağları, G5 makine kimliği) ve test sunucusunda GRC'nin Evren'i okuması için kimlik kararı proje sahibinde.
 - [ ] **F2-17** Test sunucusunda canlı yayın: yerel kullanıcı girişi (Entra öncesi; parola, ilk girişte değişim, deneme sınırı), GRC'deki gibi yalıtılmış dağıtım iş akışı, HTTPS, demo verisi — _Devam ediyor_
   - Not: 02.12.2026: proje sahibinin listesiyle eklendi (izlek C1). C1.2 (ADR-0083): yerel giriş (iam.local_account, göç 0080; scrypt, tek genel ret iletisi, kilit, IP başına sınır, ilk girişte değişim, oturum sürümüyle iptal; yetki yöneticisi hesap açar/sıfırlar/kapatır; giriş sayfası, Parolamı değiştir), test sunucusu paketi (deploy/server: yalıtılmış compose projesi lite/full, Caddy internal 8443 ya da acme, deploy.sh, yedek, admin.sh) ve elle başlatılan iş akışı deploy-test.yml. Yerelde Docker ile kuruldu, güncellendi ve tarayıcıyla uçtan uca sınandı. Kalan: gizli değerler eklenince ilk dağıtım (443 GRC'de olduğu için 8443 ve tarayıcı uyarısı; ortak ters vekil GRC deposunda değişiklik ister).
   - Sizden gereken: evren-test ortamına gizli değerler: EVREN_SSH_HOST, EVREN_SSH_USER, EVREN_SSH_KEY, EVREN_SSH_KNOWN_HOSTS, EVREN_ADMIN_INITIAL_PASSWORD; Hetzner güvenlik duvarında 8443/tcp; sunucuda ~2 GB (lite) ya da ~8 GB (full) boş bellek (docs/15-test-sunucusu.md)

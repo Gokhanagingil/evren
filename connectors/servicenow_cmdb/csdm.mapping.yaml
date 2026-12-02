@@ -32,6 +32,7 @@ attributes:
   support_group: {from: support_group}
   used_for: {from: used_for}
   busines_criticality: {from: busines_criticality}
+  business_criticality: {from: business_criticality}   # iş uygulamasında doğru yazımla (C1.7)
   service_classification: {from: service_classification}
   it_application_owner: {from: it_application_owner}
   operational_status: {from: operational_status, transform: int}

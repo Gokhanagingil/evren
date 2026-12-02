@@ -13,7 +13,7 @@
 
 - Bulgunun sorumlusuna (sahip → yöneten → destek grubu) tek görev açılır.
 - Sorumlu düzeltince bulgu da görev de kendiliğinden kapanır.
-- "Geçerli değil" kararı bulguyu süreli istisna yapar.
+- "Geçerli değil" kararı bulguyu süreli istisna yapar. Kural GRC kontrolüne bağlıysa karar yalnız istisna talebidir: Konfigürasyon yöneticisi GRC'deki politika istisnasının koduyla istisna verir ya da talebi reddeder ([GRC ile sıkı bağ](belge:16-grc-ile-sik-bag)).
 - "Reddedildi" (sorumlusu ben değilim) kararında CI'ın sahibi düzeltilince görev yeni sorumluya gider.
 
 Kural türleri: ilişkisi olmayan CI, boş alan, bir kaynak rolünce görülmeyen CI, kapsam boşluğu, koşula uyan CI, izinli olmayan ilişki. Kural ürüne değil role bağlıdır.

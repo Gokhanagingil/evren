@@ -62,6 +62,7 @@ class GrcExporter:
         # hiç okunmadı: ilk tur makinenin açık kalma süresinden (time.monotonic) bağımsız çalışsın
         self._refreshed = float("-inf")
         self._ref_refreshed = float("-inf")
+        self._exc_refreshed = float("-inf")
 
     @classmethod
     def from_config(cls, config: Any, metadata: Metadata) -> GrcExporter:
@@ -82,6 +83,7 @@ class GrcExporter:
         try:
             self.refresh_controls(conn)
             self.refresh_reference(conn)
+            self.refresh_exceptions(conn, totals)
             self.enqueue(conn, totals)
             self.send(conn, totals)
         except psycopg.Error:
@@ -141,6 +143,51 @@ class GrcExporter:
             cur.execute("UPDATE sam.grc_sync SET synced_at = now(), tried_at = now(), suppliers = %s, contracts = %s, "
                         "error = NULL", (len(suppliers), len(contracts)))
         return len(suppliers) + len(contracts)
+
+    def refresh_exceptions(self, conn: psycopg.Connection[Any], totals: dict[str, int] | None = None, *,
+                           force: bool = False) -> int:
+        """GRC'deki politika istisnalarını salt okunur yansımaya yazar (saatte bir; C1.7, ADR-0088). Ardından GRC'de
+        onayı kalkan (süresi dolan, geri alınan, silinen) ya da bitişi geçen istisnaya dayanan Evren istisnası
+        kalkar: bulgu yeniden açılır, kural bir sonraki değerlendirmede sorumluya görev açar. Okuma başarısızsa
+        (GRC makine anahtarına bu kaynağı açmamışsa 403) yansıma ve istisnalar olduğu gibi kalır; neden durum
+        satırına yazılır. GRC boş liste dönerse önceki yansıma korunur (yanlışlıkla toplu yeniden açma olmasın)."""
+        if not force and time.monotonic() - self._exc_refreshed < REFRESH_SECONDS:
+            return 0
+        assert self.client is not None
+        try:
+            items = self.client.policy_exceptions()
+        except HttpError as exc:
+            reason = ("GRC Platformu makine anahtarına politika istisnalarını açmıyor (403); istisna kodları yalnız "
+                      "biçimce denetleniyor.") if exc.status == 403 else str(exc)[:200]
+            log.warning("GRC politika istisnaları okunamadı: %s", reason)
+            conn.execute("UPDATE gov.grc_exception_sync SET tried_at = now(), error = %s", (reason,))
+            self._exc_refreshed = time.monotonic()
+            return 0
+        self._exc_refreshed = time.monotonic()
+        had = conn.execute("SELECT items FROM gov.grc_exception_sync").fetchone()[0]
+        if not items and had:
+            conn.execute("UPDATE gov.grc_exception_sync SET tried_at = now(), error = %s",
+                         ("GRC Platformu boş istisna listesi döndü; önceki yansıma korundu.",))
+            return 0
+        with conn.transaction(), conn.cursor() as cur:
+            cur.execute("DELETE FROM gov.grc_exception")
+            cur.executemany("""INSERT INTO gov.grc_exception (code, title, control_id, risk_level, start_date, end_date,
+                                                             status)
+                               VALUES (%(code)s, %(title)s, %(control_id)s, %(risk_level)s, %(start_date)s,
+                                       %(end_date)s, %(status)s) ON CONFLICT DO NOTHING""", items)
+            cur.execute("UPDATE gov.grc_exception_sync SET synced_at = now(), tried_at = now(), items = %s, "
+                        "error = NULL", (len(items),))
+            reopened = cur.execute(
+                """UPDATE insight.finding f SET state = 'open', triage = false
+                    WHERE f.state = 'excepted' AND f.grc_exception IS NOT NULL
+                      AND NOT EXISTS (SELECT 1 FROM gov.grc_exception e WHERE e.code = f.grc_exception
+                                         AND e.status = 'approved' AND (e.end_date IS NULL OR e.end_date >= current_date))
+                RETURNING f.sys_id""").fetchall()
+        if reopened:
+            log.info("GRC istisnası kalkan %d bulgu yeniden açıldı", len(reopened))
+            if totals is not None:
+                totals["grc_exception_reopened"] = totals.get("grc_exception_reopened", 0) + len(reopened)
+        return len(items)
 
     def enqueue(self, conn: psycopg.Connection[Any], totals: dict[str, int], *,
                 now: datetime | None = None) -> int:

@@ -374,6 +374,9 @@ classes:
       - {name: architecture_type, type: string, max_length: 40, label_tr: Mimari tipi, verify: true}
       - {name: install_type, type: string, max_length: 40, label_tr: Kurulum tipi, verify: true}
       - {name: user_base, type: string, max_length: 40, label_tr: Kullanıcı tabanı, verify: true}
+      # İş kritikliği (C1.7, ADR-0088). İş uygulamasında ServiceNow sütunu doğru yazımla business_criticality'dir
+      # (hizmet sınıfındaki busines_criticality'den ayrı seçim listesi); GRC Platformu riskin etkisini buradan alır.
+      - {name: business_criticality, type: string, max_length: 40, choice: true, label_tr: İş kritikliği, verify: true}
 
   # =======================================================================
   # U4 sınıf kütüphanesi (ADR-0019). Bağlayıcıların yazacağı hedef sınıflar.

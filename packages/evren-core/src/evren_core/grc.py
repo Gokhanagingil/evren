@@ -87,7 +87,9 @@ def snapshot_content(result: Any, *, grc_control_id: int, grc_control_label: str
             "evidence_total": result.evidence_total, "provenance": result.provenance, "period": result.period,
             "grc_control": {"id": grc_control_id, "label": grc_control_label},
             # Gözden geçirme kanıtları (C1.6, ADR-0087): kontrol listeli kampanyada her teyidin özü
-            **({"reviews": result.extra["reviews"]} if getattr(result, "extra", {}).get("reviews") else {})}
+            **({"reviews": result.extra["reviews"]} if getattr(result, "extra", {}).get("reviews") else {}),
+            **({"exceptions_granted": result.extra["exceptions_granted"]}
+               if getattr(result, "extra", {}).get("exceptions_granted") else {})}
 
 
 def evidence_upload(content: Mapping[str, Any], *, snapshot_id: str, sha: str, grc_control_id: int,
@@ -269,6 +271,22 @@ class GrcClient:
                               "status": _short(r.get("status"))})
         return suppliers, contracts
 
+    # ------------------------------------------------------------------- politika istisnaları (C1.7, ADR-0088)
+    def policy_exceptions(self) -> list[dict[str, Any]]:
+        """GRC'deki politika istisnaları (``GET /api/tdr/policy_exceptions``). GRC bugün makine anahtarına bu kaynağı
+        açmaz (403); açılınca (GRC'de ``machine="r"``) Evren istisna kodunu, bağlı kontrolü ve bitişi denetler."""
+        out = []
+        for r in self._list("/api/tdr/policy_exceptions"):
+            code = str(r.get("code") or "")
+            if not _CODE.match(code) or not r.get("title") or not r.get("status"):
+                continue
+            control = r.get("control_id")
+            out.append({"code": code, "title": str(r["title"])[:300],
+                        "control_id": control if type(control) is int and control > 0 else None,
+                        "risk_level": _short(r.get("risk_level")), "start_date": _date(r.get("start_date")),
+                        "end_date": _date(r.get("end_date")), "status": _short(r.get("status")) or "?"})
+        return out
+
 
 _CODE = re.compile(r"^[A-Za-z0-9-]{2,40}$")
 
@@ -299,6 +317,8 @@ class GrcSimulator:
     findings: dict[int, dict[str, Any]] = field(default_factory=dict)
     suppliers: list[dict[str, Any]] = field(default_factory=list)   # GET /api/tdr/suppliers (Z1.6b)
     contracts: list[dict[str, Any]] = field(default_factory=list)   # GET /api/tdr/contracts
+    policy_exceptions: list[dict[str, Any]] = field(default_factory=list)   # GET /api/tdr/policy_exceptions (C1.7)
+    exceptions_readable: bool = False  # GRC bugün makine anahtarına istisnaları açmaz (machine=""): 403
     seen: dict[str, tuple[str, str, Any]] = field(default_factory=dict)   # anahtar → (yol, gövde özeti, yanıt)
     lose_next_response: int = 0     # kaydı yap ama yanıtı kaybet (ağ kopması): yeniden deneme sınanır
     fail_next: int = 0              # 503
@@ -334,6 +354,15 @@ class GrcSimulator:
                  "start_date": "2023-01-01", "end_date": "2025-12-31", "notice_days": 30, "status": "expired"},
                 {"id": 62, "code": "SOZ-0062", "supplier_id": 40, "title": "Veritabanı lisans ve destek",
                  "start_date": "2024-06-01", "end_date": "2027-05-31", "notice_days": 90, "status": "active"}]
+        if not self.policy_exceptions:  # Sentetik politika istisnaları (yalnız simülatör; C1.7)
+            self.policy_exceptions = [
+                {"id": 4, "code": "IST-2026-0004", "title": "Eski muhasebe sunucusunun yaşam sonu istisnası",
+                 "control_id": 106, "risk_level": "medium", "start_date": "2026-06-01", "end_date": "2027-03-31",
+                 "status": "approved"},
+                {"id": 9, "code": "IST-2026-0009", "title": "Test ortamı sertifika istisnası", "control_id": 106,
+                 "risk_level": "low", "start_date": "2026-01-01", "end_date": "2026-06-30", "status": "expired"},
+                {"id": 11, "code": "IST-2026-0011", "title": "Ağ ayrımı istisnası (talep)", "control_id": 106,
+                 "risk_level": "high", "start_date": "2026-11-01", "end_date": "2027-01-31", "status": "requested"}]
 
     # Transport
     def send(self, method: str, url: str, headers: Mapping[str, str], body: bytes | None,
@@ -351,6 +380,12 @@ class GrcSimulator:
                     if ("execution_mode" not in q or c["execution_mode"] == q["execution_mode"])
                     and ("active" not in q or str(c["active"]) == q["active"])]
             return self._json(200, sorted(rows, key=lambda c: c["code"]))
+        if method == "GET" and parts.path == "/api/tdr/policy_exceptions":
+            if not self.exceptions_readable:  # GRC: tedarik/auth.py check() — kaynakta machine="" (C1.7)
+                return self._json(403, {"error": "MCP anahtarı bu işleme yetkili değil"})
+            q = dict(urllib.parse.parse_qsl(parts.query))
+            off, lim = int(q.get("offset", 0)), max(1, min(int(q.get("limit", 200)), 1000))
+            return self._json(200, sorted(self.policy_exceptions, key=lambda r: r["id"])[off:off + lim])
         if method == "GET" and parts.path in ("/api/tdr/suppliers", "/api/tdr/contracts"):
             q = dict(urllib.parse.parse_qsl(parts.query))
             rows = self.suppliers if parts.path.endswith("suppliers") else self.contracts

@@ -155,5 +155,7 @@ def test_changes_during_review_make_it_corrected_and_reach_grc_evidence(admin, o
     assert "kontrol listesiyle gözden geçirilerek" in result.why and result.provenance["counts"]["reviews"] == 1
     from evren_core.grc import snapshot_content
     assert snapshot_content(result, grc_control_id=7, grc_control_label="CMDB-08")["reviews"][0]["review"] == rv["review"]
-    # bekleyen elle düzenlemeyi uzlaştırıcı uygulasın: sonraki sınamalar (ör. test_edit) temiz kuyruk bekler
+    # bekleyen elle düzenlemeyi ve sahiplik onayını uzlaştırıcı uygulasın: sonraki sınamalar (ör. test_edit) ve bu
+    # dosyanın yeniden çalışması temiz kuyruk bekler
     assert any("uygulandı" in x for x in apply_pending_edits())
+    assert "attest_applied" in apply_pending_attestations()

@@ -454,7 +454,10 @@ export async function renderTasks(view, param) {
         t.finding ? section('Bulgu', h('p', { class: 'small', id: 'taskFinding' }, t.finding.summary || t.finding.rule.name),
           kv([['Kural', t.finding.rule.name], ['Neden önemli', t.finding.rule.why || '—'],
             ['Bulgu', h('a', { href: `#/saglik/bulgular/${t.finding.sys_id}` }, t.finding.state === 'resolved' ? 'Giderildi' : 'Bulguyu aç')]]),
-          t.state === 'open' ? h('p', { class: 'muted small' }, `Düzeltince kural bir sonraki değerlendirmede bulguyu kapatır, görev de kendiliğinden kapanır. "Geçerli değil" bulguyu ${t.finding.exception_days} gün istisna yapar; "Reddedildi" sorumlusu siz değilseniz.`) : null) : null,
+          t.state === 'open' ? h('p', { class: 'muted small', id: 'taskFindingHelp' }, t.finding.grc
+            ? `Düzeltince kural bir sonraki değerlendirmede bulguyu kapatır, görev de kendiliğinden kapanır. Bu kural GRC kontrolüne bağlı (${t.finding.grc}): "Geçerli değil" istisna talebi olur; Konfigürasyon yöneticisi GRC'deki politika istisnasıyla karara bağlar, o zamana kadar kontrolde sapma sayılır. "Reddedildi" sorumlusu siz değilseniz.`
+            : `Düzeltince kural bir sonraki değerlendirmede bulguyu kapatır, görev de kendiliğinden kapanır. "Geçerli değil" bulguyu ${t.finding.exception_days} gün istisna yapar; "Reddedildi" sorumlusu siz değilseniz.`) : null,
+          t.finding.exception_requested_at ? h('p', { class: 'notice', id: 'taskFindingRequest' }, `İstisna talebi ${formatDateTime(t.finding.exception_requested_at)} tarihinde Konfigürasyon yöneticisine iletildi; karar bekliyor.`) : null) : null,
         t.source === 'exposure' ? h('p', { class: 'notice', id: 'taskExposure' },
           'Güvenlik ekibinin uç nokta güvenliği verisine göre bu CI bakım (yama veya yapılandırma) gerektiriyor. Ayrıntı güvenlik ekibinde; görevde kısıtlı bilgi yer almaz. Bakım tamamlanınca bir sonraki taramada görev kendiliğinden kapanır.',
           me?.can?.exposure && t.ci ? [' ', h('a', { href: `#/maruziyet/${t.ci.sys_id}` }, 'Maruziyet ayrıntısını aç')] : null) : null,
