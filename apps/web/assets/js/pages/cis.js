@@ -88,6 +88,9 @@ function networkLine(nets, usedFor) {
     nets.flatMap((n, i) => (i ? ['; ', ...part(n)] : part(n))));
 }
 
+// lisans.<ürün> ve atama durumları lisans.<ürün>.atanmis|atamasiz|kullanmayan (C1.5b, ADR-0086)
+const LICENSE_SCOPE = /^lisans\.([a-z0-9][a-z0-9-]{1,59})(?:\.(atanmis|atamasiz|kullanmayan))?$/;
+const ALLOC_SCOPE_TR = { atanmis: 'hakkı atanmış', atamasiz: 'kullanıyor, ataması yok', kullanmayan: 'atanmış, kullanmıyor' };
 const CERT_TONE = { expired: 'bad', expiring: 'warn', valid: 'good', unknown: 'neutral' };
 const certDays = (c) => (c.days_left == null ? '' : c.days_left < 0 ? ` · ${-c.days_left} gün önce` : ` · ${c.days_left} gün kaldı`);
 
@@ -836,9 +839,10 @@ export async function renderCis(view, param) {
       if (sc.startsWith('yasam-sonu.') && !selScope.querySelector(`option[value="${CSS.escape(sc)}"]`)) {
         selScope.append(h('option', { value: sc }, `Yaşam sonu: ${sc.slice(11)}`));
       }
-      // Lisans kataloğundaki ürünü kullanan CI'lar (lisans.<ürün>, Z1.6): geçici seçenek
-      if (/^lisans\.[a-z0-9][a-z0-9-]{1,59}$/.test(sc) && !selScope.querySelector(`option[value="${CSS.escape(sc)}"]`)) {
-        selScope.append(h('option', { value: sc }, `Lisans: ${sc.slice(7)}`));
+      // Lisans kataloğundaki ürünü kullanan CI'lar (lisans.<ürün>, Z1.6) ve atama durumları (C1.5b): geçici seçenek
+      const lic = LICENSE_SCOPE.exec(sc);
+      if (lic && !selScope.querySelector(`option[value="${CSS.escape(sc)}"]`)) {
+        selScope.append(h('option', { value: sc }, `Lisans: ${lic[1]}${lic[2] ? ` · ${ALLOC_SCOPE_TR[lic[2]]}` : ''}`));
       }
       // İşletim sistemi kataloğundaki satırı kullanan makineler (isletim-sistemi.<kimlik>, C1.4): geçici seçenek
       if (/^isletim-sistemi\.[a-z0-9][a-z0-9-]{1,59}$/.test(sc) && !selScope.querySelector(`option[value="${CSS.escape(sc)}"]`)) {
@@ -849,7 +853,7 @@ export async function renderCis(view, param) {
         selScope.append(h('option', { value: sc }, 'Maliyeti eksik: seçilen hizmet'));
       }
       state.scope = sc in SCOPES || sc.startsWith('yasam-sonu.') || /^maliyet-eksik\.[0-9a-f]{32}$/.test(sc)
-        || /^lisans\.[a-z0-9][a-z0-9-]{1,59}$/.test(sc) || /^isletim-sistemi\.[a-z0-9][a-z0-9-]{1,59}$/.test(sc) ? sc : '';
+        || LICENSE_SCOPE.test(sc) || /^isletim-sistemi\.[a-z0-9][a-z0-9-]{1,59}$/.test(sc) ? sc : '';
       selScope.value = state.scope;
       await load();
       closeDetail({ silent: true });

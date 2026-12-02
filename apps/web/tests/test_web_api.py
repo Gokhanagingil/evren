@@ -211,7 +211,8 @@ def test_manual_edit_from_ci_panel(page, base_url):
     expect(page.locator("#toast")).to_contain_text("Düzenleme kaydedildi")
     expect(page.locator("#ciEdits")).to_contain_text("Uygulanmayı bekliyor")
 
-    assert apply_pending_edits() == ["2 alan uygulandı"]
+    # Veritabanında önceki sınamaların bekleyen düzenlemeleri de olabilir: bu CI'ınki uygulananlar arasında olmalı
+    assert "2 alan uygulandı" in apply_pending_edits()
     page.reload()
     page.wait_for_selector("#detail.open #ciEdits")
     expect(page.locator("#ciEdits")).to_contain_text("Kullanım amacı: uygulandı")
@@ -3932,6 +3933,14 @@ def test_license_allocation_and_ci_network_by_keyboard(browser, license_manager_
         expect(pg.locator("#entHistory")).to_contain_text("Atandı")
         expect(pg.locator("#detailContent")).to_contain_text("Atamalar (1 / 3)")
         shot(pg, "web_api_license_allocation")
+        # Ürün ayrıntısı atamaları sayar; "hakkı atanmış" listesine iniş süzgeci korur
+        pg.goto(license_manager_url + "/#/lisanslar")
+        pg.locator('tr[data-id="p:rhel"]').click()
+        expect(pg.locator("#licAllocSummary")).to_be_visible()
+        pg.locator("#licAlloc-atanmis").click()
+        expect(pg).to_have_url(re.compile(r"#/ci/kapsam=lisans\.rhel\.atanmis$"))
+        expect(pg.locator("#ciScope")).to_have_value("lisans.rhel.atanmis")
+        expect(pg.locator("#view")).to_contain_text(f"web-atama-{tag}")
         # CI ayrıntısı: ağ ve lisans
         pg.goto(license_manager_url + f"/#/ci/{srv}")
         expect(pg.locator("#ciNetwork")).to_contain_text(f"VLAN-TEST-{tag}")
