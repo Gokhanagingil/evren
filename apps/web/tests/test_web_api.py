@@ -3966,6 +3966,76 @@ def test_license_allocation_and_ci_network_by_keyboard(browser, license_manager_
                                    retire_reason = 'Arayüz testi sonu temizliği' WHERE sys_id = %s""", (ent[0],))
 
 
+def test_application_owner_reviews_with_checklist_by_keyboard(browser, base_url):
+    """C1.6 (F1-37, ADR-0087): kontrol listeli kampanya görevinden gözden geçirme ekranına; kayıt bilgileri ve ilişkiler
+    aynı ekranda; "Teyit et" bütün maddeler ve beyan işaretlenince açılır; onay penceresi ne kaydedileceğini söyler; teyit
+    kanıtı (özet dahil) görünür; mobilde taşma yok."""
+    import uuid as _uuid
+
+    import psycopg
+    from psycopg.types.json import Jsonb
+    from scenarios import make_owned_ci
+
+    ci, name, user = make_owned_ci("arayuz-testi")
+    items = ["Sahip ve destek grubu doğru.", "İlişkiler eksiksiz ve doğru.", "Sürüm ve tür bilgisi güncel."]
+    with psycopg.connect(autocommit=True) as conn:
+        camp = conn.execute(
+            """INSERT INTO gov.campaign (name, kind, title, scope_class, schedule, created_by, checklist)
+               VALUES (%s, 'attestation', 'Uygulamanızı gözden geçirin', 'cmdb_ci_linux_server', '0 9 1 */3 *', 'test', %s)
+               RETURNING sys_id""", (f"Arayüz gözden geçirme {_uuid.uuid4().hex[:6]}", Jsonb(items))).fetchone()[0]
+        tid = conn.execute(
+            """INSERT INTO gov.task (kind, title, ci_sys_id, assignee_user, assignee_basis, due_at, source, source_ref,
+                                     dedup_key, channel, created_by, delivery_status)
+               VALUES ('attestation', 'Uygulamanızı gözden geçirin', %s, %s, 'owned_by', now() + interval '20 days',
+                       'campaign', %s, %s, 'evren', 'test', 'not_needed') RETURNING sys_id""",
+            (ci, user, camp, f"campaign:{camp}:{ci}")).fetchone()[0]
+    context = browser.new_context(viewport={"width": 1440, "height": 900}, locale="tr-TR")
+    pg = context.new_page()
+    problems: list[str] = []
+    pg.on("console", lambda m: problems.append(m.text) if m.type in ("error", "warning") else None)
+    pg.on("pageerror", lambda e: problems.append(str(e)))
+    try:
+        pg.goto(base_url + f"/#/gorevler/{tid}")
+        expect(pg.locator("#taskReviewNote")).to_contain_text("3 maddelik kontrol listesi")
+        expect(pg.locator("#taskDecide")).to_have_text("Geçerli değil / reddet…")
+        pg.locator("#taskReview").focus()
+        pg.keyboard.press("Enter")
+        expect(pg).to_have_url(re.compile(rf"#/gozden-gecir/{tid}$"))
+        expect(pg.locator("#pageTitle")).to_contain_text(name)
+        expect(pg.locator("#reviewFields")).to_contain_text("Kullanım amacı")
+        expect(pg.locator("#reviewChanges")).to_contain_text("Henüz değişiklik yok")
+        expect(pg.locator("#reviewConfirm")).to_be_disabled()
+        expect(pg.locator("#reviewLeft")).to_contain_text("4 işaret kaldı")
+        for i in range(3):  # klavyeyle: odak + boşluk
+            pg.locator(f"#reviewItem{i}").focus()
+            pg.keyboard.press("Space")
+        expect(pg.locator("#reviewConfirm")).to_be_disabled()
+        pg.locator("#reviewAck").check()
+        expect(pg.locator("#reviewConfirm")).to_be_enabled()
+        shot(pg, "web_api_app_review")
+        pg.locator("#reviewConfirm").click()
+        expect(pg.locator(".dialog")).to_contain_text("Kanıt değiştirilemez")
+        pg.keyboard.press("Escape")
+        expect(pg.locator("#reviewConfirm")).to_be_focused()
+        pg.keyboard.press("Enter")
+        pg.locator("#reviewSend").click()
+        expect(pg.locator("#reviewDone")).to_contain_text("Doğrulandı")
+        sha = pg.locator("#reviewSha").inner_text()
+        assert len(sha) == 64 and all(ch in "0123456789abcdef" for ch in sha)
+        expect(pg.locator("#reviewPage")).to_contain_text("Bu teyitle yenilendi")
+        pg.goto(base_url + f"/#/gorevler/{tid}")
+        expect(pg.locator("#taskReviewEvidence")).to_be_visible()
+        assert not problems, problems
+    finally:
+        context.close()
+    mobile = browser.new_context(viewport={"width": 390, "height": 844}, locale="tr-TR")
+    mp = mobile.new_page()
+    mp.goto(base_url + f"/#/gozden-gecir/{tid}")
+    mp.wait_for_selector("#reviewDone")
+    assert mp.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+    mobile.close()
+
+
 def test_license_codes_are_suggested_and_checked_against_grc(browser, license_manager_url):
     """Z1.6b (ADR-0071): GRC yansıması varken sayfa denetlendiğini söyler; hak penceresi tedarikçi ve seçilen tedarikçinin
     sözleşmelerini önerir; GRC'de olmayan kod kaydedilmez ve hata pencerede görünür."""

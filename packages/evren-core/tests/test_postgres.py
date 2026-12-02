@@ -556,6 +556,15 @@ def test_segregation_of_duties_enforced():
         ("evren_readonly", "SELECT count(*) FROM sam.grc_supplier"),
         ("evren_app_connector", "SELECT count(*) FROM sam.alm_license"),
         ("evren_auditor_ro", "UPDATE sam.alm_license SET purchased_rights = 1 WHERE false"),
+        # 0085 (ADR-0087): gözden geçirme kanıtı değişmez ve silinmez; yalnız API ekler; okuyucu göremez
+        ("evren_app_api", "UPDATE gov.task_review SET note = 'x' WHERE false"),
+        ("evren_app_api", "DELETE FROM gov.task_review WHERE false"),
+        ("evren_app_governance", "INSERT INTO gov.task_review (task, ci_sys_id, reviewer, outcome, checklist, statement, "
+                                 "snapshot, snapshot_sha256) VALUES (repeat('a', 32), repeat('b', 32), 'x', 'confirmed', "
+                                 "'[]', 'yetki sınaması beyanı', '{}', repeat('0', 64))"),
+        ("evren_readonly", "SELECT count(*) FROM gov.task_review"),
+        ("evren_app_connector", "SELECT count(*) FROM gov.task_review"),
+        ("evren_app_governance", "UPDATE gov.campaign SET checklist = '[]' WHERE false"),
         # 0084 (ADR-0086): atama silinmez, hakkı ve CI'ı değişmez; görev çalışanı ve denetçi yazamaz, okuyucu göremez
         ("evren_app_api", "DELETE FROM sam.alm_entitlement_asset WHERE false"),
         ("evren_app_api", "UPDATE sam.alm_entitlement_asset SET allocated_to = allocated_to WHERE false"),
@@ -833,6 +842,10 @@ def test_least_privilege_boundaries(role, statement):
         ("evren_app_api", "UPDATE sam.alm_license SET purchased_rights = 2, updated_by = 'y', updated_at = now() WHERE false"),
         ("evren_auditor_ro", "SELECT number, purchased_rights, supplier, contract FROM sam.alm_license"),
         ("evren_auditor_ro", "SELECT action, before, after FROM sam.alm_license_history"),
+        # 0085 (ADR-0087): API kontrol listesini yazar ve kanıt ekler; görev çalışanı (GRC kanıtı) ve denetçi okur
+        ("evren_app_api", "UPDATE gov.campaign SET checklist = '[]' WHERE false"),
+        ("evren_app_governance", "SELECT task, outcome, checklist, snapshot_sha256 FROM gov.task_review"),
+        ("evren_auditor_ro", "SELECT reviewer, reviewed_at, statement, snapshot FROM gov.task_review"),
         # 0084 (ADR-0086): API atar ve kaldırır; görev çalışanı (uyum, LIS-01) ve denetçi okur
         ("evren_app_api", "UPDATE sam.alm_entitlement_asset SET state = 'removed', removed_by = 'x', removed_at = now(), "
                           "remove_reason = 'yetki sınaması' WHERE false"),

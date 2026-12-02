@@ -25,11 +25,14 @@ from typing import Any
 
 from psycopg import sql
 
+from .app_review import review_summary
+
 __all__ = ["ATTESTATION", "BUILTIN", "CATALOG", "EVIDENCE_LIMIT", "EXPOSURE", "OK_OUTCOMES", "RESULT_TR", "BuiltinControl", "ControlResult",
            "breaker_states", "evaluate", "evaluate_builtin", "evaluate_campaign", "evaluate_quality_rule",
            "parse_key"]
 
 EVIDENCE_LIMIT = 500  # kanıt listesi üst sınırı; toplam ayrıca (``evidence_total``)
+REVIEW_LIMIT = 2000  # gözden geçirme kanıtı özeti üst sınırı (kampanya kapsam sınırı en çok 20 000)
 RESULT_TR = {"pass": "Başarılı", "fail": "Başarısız", "inconclusive": "Kesin değil", "not_applicable": "Uygulanamaz"}
 OK_OUTCOMES = ("confirmed", "corrected", "not_applicable")  # kampanya görevi kararı: CI doğrulandı
 
@@ -406,18 +409,33 @@ def evaluate_campaign(conn: Any, campaign: str, *, now: datetime | None = None) 
                                  {**provenance, "collection_status": "error"}, period=f"run:{run_id}")
         ok = sum(1 for t in tasks if t[1] == "done" and t[2] in OK_OUTCOMES)
         sample = int(in_scope or 0)
+        # Gözden geçirme kanıtları (C1.6, ADR-0087): kontrol listeli kampanyada her teyidin özü (kim, ne zaman, maddeler,
+        # kaydın anlık görüntüsünün özeti, yapılan değişiklik sayısı)
+        reviews = [review_summary(dict(zip(("sys_id", "ci_sys_id", "ci_name", "reviewer", "reviewer_name", "reviewed_at",
+                                            "outcome", "checklist", "changes", "snapshot_sha256"), r, strict=True)))
+                   for r in conn.execute(
+                       """SELECT r.sys_id, r.ci_sys_id, ci.name, r.reviewer, u.name, r.reviewed_at, r.outcome, r.checklist,
+                                 r.changes, r.snapshot_sha256
+                            FROM gov.task_review r JOIN cmdb.cmdb_ci ci ON ci.sys_id = r.ci_sys_id
+                            LEFT JOIN ref.sys_user u ON u.sys_id = r.reviewer_user
+                           WHERE r.task = ANY(%s) ORDER BY lower(ci.name)""",
+                       ([t[0] for t in tasks],)).fetchall()]
         exceptions = max(0, sample - ok)
         evidence = [{"sys_id": t[4], "name": t[5], "task": t[0],
                      "state": t[2] or ("overdue" if t[3] <= now else "open")}
                     for t in tasks if not (t[1] == "done" and t[2] in OK_OUTCOMES)][:EVIDENCE_LIMIT]
         why = (f"Kapsamdaki {sample} CI'ın {ok} tanesi sorumlusunca doğrulandı; doğrulanmayanlar istisnadır "
                f"(açık kalan, reddedilen, sorumlusu olmayan, önceki çalışmadan açık görevi süren).")
+        if reviews:
+            why += (f" {len(reviews)} teyit kontrol listesiyle gözden geçirilerek verildi; her birinin kişisi, anı, "
+                    "maddeleri ve kaydın anlık görüntüsünün özeti kanıttadır.")
         return ControlResult(
             f"campaign:{campaign}", title, "campaign", _status("complete", exceptions, sample), why, evidence,
             exceptions, sample, exceptions,
             {**provenance, "collection_status": "complete",
-             "counts": {"created": created, "already_open": already, "unassigned": unassigned, "confirmed": ok}},
-            period=f"run:{run_id}")
+             "counts": {"created": created, "already_open": already, "unassigned": unassigned, "confirmed": ok,
+                        "reviews": len(reviews)}},
+            period=f"run:{run_id}", extra={"reviews": reviews[:REVIEW_LIMIT]} if reviews else {})
     return None
 
 

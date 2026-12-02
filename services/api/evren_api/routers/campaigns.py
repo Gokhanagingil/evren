@@ -17,6 +17,7 @@ from fastapi.responses import JSONResponse
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
+from evren_core.app_review import APPLICATION_REVIEW_CHECKLIST, validate_checklist
 from evren_core.governance import CAMPAIGN_KINDS, FREQUENCIES, campaign_scope, next_run
 
 from ..deps import Ctx, context, require_csrf
@@ -114,7 +115,9 @@ _COLS = """c.sys_id, c.name, c.kind, c.title, c.instructions, c.scope_class, c.s
            c.updated_by, c.updated_at,
            (SELECT count(*) FROM gov.task t WHERE t.source_ref = c.sys_id AND t.state = 'open'),
            (SELECT count(*) FROM gov.task t WHERE t.source_ref = c.sys_id AND t.state = 'open' AND t.due_at < now()),
-           (SELECT count(*) FROM gov.task t WHERE t.source_ref = c.sys_id AND t.state <> 'open')"""
+           (SELECT count(*) FROM gov.task t WHERE t.source_ref = c.sys_id AND t.state <> 'open'),
+           c.checklist,
+           (SELECT count(*) FROM gov.task_review r WHERE r.campaign = c.sys_id)"""
 
 
 def _campaign(r: tuple[Any, ...], md: Any) -> dict[str, Any]:
@@ -129,6 +132,7 @@ def _campaign(r: tuple[Any, ...], md: Any) -> dict[str, Any]:
         "next_run_at": r[13].isoformat() if r[13] and r[12] == "active" else None,
         "last_run_at": r[14].isoformat() if r[14] else None, "created_by": r[15], "created_at": r[16].isoformat(),
         "updated_by": r[17], "updated_at": r[18].isoformat(), "open": r[19], "overdue": r[20], "closed": r[21],
+        "checklist": list(r[22] or []), "reviews": r[23],
     }
 
 
@@ -157,6 +161,7 @@ def list_campaigns(ctx: Ctx = Depends(context)) -> dict[str, Any]:
         cur.execute(f"SELECT {_COLS} FROM gov.campaign c ORDER BY (c.state = 'retired'), c.name")  # noqa: S608 - sabit
         items = [_campaign(r, ctx.state.metadata) for r in cur.fetchall()]
     return {"items": items, "kinds": [{"id": k, "label": v} for k, v in CAMPAIGN_KINDS.items()],
+            "templates": TEMPLATES,
             "frequencies": [{"id": k, "label": v[0], "schedule": v[1]} for k, v in FREQUENCIES.items()],
             "classes": _class_tree(ctx.state.metadata), "can_admin": ctx.grant("governance", "task_admin").allowed}
 
@@ -183,6 +188,27 @@ def get_campaign(sys_id: str, ctx: Ctx = Depends(context)) -> dict[str, Any]:
     return item
 
 
+#: Panelde "şablondan başla" (C1.6, ADR-0087): uygulama sahibinin dönemsel gözden geçirmesi; ürün adı yok
+TEMPLATES = [{
+    "id": "uygulama-gozden-gecirme", "label": "Uygulama sahibi gözden geçirmesi",
+    "name": "Uygulama sahibi çeyrek gözden geçirmesi", "kind": "attestation",
+    "title": "Uygulamanızı gözden geçirin",
+    "instructions": "Uygulamanızın kayıtlı bilgilerini ve ilişkilerini gözden geçirin. Yanlış ya da eksik olanı aynı "
+                    "ekranda düzeltin; sonra kontrol listesini işaretleyip teyit edin. Teyidiniz kanıt olarak saklanır ve "
+                    "GRC Platformu'na gider.",
+    "scope_class": "cmdb_ci_business_app", "scope_query": "", "frequency": "quarterly", "due_days": 21,
+    "checklist": list(APPLICATION_REVIEW_CHECKLIST)}]
+
+
+def _checklist(items: list[str] | None) -> list[str] | None:
+    if items is None:
+        return None
+    clean = [" ".join(i.split()) for i in items if isinstance(i, str) and i.strip()]
+    if errs := validate_checklist(clean):
+        raise ApiError(422, "kontrol_listesi", "Kontrol listesi geçersiz.", [{"hata": e} for e in errs])
+    return clean
+
+
 class CampaignIn(BaseModel):
     name: str = Field(min_length=3, max_length=120)
     kind: Literal["attestation", "access_review", "checklist"]
@@ -195,6 +221,7 @@ class CampaignIn(BaseModel):
     due_days: int = Field(default=30, ge=1, le=180)
     channel: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_-]{1,40}$")
     max_tasks: int = Field(default=2000, ge=1, le=20000)
+    checklist: list[str] = Field(default_factory=list, max_length=15)
     activate: bool = False
     idempotency_key: str = Field(pattern=_KEY)
 
@@ -204,6 +231,7 @@ def create_campaign(body: CampaignIn, ctx: Ctx = Depends(context)) -> JSONRespon
     ctx.require("governance", "task_admin")
     schedule = _schedule(body.frequency, body.schedule)
     _where, _params, nxt = _validate(ctx, body.scope_class, body.scope_query, schedule, "Europe/Istanbul")
+    checklist = _checklist(body.checklist) or []
     p = ctx.principal
     digest = request_hash("campaign", body.model_dump(mode="json", exclude={"idempotency_key"}))
     with ctx.conn.transaction(), ctx.conn.cursor() as cur:
@@ -217,11 +245,12 @@ def create_campaign(body: CampaignIn, ctx: Ctx = Depends(context)) -> JSONRespon
         try:
             with ctx.conn.transaction():
                 cur.execute("""INSERT INTO gov.campaign (name, kind, title, instructions, scope_class, scope_query, schedule,
-                                                         due_days, channel, max_tasks, state, next_run_at, created_by)
-                               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING sys_id""",
+                                                         due_days, channel, max_tasks, state, next_run_at, created_by,
+                                                         checklist)
+                               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING sys_id""",
                             (body.name.strip(), body.kind, body.title.strip(), body.instructions.strip(), body.scope_class,
                              body.scope_query.strip(), schedule, body.due_days, body.channel, body.max_tasks, state,
-                             nxt if state == "active" else None, p.audit_id))
+                             nxt if state == "active" else None, p.audit_id, Jsonb(checklist)))
         except psycopg.errors.UniqueViolation:
             raise ApiError(409, "ad_var", "Bu adla bir kampanya zaten var.") from None
         sys_id = cur.fetchone()[0]  # type: ignore[index]
@@ -247,6 +276,7 @@ class CampaignPatch(BaseModel):
     schedule: str | None = Field(default=None, max_length=100)
     due_days: int | None = Field(default=None, ge=1, le=180)
     max_tasks: int | None = Field(default=None, ge=1, le=20000)
+    checklist: list[str] | None = Field(default=None, max_length=15)
     state: Literal["active", "paused", "retired"] | None = None
     reason: str = Field(default="", max_length=500)
 
@@ -269,6 +299,8 @@ def update_campaign(sys_id: str, body: CampaignPatch, ctx: Ctx = Depends(context
                                  if v is not None}
         if body.frequency or body.schedule:
             edits["schedule"] = _schedule(body.frequency, body.schedule)
+        if body.checklist is not None:
+            edits["checklist"] = Jsonb(_checklist(body.checklist))
         if edits and state not in ("draft", "paused"):
             raise ApiError(409, "duzenlenemez", "Yalnızca taslak veya duraklatılmış kampanya düzenlenir; önce duraklatın.")
         scope_class, scope_query = edits.get("scope_class", scope_class), edits.get("scope_query", scope_query)

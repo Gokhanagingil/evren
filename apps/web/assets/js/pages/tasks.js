@@ -437,7 +437,10 @@ export async function renderTasks(view, param) {
     try { t = await taskDetail(id); } catch (err) { toast(err.message); return; }
     const refresh = async () => { await reload(); await openTask(id); };
     const footer = [];
-    if (t.can_complete) footer.push(h('button', { class: 'btn', type: 'button', id: 'taskDecide', onclick: () => openCompleteDialog(t, refresh) }, 'Kararı ver'));
+    // Kontrol listeli gözden geçirme (C1.6, ADR-0087): teyit gözden geçirme ekranında; buradan yalnız "geçerli değil" ve ret
+    if (t.review?.can_review) footer.push(h('a', { class: 'btn', href: `#/gozden-gecir/${t.sys_id}`, id: 'taskReview' }, 'Gözden geçir ve teyit et'));
+    if (t.can_complete) footer.push(h('button', { class: t.review?.required ? 'btn secondary' : 'btn', type: 'button', id: 'taskDecide', onclick: () => openCompleteDialog(t, refresh) },
+      t.review?.required ? 'Geçerli değil / reddet…' : 'Kararı ver'));
     if (t.can_cancel) footer.push(h('button', { class: 'btn secondary', type: 'button', id: 'taskCancel', onclick: () => openCancelDialog(t, refresh) }, 'İptal et'));
     openDetail({
       kicker: `Görev · ${t.number}`, title: t.title, opener,
@@ -455,7 +458,11 @@ export async function renderTasks(view, param) {
         t.source === 'exposure' ? h('p', { class: 'notice', id: 'taskExposure' },
           'Güvenlik ekibinin uç nokta güvenliği verisine göre bu CI bakım (yama veya yapılandırma) gerektiriyor. Ayrıntı güvenlik ekibinde; görevde kısıtlı bilgi yer almaz. Bakım tamamlanınca bir sonraki taramada görev kendiliğinden kapanır.',
           me?.can?.exposure && t.ci ? [' ', h('a', { href: `#/maruziyet/${t.ci.sys_id}` }, 'Maruziyet ayrıntısını aç')] : null) : null,
-        t.kind === 'attestation' && t.state === 'open' && t.can_complete ? h('p', { class: 'notice', id: 'taskAttest' },
+        t.review?.required && t.state === 'open' ? h('p', { class: 'notice', id: 'taskReviewNote' },
+          `Bu görev ${t.review.items} maddelik kontrol listesiyle gözden geçirilir: kaydı ve ilişkileri aynı ekranda düzeltip maddeleri işaretleyerek teyit edersiniz. Teyit kanıt olarak saklanır ve GRC Platformu'na gider.`) : null,
+        t.review?.done ? section('Gözden geçirme kanıtı', kv([['Zaman', formatDateTime(t.review.done.reviewed_at)],
+          ['Kanıt', h('a', { href: `#/gozden-gecir/${t.sys_id}`, id: 'taskReviewEvidence' }, 'Kanıtı aç')]])) : null,
+        t.kind === 'attestation' && t.state === 'open' && t.can_complete && !t.review?.required ? h('p', { class: 'notice', id: 'taskAttest' },
           'Kayıt doğruysa ', h('a', { href: '#/sahiplik-onayi' }, 'Sahiplik Onayı'), ' sayfasında onaylayın; görev kendiliğinden kapanır. Düzeltme gerekiyorsa CI\'ı düzenleyip kararı burada verin.') : null,
         section('Görev', kv([
           ['CI', t.ci ? h('a', { href: `#/ci/${t.ci.sys_id}` }, t.ci.name) : '—'],

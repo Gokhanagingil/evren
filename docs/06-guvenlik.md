@@ -617,6 +617,17 @@ Yeni dış arayüz: `/api/v1/ci/columns`, `/api/v1/ci/export`, `/api/v1/list-vie
 | T/I | Süzgeç değeriyle SQL enjeksiyonu ya da hata üretme | Alan adları sözlükten; değerler ve ağ blokları parametre; geçersiz IP metni `meta.try_inet` ile NULL (hata yok) | `evren_core.encoded_query`, göç 0081 |
 | S/E | Paylaşılan görünümle kullanıcıyı yanıltma ya da başkasının görünümünü değiştirme | Paylaşılan görünümü yalnız `list_view`/`write` (Konfigürasyon yöneticisi) yönetir, işlemler denetim izinde; başkasının kişisel görünümü görünmez ve değiştirilemez (404); görünüm yetki vermez | `routers/list_views`, `test_views_personal_and_shared_with_permissions` |
 
+### Uygulama sahibinin gözden geçirmesi (ADR-0087)
+
+Yeni dış arayüz: `GET/POST /api/v1/tasks/{id}/review`; kampanyada `checklist`. Yeni tablo `gov.task_review` (göç 0085).
+
+| Tehdit | Senaryo | Denetim | Nerede |
+| --- | --- | --- | --- |
+| R/T | Teyidin sonradan değiştirilmesi ya da silinmesi (denetimden önce kanıtı düzeltmek) | Kanıt tablosunda güncelleme ve silme tetikleyiciyle reddedilir (sahip dahil); API rolüne yalnız sütun bazında ekleme; kaydın anlık görüntüsünün SHA-256 özeti kanıtla ve GRC'deki özle karşılaştırılır | göç 0085, `test_review_records_evidence_closes_task_and_renews_attestation` |
+| S/E | Yöneticinin ya da başkasının sahip adına teyit vermesi | Teyidi yalnız görevin sorumlusu (kişi ya da grubun üyesi) verir; yönetici 403 `kisisel_beyan`; her teyit güvenlik olayı (`task_review`) | `routers/reviews.submit_review`, `test_review_records_evidence_closes_task_and_renews_attestation` |
+| R | Maddeleri okumadan toplu "doğrulandı" ile kanıtsız kapanış | Kontrol listeli görev tek görev ucunda (409) ve toplu kapatmada kapalı; teyit bütün maddeler ve beyan işaretlenmeden kabul edilmez (422) | `routers/tasks.complete_task`, `bulk_complete` |
+| I | Anlık görüntüyle görme yetkisi olmayan alanın ya da CI adının kanıta (ve GRC'ye) girmesi | Görüntüye kişinin görebildiği alanlar girer; görülemeyen ilişkili CI'ın adı yazılmaz; GRC'ye yalnız kanıtın özü gider (alan değeri yok) | `routers/reviews._visible_fields`, `_relations`, `evren_core.app_review.review_summary` |
+
 ## Açık işler
 
 - Kurum sır kasası entegrasyonu ve SIEM ürününe özgü teslim (konu sözleşmesi hazır: `evren.audit.v1`; HEC veya Syslog/CEF ürün seçilince) — açık soru.

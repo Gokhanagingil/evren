@@ -85,7 +85,9 @@ def snapshot_content(result: Any, *, grc_control_id: int, grc_control_label: str
             "kind": result.kind, "status": result.status, "details": result.details, "why": result.why,
             "sample_size": result.sample_size, "exceptions": result.exceptions, "evidence": result.evidence,
             "evidence_total": result.evidence_total, "provenance": result.provenance, "period": result.period,
-            "grc_control": {"id": grc_control_id, "label": grc_control_label}}
+            "grc_control": {"id": grc_control_id, "label": grc_control_label},
+            # Gözden geçirme kanıtları (C1.6, ADR-0087): kontrol listeli kampanyada her teyidin özü
+            **({"reviews": result.extra["reviews"]} if getattr(result, "extra", {}).get("reviews") else {})}
 
 
 def evidence_upload(content: Mapping[str, Any], *, snapshot_id: str, sha: str, grc_control_id: int,

@@ -44,6 +44,7 @@ import { renderReplica } from './pages/replica.js';
 import { renderProposals } from './pages/proposals.js';
 import { renderWebhooks } from './pages/webhooks.js';
 import { renderExposure } from './pages/exposure.js';
+import { renderReview } from './pages/review.js';
 
 const ROUTES = {
   'genel-bakis': { title: 'Genel Bakış', icon: 'home', render: renderOverview,
@@ -64,6 +65,8 @@ const ROUTES = {
     help: 'Bir CI\'ın çevresi: bu CI\'a bağımlı olanlar üstte, bağımlılıkları altta, fiziksel bağlantılar aynı düzeyde kesikli. Bir düğüme tıklayın veya Tab ile gelip Enter\'a basın: ilişkileri ve bildiren kaynaklar sağda görünür; "Merkeze al" haritayı o CI\'a taşır. "An" ile geçmiş bir tarihteki ilişkiler gösterilir.' },
   'veri-modeli': { title: 'Veri Modeli', tab: 'Veri modeli', icon: 'tree', render: renderModel,
     help: 'ServiceNow uyumlu sınıf ağacı. Bir sınıfa tıklayın veya Tab ile gelip Enter\'a basın: alanları (kalıtılanlar dahil), kimlik kuralı, izinli ilişkiler ve SQL görünümü açılır. Değişiklik yalnızca değişiklik setiyle yapılır.' },
+  'gozden-gecir': { title: 'Gözden geçirme', icon: 'check', render: renderReview,
+    help: 'Kontrol listeli bir kampanya görevi (ör. uygulama sahibinin çeyrek gözden geçirmesi). Kaydın bilgilerini ve ilişkilerini aynı ekranda düzeltin; değişiklik gerekmiyorsa da maddeleri işaretleyip beyanı onaylayarak teyit edin. Teyit kanıttır: adınız, an, maddeler ve kaydın o anki bilgilerinin özeti saklanır, değiştirilemez ve GRC Platformu\'na gider. Kayıt sizin değilse ya da artık yoksa görevden "Geçerli değil / reddet" deyin.' },
   'sahiplik-onayi': { title: 'Sahiplik Onayı', tab: 'Sahiplik onayı', icon: 'check', render: renderAttestation,
     help: 'CI sahibi kaydı dönemsel olarak onaylar veya gerekçeyle reddeder. "Bende" görünümünde toplu onay; sahipsiz ve reddedilen CI\'lar Veri sorumlusu içindir. Onay uzlaştırıcıdan geçer.' },
   eskime: { title: 'Eskime', icon: 'clock', render: renderStaleness,
@@ -134,7 +137,7 @@ const ROUTES = {
 // Bir bölüme dönülünce o bölümde en son açılan sekme açılır.
 const HUBS = [
   { id: 'ana', label: 'Ana sayfa', icon: 'home', routes: ['genel-bakis'] },
-  { id: 'islerim', label: 'İşlerim', icon: 'inbox', routes: ['gorevler', 'kayitlar', 'onaylar', 'kuyruk', 'anomaliler', 'sahiplik-onayi', 'oneriler'] },
+  { id: 'islerim', label: 'İşlerim', icon: 'inbox', routes: ['gorevler', 'kayitlar', 'onaylar', 'kuyruk', 'anomaliler', 'sahiplik-onayi', 'oneriler'], also: ['gozden-gecir'] },
   { id: 'cmdb', label: 'CMDB', icon: 'server', routes: ['cmdb', 'ci', 'iliski-haritasi', 'degisiklikler', 'senaryo', 'saglik', 'eskime', 'isletim-sistemleri', 'yasam-sonu', 'maliyet', 'lisanslar', 'maruziyet', 'veri-modeli'], also: ['degisiklik-plani'] },
   { id: 'kaynaklar', label: 'Kaynaklar', icon: 'plug', routes: ['kaynaklar', 'kurallar', 'golge-mod', 'replika', 'olay-abonelikleri', 'kontroller'] },
   { id: 'yonetim', label: 'Yönetim', icon: 'gear', routes: ['yonetim', 'kullanicilar', 'politikalar', 'surec-tanimi', 'yapay-zeka', 'sema', 'denetim', 'sistem-durumu'] },

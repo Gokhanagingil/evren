@@ -558,6 +558,13 @@ export function anomalySecondOpinion(id) {
 }
 
 /** Lisans yönetimi (Z1.6, ADR-0071): uyum, haklar; hak girişi, değişiklik (gerekçeli), emeklilik ve CSV ile yükleme. */
+// Uygulama sahibinin gözden geçirmesi (C1.6, ADR-0087): ekran verisi ve teyit (kanıt)
+export const taskReview = (id) => api(`/api/v1/tasks/${encodeURIComponent(id)}/review`);
+export function submitTaskReview(id, { checked, acknowledged, note }) {
+  return api(`/api/v1/tasks/${encodeURIComponent(id)}/review`, {
+    method: 'POST', body: JSON.stringify({ checked, acknowledged, note: note || '', idempotency_key: `ui-${crypto.randomUUID()}` }) });
+}
+
 export const licenseView = () => api('/api/v1/licenses');
 export const licenseEntitlement = (id) => api(`/api/v1/licenses/entitlements/${encodeURIComponent(id)}`);
 export function createEntitlement(body) {

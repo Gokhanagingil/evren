@@ -92,6 +92,12 @@ export async function openCampaignDialog(meta, onDone, existing = null) {
   const title = h('input', { type: 'text', id: 'campTitle', maxlength: '120', value: c.title || '', placeholder: 'Ör. Uygulamanızın kayıtlı bilgilerini teyit edin' });
   const instructions = h('textarea', { id: 'campInstr', rows: '3', maxlength: '4000', placeholder: 'Sorumlunun ne yapacağı, nereye bakacağı' });
   instructions.value = c.instructions || '';
+  // Kontrol listesi (C1.6, ADR-0087): doluysa sorumlu gözden geçirme ekranında maddeleri işaretleyerek teyit eder
+  const checklist = h('textarea', { id: 'campChecklist', rows: '5', maxlength: '4800', 'aria-describedby': 'campChecklistHelp',
+    placeholder: 'Her satıra bir madde. Ör. Uygulamanın sahibi ve destek grubu doğru.' });
+  checklist.value = (c.checklist || []).join('\n');
+  const template = edit || !meta.templates?.length ? null : h('select', { id: 'campTemplate' },
+    h('option', { value: '' }, 'Boş kampanya'), meta.templates.map((t) => h('option', { value: t.id }, t.label)));
   const cls = h('select', { id: 'campClass', 'aria-describedby': 'campClassHelp' }, meta.classes.map((x) => h('option',
     { value: x.name, selected: x.name === (c.scope_class || 'cmdb_ci_appl') }, `${'\u00a0\u00a0'.repeat(x.depth)}${x.depth ? '└ ' : ''}${x.label}`)));
   const query = h('input', { type: 'text', id: 'campQuery', maxlength: '2000', value: c.scope_query || '', class: 'mono',
@@ -113,6 +119,14 @@ export async function openCampaignDialog(meta, onDone, existing = null) {
   const showKind = () => { kindHelp.textContent = KIND_HELP[kind.value] || ''; };
   showKind();
   kind.addEventListener('change', showKind);
+  template?.addEventListener('change', () => {
+    const t = meta.templates.find((x) => x.id === template.value);
+    if (!t) return;
+    kind.value = t.kind; name.value = t.name; title.value = t.title; instructions.value = t.instructions;
+    cls.value = t.scope_class; query.value = t.scope_query || ''; freq.value = t.frequency; cron.hidden = true;
+    due.value = String(t.due_days); checklist.value = t.checklist.join('\n');
+    previewed = false; clear(preview); showKind();
+  });
   freq.addEventListener('change', () => { cron.hidden = freq.value !== 'custom'; if (!cron.hidden) cron.focus(); });
   for (const el of [cls, query]) el.addEventListener('input', () => { previewed = false; clear(preview); el.removeAttribute('aria-invalid'); });
   for (const el of [name, title, cron, query, due, max]) el.addEventListener('input', () => { el.removeAttribute('aria-invalid'); clear(error); });
@@ -159,13 +173,20 @@ export async function openCampaignDialog(meta, onDone, existing = null) {
     if (!Number.isInteger(d) || d < 1 || d > 180) return invalid(due, 'Süre 1 ile 180 gün arasında olmalı.');
     const m = Number(max.value);
     if (!Number.isInteger(m) || m < 1 || m > 20000) return invalid(max, 'Kapsam sınırı 1 ile 20 000 arasında olmalı.');
+    const items = checklistItems();
+    if (items.length > 15) return invalid(checklist, 'Kontrol listesinde en çok 15 madde olabilir.');
+    if (items.some((i) => i.length < 5 || i.length > 300)) return invalid(checklist, 'Her madde 5–300 karakter olmalı.');
     return true;
+  }
+  function checklistItems() {
+    return checklist.value.split('\n').map((x) => x.trim()).filter(Boolean);
   }
   function payload() {
     const custom = freq.value === 'custom';
     return { name: name.value.trim(), title: title.value.trim(), instructions: instructions.value.trim(),
       scope_class: cls.value, scope_query: query.value.trim(), frequency: custom ? null : freq.value,
-      schedule: custom ? cron.value.trim() : null, due_days: Number(due.value), max_tasks: Number(max.value) };
+      schedule: custom ? cron.value.trim() : null, due_days: Number(due.value), max_tasks: Number(max.value),
+      checklist: checklistItems() };
   }
   async function submit(button, active) {
     if (!check()) return;
@@ -188,11 +209,14 @@ export async function openCampaignDialog(meta, onDone, existing = null) {
     title: edit ? `Kampanyayı düzenle: ${c.name}` : 'Yeni kampanya',
     body: [
       edit ? null : h('p', { class: 'muted small' }, 'Düzenli görev: kapsamdaki her CI için sorumlusuna (sahip → yöneten → destek grubu) bir görev açılır. Aynı CI için açık görev varsa yenisi açılmaz.'),
+      template ? h('label', { class: 'field', for: 'campTemplate' }, 'Şablondan başla') : null, template,
       h('label', { class: 'field', for: 'campKind' }, 'Ne istenecek?'), kind, kindHelp,
       h('label', { class: 'field', for: 'campName' }, 'Kampanya adı'), name,
       h('label', { class: 'field', for: 'campTitle' }, 'Görev başlığı'), title,
       h('p', { class: 'muted small' }, 'Her görevin başlığı bu metin ve CI adıdır. Ör. "Uygulamanızı teyit edin — Bordro".'),
       h('label', { class: 'field', for: 'campInstr' }, 'Yönerge'), instructions,
+      h('label', { class: 'field', for: 'campChecklist' }, 'Kontrol listesi (isteğe bağlı)'), checklist,
+      h('p', { class: 'muted small', id: 'campChecklistHelp' }, 'Her satır bir madde (en çok 15). Doluysa sorumlu görevi gözden geçirme ekranında maddeleri tek tek işaretleyip beyanı onaylayarak teyit eder; teyit kanıt olarak saklanır ve GRC Platformu\'na gider.'),
       h('label', { class: 'field', for: 'campClass' }, 'Kapsam: sınıf'), cls,
       h('p', { class: 'muted small', id: 'campClassHelp' }, 'Üst sınıf alt sınıflarını da kapsar (Sunucu → Linux, Windows…). Emekli CI\'lar kapsama girmez.'),
       h('label', { class: 'field', for: 'campQuery' }, 'Kapsam: koşul (isteğe bağlı)'), query,
@@ -302,6 +326,8 @@ export async function campaignsTab(body, { onRoute, onChange }) {
         lastFailed && lastFailed === c.runs[0] ? h('p', { class: 'notice bad' }, `Son çalışma başarısız: ${lastFailed.note || 'bilinmeyen hata'}`) : null,
         section('Görev', kv([['Başlık', c.title], ['Yönerge', c.instructions || '—'], ['Süre', `${c.due_days} gün`],
           ['Kanal', c.channel || 'varsayılan kanal']])),
+        c.checklist?.length ? section('Kontrol listesi', h('ol', { class: 'mini', id: 'campChecklistView' }, c.checklist.map((i) => h('li', {}, i))),
+          h('p', { class: 'muted small' }, `Sorumlu gözden geçirme ekranında teyit eder; şimdiye kadar ${c.reviews} teyit kanıtı kaydedildi.`)) : null,
         section('Kapsam ve zamanlama', kv([
           ['Sınıf', c.scope_class_tr], ['Koşul', c.scope_query ? h('span', { class: 'mono' }, c.scope_query) : 'yok (sınıftaki bütün CI\'lar)'],
           ['Sıklık', c.frequency_tr], ['Sonraki çalışma', c.next_run_at ? formatDateTime(c.next_run_at) : '—'],

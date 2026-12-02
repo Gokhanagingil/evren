@@ -1062,6 +1062,12 @@ body.login-page { display: block; min-height: 100vh; background: var(--bg, #f4f5
 .os-support { white-space: nowrap; }
 .os-row .hbar-label .cell-sub { display: block; margin-left: 0; }
 .os-summary { margin-bottom: 14px; }
+/* Gözden geçirme (C1.6): kontrol listesi ve beyan */
+.checklist { border: 1px solid var(--stroke); border-radius: 8px; padding: 10px 14px 6px; margin: 0 0 12px; }
+.checklist legend { font-weight: 600; padding: 0 4px; }
+.checklist .check-row { font-weight: 400; margin: 6px 0; align-items: flex-start; }
+.checklist .check-row input, .check-row.statement input { margin-top: 3px; flex: 0 0 auto; }
+.check-row.statement { align-items: flex-start; padding: 10px 12px; border-radius: 8px; background: var(--hover); }
 #ciOs .cell-sub { display: inline; }
 @media (max-width: 720px) {
   .hbar-row, .hbar-toggle { grid-template-columns: minmax(0, 1fr) 70px 52px; gap: 6px; }

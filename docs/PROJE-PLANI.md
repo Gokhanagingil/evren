@@ -2,7 +2,7 @@
 
 > Bu dosya `apps/web/content/roadmap.json` dosyasından üretilir (`python tools/build_plan.py`); elle düzenlemeyin. Aynı plan uygulamadaki **Yol Haritası** sayfasında, mimari ise **Büyük Resim** ve **Mimari Harita** sayfalarındadır.
 
-**Son güncelleme:** 02.12.2026 · **Etkin faz:** F0 — Temel ve gölge mod · **İlerleme:** 63/98 adım tamamlandı
+**Son güncelleme:** 02.12.2026 · **Etkin faz:** F0 — Temel ve gölge mod · **İlerleme:** 64/100 adım tamamlandı
 
 ## Nasıl izlenir
 
@@ -31,7 +31,7 @@
 - [x] **A1** Evren ana kaynak (F2): yedekleme, felaket kurtarma ve yüksek erişilebilirlik (PostgreSQL PITR, Kafka, OpenSearch; geri yükleme tatbikatı); değişim geçmişi bölüm yönetimi; olay akışı ve imzalı webhook; görev kanalının Evren'e devri; GRC Platformu entegrasyonu (CMDB modülünün Evren'den beslenmesi, kanıt aktarımı); maruziyet yönetimi (zafiyet × kritiklik × hizmet); öznitelik güven puanı; self-service'in Evren'den okuması — _Tamamlandı_ (ilgili: F2-09, F2-10, F2-06, F2-11, F2-08, F2-12, F2-13, F2-14)
 - [x] **Z1** Zekâ (F3): değişiklik zekâsı (risk puanı, planlanan ↔ gözlenen); dondurma takvimi, risk eşikleri ve onay kurallarının panelden yönetimi; yaşam sonu, lisans ve maliyet radarı; lisans yönetimi (SAM) ve GRC köprüsü; "ya şöyle olursa?" simülasyonu; eşleşme açıklama asistanı; anomali açıklamaları; doğal dille CI sorgulama; operasyon yardımcısı (MCP); yapay zekâ etki değerlendirmesi ve ISO/IEC 42001 eşlemesi. Model bağımsız ve simülatörle; onaylı model seçimi şirket ortamında — _Tamamlandı_ (ilgili: F3-06, F3-08, F3-10, F3-07, F3-05, F3-11, F3-03, F3-04, F3-02, F3-09, F3-12)
 - [ ] **E1** ESM omurgası (F4): task veri modeli (ServiceNow task deseni); metadata ile süreç uygulaması kurma (kayıt türü, form, onay, SLA, panelden süreç tanımı; dört adım); süreç olaylarının ortak denetim izi; ESM süreç kataloğu ve ISO/IEC 20000-1 eşlemesi; olay → CI bağlama; alarm korelasyonu ve hizmet sağlığı; Teams ve e-postadan etkileşimli onay; kapalı döngü self servis; deneyim göstergeleri (XLA); otomasyon kataloğu; Incident/Change pilot kapsamı ve lisans çıkış planı — _Devam ediyor_ (ilgili: F4-02, F4-06, F4-04, F4-05, F4-01, F4-07, F4-08, F4-09, F4-10, F4-11, F4-03, F4-12) — tahmin: 15 adım · ~30–36 saat (tamamlandı: E1.1–E1.5; kalan 9 — şirket sunucularına aktarımdan sonra)
-- [ ] **C1** CMDB tamamlama (proje sahibinin 02.12.2026 listesi): sizden beklenenlerin tek belgede toplanması; test sunucusunda canlı yayın; liste ekranlarında sütun seçimi, koşul kurucu ve kayıtlı görünümler; CMDB karşılama sayfası; işletim sistemi kataloğu ve normalizasyon; sertifika, VLAN/IP ağı ve lisans ataması ile CI ilişkileri; uygulama sahibinin dönemsel gözden geçirmesi ve GRC kanıtı; GRC ile sıkı bağ; yönetim panelinin konfigürasyon yöneticisi gözüyle tamamlanması; dış girdi gerektirmeyen CMDB kalanları; genel mantık gözden geçirmesi — _Devam ediyor_ (ilgili: F1-34, F1-40, F1-35, F1-36, F1-37, F1-38, F1-39, F2-16, F2-17, F0-11, F1-03, F1-06, F1-14) — tahmin: 11 adım · ~31–39 saat
+- [ ] **C1** CMDB tamamlama (proje sahibinin 02.12.2026 listesi): sizden beklenenlerin tek belgede toplanması; test sunucusunda canlı yayın; liste ekranlarında sütun seçimi, koşul kurucu ve kayıtlı görünümler; CMDB karşılama sayfası; işletim sistemi kataloğu ve normalizasyon; sertifika, VLAN/IP ağı ve lisans ataması ile CI ilişkileri; uygulama sahibinin dönemsel gözden geçirmesi ve GRC kanıtı; GRC ile sıkı bağ; yönetim panelinin konfigürasyon yöneticisi gözüyle tamamlanması; dış girdi gerektirmeyen CMDB kalanları; genel mantık gözden geçirmesi — _Devam ediyor_ (ilgili: F1-34, F1-40, F1-35, F1-36, F1-37, F1-38, F1-41, F1-42, F1-39, F2-16, F2-17, F0-11, F1-03, F1-06, F1-14) — tahmin: 12 adım · ~35–44 saat
 - [ ] **D1** Şirket sunucularına aktarım paketi: üretim kurulumu (konteyner, yapılandırma şablonu, sır dosyaları), yükseltme ve geri dönüş yönergesi, kurulum sonrası duman testi, tek seferlik "sizden gerekenler" listesi (Entra kaydı, ServiceNow ve kaynak hesapları, ağ), kullanım kılavuzunun son hâli, son güvenlik gözden geçirmesi — _Planlandı_ (ilgili: F1-27) — tahmin: 3 adım · ~6–8 saat
 - [ ] **U10** Canlı kabul: Entra, ServiceNow, kaynak hesapları ve hedef ortam bilgileriyle bağlantılar ve kabul testleri — _Planlandı_ (ilgili: F0-07, F0-08, F0-09, F2-09, F1-27) — tahmin: proje sahibi: şirket sunucularına aktarım, Entra, hesaplar, gerçek veri (tahmine dahil değil; Evren tarafında destek)
   - Sizden gereken: Tek listede: docs/14-sizden-beklenenler.md — test sunucusu SSH gizli değerleri (C1.2), hedef ortam ve altyapı, Entra kaydı, kaynak hesapları, kurum kararları ve onaylar, gerçek veriyle kabul
@@ -65,6 +65,8 @@
 | F1-15 | Bildirimler için SMTP aktarıcısı ve Teams gelen webhook adresi; izleme sistemi (Prometheus/OpenTelemetry toplayıcısı) kararı | Devam ediyor |
 | F1-16 | SIEM ürünü ve teslim biçimi (Kafka'dan doğrudan, HEC ya da Syslog/CEF); harici zaman damgası hizmeti (RFC 3161) | Devam ediyor |
 | F1-24 | ServiceNow'da görevin açılacağı tablo ve atama grubu kararı; o tabloya yazma izni olan entegrasyon hesabı (canlı kabul U10) | Devam ediyor |
+| F1-41 | Başlangıç referans verileri: konumlar, destek grupları, alt kategori değerleri (CSV; docs/14) | Planlandı |
+| F1-42 | Kurum dizini kararı (Entra ID mi AD LDAP mı) ve salt okunur okuma izni ya da bağlama hesabı (docs/14) | Planlandı |
 | F2-01 | ServiceNow tarafında Evren veri kaynağı için platform ekibi onayı | Devam ediyor |
 | F2-04 | ServiceNow hesap yöneticisiyle abonelik birimi görüşmesi | Planlandı |
 | F2-07 | Kurum MCP uygulamasının Evren bağlantısı için Entra uygulama kaydı ve uygulama rolleri | Devam ediyor |
@@ -136,7 +138,7 @@ Güvenli temel, ServiceNow CMDB'nin aynı sys_id'lerle yüklenmesi ve ilk iki ka
 
 ## F1 · Tüm kaynaklar ve uzlaştırma
 
-_Ay 3–6 · Mar – May 2027 (öneri)_ · 28/40 adım
+_Ay 3–6 · Mar – May 2027 (öneri)_ · 29/42 adım
 
 Beş kaynağın tamamı canlı. Öznitelik düzeyinde uzlaştırma, devre kesici, eskime, kaynak bilgisi ve sağlık ölçümü çalışır.
 
@@ -221,12 +223,18 @@ Beş kaynağın tamamı canlı. Öznitelik düzeyinde uzlaştırma, devre kesici
   - Not: 02.12.2026: proje sahibinin listesiyle eklendi (izlek C1). 02.12.2026: tamamlandı (C1.4, ADR-0085, göç 0082) — normalleştirme politikası (işletim sistemi kataloğu, sürüm türleri, üretici takma adları; panelden), okuma anında üç kademeli eşleme ve ad–sürüm çelişkisi, CMDB → İşletim sistemleri sekmesi, CI listesinde ayrıntıya iniş, CI panelinde katalog satırı; benzer eksik olarak keşifin üretici adı şirket kaydına çözülüyor (önceden düşürülüyordu), yeni eşleme yalnız çözülemeyenleri yeniden uzlaştırır. Gerçek kaynak verisiyle kabul U10.
 - [x] **F1-36** Sertifika, VLAN ve IP ağı kaydı ve CI ilişkileri; lisansın belirli CI'lara atanması; tutarlılık kuralları (test VLAN'ındaki üretim sunucusu, süresi dolan ya da yaklaşan sertifika → sahibine görev)
   - Not: 02.12.2026: proje sahibinin listesiyle eklendi (izlek C1). Tamamlandı (C1.5, ADR-0086): cmdb_ci_certificate (parmak izi kimlik), VLAN alt ağı, CI'ın ağı (VLAN üyeliği ya da en dar alt ağ), network_mismatch ve certificate_expiry kuralları (göç 0083; sahipsiz sertifikanın görevi kullananın sorumlusuna), CI ayrıntısında ağ, sertifika ve lisans satırları; lisans hakkının cihaza atanması (sam.alm_entitlement_asset, göç 0084; hakkı aşamaz, silinmez), atamasız kullanım ve geri alınabilir hak. Sınır: toplu atama CSV'si ve kullanıcı ataması yok; sertifika için otomatik kaynak yok.
-- [ ] **F1-37** Uygulama sahibinin dönemsel gözden geçirmesi: kapsam, sıklık ve kontrol listesi panelden; gözden geçirme ekranında ilişkiler ve teknik ayrıntılar (sürüm, tür vb.) düzenlenir; değişiklik yoksa da kontrol listesiyle teyit; kanıt kaydı, GRC kontrolü ve kanıt gönderimi — _Planlandı_
-  - Not: 02.12.2026: proje sahibinin listesiyle eklendi (izlek C1).
+- [x] **F1-37** Uygulama sahibinin dönemsel gözden geçirmesi: kapsam, sıklık ve kontrol listesi panelden; gözden geçirme ekranında ilişkiler ve teknik ayrıntılar (sürüm, tür vb.) düzenlenir; değişiklik yoksa da kontrol listesiyle teyit; kanıt kaydı, GRC kontrolü ve kanıt gönderimi
+  - Not: 02.12.2026: proje sahibinin listesiyle eklendi (izlek C1). Tamamlandı (C1.6, ADR-0087): kampanyada kontrol listesi (en çok 15 madde; "Uygulama sahibi gözden geçirmesi" şablonu), kontrol listeli görev yalnız gözden geçirme ekranından teyit edilir (bilgiler ve ilişkiler aynı ekranda düzeltilir, maddeler tek tek, beyan ve onay penceresi), teyit değiştirilemez kanıt (gov.task_review: kişi, an, maddeler, beyan, kaydın anlık görüntüsü ve SHA-256 özeti, değişiklikler; göç 0085), değişiklik varsa "düzeltildi", sahibin teyidi sahiplik onayını yeniler, kanıt özeti kampanya sonucuyla GRC kanıt dosyasında. GRC'de kontrolün bağlanması kurum ayarı (U10).
 - [ ] **F1-38** Yönetim paneli: konfigürasyon yöneticisinin ihtiyaç duyduğu bütün tanım ve kural setleri panelden (sınıf, alan, seçim, ilişki, kimlik ve uzlaştırma kuralları, bağımlı CI kuralları, kataloglar, kontrol listeleri, liste görünümleri); eksiklerin denetimi ve giderilmesi — _Planlandı_
   - Not: 02.12.2026: proje sahibinin listesiyle eklendi (izlek C1).
 - [ ] **F1-39** Uygulama genelinde mantık ve tutarlılık gözden geçirmesi; bulunan hata ve eksiklerin düzeltilmesi — _Planlandı_
   - Not: 02.12.2026: proje sahibinin listesiyle eklendi (izlek C1).
+- [ ] **F1-41** Referans verisi ve seçim listelerinin panelden yönetimi (kullanıma başlamadan önceki tanımlar): Yönetim → Referans verileri — destek grupları, konumlar (üst konumla), departman, maliyet merkezi ve şirket elle ya da CSV ile girilir, değişiklik geçmişi gerekçeli; ServiceNow'dan gelen kayıtla aynı ad çakışırsa kural (kaynak sahipliği); seçim listeleri (kurulum durumu, yaşam döngüsü aşaması, aşama durumu, kullanım amacı vb.) değişiklik setiyle: yeni değer, Türkçe etiket ve sıra, kullanımdan kaldırma (değer silinmez, anlamı değiştirilemez; kullanan CI sayısı ve kurallara etkisi önce gösterilir); alt kategori (subcategory) serbest metinden kategoriye bağlı seçim listesine, mevcut değerlerin eşlenmesiyle — _Planlandı_
+  - Not: 02.12.2026: proje sahibinin eki (izlek C1, adım C1.8b). Bugün seçim listelerinde değişiklik setiyle yalnız değer ekleme (add_choice) var; referans verileri yalnız ServiceNow ilk yüklemesinden geliyor; subcategory serbest metin. ServiceNow'daki adlar ve subcategory'nin kategoriye bağlılığı herkese açık belgeyle doğrulanacak. İlk yükleme listeleri (konumlar, destek grupları, alt kategoriler) kurumdan gelir (docs/14).
+  - Sizden gereken: Başlangıç referans verileri: konumlar, destek grupları, alt kategori değerleri (CSV; docs/14)
+- [ ] **F1-42** Kişi ve grup bilgisinin kurum dizininden alınması: salt okunur kimlik dizini kaynağı (Entra ID Graph ya da AD LDAP; kurum kararı) — sahip ve yöneten seçimi dizindeki kişilerden, grup üyeliği, ayrılan kişinin pasifleşmesi ve sahibi olduğu CI'lar için görev; elle kişi girişi yok — _Planlandı_
+  - Not: 02.12.2026: proje sahibinin eki (izlek C1, adım C1.8b). Bağlayıcı simülatörle kurulur; canlı kabul dizin okuma izniyle (docs/14). Kişi tablosu bugün ServiceNow'dan gelir (sys_user); dizin geldiğinde ServiceNow kişi bilgisinin sahibi değil, eşleştirme kaynağı olur.
+  - Sizden gereken: Kurum dizini kararı (Entra ID mi AD LDAP mı) ve salt okunur okuma izni ya da bağlama hesabı (docs/14)
 
 **Çıkış kriterleri**
 

@@ -70,6 +70,7 @@ from .routers import (
     refs,
     replica,
     reports,
+    reviews,
     rule_exceptions,
     scenario,
     schema,
@@ -257,7 +258,7 @@ def create_app(settings: Settings, *, pool: Any | None = None, entra: Entra | No
 
     for r in (platform.router, ci.router, coverage.router, queue.router, refs.router, reports.router, schema.router, search.router,
               connectors.router, insight.router, manual.router, attestation.router, staleness.router, impact.router,
-              timeline.router, graph.router, system.router, admin.router, iam.router, tasks.router, campaigns.router,
+              timeline.router, graph.router, system.router, admin.router, iam.router, tasks.router, reviews.router, campaigns.router,
               quality.router, integrations.router, audit.router, notifications.router, replica.router, proposals.router, mcp.router,
               rule_exceptions.router, webhooks.router, grc.router, exposure.router, name_check.router, changes.router, scenario.router,
               policies.router, lifecycle.router, cost.router, ai_gov.router, licenses.router, match_assist.router,

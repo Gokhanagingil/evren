@@ -15,6 +15,8 @@ Görev listesi önce önceliğe, sonra son tarihe göre sıralanır. Kural göre
 
 Konfigürasyon yöneticisi **Görevler → Kampanyalar** sekmesinden kampanya tanımlar: ne istenecek, hangi CI'lar için, ne sıklıkla ve kaç günde. Kapsamdaki her CI için sorumlusuna (sahip → yöneten → destek grubu) bir görev açılır; aynı CI için açık görev varsa yenisi açılmaz.
 
+Kampanyaya **kontrol listesi** eklenirse görev, sorumlunun gözden geçirme ekranında maddeler tek tek işaretlenerek teyit edilir ve kanıt saklanır: [Uygulama sahibinin gözden geçirmesi](kilavuz:gozden-gecirme).
+
 ### Koşul örnekleri
 
 | Ne istiyorsunuz? | Sınıf | Koşul |

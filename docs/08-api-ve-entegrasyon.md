@@ -322,6 +322,15 @@ Okuma: Konfigürasyon yöneticisi (`task_admin`) veya Denetçi (`audit_read`); y
 - `PATCH /api/v1/campaigns/{sys_id}`: düzenleme (yalnızca taslak veya duraklatılmış; aksi 409 `duzenlenemez`) ve/veya `{state: active|paused|retired, reason (≥ 10)}`; izinsiz geçiş 409 `gecis_yok`.
 - `POST /api/v1/campaigns/{sys_id}/run`: `{reason (≥ 10)}` → 202 `{run}`; yalnızca etkin kampanya (409 `etkin_degil`), bekleyen çalışma varken 409 `calisiyor`. Görev çalışanı bir sonraki turunda yürütür.
 - `GET /api/v1/tasks?campaign=<sys_id>`: kampanyanın görevleri.
+- Kontrol listesi (ADR-0087): `POST` ve `PATCH` gövdesinde `checklist` (en çok 15 madde, her biri 5–300 karakter, tekrarsız; hatalı ise 422 `kontrol_listesi`). Ayrıntı ve listede `checklist` ve `reviews` (verilen teyit sayısı). `GET /api/v1/campaigns` → `templates` (ör. `uygulama-gozden-gecirme`: tür, kapsam sınıfı, sıklık, süre, maddeler).
+
+### Uygulama sahibinin gözden geçirmesi (ADR-0087)
+
+Kontrol listeli kampanyanın görevi yalnız bu uçlarla teyit edilir. `POST /api/v1/tasks/{sys_id}/complete` bu görevde `confirmed` ve `corrected` için 409 `gozden_gecirme_gerekli` döner; `not_applicable` ve `rejected` açıktır. Toplu kapatma bu görevleri gerekçesiyle atlar. `GET /api/v1/tasks/{sys_id}` → `review: {required, items, can_review, done}`.
+
+- `GET /api/v1/tasks/{sys_id}/review`: `task` (numara, durum, son tarih, açılış), `campaign` (başlık, yönerge), `ci`, `checklist`, `statement` (beyan metni), `changes` (görev açıldıktan sonra istenen alan düzenlemeleri ve ilişki ekleme/kaldırma, durumlarıyla; görülemeyen CI'ın adı gelmez), `review` (verilmişse kanıt), `can_review`, `blocker`. Görevi görebilen herkes okur. Kontrol listeli değilse 404 `gozden_gecirme_yok`.
+- `POST /api/v1/tasks/{sys_id}/review` (CSRF, `idempotency_key`): `{checked: [madde sırası, 0'dan], acknowledged: true, note?}` → 201 `{sys_id, task, outcome, snapshot_sha256, reviewed_at, attestation, message}`. Yalnız görevin sorumlusu (kişi ya da grubun üyesi; aksi 403 `kisisel_beyan`). Hatalar: 422 `eksik_madde` (işaretlenmeyen maddeler), 422 `beyan_gerekli`, 409 `kapali`. Kanıt `gov.task_review` satırıdır (değiştirilemez): kişi, an, maddeler, beyan, kaydın anlık görüntüsü (görülebilen alanlar ve ilişkiler) ve SHA-256 özeti, değişiklikler. Sonuç değişiklik varsa `corrected`, yoksa `confirmed`. Teyit eden sahiplik onayı kapsamındaki sahipse onay isteği de yazılır. Denetim izinde `task_review`.
+- Kampanya kontrolü (`GET /api/v1/controls`, GRC kanıt dosyası): kontrol listeli kampanyada `provenance.counts.reviews` ve kanıt dosyasında `reviews` (kişi, an, sonuç, `checklist` "5/5", değişiklik sayısı, `snapshot_sha256`; en çok 2000).
 
 ### Kullanıcılar ve roller (ADR-0034)
 

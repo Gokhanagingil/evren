@@ -70,12 +70,15 @@ sunucularına aktarımda gelir. Test sunucusuna **gerçek kurum verisi konmaz**;
 | Self-service ve Automic | Veri erişimi (API ya da salt okunur görünüm), Automic salt okuma hesabı, talep türleri ve form alanları | F1-31 |
 | GRC Platformu | CMDB modülünün Evren bağlantısıyla yapılandırılması, makine anahtarı, otomatik kontrollerin seçimi | F2-08, F2-16 |
 | Lisanslar | Lisans haklarının ilk yükleme dosyası (satın alma ve sözleşme kayıtları); GRC'de tedarikçi ve sözleşme kayıtları | F3-11 |
+| Kurum dizini (kişi ve grup) | Entra ID'de Graph `User.Read.All` ve `GroupMember.Read.All` uygulama izni ya da on-prem Active Directory için salt okunur LDAPS bağlama hesabı; hangisinin esas olacağı kararı | F1-42 |
 
 ### Kurum kararları ve onaylar
 
 - **Rol–yetki matrisi:** süreç sahipleri ve iç denetimin onayı (F1-10); konfigürasyon yöneticisi rolünün kime verileceği.
 - **Saklama süreleri:** değişim geçmişi, güvenlik olayları, görev ve süreç geçmişi için çevrimiçi ve arşiv süreleri
   (başlangıç önerisi `metadata/retention.yaml`'da; hukuk biriminin KVKK görüşüyle kesinleşir; F2-10).
+- **Başlangıç referans verileri:** konum listesi (üst konumla), destek grupları, alt kategori değerleri ve kuruma özgü
+  seçim değerleri; ilk yükleme dosyası olarak (CSV). Kişi ve gruplar dizinden gelir (F1-41, F1-42).
 - **Kampanya takvimi:** sahiplik onayı, uygulama gözden geçirmesi ve veri güncelliği kampanyalarının sıklığı (F1-25, F1-37).
 - **Güvenlik eşikleri:** maruziyet görev eşiği ve süreleri (güvenlik ekibi; F2-12).
 - **Yapay zekâ:** onaylı model, veri yerleşimi politikası ve kurum yapay zekâ politikasının onayı (F3-05).

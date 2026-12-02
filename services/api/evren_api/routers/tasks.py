@@ -173,6 +173,17 @@ def _load(ctx: Ctx, sys_id: str) -> tuple[dict[str, Any], dict[str, Any]]:
     return item, {"mine": mine, "user": user}
 
 
+def review_checklist(cur: psycopg.Cursor[Any], source: str | None, source_ref: str | None) -> list[str]:
+    """Kampanya görevinin kontrol listesi (ADR-0087): doluysa teyit yalnız gözden geçirme ekranından yapılır."""
+    if source != "campaign" or not source_ref:
+        return []
+    row = cur.execute("SELECT checklist FROM gov.campaign WHERE sys_id = %s", (source_ref,)).fetchone()
+    return list(row[0] or []) if row else []
+
+
+REVIEW_ONLY = ("confirmed", "corrected")
+
+
 @router.get("/tasks/{sys_id}")
 def get_task(sys_id: str, ctx: Ctx = Depends(context)) -> dict[str, Any]:
     item, who = _load(ctx, sys_id)
@@ -194,6 +205,16 @@ def get_task(sys_id: str, ctx: Ctx = Depends(context)) -> dict[str, Any]:
         item["finding"] = _finding(ctx, item.get("source_ref"))
     else:
         item["outcomes"] = [{"id": k, "label": OUTCOMES[k]} for k in DECISIONS]
+    with ctx.conn.cursor() as cur:
+        checklist = review_checklist(cur, item["source"], item.get("source_ref"))
+        review = cur.execute("SELECT sys_id, reviewed_at, outcome FROM gov.task_review WHERE task = %s",
+                             (sys_id,)).fetchone()
+    if checklist:
+        # Gözden geçirme (ADR-0087): teyit kontrol listesiyle ve kanıtla; buradan yalnız "geçerli değil" ve "ret"
+        item["review"] = {"required": True, "items": len(checklist), "can_review": open_ and who["mine"],
+                          "done": {"sys_id": review[0], "reviewed_at": review[1].isoformat(), "outcome": review[2]}
+                          if review else None}
+        item["outcomes"] = [o for o in item["outcomes"] if o["id"] not in REVIEW_ONLY]
     return item
 
 
@@ -313,6 +334,10 @@ def complete_task(sys_id: str, body: CompleteIn, ctx: Ctx = Depends(context)) ->
     if body.outcome != "confirmed" and len(note) < MIN_TEXT:
         raise ApiError(422, "aciklama_gerekli", f"Bu karar için en az {MIN_TEXT} karakterlik açıklama yazın.")
     actor = ctx.principal.audit_id
+    with ctx.conn.cursor() as cur:
+        if body.outcome in REVIEW_ONLY and review_checklist(cur, item["source"], item.get("source_ref")):
+            raise ApiError(409, "gozden_gecirme_gerekli", "Bu görev gözden geçirme ekranında kontrol listesiyle teyit "
+                                                          "edilir; teyit kanıt olarak saklanır.")
     with ctx.conn.transaction(), ctx.conn.cursor() as cur:
         cur.execute("""UPDATE gov.task SET state = 'done', outcome = %s, outcome_note = %s, closed_by = %s,
                               closed_at = now() WHERE sys_id = %s AND state = 'open'""",
@@ -345,8 +370,10 @@ def bulk_complete(body: BulkCompleteIn, ctx: Ctx = Depends(context)) -> dict[str
     done: list[str] = []
     skipped: list[dict[str, str]] = []
     with ctx.conn.transaction(), ctx.conn.cursor() as cur:
-        cur.execute("""SELECT sys_id, number, kind, state, assignee_user, assignee_group FROM gov.task
-                        WHERE sys_id = ANY(%s) FOR UPDATE""", (ids,))
+        cur.execute("""SELECT t.sys_id, t.number, t.kind, t.state, t.assignee_user, t.assignee_group,
+                              t.source = 'campaign' AND coalesce(jsonb_array_length(c.checklist), 0) > 0
+                         FROM gov.task t LEFT JOIN gov.campaign c ON t.source = 'campaign' AND c.sys_id = t.source_ref
+                        WHERE t.sys_id = ANY(%s) FOR UPDATE OF t""", (ids,))
         rows = {r[0]: r for r in cur.fetchall()}
         for sid in body.ids:
             r = rows.get(sid)
@@ -357,6 +384,9 @@ def bulk_complete(body: BulkCompleteIn, ctx: Ctx = Depends(context)) -> dict[str
                 skipped.append({"id": sid, "number": r[1], "reason": "Görev zaten kapalı."})
             elif r[2] == "finding":
                 skipped.append({"id": sid, "number": r[1], "reason": "Bulgu görevi tek tek karara bağlanır."})
+            elif r[6]:
+                skipped.append({"id": sid, "number": r[1],
+                                "reason": "Kontrol listeli gözden geçirme tek tek teyit edilir (kanıt)."})
             else:
                 cur.execute("""UPDATE gov.task SET state = 'done', outcome = 'confirmed', outcome_note = %s,
                                       closed_by = %s, closed_at = now() WHERE sys_id = %s AND state = 'open'""",
