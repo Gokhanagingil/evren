@@ -107,7 +107,7 @@ Yönetim → Referans verileri'nden elle ya da CSV ile girilir.
   göç 0089 konum, departman ve şirkete ekledi).
 - Aynı adla ikinci kayıt açılmaz. ServiceNow aynı adı sonradan gönderirse Evren satırı "ServiceNow'da da var" olur.
 - Satır silinmez; destek grubu ve maliyet merkezi pasifleşir.
-- Kişi (`sys_user`) panelden girilmez; kurum dizininden gelir (F1-42).
+- Kişi (`sys_user`) bu sayfada yok: eşitlemede olmayan kişi Kullanıcılar ve Roller → Kişi ekle ile girilir (U8.3); kalıcı kaynak kurum dizini (F1-42).
 
 ## Seçim listeleri (C1.8b, ADR-0090)
 

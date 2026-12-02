@@ -14,6 +14,8 @@ Kayıtlar çoğunlukla ServiceNow'dan gelir. [Yönetim → Referans verileri](#/
 
 Bir satıra tıklayın: alanlar, kaç CI'ın bu kayda bağlı olduğu ve gerekçeli geçmiş.
 
+Kişiler bu sayfada değildir: eşitlemede olmayan kişiyi Yetki yöneticisi [Kullanıcılar ve Roller](#/kullanicilar) → **Kişi ekle** ile kaydeder.
+
 ## Seçim listeleri
 
 [Veri modeli → Değerler](#/veri-modeli/degerler) sekmesinde her listenin yanında:

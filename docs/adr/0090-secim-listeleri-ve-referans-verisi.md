@@ -98,13 +98,14 @@ C1.8'deki teslim denetimi üç boşluk gösterdi:
   - Yazma `reference/write` iznidir; Konfigürasyon yöneticisine verilir.
   - Arayüz yeteneği `reference`; yönetim panelinde kart vardır.
   - Teslim denetiminin "Referans verisi" sorusu bu sayfayı açar.
-- **Kişi (`sys_user`) panelden girilmez.** Kişiler kurum dizininden gelir: Entra ID ya da LDAP (F1-42). Hangi dizinin
-  kaynak olacağı kurumun kararıdır.
+- **Kişi (`sys_user`) bu sayfada yok.** Kişiler ServiceNow ya da Entra eşitlemesinden gelir; eşitlemede henüz olmayan
+  kişiyi Yetki yöneticisi Kullanıcılar ve Roller → **Kişi ekle** ile kaydeder (U8.3; kişi yetkiyle birlikte yönetilir).
+  Kalıcı kaynak kurum dizinidir: Entra ID ya da LDAP (F1-42). Hangi dizinin kaynak olacağı kurumun kararıdır.
 
 ## Sonuçlar
 
 - Konfigürasyon yöneticisi teslimden sonra sınıf, alan, seçim değeri, kural ve referans verisinin tamamını panelden
-  yönetir. Yalnız kişi kaydı dışarıdan gelir.
+  yönetir. Kişi kaydı Kullanıcılar ve Roller'de, yetkiyle birlikte yönetilir.
 - Kaynaklar kategori ve alt kategoriyi farklı yazsa da listeler ve raporlar tek değerde birleşir.
 - Yalnız `modify_choice` işlemlerinden oluşan set geri alınabilir (K1.4 deseni): tersi yayında saklanır, Şema → set →
   **Geri al** taslak açar, geri alma yine dört gözdür. Değer eklemenin tersi yoktur (değer silinmez).

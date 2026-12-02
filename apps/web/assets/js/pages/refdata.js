@@ -330,7 +330,8 @@ export async function renderRefdata(view, param) {
       loadAll();
     }, 'Referans tabloları'));
     append(clear(note), [
-      h('p', { class: 'small' }, summary.note, ' ', s.can_deactivate ? 'Kayıt silinmez; pasifleşir.' : 'Kayıt silinmez.'),
+      h('p', { class: 'small' }, summary.note, ' ', s.can_deactivate ? 'Kayıt silinmez; pasifleşir.' : 'Kayıt silinmez.',
+        ' Kişiler: ', h('a', { href: '#/kullanicilar', id: 'refPeople' }, 'Kullanıcılar ve Roller →')),
       s.conflicts ? h('div', { class: 'notice warn', role: 'note', id: 'refConflicts' }, h('strong', {}, `${num(s.conflicts)} Evren kaydı ServiceNow'da da var. `),
         'Bağlı CI\'ları ServiceNow kaydına taşıyıp Evren kaydını bırakın; "ServiceNow\'da da var" işaretli satırlara bakın.') : null,
       s.pending ? h('p', { class: 'muted small', id: 'refPending' }, `${num(s.pending)} istek uzlaştırıcıda bekliyor.`) : null,
