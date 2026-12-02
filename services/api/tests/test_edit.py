@@ -5,6 +5,7 @@ import uuid
 
 import psycopg
 import pytest
+from fastapi import Request
 
 from .conftest import CSRF, make_client
 from .scenarios import apply_pending_edits, make_ci
@@ -180,3 +181,68 @@ def test_cost_center_ref_search_and_lifecycle_value_validation(editor):
                                                                "cost_center": items[0]["sys_id"]},
                                                 "idempotency_key": _key()}, headers=CSRF)
     assert ok.status_code == 202, ok.text
+
+
+def test_detail_never_shows_an_applied_edit_with_the_old_value():
+    """Uzlaştırıcı isteği, CI ayrıntısının iki okuması arasında uygulasa bile "uygulandı" görünen isteğin değeri de
+    görünür. Yığın duman testinin yakaladığı yarış: CI önce, istekler sonra okununca arada biten uzlaştırma eski değeri
+    "uygulandı" gösteriyordu. Düzeltme: istekler CI'dan önce okunur (her sorgu kendi anını görür, READ COMMITTED)."""
+    from evren_api.deps import context
+
+    ci, _ = make_ci()
+    marker = f"yaris-{uuid.uuid4().hex[:8]}"
+    reads = ("FROM cmdb.cmdb_ci ci WHERE ci.sys_id", "FROM ingest.manual_edit WHERE ci_sys_id")
+    fired: list[bool] = []
+
+    class Cur:
+        def __init__(self, cur):
+            self._cur = cur
+
+        def __enter__(self):
+            self._cur.__enter__()
+            return self
+
+        def __exit__(self, *exc):
+            return self._cur.__exit__(*exc)
+
+        def __getattr__(self, name):
+            return getattr(self._cur, name)
+
+        def execute(self, query, *args, **kwargs):
+            out = self._cur.execute(query, *args, **kwargs)
+            # İki okumadan ilki biter bitmez uzlaştırıcı (ayrı bağlantı) isteği uygular ve işlemini kapatır
+            if not fired and isinstance(query, str) and any(r in query for r in reads):
+                fired.append(True)
+                apply_pending_edits()
+            return out
+
+    class Conn:
+        def __init__(self, conn):
+            self._conn = conn
+
+        def __getattr__(self, name):
+            return getattr(self._conn, name)
+
+        def cursor(self, *args, **kwargs):
+            return Cur(self._conn.cursor(*args, **kwargs))
+
+    def racing(request: Request):
+        for ctx in context(request):
+            real, ctx.conn = ctx.conn, Conn(ctx.conn)
+            yield ctx
+            ctx.conn = real
+
+    with make_client(("evren_reader", "evren_cmdb_editor"), "yarisci") as c:
+        r = c.patch(f"/api/v1/ci/{ci}", json={"attributes": {"comments": marker}, "note": "Yarış",
+                                               "idempotency_key": _key()}, headers=CSRF)
+        assert r.status_code == 202
+        c.app.dependency_overrides[context] = racing
+        doc = c.get(f"/api/v1/ci/{ci}").json()
+        c.app.dependency_overrides.clear()
+        assert fired, "uzlaştırma okumalar arasında tetiklenmedi"
+        edit = next(e for e in doc["edits"] if e["id"] == r.json()["id"])
+        value = next(f["value"] for f in doc["editable"] if f["attribute"] == "comments")
+        assert edit["status"] != "applied" or value == marker, "uygulandı görünen istek eski değeri gösteriyor"
+        after = c.get(f"/api/v1/ci/{ci}").json()
+        assert next(e for e in after["edits"] if e["id"] == r.json()["id"])["status"] == "applied"
+        assert next(f["value"] for f in after["editable"] if f["attribute"] == "comments") == marker

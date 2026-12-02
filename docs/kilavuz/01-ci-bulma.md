@@ -4,6 +4,11 @@ CI (konfigürasyon öğesi), Evren'de kaydı tutulan her şeydir: sunucu, sanal 
 
 ## Hızlıca
 
+**CMDB → Başlangıç** envanterin özetidir: arama kutusu, toplam ve son 24 saatte değişen CI'lar, sahibi olmayanlar,
+sınıf aileleri (sunucular, sanal makineler, ağ cihazları…), kullanım amacı ve kaynaklar. Her sayı ve çubuk
+süzülmüş listeyi açar; bir aileye tıklamak içindeki sınıfları gösterir. Kayıtlı görünümleriniz ve son açtığınız
+CI'lar da buradadır.
+
 1. Üst çubuktaki arama kutusuna (Ctrl+K) adın, IP adresinin veya FQDN'in bir parçasını yazın.
 2. Sonuçlardan birini seçin; sağda CI paneli açılır.
 3. Panelde bir özniteliğe tıklayın: değeri hangi kaynağın verdiğini ve hangi kuralın seçtiğini görürsünüz.

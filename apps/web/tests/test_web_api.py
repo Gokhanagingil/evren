@@ -4805,3 +4805,48 @@ def test_ci_list_tools_condition_builder_columns_views_and_export(page, base_url
     pg.set_viewport_size({"width": 375, "height": 800})
     pg.click("#ciFilter")
     assert pg.evaluate("document.documentElement.scrollWidth") <= 375
+
+
+def test_cmdb_home_search_families_and_drill_down(page, base_url):
+    """C1.3b (F1-40): CMDB → Başlangıç: arama önerileri (klavyeyle), özet kartları, sınıf ailesi açılır ve sınıfa
+    tıklamak süzülmüş listeyi getirir; kullanım amacı çubuğu sorguyla süzer; son açılan CI listelenir; mobilde yatay
+    taşma yok."""
+    pg = page
+    pg.goto(base_url + "/#/cmdb")
+    expect(pg.locator("#cmdbSearch")).to_be_focused()
+    expect(pg.locator("#cmdbTotal .metric-number")).not_to_have_text("0")
+    # Aile → sınıf → liste
+    fam = pg.locator("#fam-sunucu")
+    expect(fam).to_have_attribute("aria-expanded", "false")
+    fam.press("Enter")
+    expect(fam).to_have_attribute("aria-expanded", "true")
+    expect(pg.locator("#fam-sunucu-classes")).to_be_visible()
+    pg.click("#cls-cmdb_ci_linux_server")
+    pg.wait_for_url("**/#/ci/sinif=cmdb_ci_linux_server")
+    expect(pg.locator("#ciClass")).to_have_value("cmdb_ci_linux_server")
+    for cls in pg.locator("#view tbody tr td:nth-child(2)").all_inner_texts()[:10]:
+        assert "Linux" in cls
+    # Kullanım amacı çubuğu → sorgulu liste
+    pg.goto(base_url + "/#/cmdb")
+    pg.locator("#cmdbUsedFor ~ .hbar-list a", has_text="Üretim").first.click()
+    expect(pg.locator("#ciFilterLine")).to_contain_text("Kullanım amacı: Üretim")
+    # Arama: öneri → CI paneli; sonra "son açtıklarınız"
+    pg.goto(base_url + "/#/cmdb")
+    pg.fill("#cmdbSearch", "ank")
+    expect(pg.locator("#cmdbSuggest li").first).to_be_visible()
+    pg.press("#cmdbSearch", "ArrowDown")
+    expect(pg.locator("#cmdbSug-0")).to_have_attribute("aria-selected", "true")
+    name = pg.locator("#cmdbSug-0 strong").inner_text()
+    pg.press("#cmdbSearch", "Enter")
+    expect(pg.locator("#detailTitle")).to_have_text(name)
+    pg.goto(base_url + "/#/cmdb")
+    expect(pg.locator("#cmdbRecent")).to_contain_text(name)
+    # Enter, öneri seçmeden: aramalı liste
+    pg.fill("#cmdbSearch", "ank-db")
+    pg.press("#cmdbSearch", "Enter")
+    pg.wait_for_url("**/#/ci/ara=ank-db")
+    expect(pg.locator("#ciSearch")).to_have_value("ank-db")
+    pg.set_viewport_size({"width": 375, "height": 800})
+    pg.goto(base_url + "/#/cmdb")
+    expect(pg.locator("#cmdbFamilies")).to_be_visible()
+    assert pg.evaluate("document.documentElement.scrollWidth") <= 375

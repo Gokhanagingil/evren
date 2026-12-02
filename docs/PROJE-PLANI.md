@@ -2,7 +2,7 @@
 
 > Bu dosya `apps/web/content/roadmap.json` dosyasından üretilir (`python tools/build_plan.py`); elle düzenlemeyin. Aynı plan uygulamadaki **Yol Haritası** sayfasında, mimari ise **Büyük Resim** ve **Mimari Harita** sayfalarındadır.
 
-**Son güncelleme:** 02.12.2026 · **Etkin faz:** F0 — Temel ve gölge mod · **İlerleme:** 60/98 adım tamamlandı
+**Son güncelleme:** 02.12.2026 · **Etkin faz:** F0 — Temel ve gölge mod · **İlerleme:** 61/98 adım tamamlandı
 
 ## Nasıl izlenir
 
@@ -136,7 +136,7 @@ Güvenli temel, ServiceNow CMDB'nin aynı sys_id'lerle yüklenmesi ve ilk iki ka
 
 ## F1 · Tüm kaynaklar ve uzlaştırma
 
-_Ay 3–6 · Mar – May 2027 (öneri)_ · 25/40 adım
+_Ay 3–6 · Mar – May 2027 (öneri)_ · 26/40 adım
 
 Beş kaynağın tamamı canlı. Öznitelik düzeyinde uzlaştırma, devre kesici, eskime, kaynak bilgisi ve sağlık ölçümü çalışır.
 
@@ -215,8 +215,8 @@ Beş kaynağın tamamı canlı. Öznitelik düzeyinde uzlaştırma, devre kesici
   - Not: 30.11.2026 (S1.3 ölçümü, ADR-0050): 10.000 sunucu × 8 bağımlı kayıtta çalışma kapanışı 40.000 "Runs on" ilişkisini ilişki başına yazıyor: ilk çalışmada 83 sn, değişmeyen tekrarda 40 sn (tek iş parçacığı, ilişki başına ~1–2 ms). 40.000 sunucu × 10 yazılımda kapanış dakikalarca sürer. Hedef: tekrar çalışmada birkaç saniye; yeni ilişkinin değişim kaydı ve olayı korunur. 30.11.2026 (ADR-0056, S1.8): küme tabanlı yazım — hedefler tek sorguda, ilişkiler/bildirenler/değişim kayıtları/olaylar toplu, değişmeyen satır yazılmaz. Aynı ortamda: ilk gün kapanışı 68,7 → 10,5 sn, tekrar 21,3 → 4,3 sn; sonuç birebir aynı (40.000 ilişki, 80.000 değişim kaydı ve olay).
 - [x] **F1-34** Liste ekranları: sütun seçimi ve sırası, koşul kurucu (sözlükten alan, işlem, değer; VE/VEYA gruplar; IP alanında "şu ağda / şu ağda değil" işleci), sıralama, kayıtlı görünümler (kişisel ve paylaşılan) ve dışa aktarma; bütün listelerde ortak bileşen
   - Not: 02.12.2026: proje sahibinin listesiyle eklendi (izlek C1). C1.3 (ADR-0084, göç 0081): koşul kurucu (ServiceNow encoded query üretir ve geri okur; VE/VEYA, gruplar; seçim değerleri Türkçe; IP alanında şu ağda / şu ağda değil, Evren eki INSUBNET/NOTINSUBNET, Table API de tanır), sütun seçici (sözlükten, görülemeyen alan yok, en çok 20, sıralama), sunucuda sıralama (IP adres sırası), kayıtlı görünümler (kişisel; paylaşılan Konfigürasyon yöneticisinde, denetim izi), CSV dışa aktarma (görünümle aynı, 10.000 satır, formül koruması, denetim izi); ortak bileşen lib/listtools.js. İlk kullanım CI listesi; öteki listelere bağlanması C1.10 gözden geçirmesinde.
-- [ ] **F1-40** CMDB karşılama sayfası: Öğeler ilk açılışta on binlerce satırlık liste yerine yönlendirici bir giriş — büyük arama (ad, IP, FQDN, seri; doğal dille soru), genel durum şeridi (toplam, son 24 saatte değişen, sahipsiz, eskiyen, kuyrukta bekleyen; tıklanınca süzülmüş liste), sınıf dağılımı grafiği (üst sınıf → alt sınıf → liste), kullanım (üretim/test) ve yaşam döngüsü dağılımı, kaynak kapsamı, kayıtlı görünümler ve son açılan CI'lar; liste yalnız süzgeçle ya da "Tümünü listele" ile açılır; sayımlar yetki süzgeçli ve büyük hacimde hızlı — _Planlandı_
-  - Not: 02.12.2026: proje sahibinin eki (izlek C1, adım C1.3b). Sağlık puanını kopyalamaz (CMDB Sağlığı sayfasına bağlantı); amaç envanteri tanıtmak ve aranan CI'a en kısa yoldan götürmek. Aynı desen öteki büyük listelere (Görevler, eşleştirme kuyruğu) sonra uygulanabilir.
+- [x] **F1-40** CMDB karşılama sayfası: Öğeler ilk açılışta on binlerce satırlık liste yerine yönlendirici bir giriş — büyük arama (ad, IP, FQDN, seri; doğal dille soru), genel durum şeridi (toplam, son 24 saatte değişen, sahipsiz, eskiyen, kuyrukta bekleyen; tıklanınca süzülmüş liste), sınıf dağılımı grafiği (üst sınıf → alt sınıf → liste), kullanım (üretim/test) ve yaşam döngüsü dağılımı, kaynak kapsamı, kayıtlı görünümler ve son açılan CI'lar; liste yalnız süzgeçle ya da "Tümünü listele" ile açılır; sayımlar yetki süzgeçli ve büyük hacimde hızlı
+  - Not: 02.12.2026: proje sahibinin eki (izlek C1, adım C1.3b). Sağlık puanını kopyalamaz (CMDB Sağlığı sayfasına bağlantı); amaç envanteri tanıtmak ve aranan CI'a en kısa yoldan götürmek. Aynı desen öteki büyük listelere (Görevler, eşleştirme kuyruğu) sonra uygulanabilir. C1.3b tamam: CMDB → Başlangıç (yeni ilk sekme; Öğeler listesi ve bağlantıları değişmedi): öneri listeli arama (klavyeyle), özet kartları (toplam, son 24 saatte değişen, sahipsiz, eşleştirme bekleyen, sağlık), sınıf aileleri (evren_core.cmdb_overview; aile → sınıflar → liste), kullanım amacı, kurulum durumu ve kaynak dağılımı, kayıtlı görünümler, son açılanlar; sayımlar liste süzgeciyle (ABAC); Öğeler listesi #/ci/sinif=…&sorgu=…&kaynak=…&ara=… ve gorunum= bağlantılarını açar.
 - [ ] **F1-35** İşletim sistemi kataloğu: işletim sistemleri ayrı tabloda (üretici, aile, sürüm, sürüm türü, destek bitişi yaşam sonu kataloğundan), bilgisayarlarla ilişki, serbest metinden normalleştirme kuralları; sürüm başına makine sayısı ve destek bitiş riski; benzer normalizasyon eksiklerinin giderilmesi — _Planlandı_
   - Not: 02.12.2026: proje sahibinin listesiyle eklendi (izlek C1).
 - [ ] **F1-36** Sertifika, VLAN ve IP ağı kaydı ve CI ilişkileri; lisansın belirli CI'lara atanması; tutarlılık kuralları (test VLAN'ındaki üretim sunucusu, süresi dolan ya da yaklaşan sertifika → sahibine görev) — _Planlandı_

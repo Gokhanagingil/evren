@@ -507,6 +507,17 @@ def get_ci(sys_id: str, ctx: Ctx = Depends(context)) -> dict[str, Any]:
     md = ctx.state.metadata
     pres = ctx.state.presenter
     with ctx.conn.cursor() as cur:
+        # Elle düzenleme istekleri CI'dan ÖNCE okunur: uzlaştırıcı isteğin durumunu ve golden record'u aynı işlemde
+        # yazar. Her sorgu kendi anını gördüğü için (READ COMMITTED) bu sıra, "uygulandı" görünen her isteğin değerinin
+        # de görünmesini güvenceye alır; ters sırada ikisinin arasına düşen uzlaştırma eski değeri "uygulandı" gösterirdi.
+        # Satırlar yalnız okuma yetkisi doğrulandıktan sonra yanıta girer.
+        cur.execute(
+            """SELECT sys_id, status, attributes, requested_by, requested_at, result, result_note
+                 FROM ingest.manual_edit WHERE ci_sys_id = %s ORDER BY requested_at DESC LIMIT 10""", (sys_id,))
+        edits = cur.fetchall()
+        cur.execute("SELECT attributes FROM ingest.source_record WHERE data_source = 'Manual' AND source_key = %s",
+                    (sys_id,))
+        manual_row = cur.fetchone()
         cur.execute("SELECT to_jsonb(ci) FROM cmdb.cmdb_ci ci WHERE ci.sys_id = %s", (sys_id,))
         row = cur.fetchone()
         if row is None:
@@ -526,13 +537,6 @@ def get_ci(sys_id: str, ctx: Ctx = Depends(context)) -> dict[str, Any]:
                  JOIN ingest.data_source d ON d.name = l.data_source
                 WHERE l.ci_sys_id = %s AND l.active ORDER BY l.data_source, l.source_key""", (sys_id,))
         links = cur.fetchall()
-        cur.execute(
-            """SELECT sys_id, status, attributes, requested_by, requested_at, result, result_note
-                 FROM ingest.manual_edit WHERE ci_sys_id = %s ORDER BY requested_at DESC LIMIT 10""", (sys_id,))
-        edits = cur.fetchall()
-        cur.execute("SELECT attributes FROM ingest.source_record WHERE data_source = 'Manual' AND source_key = %s",
-                    (sys_id,))
-        manual_row = cur.fetchone()
         cur.execute(
             """SELECT sys_id, status, data_source, source_key, requested_by, requested_at, result_ci, result_note,
                       applied_at, CASE WHEN ci_sys_id = %s THEN 'source' ELSE 'result' END, ci_sys_id

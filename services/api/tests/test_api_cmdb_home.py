@@ -22,12 +22,12 @@ def test_overview_counts_match_the_list_and_families_sum_up(client):
     unowned = client.get("/api/v1/ci", params={"query": "owned_byISEMPTY^install_status!=7", "limit": 1}).json()["count"]
     assert unowned == ov["unowned"]
     assert ov["sources"] and all(s["count"] <= ov["total"] for s in ov["sources"])
-    assert "queue_open" in ov                                   # eşleştirme analisti kuyruğu görür
+    assert "queue_open" in ov                                   # bütün CI'ları okuyan kuyruğu görür
 
 
 def test_overview_respects_row_conditions_and_hides_queue_without_permission(world):  # noqa: F811
-    """Koşullu okumada (ABAC) yalnız görülebilen CI'lar sayılır (kendi grubunun iki CI'ı); kuyruk yetkisi yoksa
-    sayısı da gelmez."""
+    """Koşullu okumada (ABAC) yalnız görülebilen CI'lar sayılır (kendi grubunun iki CI'ı); süzülmeyen kuyruk
+    sayısı koşullu okuyucuya gelmez."""
     with make_client((world["read_role"],), f"{world['tag']}.sahip") as c:
         ov = c.get("/api/v1/cmdb/overview").json()
         assert "queue_open" not in ov

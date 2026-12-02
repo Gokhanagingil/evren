@@ -84,6 +84,7 @@ Hepsi aynı yetki modelinden (docs/07) ve aynı golden record'dan geçer.
 - `POST /api/v1/query/interpret/ai` (`{"text"}`): onaylı modelle plan; yanıt sözlükle doğrulanır.
   - Hatalar: `502 model_yaniti_gecersiz`, `409 model_yok`, `403 yz_kapisi`.
 - `GET /api/v1/ci?query=<encoded query>`: CI listesinde alan koşulları; Table API'nin derleyicisi ve görünürlüğüyle.
+- `GET /api/v1/cmdb/overview` (C1.3b, F1-40): CMDB karşılama sayfasının özeti — `total`, `changed_24h`, `unowned` (emekli hariç), `families` (sınıf aileleri: `id`, `label`, `roots`, `count`, `classes`; `evren_core.cmdb_overview`), `used_for` ve `install_status` dağılımı (Türkçe etiket), `sources` (kaynağa göre CI sayısı), `queue_open` (yalnız bütün CI'ları koşulsuz okuyabilene), `health` (son ölçüm). Bütün sayımlar CI listesiyle aynı süzgeçten geçer (koşullu okuma).
 - Liste araçları (C1.3, ADR-0084):
   - `GET /api/v1/ci/columns?class=`: sütun ve süzgeç alanı olabilecek, kişinin görebildiği alanlar (`name`, `label`, `type`, `reference`, Türkçe etiketli `choices`), öntanımlı sütunlar (`default`), `max_fields` (20).
   - `GET /api/v1/ci?fields=a,b&sort=-alan`: ek sütunlar her öğede `values: {alan: {value, display_value}}` olarak gelir. Görülemeyen ya da sözlükte olmayan alan atlanır (`skipped_fields`). `sort`: `alan` ya da `-alan`; öntanımlı ad sırasıdır. Başka alana göre sıralamada imleç `o:<n>` biçimindedir ve sayfalama ilk 10.000 kayıtla sınırlıdır; IP adresi adres sırasıyla sıralanır. Geçersiz sıralama `400 gecersiz_siralama`.

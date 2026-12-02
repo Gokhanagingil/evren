@@ -133,6 +133,8 @@ packages/evren-core/      Saf alan mantığı + testler
   reconcile.py            öznitelik uzlaştırma (öncelik, veri tazeleme)
   circuit_breaker.py      kaynak sağlığı ve karantina
   encoded_query.py        ServiceNow sysparm_query → güvenli SQL; Evren eki INSUBNET/NOTINSUBNET (ağ bloğu, ADR-0084)
+  cmdb_overview.py        CMDB karşılama sayfasının sınıf aileleri (sunucular, sanal makineler, ağ…; ilk eşleşen aile);
+                          API (/api/v1/cmdb/overview) ve demo üreticisi aynı hesabı kullanır (C1.3b, F1-40)
   envelope.py             alım zarfı (CloudEvents) → schemas/; kimlik olmayan bağlam ayrı alanda (context, ADR-0052)
   messaging.py            olay omurgası sözleşmesi: konular, anahtarlar, olay biçimi, Kafka ayarları (ADR-0017)
   kafka_client.py         Kafka G/Ç adaptörü (çekirdekte Kafka'ya dokunan tek modül)
@@ -325,6 +327,7 @@ services/                 api, reconciler (çalışan + alım tüketicisi + outb
                           kayıtlara etki), set_process şema seti (ADR-0081);
                           değişiklik geçmişi /records/{numara}/history, ayrıntıda after_approval; kayıt yazan uçlar tek
                           işlem (ADR-0082);
+                          CMDB karşılama sayfası /api/v1/cmdb/overview (routers/cmdb_home.py; arayüzde CMDB → Başlangıç);
                           liste araçları: /api/v1/ci/columns, /ci?fields=&sort=, /ci/export (CSV), kayıtlı görünümler
                           /api/v1/list-views (routers/list_views.py; arayüzde ortak bileşen lib/listtools.js, ADR-0084);
                           yerel giriş /auth/local/login, /auth/local/password, giriş sayfası giris.html; yetki yöneticisi için

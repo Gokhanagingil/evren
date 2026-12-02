@@ -19,6 +19,7 @@ import { renderOverview } from './pages/overview.js';
 import { renderQueue } from './pages/queue.js';
 import { renderAnomalies } from './pages/anomalies.js';
 import { renderCis } from './pages/cis.js';
+import { renderCmdbHome } from './pages/cmdb-home.js';
 import { renderControls } from './pages/controls.js';
 import { renderAttestation } from './pages/attestation.js';
 import { renderHealth } from './pages/health.js';
@@ -54,6 +55,8 @@ const ROUTES = {
     help: 'Kararınızı bekleyen değişiklik onayları. Onaylayan her grup için bir satır açılır; grubun bir üyesi karar verir. Kaydı açan, onaya gönderen ve kayda atanan kişi onaylayamaz (dört göz). Satıra tıklayın: kayıt açılır, Onaylar bölümünde Onayla ya da gerekçeli Reddet. Hepsi onaylayınca değişiklik Planlandı\'ya geçer; ret Yeni\'ye döndürür.' },
   anomaliler: { title: 'Anomaliler', icon: 'flag', render: renderAnomalies,
     help: 'Evren\'in açtığı ve incelemenizi bekleyen bulgular: yetkisiz değişiklik, kaynak hacmi sapması, emekli CI\'ın yeniden görülmesi, reddedilen sahiplik onayı. Bir anomaliye tıklayın: ne olduğu, olası nedenler (güçlüden zayıfa; her birinin kanıtı ve ne yapılacağı) ve isteğe bağlı yapay zekâ görüşü. Olası nedenler kurallarla, anomalinin kanıtı ve çevresindeki kayıtlardan çıkarılır (ör. aynı saatlerde başka CI\'larda da aynı değişiklik). Karar Veri sorumlusunundur: İncelendi, gerekçeli Yanlış alarm ya da Yeniden aç.' },
+  cmdb: { title: 'CMDB', tab: 'Başlangıç', icon: 'server', render: renderCmdbHome,
+    help: 'Envanterin özeti: arama, sınıf aileleri, kullanım amacı, kaynaklar, kayıtlı görünümler ve son açtığınız CI\'lar. Her sayı ve çubuk süzülmüş listeyi açar; on binlerce satırlık liste yalnız istenince gelir.' },
   ci: { title: 'Konfigürasyon Öğeleri', tab: 'Öğeler', icon: 'server', render: renderCis,
     help: 'Golden record. Bir CI açıldığında her özniteliğin hangi kaynaktan, hangi kuralla geldiği ve hangi değerlerin ezildiği görünür.' },
   'iliski-haritasi': { title: 'İlişki Haritası', tab: 'İlişki haritası', icon: 'graph', render: renderGraph,
@@ -129,7 +132,7 @@ const ROUTES = {
 const HUBS = [
   { id: 'ana', label: 'Ana sayfa', icon: 'home', routes: ['genel-bakis'] },
   { id: 'islerim', label: 'İşlerim', icon: 'inbox', routes: ['gorevler', 'kayitlar', 'onaylar', 'kuyruk', 'anomaliler', 'sahiplik-onayi', 'oneriler'] },
-  { id: 'cmdb', label: 'CMDB', icon: 'server', routes: ['ci', 'iliski-haritasi', 'degisiklikler', 'senaryo', 'saglik', 'eskime', 'yasam-sonu', 'maliyet', 'lisanslar', 'maruziyet', 'veri-modeli'], also: ['degisiklik-plani'] },
+  { id: 'cmdb', label: 'CMDB', icon: 'server', routes: ['cmdb', 'ci', 'iliski-haritasi', 'degisiklikler', 'senaryo', 'saglik', 'eskime', 'yasam-sonu', 'maliyet', 'lisanslar', 'maruziyet', 'veri-modeli'], also: ['degisiklik-plani'] },
   { id: 'kaynaklar', label: 'Kaynaklar', icon: 'plug', routes: ['kaynaklar', 'kurallar', 'golge-mod', 'replika', 'olay-abonelikleri', 'kontroller'] },
   { id: 'yonetim', label: 'Yönetim', icon: 'gear', routes: ['yonetim', 'kullanicilar', 'politikalar', 'surec-tanimi', 'yapay-zeka', 'sema', 'denetim', 'sistem-durumu'] },
   { id: 'kilavuz', label: 'Kılavuz', icon: 'book', routes: ['kilavuz', 'buyuk-resim', 'mimari', 'yol-haritasi'], also: ['belge'] },

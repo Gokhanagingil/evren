@@ -17,7 +17,7 @@ topics:
   - {id: baslarken, file: 00-baslarken.md, title: "Evren'e başlarken",
      summary: "Evren nedir ve nereden başlanır.", routes: [genel-bakis]}
   - {id: ci-bulma, file: 01-ci-bulma.md, title: "CI bulmak ve incelemek",
-     summary: "Arama, CI paneli, bir değerin nereden geldiği, ilişki haritası ve geçmiş bir an.", routes: [ci, iliski-haritasi]}
+     summary: "CMDB başlangıcı, arama, liste süzgeci ve görünümler, CI paneli, bir değerin nereden geldiği, ilişki haritası ve geçmiş bir an.", routes: [cmdb, ci, iliski-haritasi]}
   - {id: ci-ekleme, file: 02-ci-ekleme.md, title: "CI eklemek ve düzeltmek",
      summary: "Tek kayıt eklemek, CSV ile toplu içe aktarmak, düzenlemek ve ilişki kurmak."}
   - {id: eslestirme, file: 03-eslestirme.md, title: "Eşleştirme kararları",

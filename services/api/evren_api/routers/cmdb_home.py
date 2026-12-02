@@ -1,7 +1,8 @@
 """CMDB karşılama sayfası (C1.3b, F1-40): envanterin özeti ve aranan CI'a en kısa yol.
 
 On binlerce CI'ı ilk açılışta listelemek yerine tek istekte özet gelir: toplam, son 24 saatte değişen, sahipsiz,
-eşleştirme kuyruğu; sınıf aileleri (``evren_core.cmdb_overview``), kullanım amacı, kurulum durumu ve kaynak kapsamı.
+eşleştirme kuyruğu (yalnız bütün CI'ları okuyabilene); sınıf aileleri (``evren_core.cmdb_overview``), kullanım amacı,
+kurulum durumu ve kaynak kapsamı.
 Bütün sayımlar CI listesiyle aynı süzgeçten geçer (koşullu okuma, ABAC): kişi yalnız görebildiği CI'ları sayar.
 Sağlık puanı burada hesaplanmaz; son ölçüm ve CMDB Sağlığı sayfasına bağlantı verilir.
 """
@@ -52,15 +53,19 @@ def overview(ctx: Ctx = Depends(context)) -> dict[str, Any]:
             cur.execute(sql.SQL("SELECT ci.{f}::text, count(*) FROM cmdb.cmdb_ci ci WHERE {w} GROUP BY 1 "
                                 "ORDER BY 2 DESC").format(f=sql.Identifier(field), w=filters), params)
             names = _choice_labels(ctx, field)
-            out[field] = [{"value": v, "label": names.get(v or "", v) if v else "Boş", "count": int(n)}
-                          for v, n in cur.fetchall()]
+            # Girilmemiş değer sayılır ama listenin sonunda durur (dağılımı gölgelemesin)
+            rows_ = sorted(cur.fetchall(), key=lambda r: (not r[0], -r[1]))
+            out[field] = [{"value": v, "label": names.get(v or "", v) if v else "Girilmemiş", "count": int(n)}
+                          for v, n in rows_]
         cur.execute(sql.SQL("""SELECT l.data_source, d.label_tr, count(DISTINCT l.ci_sys_id)
                                  FROM ingest.identity_link l
                                  JOIN ingest.data_source d ON d.name = l.data_source
                                  JOIN cmdb.cmdb_ci ci ON ci.sys_id = l.ci_sys_id
                                 WHERE l.active AND {} GROUP BY 1, 2 ORDER BY 3 DESC""").format(filters), params)
         out["sources"] = [{"name": n, "label": lbl or n, "count": int(c)} for n, lbl, c in cur.fetchall()]
-        if ctx.grant("match_queue", "read").allowed:
+        # Kuyruk sayısı süzülmez (kayıtlar henüz CI değildir): yalnız bütün CI'ları okuyabilene gösterilir; koşullu
+        # okuyucu (ABAC) başka grupların bekleyen kayıtlarını sayıdan çıkaramasın
+        if ctx.grant("cmdb_ci", "read").allowed:
             cur.execute("SELECT count(*) FROM ingest.match_candidate WHERE status = 'open'")
             out["queue_open"] = int(cur.fetchone()[0])  # type: ignore[index]
         cur.execute("SELECT taken_at, overall FROM insight.health_snapshot ORDER BY taken_at DESC LIMIT 1")

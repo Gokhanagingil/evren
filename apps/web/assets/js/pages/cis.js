@@ -5,6 +5,7 @@ import { closeDetail, closeOverlay, dialog, openDetail, setHeader, toast } from 
 import { spofView } from './scenario.js';
 import { OUTCOME, ROLE_TR, attest, backend, ciAsOf, ciColumns, ciDetail, ciExportUrl, ciFacets, ciImpact, ciRecentChanges, ciSearch, ciSpof, ciTimeline, deleteListView, interpretQuestion, interpretWithAi, listViews, reviewAnomaly, saveListView, splitCi, srcChip, updateListView } from '../lib/data.js';
 import { conditionCount, describeQuery, openColumnChooser, openConditionBuilder, openSaveView } from '../lib/listtools.js';
+import { rememberCi } from '../lib/recent.js';
 import { STATE_TONE, openRejectDialog, waitForRequests } from './attestation.js';
 import { STAGE_TONE, observationList, openDecisionDialog, sendDecision } from './staleness.js';
 import { openEditDialog } from './ci-edit.js';
@@ -693,6 +694,7 @@ export async function renderCis(view, param) {
     const c = await ciDetail(id);
     if (!c || seq !== openSeq) return;
     selected = id;
+    rememberCi({ sys_id: id, name: c.name, class_label: c.class_label });
     if (location.hash !== `#/ci/${id}`) history.replaceState(null, '', `#/ci/${id}`);
     const cov = [['Keşif', c.coverage.discovery], ['İzleme', c.coverage.monitoring], ['Uç nokta güvenliği', c.coverage.security], ['ITSM (ServiceNow)', c.coverage.itsm]];
     const historyBox = h('div', { id: 'ciHistory' }, h('p', { class: 'muted small' }, 'Yükleniyor…'));
@@ -783,6 +785,26 @@ export async function renderCis(view, param) {
       closeDetail({ silent: true });
     } else if (p && /^[0-9a-f]{32}$/.test(p)) {
       await open(p);
+    } else if (p === 'yeni' && canCreate) {
+      openCreateDialog(async (ciId) => { await load(); await open(ciId); });
+    } else if (p && /^(sinif|sorgu|kaynak|ara|gorunum)=/.test(p)) {
+      // Karşılama sayfasından süzülmüş liste (C1.3b): #/ci/sinif=…&sorgu=…&kaynak=…&ara=…  ya da gorunum=<sys_id>
+      const u = new URLSearchParams(p);
+      if (u.get('gorunum') && mode === 'api') {
+        await refreshViews(u.get('gorunum'));
+        await applyView(currentView);
+      } else {
+        Object.assign(state, { cls: u.get('sinif') || '', query: u.get('sorgu') || '', src: u.get('kaynak') || '', q: u.get('ara') || '', scope: '' });
+        if (state.cls && !selCls.querySelector(`option[value="${CSS.escape(state.cls)}"]`)) {
+          selCls.append(h('option', { value: state.cls }, facets.classes.find((c) => c.name === state.cls)?.label_tr || state.cls));
+        }
+        selCls.value = state.cls; selSrc.value = state.src; selScope.value = ''; search.value = state.q;
+        clear(askActive);
+        await refreshColumns();
+        paintFilter();
+        await load();
+      }
+      closeDetail({ silent: true });
     } else {
       closeDetail({ silent: true });
     }
@@ -982,7 +1004,7 @@ export async function renderCis(view, param) {
     await Promise.all([refreshColumns(), refreshViews('')]);
   }
   view.append(listBox);
-  if (!(param && param.startsWith('kapsam='))) await load();
+  if (!(param && /^(kapsam|sinif|sorgu|kaynak|ara|gorunum)=/.test(param))) await load();
   await applyParam(param);
   return { update: applyParam };
 }

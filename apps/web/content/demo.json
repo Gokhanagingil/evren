@@ -26239,5 +26239,143 @@
     "depends_on": null
    }
   }
- ]
+ ],
+ "cmdb_overview": {
+  "total": 78,
+  "changed_24h": 77,
+  "unowned": 35,
+  "families": [
+   {
+    "id": "sunucu",
+    "label": "Sunucular",
+    "roots": [
+     "cmdb_ci_server"
+    ],
+    "count": 40,
+    "classes": [
+     {
+      "name": "cmdb_ci_linux_server",
+      "label": "Linux sunucu",
+      "count": 23
+     },
+     {
+      "name": "cmdb_ci_win_server",
+      "label": "Windows sunucu",
+      "count": 17
+     }
+    ]
+   },
+   {
+    "id": "sanal",
+    "label": "Sanal makineler",
+    "roots": [
+     "cmdb_ci_vm_instance"
+    ],
+    "count": 30,
+    "classes": [
+     {
+      "name": "cmdb_ci_vmware_instance",
+      "label": "VMware sanal makine",
+      "count": 30
+     }
+    ]
+   },
+   {
+    "id": "ag",
+    "label": "Ağ cihazları",
+    "roots": [
+     "cmdb_ci_netgear"
+    ],
+    "count": 8,
+    "classes": [
+     {
+      "name": "cmdb_ci_ip_switch",
+      "label": "Switch",
+      "count": 5
+     },
+     {
+      "name": "cmdb_ci_ip_firewall",
+      "label": "Güvenlik duvarı",
+      "count": 2
+     },
+     {
+      "name": "cmdb_ci_ip_router",
+      "label": "Router",
+      "count": 1
+     }
+    ]
+   }
+  ],
+  "used_for": [
+   {
+    "value": "Production",
+    "label": "Üretim",
+    "count": 23
+   },
+   {
+    "value": "Disaster recovery",
+    "label": "Felaket kurtarma",
+    "count": 9
+   },
+   {
+    "value": "Test",
+    "label": "Test",
+    "count": 7
+   },
+   {
+    "value": "Development",
+    "label": "Geliştirme",
+    "count": 6
+   },
+   {
+    "value": "",
+    "label": "Girilmemiş",
+    "count": 33
+   }
+  ],
+  "install_status": [],
+  "sources": [
+   {
+    "name": "vCenter",
+    "label": "VMware vCenter",
+    "count": 59
+   },
+   {
+    "name": "ServiceNow",
+    "label": "ServiceNow CMDB (ilk yükleme ve SN'de elle yapılan değişiklikler)",
+    "count": 42
+   },
+   {
+    "name": "Zabbix",
+    "label": "Zabbix",
+    "count": 37
+   },
+   {
+    "name": "BMC",
+    "label": "BMC Helix Discovery",
+    "count": 35
+   },
+   {
+    "name": "Defender",
+    "label": "Microsoft Defender for Endpoint",
+    "count": 29
+   },
+   {
+    "name": "NNMi",
+    "label": "OpenText NNMi",
+    "count": 8
+   },
+   {
+    "name": "SelfService",
+    "label": "Self-service talepleri",
+    "count": 6
+   },
+   {
+    "name": "Manual",
+    "label": "Evren arayüzünde elle giriş",
+    "count": 1
+   }
+  ],
+  "health": null
+ }
 }

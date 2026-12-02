@@ -35,13 +35,13 @@ from typing import Any
 
 __all__ = [
     "OPERATORS",
-    "parse_networks",
     "Condition",
     "EncodedQuery",
     "FieldRef",
     "QueryError",
     "compile_sql",
     "parse",
+    "parse_networks",
 ]
 
 OPERATORS = (

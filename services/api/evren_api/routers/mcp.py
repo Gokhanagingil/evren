@@ -112,7 +112,7 @@ def t_search_ci(ctx: Ctx, a: dict[str, Any]) -> Any:
     cls = a.get("class")
     if cls is not None and not isinstance(cls, str):
         raise ToolError("'class' sınıf adı olmalı.")
-    res = _call(list_cis, ctx, q=q.strip(), cls=cls, source=None, scope=None, query=None, cursor=None,
+    res = _call(list_cis, ctx, q=q.strip(), cls=cls, source=None, scope=None, query=None, fields=None, sort=None, cursor=None,
                 limit=_int(a, "limit", 20, 1, 50))
     return {"total": res.get("total"), "items": res.get("items", [])}
 
@@ -158,7 +158,7 @@ def t_coverage_gaps(ctx: Ctx, a: dict[str, Any]) -> Any:
     gap = a.get("gap")
     if gap not in COVERAGE:
         raise ToolError(f"'gap' şunlardan biri olmalı: {', '.join(COVERAGE)}.")
-    res = _call(list_cis, ctx, q=None, cls=None, source=None, scope=gap, query=None, cursor=None,
+    res = _call(list_cis, ctx, q=None, cls=None, source=None, scope=gap, query=None, fields=None, sort=None, cursor=None,
                 limit=_int(a, "limit", 50, 1, 200))
     return {"gap": gap, "description": COVERAGE[gap], "total": res.get("total"), "items": res.get("items", [])}
 

@@ -431,6 +431,12 @@ export async function ciSearch({ q = '', cls = '', src = '', scope = '', query =
   return api(`/api/v1/ci?${p}`);
 }
 
+/** CMDB karşılama sayfası (C1.3b): envanter özeti (demo modunda demo.json'daki aynı hesap). */
+export async function cmdbOverview() {
+  if (!(await isApi())) return (await demo()).cmdb_overview;
+  return api('/api/v1/cmdb/overview');
+}
+
 /** Liste araçları (C1.3, ADR-0084): sütun ve süzgeç alanları, dışa aktarma adresi, kayıtlı görünümler. */
 export const ciColumns = (cls = '') => api(`/api/v1/ci/columns${cls ? `?class=${encodeURIComponent(cls)}` : ''}`);
 export const ciExportUrl = (state) => `/api/v1/ci/export?${ciParams(state)}`;

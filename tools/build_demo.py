@@ -674,6 +674,33 @@ def assemble(p: Pipeline, md, refs: dict[str, str], hosts: list[Host]) -> dict[s
         "cis": cis,
         "queue": q_items,
         "controls": controls,
+        "cmdb_overview": build_cmdb_overview(cis, md),
+    }
+
+
+def build_cmdb_overview(cis: list[dict[str, Any]], md: Any) -> dict[str, Any]:
+    """CMDB karşılama sayfasının özeti (C1.3b): API'deki ``/cmdb/overview`` ile aynı aile hesabı (evren_core)."""
+    from collections import Counter
+
+    from evren_core.cmdb_overview import group_counts
+
+    labels = {c["name"]: c.get("label_tr") or c["name"] for c in md.classes}
+    since = NOW - timedelta(hours=24)
+    changed = sum(1 for c in cis if any(a.get("observed_at") and datetime.fromisoformat(a["observed_at"].replace("Z", "+00:00")) >= since
+                                        for a in c["attributes"]))
+    used = Counter(c.get("used_for") or "" for c in cis)
+    used_labels = {str(v["value"]): v.get("label_tr") or v["value"]
+                   for v in (md.choice_list("cmdb_ci", "used_for") or {}).get("values", [])}
+    src = Counter(s for c in cis for s in c["sources"])
+    src_labels = {d.name: d.label_tr for d in md.sources.sources.values()}
+    return {
+        "total": len(cis), "changed_24h": changed, "unowned": sum(1 for c in cis if not c.get("owned_by")),
+        "families": group_counts(Counter(c["class"] for c in cis), md.hierarchy.ancestors, labels),
+        "used_for": [{"value": v, "label": used_labels.get(v, v) if v else "Girilmemiş", "count": n}
+                     for v, n in sorted(used.items(), key=lambda kv: (not kv[0], -kv[1]))],
+        "install_status": [],
+        "sources": [{"name": n, "label": src_labels.get(n, n), "count": k} for n, k in src.most_common()],
+        "health": None,
     }
 
 

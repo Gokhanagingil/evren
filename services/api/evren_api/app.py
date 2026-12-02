@@ -40,6 +40,7 @@ from .routers import (
     change_plan,
     changes,
     ci,
+    cmdb_home,
     connectors,
     cost,
     coverage,
@@ -260,7 +261,7 @@ def create_app(settings: Settings, *, pool: Any | None = None, entra: Entra | No
               rule_exceptions.router, webhooks.router, grc.router, exposure.router, name_check.router, changes.router, scenario.router,
               policies.router, lifecycle.router, cost.router, ai_gov.router, licenses.router, match_assist.router,
               anomalies.router, nl_query.router, change_plan.router, tasks_itsm.router, processes.router,
-              list_views.router, sn_table.router, auth.router):
+              list_views.router, cmdb_home.router, sn_table.router, auth.router):
         app.include_router(r)
 
     @app.get("/content/backend.json", include_in_schema=False)

@@ -450,13 +450,14 @@ def test_app_bar_hubs_tabs_and_account_panel_work_with_keyboard(page, base_url):
     page.wait_for_selector("#overviewStats")
     labels = [t.strip() for t in page.locator("#nav a.hub .hub-label").all_inner_texts()]
     assert labels == ["Ana sayfa", "İşlerim", "CMDB", "Kaynaklar", "Yönetim", "Kılavuz"]
-    # Klavyeyle bölüme geç: Enter ilk sekmeyi açar, sekmeler görünür
+    # Klavyeyle bölüme geç: Enter ilk sekmeyi (CMDB karşılama sayfası, F1-40) açar, sekmeler görünür
     page.locator("#nav a[data-hub=cmdb]").focus()
     page.keyboard.press("Enter")
-    page.wait_for_function("location.hash === '#/ci'")
-    playwright.expect(page.locator("#subnav a.subtab")).to_have_text(["Öğeler", "İlişki haritası", "Değişiklikler", "Senaryo", "Sağlık",
-                                                                         "Eskime", "Yaşam sonu", "Maliyet", "Veri modeli"])
-    playwright.expect(page.locator("#subnav a[data-route=ci]")).to_have_attribute("aria-current", "page")
+    playwright.expect(page).to_have_url(base_url + "/#/cmdb")
+    playwright.expect(page.locator("#subnav a.subtab")).to_have_text(["Başlangıç", "Öğeler", "İlişki haritası", "Değişiklikler",
+                                                                         "Senaryo", "Sağlık", "Eskime", "Yaşam sonu", "Maliyet",
+                                                                         "Veri modeli"])
+    playwright.expect(page.locator("#subnav a[data-route=cmdb]")).to_have_attribute("aria-current", "page")
     page.locator("#subnav a[data-route=eskime]").focus()
     page.keyboard.press("Enter")
     playwright.expect(page.locator("#subnav a[data-route=eskime]")).to_have_attribute("aria-current", "page")
@@ -465,7 +466,7 @@ def test_app_bar_hubs_tabs_and_account_panel_work_with_keyboard(page, base_url):
     playwright.expect(page.locator("#nav a[data-hub=kaynaklar]")).to_have_attribute("aria-current", "page")
     assert page.locator("#nav a[data-hub=cmdb]").get_attribute("href") == "#/eskime"
     page.click("#nav a[data-hub=cmdb]")
-    page.wait_for_function("location.hash === '#/eskime'")
+    playwright.expect(page).to_have_url(base_url + "/#/eskime")
     # Belge sayfası Kılavuz bölümünde kalır
     page.goto(base_url + "/#/kilavuz")
     playwright.expect(page.locator("#nav a[data-hub=kilavuz]")).to_have_attribute("aria-current", "page")
