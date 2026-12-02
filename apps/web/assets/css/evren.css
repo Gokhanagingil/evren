@@ -1068,6 +1068,13 @@ body.login-page { display: block; min-height: 100vh; background: var(--bg, #f4f5
 .checklist .check-row { font-weight: 400; margin: 6px 0; align-items: flex-start; }
 .checklist .check-row input, .check-row.statement input { margin-top: 3px; flex: 0 0 auto; }
 .check-row.statement { align-items: flex-start; padding: 10px 12px; border-radius: 8px; background: var(--hover); }
+.check-row label { min-width: 0; overflow-wrap: anywhere; }
+/* Gözden geçirme: dar ekranda tablo ve uzun değerler (kimlik, FQDN, özet) taşmaz */
+.review-fields { table-layout: fixed; width: 100%; }
+.review-fields th:first-child { width: 34%; }
+.review-fields th:last-child { width: 22%; }
+.review-fields td { overflow-wrap: anywhere; }
+#reviewPage .mini li, #reviewPage code { overflow-wrap: anywhere; min-width: 0; }
 #ciOs .cell-sub { display: inline; }
 @media (max-width: 720px) {
   .hbar-row, .hbar-toggle { grid-template-columns: minmax(0, 1fr) 70px 52px; gap: 6px; }

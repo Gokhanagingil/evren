@@ -4032,7 +4032,13 @@ def test_application_owner_reviews_with_checklist_by_keyboard(browser, base_url)
     mp = mobile.new_page()
     mp.goto(base_url + f"/#/gozden-gecir/{tid}")
     mp.wait_for_selector("#reviewDone")
-    assert mp.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+    # yazı tipinden bağımsız olsun: geniş eşaralıklı yazı tipiyle de taşmamalı (GitHub koşucusunun yazı tipleri farklı)
+    mp.evaluate("document.querySelectorAll('*').forEach((e) => { e.style.fontFamily = 'DejaVu Sans Mono, monospace'; "
+                "e.style.letterSpacing = '.6px'; })")
+    wide = mp.evaluate("""() => { const w = document.documentElement.clientWidth;
+        return [...document.querySelectorAll('#view *')].filter((el) => el.getBoundingClientRect().right > w + 1)
+          .slice(0, 5).map((el) => `${el.tagName}#${el.id}.${el.className}`); }""")
+    assert mp.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), wide
     mobile.close()
 
 
