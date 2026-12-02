@@ -7,7 +7,6 @@ denetlenir ("doğrulanmadı"). Evren'deki istisna süresi GRC'dekini aşmaz. Ba�
 süreli istisna) sürer. Veriler sentetiktir; GRC Platformu ile canlı kabul U10."""
 from __future__ import annotations
 
-import random
 import uuid
 from datetime import UTC, date, datetime, timedelta
 
@@ -42,7 +41,7 @@ def ci_owner():
 def world():
     """İki kural: biri GRC kontrolüne bağlı (benzersiz GRC kimliği), biri bağsız. Yansıma durumu test sonunda geri
     yüklenir."""
-    grc_id = random.randint(800_000, 899_999)
+    grc_id = 800_000 + uuid.uuid4().int % 100_000
     with owner_db() as o:
         prior = o.execute("SELECT synced_at, items, error, tried_at FROM gov.grc_exception_sync").fetchone()
         rules = {}

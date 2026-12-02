@@ -5033,13 +5033,12 @@ def test_grc_linked_finding_request_and_exception_need_grc_code(browser, config_
     """C1.7 (ADR-0088): GRC'ye bağlı kuralda sorumlunun istisna talebi bulguda görünür; istisna penceresi GRC politika
     istisnasının kodunu ister (yansıma yokken metin alanı, kod biçimce denetlenir); kodsuz gönderim engellenir;
     klavyeyle kullanılır. Talebin reddi aynı panelden."""
-    import random
     import uuid as _uuid
 
     import psycopg
 
     tag = _uuid.uuid4().hex[:6]
-    grc_id = random.randint(900_000, 999_999)
+    grc_id = 900_000 + _uuid.uuid4().int % 100_000
     with psycopg.connect(autocommit=True) as conn:
         conn.execute("UPDATE gov.grc_exception_sync SET synced_at = NULL")
         rid = conn.execute("""INSERT INTO insight.quality_rule (name, check_kind, scope_class, dimension, severity,
