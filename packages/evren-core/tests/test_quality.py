@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from evren_core.governance import not_retired_sql
 from evren_core.metadata import load_metadata
 from evren_core.quality import CHECK_KINDS, TEMPLATES, compile_rule, describe_details, relation_violations
 
@@ -32,7 +33,9 @@ def test_no_relation_expands_classes_and_excludes(md):
     related, excluded = plan.match_params
     assert "cmdb_ci_linux_server" in related and "cmdb_ci_business_app" in related
     assert "cmdb_ci_db_mssql_instance" in excluded
-    assert "%s" in plan.match_sql and "'" not in plan.match_sql  # değerler parametre
+    # değerler parametre; tırnak yalnız emekliliğin sabit tanımında (C1.10: emekli ilişkili CI sayılmaz)
+    assert not_retired_sql("o") in plan.match_sql
+    assert "%s" in plan.match_sql and "'" not in plan.match_sql.replace(not_retired_sql("o"), "")
     assert plan.summary == "Uygulama, bilgisayar, iş uygulaması veya servis ile ilişkisi yok"
     assert plan.depends_on_roles == ()
 

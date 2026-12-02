@@ -10,7 +10,7 @@ Evren'e kurum hesabınızla (Entra ID) girersiniz. Entra bağlanmadan önceki ku
 | CI sahibi | Sorumlu olduğu CI'ları onaylar; destek grubunda olduğu CI'ların yönetişim alanlarını düzenler. |
 | Konfigürasyon analisti | CI ekler, düzeltir, ilişki kurar. |
 | Eşleştirme analisti | Eşleştirme kuyruğunu karara bağlar. |
-| Veri sorumlusu | Kaynakları ve kuralları yönetir, eskime kararlarını verir. |
+| Veri sorumlusu | Kaynakları ve kural istisnalarını yönetir, eskime kararlarını verir. Kural değişikliğini Şema tasarımcısı hazırlar. |
 | Şema tasarımcısı / onaylayıcı | Veri modeli değişikliğini hazırlar / onaylar. |
 | Platform operatörü | Sistem durumunu izler. |
 | Denetçi | Her şeyi ve denetim izini salt okunur görür. |

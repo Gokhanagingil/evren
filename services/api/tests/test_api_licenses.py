@@ -330,3 +330,38 @@ def test_allocation_to_devices_counts_gaps_and_guards_rights(world):
     with psycopg.connect(autocommit=True) as o:  # kaldırılmış atama değişmez (tetikleyici)
         with pytest.raises(psycopg.errors.CheckViolation):
             o.execute("UPDATE sam.alm_entitlement_asset SET quantity = 2 WHERE sys_id = %s", (g1_alloc["sys_id"],))
+
+
+def test_retired_ci_neither_uses_nor_consumes_a_right(world):
+    """C1.10 (ADR-0092): emekli CI'daki kurulum kullanım sayılmaz; emekli cihaza yapılmış atama hakkı tüketmez (ayrıntıda
+    "emekli" olarak görünür, ürün kapsamına inmez); emekli cihaza yeni hak atanamaz. Emekliliğin iki yolu da: yaşam
+    döngüsü End of Life ve kurulum durumu Retired."""
+    t = world["tag"]
+
+    def alloc(c, ent, ci, **kw):
+        return c.post(f"/api/v1/licenses/entitlements/{ent}/allocations",
+                      json={"ci": ci, "idempotency_key": f"al-{uuid.uuid4().hex[:12]}", **kw}, headers=CSRF)
+
+    with make_client(LM, "lt-emekli") as c:
+        std_before = _product(c.get("/api/v1/licenses").json(), world["std"])["used"]
+        with psycopg.connect(autocommit=True) as o:
+            gone = _ci(o, "cmdb_ci_win_server", f"lt-std-emk-{t}", {"os": f"{t} Server Standard", "cpu_core_count": 8})
+            o.execute("UPDATE cmdb.cmdb_ci SET life_cycle_stage = 'End of Life' WHERE sys_id = %s", (gone,))
+            old = _ci(o, "cmdb_ci_win_server", f"lt-kurulum-emk-{t}", {"cpu_core_count": 4})
+            o.execute("UPDATE cmdb.cmdb_ci SET install_status = 7 WHERE sys_id = %s", (old,))
+            live = _ci(o, "cmdb_ci_win_server", f"lt-canli-{t}", {"cpu_core_count": 4})
+        assert _product(c.get("/api/v1/licenses").json(), world["std"])["used"] == std_before  # emekli kurulum sayılmaz
+        ent = _ent(c, world["sqlp"], "core", 8)["sys_id"]
+        assert alloc(c, ent, live).status_code == 201                                     # 4/8
+        refused = alloc(c, ent, old)
+        assert refused.status_code == 409 and refused.json()["error"]["code"] == "ci_emekli"
+        with psycopg.connect(autocommit=True) as o:                                        # atamadan sonra emekliye ayrılır
+            o.execute("UPDATE cmdb.cmdb_ci SET life_cycle_stage = 'End of Life' WHERE sys_id = %s", (live,))
+        d = c.get(f"/api/v1/licenses/entitlements/{ent}").json()
+        assert (d["allocated"], d["stale_allocated"]) == (0, 4)
+        assert [(a["ci"], a["retired"]) for a in d["allocations"]] == [(live, True)]
+        scope = {i["sys_id"] for i in c.get("/api/v1/ci", params={"scope": f"lisans.{world['sqlp']}.atanmis"}).json()["items"]}
+        assert live not in scope
+        with psycopg.connect(autocommit=True) as o:
+            fresh = _ci(o, "cmdb_ci_win_server", f"lt-yeni-{t}", {"cpu_core_count": 8})
+        assert alloc(c, ent, fresh).status_code == 201                                    # emeklideki 4 hakkı tutmaz: 8/8

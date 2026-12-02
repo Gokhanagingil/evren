@@ -12,6 +12,7 @@ from typing import Any
 from fastapi import APIRouter, Depends
 from psycopg import sql
 
+from evren_core.governance import NOT_RETIRED_SQL
 from evren_core.metadata import CORE_COLUMNS
 from evren_core.normalize import ascii_fold
 
@@ -58,7 +59,7 @@ def unlisted(table: str, element: str, ctx: Ctx = Depends(context)) -> dict[str,
             if k:
                 keys.setdefault(_fold(k), str(v["value"]))
     parent_expr = _expr(md, table, ch["depends_on"]) if ch.get("depends_on") else None
-    where = sql.SQL(f"c.sys_class_name = ANY(%s) AND coalesce(c.install_status, 0) <> 7{' AND (' + f[0] + ')' if f else ''}")
+    where = sql.SQL(f"c.sys_class_name = ANY(%s) AND {NOT_RETIRED_SQL}{' AND (' + f[0] + ')' if f else ''}")
     params: list[Any] = [classes, *(f[1] if f else [])]
     with ctx.conn.cursor() as cur:
         cur.execute(sql.SQL("SELECT {v}, {p}, count(*) FROM cmdb.cmdb_ci c WHERE {w} AND {v} IS NOT NULL AND {v} <> '' "

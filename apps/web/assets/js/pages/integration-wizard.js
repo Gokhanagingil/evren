@@ -59,7 +59,7 @@ export async function openIntegrationWizard({ resume = null } = {}) {
         pending,
         radioGroup('intConnector', 'Kaynak türü', cat.connectors.map((c) => ({
           value: c.id, label: `${c.label} · ${c.role_label}`, disabled: !c.available,
-          sub: `${c.auth_tr} · veri kaynağı ${c.lifecycle_tr.toLowerCase()}${c.instances.length ? ` · mevcut örnekler: ${c.instances.join(', ')}` : ''}`,
+          sub: `${c.auth_tr} · veri kaynağı ${c.lifecycle_tr.toLocaleLowerCase('tr')}${c.instances.length ? ` · mevcut örnekler: ${c.instances.join(', ')}` : ''}`,
         })), st.connector?.id, (v) => { st.connector = cat.connectors.find((c) => c.id === v); st.name = ''; }),
         h('p', { class: 'muted small' }, 'Listede olmayan bir ürün için önce bağlayıcı geliştirilir (eşleme dosyası ve istemci); sonra bu sihirbazla kurulur.'));
     },

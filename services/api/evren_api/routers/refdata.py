@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, Query
 from psycopg import sql
 from pydantic import BaseModel, ConfigDict, Field
 
+from evren_core.governance import not_retired_sql
 from evren_core.refdata import TABLES, RefTable, clean_values, fold_name, parse_csv, plan_csv
 from evren_core.reference import REFERENCE_TABLES
 
@@ -117,8 +118,9 @@ def rows(table: str, q: str | None = Query(None, max_length=100), source: str | 
     # Kullanım: bu kayda başvuran CI'lar (emekliler hariç)
     used: dict[str, int] = {}
     for col in spec.ci_fields:
-        for sid, n in ctx.conn.execute(sql.SQL("SELECT {c}, count(*) FROM cmdb.cmdb_ci WHERE {c} = ANY(%s::bpchar[]) "
-                                               "AND coalesce(install_status, 0) <> 7 GROUP BY 1").format(
+        live = not_retired_sql("")  # emeklinin tek tanımı (C1.10); sabit metin
+        for sid, n in ctx.conn.execute(sql.SQL("SELECT {c}, count(*) FROM cmdb.cmdb_ci WHERE {c} = ANY(%s::bpchar[]) "  # noqa: S608
+                                               "AND " + live + " GROUP BY 1").format(
                 c=sql.Identifier(col)), (ids,)).fetchall():
             used[sid] = used.get(sid, 0) + n
     clash = {r[0] for r in ctx.conn.execute(sql.SQL(

@@ -26,6 +26,7 @@ from typing import Any
 from psycopg import sql
 
 from .app_review import review_summary
+from .governance import not_retired_sql
 
 __all__ = ["ATTESTATION", "BUILTIN", "CATALOG", "EVIDENCE_LIMIT", "EXPOSURE", "OK_OUTCOMES", "RESULT_TR", "BuiltinControl", "ControlResult",
            "breaker_states", "evaluate", "evaluate_builtin", "evaluate_campaign", "evaluate_quality_rule",
@@ -38,7 +39,7 @@ OK_OUTCOMES = ("confirmed", "corrected", "not_applicable")  # kampanya görevi k
 
 _SERVER = "ci.sys_class_name IN (SELECT descendant FROM meta.class_closure WHERE ancestor = 'cmdb_ci_server')"
 _PROD = "ci.used_for = 'Production'"
-_LIVE = "COALESCE(ci.install_status, 0) <> 7"  # emekli CI kontrol kapsamında değil
+_LIVE = not_retired_sql("ci")  # emekli CI kontrol kapsamında değil (tek tanım; C1.10)
 
 
 def _covered(role: str) -> str:
@@ -71,20 +72,21 @@ _UNAUTHORIZED = ("EXISTS (SELECT 1 FROM insight.anomaly a WHERE a.ci_sys_id = ci
 BUILTIN: dict[str, BuiltinControl] = {c.id: c for c in (
     BuiltinControl("CMDB-01", "İzlenmeyen üretim sunucusu", "Monitoring",
                    "İzleme rolündeki kaynaklarda kaydı olmayan üretim sunucuları.",
-                   "sys_class_nameINSTANCEOFcmdb_ci_server^used_for=Production^install_status!=7"
+                   "sys_class_nameINSTANCEOFcmdb_ci_server^used_for=Production^install_status!=7^life_cycle_stage!=End of Life"
                    "^evren.coverage.monitoring=false",
                    f"{_SERVER} AND {_PROD} AND {_LIVE}", f"NOT {_covered('Monitoring')}"),
     BuiltinControl("CMDB-02", "Uç nokta koruması olmayan sunucu", "EndpointSecurity",
                    "Uç nokta güvenliği rolündeki kaynaklarla eşleşmeyen sunucular.",
-                   "sys_class_nameINSTANCEOFcmdb_ci_server^install_status!=7^evren.coverage.security=false",
+                   "sys_class_nameINSTANCEOFcmdb_ci_server^install_status!=7^life_cycle_stage!=End of Life^evren.coverage.security=false",
                    f"{_SERVER} AND {_LIVE}", f"NOT {_covered('EndpointSecurity')}"),
     BuiltinControl("CMDB-03", "Sahibi olmayan üretim CI'ı", None,
                    "Yönetişim alanı boş; sahip ataması gerekli.",
-                   "sys_class_nameINSTANCEOFcmdb_ci_server^used_for=Production^install_status!=7^owned_byISEMPTY",
+                   "sys_class_nameINSTANCEOFcmdb_ci_server^used_for=Production^install_status!=7"
+                   "^life_cycle_stage!=End of Life^owned_byISEMPTY",
                    f"{_SERVER} AND {_PROD} AND {_LIVE}", "ci.owned_by IS NULL"),
     BuiltinControl("CMDB-04", "Mevcut CMDB'de kaydı olmayan sunucu (kapsam boşluğu)", "ITSM",
                    "Keşifte bulunan ama mevcut CMDB'de olmayan sunucular; gölge mod raporu.",
-                   "sys_class_nameINSTANCEOFcmdb_ci_server^install_status!=7^evren.coverage.itsm=false",
+                   "sys_class_nameINSTANCEOFcmdb_ci_server^install_status!=7^life_cycle_stage!=End of Life^evren.coverage.itsm=false",
                    f"{_SERVER} AND {_LIVE}", f"NOT {_covered('ITSM')}"),
     BuiltinControl("CMDB-05", "Onaylı değişiklik kaydı olmadan yapılandırması değişen CI", "ChangeManagement",
                    "Keşfin gözlediği izlenen öznitelik değişikliği (RAM, CPU, işletim sistemi, seri, firmware) onaylı "
@@ -100,7 +102,7 @@ EXPOSURE = BuiltinControl(
     "CMDB-07", "Yüksek maruziyetli sunucu", "EndpointSecurity",
     "Uç nokta güvenliği verisine göre maruziyet kademesi görev eşiği ve üstünde olan sunucular (zafiyet × maruziyet; "
     "ADR-0062). Kısıtlı veri: kanıtta CI listesi yoktur, yalnız sayılar; ayrıntı güvenlik ekibindedir.",
-    "sys_class_nameINSTANCEOFcmdb_ci_server^install_status!=7^evren.exposure.observed=fresh", "", "")
+    "sys_class_nameINSTANCEOFcmdb_ci_server^install_status!=7^life_cycle_stage!=End of Life^evren.exposure.observed=fresh", "", "")
 AI_ASSESSMENT = BuiltinControl(
     "YZ-01", "Etki değerlendirmesi geçerli olmayan açık yapay zekâ kullanımı", None,
     "Açık ya da pilot durumdaki yapay zekâ kullanımının etki değerlendirmesi yok, gözden geçirme tarihi geçmiş ya da kalan "
@@ -435,7 +437,11 @@ def evaluate_campaign(conn: Any, campaign: str, *, now: datetime | None = None) 
                              FROM gov.campaign_run WHERE campaign = %s AND status IN ('done', 'failed')
                             ORDER BY started_at DESC LIMIT 5""", (campaign,)).fetchall()
     for run_id, status, started, in_scope, created, already, unassigned, note in runs:
-        tasks = conn.execute("""SELECT t.sys_id, t.state, t.outcome, t.due_at, ci.sys_id, ci.name
+        # Emekliye ayrıldığı için iptal edilen görev (C1.10, göç 0093) örneklemden düşer: CI artık kapsamda değil
+        tasks = conn.execute("""SELECT t.sys_id, t.state, t.outcome, t.due_at, ci.sys_id, ci.name,
+                                       EXISTS (SELECT 1 FROM gov.task_event r WHERE r.task = t.sys_id
+                                                  AND r.action = 'cancelled' AND r.actor = 'evren:kampanya'
+                                                  AND r.detail->>'via' = 'retired') AS retired
                                   FROM gov.task t LEFT JOIN cmdb.cmdb_ci ci ON ci.sys_id = t.ci_sys_id
                                  WHERE t.source = 'campaign' AND t.source_ref = %s
                                    AND EXISTS (SELECT 1 FROM gov.task_event e WHERE e.task = t.sys_id
@@ -452,7 +458,8 @@ def evaluate_campaign(conn: Any, campaign: str, *, now: datetime | None = None) 
                                  f"Kampanya çalışması tamamlanamadı: {note or 'neden kaydedilmedi'}", [], 0, None, 0,
                                  {**provenance, "collection_status": "error"}, period=f"run:{run_id}")
         ok = sum(1 for t in tasks if t[1] == "done" and t[2] in OK_OUTCOMES)
-        sample = int(in_scope or 0)
+        retired = sum(1 for t in tasks if t[6])
+        sample = max(0, int(in_scope or 0) - retired)
         # Gözden geçirme kanıtları (C1.6, ADR-0087): kontrol listeli kampanyada her teyidin özü (kim, ne zaman, maddeler,
         # kaydın anlık görüntüsünün özeti, yapılan değişiklik sayısı)
         reviews = [review_summary(dict(zip(("sys_id", "ci_sys_id", "ci_name", "reviewer", "reviewer_name", "reviewed_at",
@@ -467,9 +474,11 @@ def evaluate_campaign(conn: Any, campaign: str, *, now: datetime | None = None) 
         exceptions = max(0, sample - ok)
         evidence = [{"sys_id": t[4], "name": t[5], "task": t[0],
                      "state": t[2] or ("overdue" if t[3] <= now else "open")}
-                    for t in tasks if not (t[1] == "done" and t[2] in OK_OUTCOMES)][:EVIDENCE_LIMIT]
+                    for t in tasks if not (t[1] == "done" and t[2] in OK_OUTCOMES) and not t[6]][:EVIDENCE_LIMIT]
         why = (f"Kapsamdaki {sample} CI'ın {ok} tanesi sorumlusunca doğrulandı; doğrulanmayanlar istisnadır "
                f"(açık kalan, reddedilen, sorumlusu olmayan, önceki çalışmadan açık görevi süren).")
+        if retired:
+            why += f" Görev süresinde emekliye ayrılan {retired} CI'ın görevi iptal edildi; örneklemde sayılmaz."
         if reviews:
             why += (f" {len(reviews)} teyit kontrol listesiyle gözden geçirilerek verildi; her birinin kişisi, anı, "
                     "maddeleri ve kaydın anlık görüntüsünün özeti kanıttadır.")
@@ -478,7 +487,7 @@ def evaluate_campaign(conn: Any, campaign: str, *, now: datetime | None = None) 
             exceptions, sample, exceptions,
             {**provenance, "collection_status": "complete",
              "counts": {"created": created, "already_open": already, "unassigned": unassigned, "confirmed": ok,
-                        "reviews": len(reviews)}},
+                        "reviews": len(reviews), "retired": retired}},
             period=f"run:{run_id}", extra={"reviews": reviews[:REVIEW_LIMIT]} if reviews else {})
     return None
 

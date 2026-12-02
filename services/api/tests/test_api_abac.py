@@ -219,6 +219,7 @@ def test_panel_shows_edits_previews_and_audits_conditions(world):
         pv = admin.post(f"/api/v1/iam/permissions/{world['read_perm']}/condition/preview",
                         json={"condition": OWN_GROUP, "person": world["user"]}, headers=CSRF).json()
         assert pv["matched"] >= 2 and pv["user_known"] is True and pv["person"]["name"] == "ABAC Sahip"
+        assert pv["sample"] == []  # Yetki yöneticisi CI okumaz: prova ad göstermez, yalnız sayı (C1.10)
         pv = admin.post(f"/api/v1/iam/permissions/{world['read_perm']}/condition/preview",
                         json={"condition": OWN_GROUP}, headers=CSRF).json()
         assert pv["matched"] == 0 and pv["user_known"] is False

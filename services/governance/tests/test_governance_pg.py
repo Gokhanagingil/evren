@@ -282,6 +282,39 @@ def test_attestation_closes_data_currency_task_and_rejection_too(worker, sim):
     assert campaign_tasks(cid2)[0]["state"] == "open"
 
 
+def test_retired_ci_campaign_task_is_cancelled_by_the_function_only(worker, sim):
+    """C1.10 (göç 0093): emekliye ayrılan CI'ın açık kampanya görevi iptal edilir; emekli olmayanınki açık kalır.
+    Emekliliğin iki yolu da sayılır (kurulum durumu Retired, yaşam döngüsü End of Life)."""
+    tag = uuid.uuid4().hex[:6]
+    a, b, n = ci(f"kmp-{tag}-a", owned_by=person()), ci(f"kmp-{tag}-b", owned_by=person()), ci(f"kmp-{tag}-c")
+    cid = campaign(tag)
+    cycle(worker)
+    assert {t["state"] for t in campaign_tasks(cid)} == {"open"}
+    with owner() as c:
+        c.execute("UPDATE cmdb.cmdb_ci SET install_status = 7 WHERE sys_id = %s", (a,))
+        c.execute("UPDATE cmdb.cmdb_ci SET life_cycle_stage = 'End of Life' WHERE sys_id = %s", (b,))
+    out = cycle(worker)
+    assert out["campaign_tasks_cancelled"] >= 2
+    tasks = {t["ci_sys_id"]: t for t in campaign_tasks(cid)}
+    for x in (a, b):
+        assert (tasks[x]["state"], tasks[x]["outcome"], tasks[x]["closed_by"]) == ("cancelled", "cancelled", "evren:kampanya")
+        assert "emekliye ayrıldı" in tasks[x]["outcome_note"] and "cancelled" in events(tasks[x]["sys_id"])
+    assert tasks[n]["state"] == "open"
+    with owner() as c:
+        detail = c.execute("SELECT detail FROM gov.task_event WHERE task = %s AND action = 'cancelled'",
+                           (tasks[a]["sys_id"],)).fetchone()[0]
+    assert detail == {"outcome": "cancelled", "via": "retired"}
+    # Kapama yetkisi yalnız işlevde: API rolü işlevi çağıramaz; geçersiz parti reddedilir
+    with psycopg.connect() as c:
+        c.execute("SET ROLE evren_app_api")
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            c.execute("SELECT gov.cancel_retired_campaign_tasks(10)")
+    with psycopg.connect() as c:
+        c.execute("SET ROLE evren_app_governance")
+        with pytest.raises(psycopg.errors.InvalidParameterValue):
+            c.execute("SELECT gov.cancel_retired_campaign_tasks(0)")
+
+
 def test_campaign_guards_scope_size_and_bad_condition(worker, sim):
     tag = uuid.uuid4().hex[:6]
     for i in range(3):

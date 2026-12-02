@@ -157,8 +157,10 @@ def validate_priority(doc: Mapping[str, Any] | None, *, hierarchy: Any, fields_o
 
 def services_sql(md: Any, policy: PriorityPolicy) -> tuple[str, dict[str, Any]]:
     """Başlangıç CI'larının (``%(starts)s``) etki zinciriyle taşıdığı hizmetler: ``(start, sys_id, name, class,
-    criticality, depth)``. Emekli hizmet sayılmaz. Kritiklik alanı sözlükten çözülür (kullanıcı girdisi değil)."""
-    from .governance import NOT_RETIRED_SQL
+    criticality, depth)``. Emekli hizmet sayılmaz; zincir emekli CI'ın üzerinden yürümez (C1.10: emekli uygulamanın
+    arkasındaki hizmet canlı sunucunun önceliğini yükseltmez; "ya şöyle olursa?" ile aynı). Kritiklik alanı sözlükten
+    çözülür (kullanıcı girdisi değil)."""
+    from .governance import NOT_RETIRED_SQL, not_retired_sql
     from .metadata import metadata_field_resolver
 
     kinds = {name: d for name, d in md.impact_directions.items() if d != "none"}
@@ -175,7 +177,8 @@ walk(start, ci, depth) AS (
   SELECT s.id, e.dependent, 1 FROM unnest(%(starts)s::text[]) AS s(id) JOIN edges e ON e.dependency = s.id
   UNION
   SELECT w.start, e.dependent, w.depth + 1 FROM walk w JOIN edges e ON e.dependency = w.ci
-   WHERE w.depth < %(depth)s AND e.dependent <> w.start)
+    JOIN cmdb.cmdb_ci x ON x.sys_id = w.ci
+   WHERE w.depth < %(depth)s AND e.dependent <> w.start AND {not_retired_sql('x')})
 SELECT DISTINCT ON (w.start, w.ci) w.start, w.ci, c.name, c.sys_class_name, {crit}, w.depth
   FROM walk w JOIN cmdb.cmdb_ci c ON c.sys_id = w.ci
  WHERE c.sys_class_name = ANY(%(services)s) AND {NOT_RETIRED_SQL}

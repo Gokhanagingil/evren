@@ -12,7 +12,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends
 
-from evren_core.governance import NOT_RETIRED_SQL
+from evren_core.governance import NOT_RETIRED_SQL, not_retired_sql
 from evren_core.lifecycle import KIND_TR, STATE_TR, classify_sql
 from evren_core.metadata import metadata_field_resolver
 from evren_core.priority import services_sql
@@ -50,7 +50,8 @@ def scope_sql(ctx: Ctx, scope: str, alias: str = "ci") -> tuple[str, list[Any]] 
     else:
         return None
     cls_sql, params = classify_sql(md, pol.products, alias)
-    return f"{cls_sql} = ANY(%s)", [*params, ids]
+    # Radar sayıları emekliyi saymaz; listesi de saymaz (C1.10)
+    return f"{cls_sql} = ANY(%s) AND {not_retired_sql(alias)}", [*params, ids]
 
 
 def scope_label(ctx: Ctx, scope: str) -> str | None:

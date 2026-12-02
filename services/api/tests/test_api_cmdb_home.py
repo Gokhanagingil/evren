@@ -1,6 +1,8 @@
 """CMDB karşılama sayfası özeti (C1.3b, F1-40): sayımlar listeyle aynı süzgeçten geçer, aileler çekirdekten."""
 from __future__ import annotations
 
+from evren_core.governance import NOT_RETIRED_QUERY
+
 from .conftest import make_client
 from .test_api_abac import world  # noqa: F401 - koşullu okuma rolü ve dört CI'lık dünya
 
@@ -19,7 +21,7 @@ def test_overview_counts_match_the_list_and_families_sum_up(client):
     used = {u["value"]: u for u in ov["used_for"]}
     assert used["Production"]["label"] == "Üretim"
     assert sum(u["count"] for u in ov["used_for"]) == ov["total"]
-    unowned = client.get("/api/v1/ci", params={"query": "owned_byISEMPTY^install_status!=7", "limit": 1}).json()["count"]
+    unowned = client.get("/api/v1/ci", params={"query": "owned_byISEMPTY^" + NOT_RETIRED_QUERY, "limit": 1}).json()["count"]
     assert unowned == ov["unowned"]
     assert ov["sources"] and all(s["count"] <= ov["total"] for s in ov["sources"])
     assert "queue_open" in ov                                   # bütün CI'ları okuyan kuyruğu görür

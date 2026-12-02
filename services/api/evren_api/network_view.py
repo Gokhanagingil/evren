@@ -14,6 +14,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
+from evren_core.governance import NOT_RETIRED_SQL, not_retired_sql
 from evren_core.quality import ADAPTER_CLASS, CERTIFICATE_CLASS, CONTAINS_TYPE, MEMBER_TYPE, NETWORK_CLASSES, VLAN_CLASS
 
 from .deps import Ctx
@@ -31,15 +32,14 @@ _NETS = """WITH nets AS (
                        AND r.type IN (SELECT sys_id FROM cmdb.cmdb_rel_type WHERE name = %(contains)s)
                      ORDER BY v.name LIMIT 1)) AS purpose
     FROM cmdb.cmdb_ci n
-   WHERE n.sys_class_name = ANY(%(nets)s) AND coalesce(n.life_cycle_stage, '') <> 'End of Life'
-     AND coalesce(n.install_status, 0) <> 7),
+   WHERE n.sys_class_name = ANY(%(nets)s) AND {live_n}),
 ips AS (
   SELECT meta.try_inet(%(ip)s::text) AS ip, %(ip)s::text AS ip_text, NULL::text AS adapter, 0 AS ord
   UNION ALL
   (SELECT meta.try_inet(a.ip_address), a.ip_address::text, coalesce(nullif(a.name, ''), a.mac_address)::text, 1
      FROM cmdb.cmdb_ci a
     WHERE a.class_attributes ? 'cmdb_ci' AND (a.class_attributes->>'cmdb_ci') = %(ci)s
-      AND a.sys_class_name = ANY(%(adapters)s) AND coalesce(a.install_status, 0) <> 7
+      AND a.sys_class_name = ANY(%(adapters)s) AND {live_a}
       AND coalesce(a.ip_address, '') <> ''
     ORDER BY a.name LIMIT %(max_adapters)s))
 SELECT * FROM (
@@ -52,7 +52,8 @@ SELECT * FROM (
           i.ord, i.ip_text, i.adapter
      FROM ips i JOIN nets n ON i.ip <<= n.net
     ORDER BY i.ip, masklen(n.net) DESC, (n.sys_class_name = ANY(%(vlans)s)) DESC, n.name, i.ord)) x
-ORDER BY x.rel DESC, x.ord, x.adapter NULLS FIRST, x.name LIMIT %(limit)s"""
+ORDER BY x.rel DESC, x.ord, x.adapter NULLS FIRST, x.name LIMIT %(limit)s""".replace(
+    "{live_n}", not_retired_sql("n")).replace("{live_a}", not_retired_sql("a"))  # emeklinin tek tanımı (C1.10)
 
 
 def _classes(md: Any, roots: tuple[str, ...]) -> list[str]:
@@ -118,17 +119,20 @@ def ci_certificates(ctx: Ctx, sys_id: str, cls: str, doc: dict[str, Any]) -> dic
     if cls in certs:
         attrs = doc.get("class_attributes") or {}
         days, state = _state(attrs.get("valid_to"), now, warn)
-        users = ctx.conn.execute("""SELECT count(DISTINCT CASE WHEN r.parent = %s THEN r.child ELSE r.parent END)
-                                      FROM cmdb.cmdb_rel_ci r WHERE r.parent = %s OR r.child = %s""",
-                                 (sys_id, sys_id, sys_id)).fetchone()[0]
+        # Kullanan sayısı sertifika kuralının bulgusuyla aynı (emekli kullanan sayılmaz; C1.10)
+        users = ctx.conn.execute(f"""SELECT count(DISTINCT u.sys_id) FROM cmdb.cmdb_rel_ci r
+                                       JOIN cmdb.cmdb_ci u ON u.sys_id = CASE WHEN r.parent = %s THEN r.child ELSE r.parent END
+                                      WHERE (r.parent = %s OR r.child = %s) AND u.sys_id <> %s
+                                        AND {not_retired_sql('u')}""",  # noqa: S608  # nosec B608 - sabit koşul
+                                 (sys_id, sys_id, sys_id, sys_id)).fetchone()[0]
         return {"self": {"cn": attrs.get("subject_common_name"), "issuer": attrs.get("issuer_common_name"),
                          "valid_from": attrs.get("valid_from"), "valid_to": attrs.get("valid_to"), "days_left": days,
                          "state": state, "state_tr": STATE_TR[state], "users": users}, "warn_days": warn}
     rows = ctx.conn.execute(
         """SELECT DISTINCT c.sys_id, c.name, c.class_attributes->>'subject_common_name', c.class_attributes->>'valid_to'
              FROM cmdb.cmdb_rel_ci r JOIN cmdb.cmdb_ci c ON c.sys_id = CASE WHEN r.parent = %s THEN r.child ELSE r.parent END
-            WHERE (r.parent = %s OR r.child = %s) AND c.sys_class_name = ANY(%s) AND coalesce(c.install_status, 0) <> 7
-            LIMIT %s""", (sys_id, sys_id, sys_id, certs, MAX_CERTS)).fetchall()
+            WHERE (r.parent = %s OR r.child = %s) AND c.sys_class_name = ANY(%s) AND {live_c}
+            LIMIT %s""".replace("{live_c}", NOT_RETIRED_SQL), (sys_id, sys_id, sys_id, certs, MAX_CERTS)).fetchall()
     if not rows:
         return None
     shown = ctx.readable_cis([r[0] for r in rows])

@@ -160,7 +160,8 @@ def t_coverage_gaps(ctx: Ctx, a: dict[str, Any]) -> Any:
         raise ToolError(f"'gap' şunlardan biri olmalı: {', '.join(COVERAGE)}.")
     res = _call(list_cis, ctx, q=None, cls=None, source=None, scope=gap, query=None, fields=None, sort=None, cursor=None,
                 limit=_int(a, "limit", 50, 1, 200))
-    return {"gap": gap, "description": COVERAGE[gap], "total": res.get("total"), "items": res.get("items", [])}
+    # Liste yanıtında sayı "count" alanındadır (C1.10: araç "total" okuduğu için hep boş dönüyordu)
+    return {"gap": gap, "description": COVERAGE[gap], "total": res.get("count"), "items": res.get("items", [])}
 
 
 def t_list_anomalies(ctx: Ctx, a: dict[str, Any]) -> Any:

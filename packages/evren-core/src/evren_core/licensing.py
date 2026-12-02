@@ -286,7 +286,7 @@ def entitlements(conn: Any) -> list[dict[str, Any]]:
 
 
 def _usage_sql(md: Any, product: Product) -> tuple[str, list[Any]]:
-    from .governance import NOT_RETIRED_SQL
+    from .governance import NOT_RETIRED_SQL, not_retired_sql
     from .metadata import metadata_field_resolver
 
     match, params = match_sql(md, product, "c")
@@ -295,19 +295,24 @@ def _usage_sql(md: Any, product: Product) -> tuple[str, list[Any]]:
 SELECT c.sys_id, comp.sys_id, {cores['comp']}, hostc.sys_id, {cores['hostc']}
   FROM cmdb.cmdb_ci c
   LEFT JOIN LATERAL (SELECT r.child FROM cmdb.cmdb_rel_ci r JOIN cmdb.cmdb_rel_type t ON t.sys_id = r.type
-                      WHERE r.parent = c.sys_id AND t.name = 'Runs on::Runs' ORDER BY r.child LIMIT 1) ro ON true
+                      JOIN cmdb.cmdb_ci x ON x.sys_id = r.child
+                      WHERE r.parent = c.sys_id AND t.name = 'Runs on::Runs'
+                      ORDER BY {not_retired_sql('x')} DESC, r.child LIMIT 1) ro ON true
   JOIN cmdb.cmdb_ci comp ON comp.sys_id = coalesce(ro.child, c.sys_id)
   LEFT JOIN LATERAL (SELECT r.child FROM cmdb.cmdb_rel_ci r JOIN cmdb.cmdb_rel_type t ON t.sys_id = r.type
-                      WHERE r.parent = comp.sys_id AND t.name = 'Virtualized by::Virtualizes'
+                      JOIN cmdb.cmdb_ci x ON x.sys_id = r.child
+                      WHERE r.parent = comp.sys_id AND t.name = 'Virtualized by::Virtualizes' AND {not_retired_sql('x')}
                       ORDER BY r.child LIMIT 1) vh ON true
   JOIN cmdb.cmdb_ci hostc ON hostc.sys_id = coalesce(vh.child, comp.sys_id)
- WHERE {match} AND {NOT_RETIRED_SQL}"""  # noqa: S608  # nosec B608 - alanlar sözlükten, değerler parametre
+ WHERE {match} AND {NOT_RETIRED_SQL} AND {not_retired_sql('comp')}"""  # noqa: S608  # nosec B608 - alanlar sözlükten, değerler parametre
     return q, params
 
 
 def usage_rows(conn: Any, md: Any, product: Product) -> list[tuple[Any, ...]]:
     """Ürünü kullanan canlı CI'lar: (ci, taşıyan bilgisayar, çekirdeği, host, host çekirdeği). Yazılımın bilgisayarı
-    "Runs on" ile, misafirin hostu "Virtualized by" ile bulunur; ilişki yoksa CI'ın kendisi."""
+    "Runs on" ile, misafirin hostu "Virtualized by" ile bulunur; ilişki yoksa CI'ın kendisi. Emekli bilgisayar ve host
+    seçilmez (C1.10): canlısı varsa o; yazılımın yalnız emekli bilgisayarı varsa kurulum sayılmaz, misafirin yalnız
+    emekli hostu varsa host bilinmiyor sayılır (misafirin kendisi)."""
     q, params = _usage_sql(md, product)
     return conn.execute(q, params).fetchall()
 
@@ -321,16 +326,20 @@ ALLOCATED_SQL = ("SELECT a.allocated_to FROM sam.alm_entitlement_asset a JOIN sa
 
 def allocation_scope_sql(md: Any, product: Product, which: str, alias: str = "ci") -> tuple[str, list[Any]]:
     """CI listesine iniş (C1.5b): ``atanmis`` (hakkı atanmış cihaz), ``atamasiz`` (ürünü kullanıp ataması olmayan
-    cihaz), ``kullanmayan`` (hakkı atanmış ama ürünü kullanmayan cihaz). Kullanım ``usage_rows`` ile aynı tanım."""
+    cihaz), ``kullanmayan`` (hakkı atanmış ama ürünü kullanmayan cihaz). Kullanım ``usage_rows`` ile aynı tanım.
+    Emekli cihaz hiçbirinde yoktur: ürün sayfasındaki atama sayıları gibi (emekli CI'daki atama hak tüketmez; C1.10)."""
+    from .governance import not_retired_sql
+
     q, params = _usage_sql(md, product)
     col = "comp.sys_id" if DEVICE_COLUMN.get(product.metric, 1) == 1 else "hostc.sys_id"
     devices = "SELECT " + col + q[q.index("\n  FROM"):]
+    live = not_retired_sql(alias)
     if which == "atanmis":
-        return f"{alias}.sys_id IN ({ALLOCATED_SQL})", [product.id]
+        return f"{alias}.sys_id IN ({ALLOCATED_SQL}) AND {live}", [product.id]
     if which == "atamasiz":
-        return f"{alias}.sys_id IN ({devices}) AND {alias}.sys_id NOT IN ({ALLOCATED_SQL})", [*params, product.id]
+        return f"{alias}.sys_id IN ({devices}) AND {alias}.sys_id NOT IN ({ALLOCATED_SQL}) AND {live}", [*params, product.id]
     if which == "kullanmayan":
-        return f"{alias}.sys_id IN ({ALLOCATED_SQL}) AND {alias}.sys_id NOT IN ({devices})", [product.id, *params]
+        return f"{alias}.sys_id IN ({ALLOCATED_SQL}) AND {alias}.sys_id NOT IN ({devices}) AND {live}", [product.id, *params]
     raise ValueError(which)
 
 

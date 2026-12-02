@@ -28,6 +28,7 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field
 
 from evren_core.controls import breaker_states
+from evren_core.governance import not_retired_sql
 from evren_core.grc import canonical  # kanıt için kararlı JSON (GRC kanıtıyla aynı biçim)
 
 from ..deps import Ctx, context, require_csrf
@@ -82,6 +83,11 @@ def _roles_cte() -> sql.Composable:
                                WHERE l.active GROUP BY 1)""")
 
 
+#: Gölge raporu emekli CI'ı saymaz (C1.10): ServiceNow'da emekli kayıt keşifte görünmez, bu boşluk değildir; emekli
+#: kayıt mükerrer grubuna da girmez (sağlıktaki mükerrer görünümü ve CMDB-04 ile aynı)
+_LIVE = sql.SQL(not_retired_sql("ci"))
+
+
 def _arr(values: tuple[str, ...]) -> sql.Composable:
     return sql.SQL("ARRAY[{}]::text[]").format(sql.SQL(", ").join(sql.Literal(v) for v in values))
 
@@ -100,8 +106,9 @@ def _coverage(ctx: Ctx, classes: list[str]) -> dict[str, Any]:
                    count(*) FILTER (WHERE cov.roles && {itsm} AND NOT cov.roles && {disc}),
                    count(*) FILTER (WHERE cov.roles && {disc} AND NOT cov.roles && {itsm})
               FROM cmdb.cmdb_ci ci LEFT JOIN cov ON cov.ci_sys_id = ci.sys_id
-             WHERE ci.sys_class_name = ANY(%s)
-             GROUP BY 1 ORDER BY 2 DESC, 1""").format(cte=_roles_cte(), itsm=itsm, disc=disc, mon=mon, sec=sec),
+             WHERE ci.sys_class_name = ANY(%s) AND {live}
+             GROUP BY 1 ORDER BY 2 DESC, 1""").format(cte=_roles_cte(), itsm=itsm, disc=disc, mon=mon, sec=sec,
+                                                      live=_LIVE),
             (classes,))
         rows = cur.fetchall()
 
@@ -109,8 +116,8 @@ def _coverage(ctx: Ctx, classes: list[str]) -> dict[str, Any]:
             cur.execute(sql.SQL("""WITH {cte}
                 SELECT ci.sys_id, ci.name, ci.sys_class_name, ci.ip_address, cov.roles
                   FROM cmdb.cmdb_ci ci JOIN cov ON cov.ci_sys_id = ci.sys_id
-                 WHERE ci.sys_class_name = ANY(%s) AND {cond}
-                 ORDER BY lower(ci.name), ci.sys_id LIMIT %s""").format(cte=_roles_cte(), cond=cond),
+                 WHERE ci.sys_class_name = ANY(%s) AND {live} AND {cond}
+                 ORDER BY lower(ci.name), ci.sys_id LIMIT %s""").format(cte=_roles_cte(), cond=cond, live=_LIVE),
                 (classes, LIST_LIMIT))
             return [{"sys_id": s, "name": n or "(adsız)", "class_label": pres.class_label(c), "ip_address": ip,
                      "roles": sorted(r)} for s, n, c, ip, r in cur.fetchall()]
@@ -134,12 +141,12 @@ def _duplicates(ctx: Ctx, classes: list[str]) -> dict[str, Any]:
         cur.execute(sql.SQL("""WITH itsm_ci AS (
                 SELECT DISTINCT l.ci_sys_id FROM ingest.identity_link l JOIN ingest.data_source d ON d.name = l.data_source
                  JOIN cmdb.cmdb_ci ci ON ci.sys_id = l.ci_sys_id
-                WHERE l.active AND d.role = ANY({itsm}) AND ci.sys_class_name = ANY(%s))
+                WHERE l.active AND d.role = ANY({itsm}) AND ci.sys_class_name = ANY(%s) AND {live})
             SELECT k.key_type, k.value, array_agg(DISTINCT k.ci_sys_id::text ORDER BY k.ci_sys_id::text)
               FROM ingest.identity_key k JOIN itsm_ci USING (ci_sys_id)
              WHERE k.key_type = ANY(%s)
              GROUP BY k.key_type, k.family, k.value HAVING count(DISTINCT k.ci_sys_id) > 1
-             ORDER BY 1, 2 LIMIT 5000""").format(itsm=itsm), (classes, [*KEY_STRENGTH, "ip"]))
+             ORDER BY 1, 2 LIMIT 5000""").format(itsm=itsm, live=_LIVE), (classes, [*KEY_STRENGTH, "ip"]))
         shared = cur.fetchall()
         # Birleşim-bul: herhangi bir grup kuran anahtarla bağlı CI'lar aynı gruptadır.
         parent: dict[str, str] = {}

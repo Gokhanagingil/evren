@@ -198,6 +198,17 @@ def test_rest_proposal_is_idempotent_and_reject_is_recorded():
         bad = c.post("/api/v1/proposals", json={**body, "kind": "match_decision", "payload": {"decision": "sil"},
                                                 "idempotency_key": "rest-baska-anahtar"}, headers=CSRF)
         assert bad.status_code == 422
+    reject = {"decision": "reject", "note": "Açıklama zaten doğru, gerek yok."}
+    # Ret de karardır: uygulanacak işlemin yetkisi olmayan (okur ya da rolsüz) reddedemez; öneri bekler (C1.10)
+    for roles, who in ((("evren_reader",), "okur-red"), ((), "rolsuz-red")):
+        with make_client(roles, who) as r:
+            denied = r.post(f"/api/v1/proposals/{first.json()['sys_id']}/decide", json=reject, headers=CSRF)
+            assert denied.status_code == 403, (who, denied.text)
+    with owner() as o:
+        assert o.execute("SELECT status FROM ai.proposal WHERE sys_id = %s", (first.json()["sys_id"],)).fetchone()[0] \
+            == "pending"
+        assert o.execute("SELECT count(*) FROM audit.security_event WHERE principal = 'dev:okur-red' "
+                         "AND action = 'decide:ci_update' AND decision = 'deny'").fetchone()[0] >= 1
     with make_client(EDITOR, "red-veren") as e:
         r = e.post(f"/api/v1/proposals/{first.json()['sys_id']}/decide",
                    json={"decision": "reject", "note": "Açıklama zaten doğru, gerek yok."}, headers=CSRF)

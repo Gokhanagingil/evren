@@ -129,8 +129,12 @@ def create_proposal(ctx: Ctx, *, kind: str, target: str, payload: dict[str, Any]
                        "yazılmadı."}
 
 
-def _can_decide(ctx: Ctx, kind: str, cls: str | None) -> bool:
+def _can_decide(ctx: Ctx, kind: str, cls: str | None, target: str | None = None) -> bool:
+    """Öneriye karar verebilir mi: uygulanacak işlemin yetkisi. CI değişikliğinde koşullu yazma da sayılır (elle
+    düzenlemeyle aynı karar, ADR-0054). Kabul de ret de bu yetkiyi ister (C1.10: ret yetkisiz yapılabiliyordu)."""
     if kind == "ci_update":
+        if target and cls:
+            return ctx.record_grant(cls, "write", target).allowed
         return ctx.grant(cls or "cmdb_ci", "write").allowed
     if kind == "anomaly_review":
         return ctx.grant("anomaly", "anomaly_review").allowed
@@ -161,7 +165,7 @@ def list_proposals(ctx: Ctx = Depends(context), status: Literal["pending", "deci
                       "status": r[12], "status_label": STATUS_TR[r[12]], "decided_by": r[13], "decided_at": r[14],
                       "decision_note": r[15], "result": r[16], "ai_use": r[18], "model_id": r[19],
                       "ai_use_label": USES.get(r[18] or "", {}).get("label"),
-                      "can_decide": r[12] == "pending" and r[10] != me and _can_decide(ctx, r[2], r[17]),
+                      "can_decide": r[12] == "pending" and r[10] != me and _can_decide(ctx, r[2], r[17], r[3]),
                       "own": r[10] == me})
     return {"items": items, "status": status}
 
@@ -214,6 +218,13 @@ def decide_proposal(sys_id: str, body: DecideIn, ctx: Ctx = Depends(context)) ->
         raise ApiError(409, "karar_verilmis", "Bu öneriye zaten karar verilmiş.")
     if proposer == me:
         raise ApiError(409, "kendi_oneriniz", "Kendi önerinize karar veremezsiniz.")
+    cls = None
+    if kind == "ci_update":
+        found = ctx.conn.execute("SELECT sys_class_name FROM cmdb.cmdb_ci WHERE sys_id = %s", (target,)).fetchone()
+        cls = found[0] if found else "cmdb_ci"
+    if not _can_decide(ctx, kind, cls, target):
+        ctx.security_event(f"decide:{kind}", "deny", f"proposal:{sys_id}", {"decision": body.decision})
+        raise ApiError(403, "yetki_yok", "Bu öneriye karar vermek için uygulanacak işlemin yetkisi gerekir.")
     note = body.note.strip()
     if body.decision == "reject":
         _finish(ctx, sys_id, "rejected", note, None)

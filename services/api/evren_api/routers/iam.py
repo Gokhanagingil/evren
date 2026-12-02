@@ -882,6 +882,8 @@ def preview_condition(sys_id: str, body: ConditionPreview, ctx: Ctx = Depends(co
         cur.execute(f"""SELECT ci.name FROM cmdb.cmdb_ci ci WHERE ci.sys_class_name = ANY(%s) AND {where}
                          ORDER BY lower(coalesce(ci.name, '')) LIMIT 5""", (classes, *params))  # noqa: S608
         sample = [r[0] or "(adsız)" for r in cur.fetchall()]
+        if not ctx.grant(perm["resource"], "read").allowed:
+            sample = []  # Yetki yöneticisi CI okumaz (matris): prova yalnız sayı gösterir, ad göstermez (C1.10)
         cur.execute("SELECT count(*) FROM cmdb.cmdb_ci WHERE sys_class_name = ANY(%s)", (classes,))
         total = cur.fetchone()[0]  # type: ignore[index]
         sentence = _sentence(ctx, cur, perm["resource"], cond)

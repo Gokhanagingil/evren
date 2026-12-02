@@ -111,8 +111,9 @@ def validate_cost(doc: Mapping[str, Any] | None, *, hierarchy: Any = None) -> li
 
 def chain_sql(md: Any, priority: Any, read_filter: str = "") -> tuple[str, dict[str, Any]]:
     """Hizmetlerin aşağı zinciri: ``(service, ci)``. Hizmetten etki yönünde bağımlılığa inilir, başka hizmete
-    ulaşınca durulur. Emekli CI'lar zincire girmez. ``read_filter`` (``c`` takma adıyla, yetki süzgeci) verilirse
-    yalnız okunabilen CI'lar döner (aradaki görülemeyen CI zinciri kesmez)."""
+    ulaşınca durulur. Emekli CI'lar zincire girmez ve zincir onların üzerinden yürümez (C1.10). ``read_filter``
+    (``c`` takma adıyla, yetki süzgeci) verilirse yalnız okunabilen CI'lar döner (aradaki görülemeyen CI zinciri
+    kesmez)."""
     from .governance import NOT_RETIRED_SQL
 
     kinds = {name: d for name, d in md.impact_directions.items() if d != "none"}
@@ -129,10 +130,11 @@ svc AS (SELECT c.sys_id FROM cmdb.cmdb_ci c WHERE c.sys_class_name = ANY(%(servi
 walk(service, ci, depth, stop) AS (
   SELECT s.sys_id, e.dependency, 1, c.sys_class_name = ANY(%(services)s)
     FROM svc s JOIN edges e ON e.dependent = s.sys_id JOIN cmdb.cmdb_ci c ON c.sys_id = e.dependency
+   WHERE {NOT_RETIRED_SQL}
   UNION
   SELECT w.service, e.dependency, w.depth + 1, c.sys_class_name = ANY(%(services)s)
     FROM walk w JOIN edges e ON e.dependent = w.ci JOIN cmdb.cmdb_ci c ON c.sys_id = e.dependency
-   WHERE w.depth < %(depth)s AND NOT w.stop AND e.dependency <> w.service)
+   WHERE w.depth < %(depth)s AND NOT w.stop AND e.dependency <> w.service AND {NOT_RETIRED_SQL})
 SELECT DISTINCT w.service, w.ci FROM walk w JOIN cmdb.cmdb_ci c ON c.sys_id = w.ci
  WHERE NOT w.stop AND {NOT_RETIRED_SQL} {flt}"""  # noqa: S608  # nosec B608 - sınıf ve tipler parametre, süzgeç yetki modülünden
     return query, {"types": list(kinds), "dirs": list(kinds.values()), "depth": priority.max_depth,

@@ -314,7 +314,8 @@ fieldset.section { border: 0; padding: 0; margin-inline: 0; min-width: 0; }
 .edit-more > summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
 .ref-search { margin-bottom: 6px; }
 .gap { color: var(--bad); font-weight: 700; }
-.dup-list li { display: grid; gap: 6px; }
+.dup-list li { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.dup-list .pill { white-space: normal; }
 .compact-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
 .compact-table th, .compact-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--stroke); vertical-align: top; }
 .compact-table th { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
@@ -465,14 +466,14 @@ fieldset.section { border: 0; padding: 0; margin-inline: 0; min-width: 0; }
 /* ---------- duyarlı düzen */
 @media (max-width: 1280px) {
   .cards, .cards.five { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .grid.wide-left { grid-template-columns: 1fr; }
-  .map-layout { grid-template-columns: 1fr; }
+  .grid.wide-left { grid-template-columns: minmax(0, 1fr); }
+  .map-layout { grid-template-columns: minmax(0, 1fr); }
   .map-detail { position: static; max-height: none; }
   .stepper { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .phase-body { grid-template-columns: 1fr; }
+  .phase-body { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 1000px) {
-  .grid.two { grid-template-columns: 1fr; }
+  .grid.two { grid-template-columns: minmax(0, 1fr); }
   .hero { flex-direction: column; align-items: flex-start; }
 }
 @media (max-width: 860px) {
@@ -500,12 +501,12 @@ fieldset.section { border: 0; padding: 0; margin-inline: 0; min-width: 0; }
   #view { padding: 0 14px; }
   #detail { width: 100vw !important; }
   .detail-resize { display: none; }
-  .cards, .cards.five { grid-template-columns: 1fr 1fr; }
+  .cards, .cards.five { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .metric-number { font-size: 22px; }
   .searchbar { width: 100%; }
   .filters, .filters select.compact { width: 100%; max-width: 100%; }
   .stepper { grid-template-columns: 1fr; }
-  .item { grid-template-columns: 1fr; }
+  .item { grid-template-columns: minmax(0, 1fr); }
   .kv { grid-template-columns: 1fr; gap: 2px 0; }
   .kv dd { margin-bottom: 8px; }
   .attr summary { grid-template-columns: 1fr; gap: 2px; }
@@ -915,7 +916,7 @@ fieldset.policy-row legend { font-weight: 600; padding: 0 4px; }
 .row-actions { display: flex; gap: 6px; flex-shrink: 0; }
 .group-picker input { width: 100%; }
 td.actions { white-space: nowrap; text-align: right; }
-@media (max-width: 720px) { .form-grid { grid-template-columns: 1fr; } }
+@media (max-width: 720px) { .form-grid { grid-template-columns: minmax(0, 1fr); } }
 
 /* "Ya şöyle olursa?" (Z1.2b): gerekçe zinciri ok işaretiyle, güvenilirlik kutusu */
 ol.chain { list-style: none; padding: 0; margin: 4px 0 0; display: flex; flex-wrap: wrap; gap: 2px 6px; font-size: 12.5px; }
@@ -931,7 +932,7 @@ p.reason { margin: 6px 0 0; }
 /* Değişiklik planı taslağı (Z1.10, ADR-0075): form dört alan (mobilde tek sütun), bölüm maddeleri tonlu, kopyalanacak metin */
 .plan-form { grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 8px 0 4px; }
 @media (max-width: 900px) { .plan-form { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 720px) { .plan-form { grid-template-columns: 1fr; } }
+@media (max-width: 720px) { .plan-form { grid-template-columns: minmax(0, 1fr); } }
 .plan-title { font-size: 17px; margin: 14px 0 6px; overflow-wrap: anywhere; }
 .plan-title:focus { outline: none; }
 .plan-list li { overflow-wrap: anywhere; }

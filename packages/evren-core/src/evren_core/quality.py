@@ -17,7 +17,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from .change_control import fmt_local
-from .governance import campaign_scope
+from .governance import campaign_scope, not_retired_sql
 
 __all__ = [
     "CERTIFICATE_CLASS",
@@ -202,15 +202,16 @@ TEMPLATES: list[dict[str, Any]] = [
                           "girsin; bulgu kendiliğinden kapanır. Bileşen kullanılmıyorsa emekliye ayırın."},
     {"id": "test-aginda-uretim", "name": "Test ağındaki üretim sunucusu",
      "description": "Üretim için kullanılan sunucu test, geliştirme veya kalite güvence ağında (VLAN ya da IP ağı): ağ "
-                    "ayrımı bozulur, üretim verisi ve erişimi test ortamına açılır. Ağ, sunucunun IP adresinin ağın alt "
-                    "ağında olmasından ya da VLAN üyeliği ilişkisinden bulunur.",
+                    "ayrımı bozulur, üretim verisi ve erişimi test ortamına açılır. Ağ, sunucunun ya da ağ adaptörlerinin "
+                    "IP adresinin ağın alt ağında olmasından ya da VLAN üyeliği ilişkisinden bulunur.",
      "check_kind": "network_mismatch", "scope_class": "cmdb_ci_server", "scope_query": "",
      "params": {"network_used_for": ["Test", "Development", "QA"], "ci_used_for": ["Production"]},
      "dimension": "compliance", "severity": "high",
      "task_title": "Üretim sunucusunu üretim ağına taşıyın",
-     "task_instructions": "Bulgu sunucunun hangi ağda olduğunu ve bunun nasıl bulunduğunu (IP adresi ya da VLAN "
-                          "üyeliği) yazar. Sunucuyu üretim ağına taşıyın. Sunucunun ya da ağın kullanım amacı yanlış "
-                          "girildiyse ilgili CI'da düzeltin; bulgu bir sonraki değerlendirmede kendiliğinden kapanır."},
+     "task_instructions": "Bulgu sunucunun hangi ağda olduğunu ve bunun nasıl bulunduğunu (IP adresi, ağ adaptörü "
+                          "ya da VLAN üyeliği) yazar. Sunucuyu ya da ilgili kartını üretim ağına taşıyın. Sunucunun "
+                          "ya da ağın kullanım amacı yanlış girildiyse ilgili CI'da düzeltin; bulgu bir sonraki "
+                          "değerlendirmede kendiliğinden kapanır."},
     {"id": "uretim-aginda-test", "name": "Üretim ağındaki test sunucusu",
      "description": "Test, geliştirme veya kalite güvence sunucusu üretim ağında: test yazılımı ve geniş erişim hakları "
                     "üretim ağına girer.",
@@ -340,9 +341,11 @@ def compile_rule(md: Any, scope_class: str, scope_query: str, check_kind: str, p
         if rel_types:
             conds.append("r.type IN (SELECT sys_id FROM cmdb.cmdb_rel_type WHERE name = ANY(%s))")
             cparams.append(rel_types)
+        # Emekli komşuyla ilişki "ilişkisi var" sayılmaz (C1.10): tek uygulaması emekli olan veritabanı bulgu verir
         match = ("NOT EXISTS (SELECT 1 FROM cmdb.cmdb_rel_ci r JOIN cmdb.cmdb_ci o "  # noqa: S608 - sabit parçalar
                  "ON o.sys_id = CASE WHEN r.parent = c.sys_id THEN r.child ELSE r.parent END "
-                 "WHERE (r.parent = c.sys_id OR r.child = c.sys_id) AND " + " AND ".join(conds) + ")")
+                 "WHERE (r.parent = c.sys_id OR r.child = c.sys_id) AND " + not_retired_sql("o") + " AND "
+                 + " AND ".join(conds) + ")")
         what = _join_or([_tr_lower(_label(md, n)) for n in related]) if related else "başka bir CI"
         return RulePlan(scope_sql, scope_params, match, cparams,
                         summary=_tr_capital(f"{what} ile ilişkisi yok"))
@@ -423,8 +426,8 @@ _SEEN = ("EXISTS (SELECT 1 FROM ingest.identity_link l JOIN ingest.source_record
 IDENTITY_MIN_PROBABILITY = 0.5
 #: Kimlik ipuçları (P1.2): eksik rolün kaynağında bu CI'ı aday gösteren açık kuyruk kaydı ya da aynı ada/IP'ye sahip,
 #: o rolün kaynağına bağlı başka bir CI (olası mükerrer). Varsa kaynak CI'ı büyük olasılıkla tanıyor, sorun eşleştirmede.
-_IDENTITY = (
-    "(SELECT coalesce(jsonb_agg(h), '[]'::jsonb) FROM ("
+_IDENTITY = (  # nosec B608 - sabit parçalar
+    "(SELECT coalesce(jsonb_agg(h), '[]'::jsonb) FROM ("  # noqa: S608
     "SELECT jsonb_build_object('role', d.role, 'kind', 'queue', 'candidate', m.sys_id, 'data_source', m.data_source) h "
     "FROM ingest.match_candidate m JOIN ingest.data_source d ON d.name = m.data_source "
     "WHERE m.status = 'open' AND d.role = ANY(%s::text[]) AND (m.candidate_ci = c.sys_id "
@@ -436,6 +439,7 @@ _IDENTITY = (
     "FROM cmdb.cmdb_ci o JOIN ingest.identity_link l ON l.ci_sys_id = o.sys_id AND l.active "
     "JOIN ingest.data_source d ON d.name = l.data_source "
     "WHERE o.sys_id <> c.sys_id AND d.role = ANY(%s::text[]) AND d.lifecycle IN ('active', 'retiring') "
+    "AND " + not_retired_sql("o") + " "  # emekli kayıt mükerrer ipucu değildir (C1.10)
     "AND ((coalesce(c.name, '') <> '' AND lower(split_part(o.name, '.', 1)) = lower(split_part(c.name, '.', 1))) "
     "OR (coalesce(c.ip_address, '') <> '' AND o.ip_address = c.ip_address)) "
     "LIMIT 10) s)")
@@ -537,10 +541,10 @@ _IS_MEMBER = ("EXISTS (SELECT 1 FROM cmdb.cmdb_rel_ci m WHERE m.parent = n.sys_i
               "AND m.type IN (SELECT sys_id FROM cmdb.cmdb_rel_type WHERE name = %s))")
 #: CI'ın ağ adaptörlerinin adresleri (ağ cihazı hariç): (CI, adres). Parametreler: adaptör sınıfları, CI'ın kullanım
 #: amaçları, ağ cihazı sınıfları.
-_ADAPTER_IPS = ("SELECT ci.sys_id, meta.try_inet(a.ip_address) AS ip FROM cmdb.cmdb_ci a "
+_ADAPTER_IPS = ("SELECT ci.sys_id, meta.try_inet(a.ip_address) AS ip FROM cmdb.cmdb_ci a "  # noqa: S608  # nosec B608 - sabit
                 "JOIN cmdb.cmdb_ci ci ON ci.sys_id = (a.class_attributes->>'cmdb_ci')::bpchar "
                 "WHERE a.class_attributes ? 'cmdb_ci' AND a.sys_class_name = ANY(%s) "
-                "AND coalesce(a.install_status, 0) <> 7 AND coalesce(a.ip_address, '') <> '' "
+                "AND " + not_retired_sql("a") + " AND coalesce(a.ip_address, '') <> '' "
                 "AND ci.used_for = ANY(%s) AND NOT ci.sys_class_name = ANY(%s)")
 #: Alt ağdan ağ: IP adresini içeren en dar alt ağ (eşit genişlikte VLAN önce). Geniş üretim bloğunun içindeki test
 #: alt ağı test ağıdır; blok ayrıca sayılmaz.
@@ -600,7 +604,7 @@ def _network_plan(md: Any, scope_sql: str, scope_params: list[Any], params: Mapp
               "a.ip_address::text AS ip, coalesce(nullif(a.name, ''), a.mac_address)::text AS adapter "
               f"FROM cmdb.cmdb_ci a JOIN {_NETS} n ON meta.try_inet(a.ip_address) <<= n.net "
               "WHERE a.class_attributes ? 'cmdb_ci' AND (a.class_attributes->>'cmdb_ci') = c.sys_id::text "
-              "AND a.sys_class_name = ANY(%s) AND coalesce(a.install_status, 0) <> 7 "
+              f"AND a.sys_class_name = ANY(%s) AND {not_retired_sql('a')} "
               "AND NOT c.sys_class_name = ANY(%s) "
               "ORDER BY a.ip_address, masklen(n.net) DESC, (n.sys_class_name = ANY(%s)) DESC, n.name) t2 "
               "WHERE t2.purpose = ANY(%s)) d "
@@ -634,7 +638,7 @@ def _certificate_plan(md: Any, scope_class: str, scope_sql: str, scope_params: l
     match = f"{vt} IS NOT NULL AND {vt} < now() + make_interval(days => %s)"
     users = ("FROM cmdb.cmdb_rel_ci r JOIN cmdb.cmdb_ci u ON u.sys_id = CASE WHEN r.parent = c.sys_id THEN r.child "
              "ELSE r.parent END WHERE (r.parent = c.sys_id OR r.child = c.sys_id) AND u.sys_id <> c.sys_id "
-             "AND coalesce(u.install_status, 0) <> 7")
+             f"AND {not_retired_sql('u')}")
     detail = ("jsonb_build_object('cn', coalesce(" + cn + ", c.name), 'valid_to', " + vt + ", "  # noqa: S608 - sözlükten
               "'days_left', floor(extract(epoch FROM (" + vt + " - now())) / 86400)::int, 'window', %s::int, "
               "'used_by', (SELECT coalesce(jsonb_agg(jsonb_build_object('sys_id', s.sys_id, 'name', s.name, "

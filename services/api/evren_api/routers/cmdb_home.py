@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends
 from psycopg import sql
 
 from evren_core.cmdb_overview import group_counts
+from evren_core.governance import not_retired_sql
 
 from ..deps import Ctx, context
 from .ci import _list_filters
@@ -40,8 +41,9 @@ def overview(ctx: Ctx = Depends(context)) -> dict[str, Any]:
     with ctx.conn.cursor() as cur:
         cur.execute(sql.SQL("""SELECT ci.sys_class_name, count(*),
                                       count(*) FILTER (WHERE ci.sys_updated_on >= now() - interval '24 hours'),
-                                      count(*) FILTER (WHERE ci.owned_by IS NULL AND ci.install_status IS DISTINCT FROM '7')
-                                 FROM cmdb.cmdb_ci ci WHERE {} GROUP BY 1""").format(filters), params)
+                                      count(*) FILTER (WHERE ci.owned_by IS NULL AND {live})
+                                 FROM cmdb.cmdb_ci ci WHERE {} GROUP BY 1""").format(
+            filters, live=sql.SQL(not_retired_sql("ci"))), params)  # emeklinin tek tanımı; bağlantının sorgusu da aynı
         rows = cur.fetchall()
         counts = {r[0]: int(r[1]) for r in rows}
         out["total"] = sum(counts.values())

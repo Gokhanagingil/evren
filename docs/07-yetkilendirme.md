@@ -23,7 +23,7 @@ Bir izin şu boyutlardan oluşur:
 | CI sahibi | ✓ | yönetişim alanları, **yalnızca kendi destek grubu** | okuma | — | — | — | — | — | — | — | — |
 | Konfigürasyon analisti | ✓ | ✓ (Manual kaynağı) | oluştur/sil (Manual) | — | — | — | — | — | — | — | — |
 | Eşleştirme analisti | ✓ | — | okuma | karar, birleştir, ayır | — | — | — | — | — | — | — |
-| Veri sorumlusu | ✓ | — | okuma | — | ✓ | — | — | — | — | görme + yönetim | ✓ |
+| Veri sorumlusu | ✓ | — | okuma | — | istisna kaydı¹ | — | — | — | — | görme + yönetim | ✓ |
 | Şema tasarımcısı | ✓ | — | — | — | — | taslak | — | — | — | — | — |
 | Şema onaylayıcı | ✓ | — | — | — | — | onay/yayın | — | — | — | — | — |
 | Güvenlik okuyucu | ✓ | — | okuma | — | — | — | — | — | ✓ | — | — |
@@ -32,9 +32,17 @@ Bir izin şu boyutlardan oluşur:
 | Platform operatörü | — | — | — | — | — | — | — | — | — | — | ✓ |
 | Konfigürasyon yöneticisi | ✓ | — | okuma | — | — | — | — | — | — | — | — |
 | Talep eden (kişi adına okuyan uygulama; ADR-0064) | **yalnızca sahibi, yöneticisi, atananı olduğu veya destek grubundaki CI'lar**; hizmet ve iş uygulaması listesi | — | — | — | — | — | — | — | — | — | — |
-| Platform yöneticisi (break-glass) | ✓ | ✓ | ✓ | — | — | — | — | — | ✓ | — | ✓ |
+| Platform yöneticisi (break-glass) | ✓ | düzenleme (oluşturma yok)² | okuma² | — | — | — | — | — | ✓ | — | ✓ |
 | Entegrasyon hesabı (makine) | ✓ | — | — | — | — | — | — | — | — | — | — |
 | sn-sync (makine, ServiceNow replikası) | ✓ | — (yalnızca eşleme ve çalışma kaydı; ServiceNow'a IRE ile yazar) | okuma | — | — | — | — | — | — | — | — |
+
+¹ Kural **değişikliği** (tanımlama, uzlaştırma, tazeleme, eskime) değişiklik setiyle yayınlanır: Şema tasarımcısı hazırlar,
+Şema onaylayıcı yayınlar. Veri sorumlusu kuralları ve etkilerini görür, kural istisnalarını (öznitelik engeli, kayıt yok
+sayma, birleştirme yasağı) kaydeder ve kaynakların yaşam döngüsünü yönetir. (C1.10'da tablo koddaki izinle eşitlendi.)
+
+² Break-glass rolü bütün sınıflarda okur ve elle düzenleme isteği yazar (`*`/`read`, `*`/`write`); CI oluşturma ve ilişki
+ekleme/kaldırma Konfigürasyon analistinin iznidir (`cmdb_ci`/`create`, `cmdb_rel_ci`/`create`, `delete`). Acil durumda
+ilişki gerekiyorsa Yetki yöneticisi Konfigürasyon analisti rolünü süreli verir; her kullanım denetim izindedir.
 
 Süreç uzmanı (`evren_itsm_agent`, E1.1, ADR-0077) CMDB izinlerinin yanında **süreç kayıtlarını** (`task`) okur ve yazar: kayıt açar, günceller, durumunu izinli geçişlerle değiştirir (E1.2), iş notu ve yorum ekler. CMDB okuması Okuyucu rolünden gelir. Süreç kayıtlarını ayrıca Denetçi okur. CMDB okuyucusu süreç kayıtlarını görmez, çünkü olay kayıtları kişisel bilgi taşıyabilir.
 

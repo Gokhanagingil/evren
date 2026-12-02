@@ -144,7 +144,7 @@ def list_exceptions(ctx: Ctx = Depends(context), status: Literal["open", "closed
                                  f"değeri {p['n']} CI'da istisnayla engellenmiş. İstisna kuralın yerine geçmemeli: "
                                  "uzlaştırma önceliğini değiştirmeyi düşünün."})
     return {"items": items, "status": status, "counts": {k: counts.get(k, 0) for k in STATUS_TR},
-            "patterns": hints, "finding_exceptions": {"excepted": findings, "href": "#/kalite"},
+            "patterns": hints, "finding_exceptions": {"excepted": findings, "href": "#/saglik/bulgular/istisna"},
             "kinds": [{"id": k, "label": v} for k, v in KIND_TR.items()], "max_days": MAX_DAYS,
             "can": {"request": admin, "decide": admin}}
 

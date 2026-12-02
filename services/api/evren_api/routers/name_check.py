@@ -17,6 +17,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Query
 
+from evren_core.governance import not_retired_sql
 from evren_core.name_check import Hit, NameCheckError, Sighting, ci_state, evaluate, lookup_keys, parse
 from evren_core.name_check import sighting_matches as matches_record
 from evren_core.name_check import sighting_patterns as patterns_for
@@ -89,9 +90,10 @@ def name_check(ctx: Ctx = Depends(context),
                JOIN cmdb.cmdb_ci a ON q.key_type = 'ip' AND a.ip_address = q.value
                JOIN cmdb.cmdb_ci c ON c.sys_id = (a.class_attributes->>'cmdb_ci')::bpchar
               WHERE a.sys_class_name = ANY(%(adapters)s) AND a.class_attributes ? 'cmdb_ci'
-                AND coalesce(a.install_status, 0) <> 7) u
+                AND {live_a}) u
             ORDER BY 1, 3
-            LIMIT %(limit)s""", {"types": types, "values": values, "adapters": adapters, "limit": MAX_HITS}).fetchall()
+            LIMIT %(limit)s""".replace("{live_a}", not_retired_sql("a")),
+        {"types": types, "values": values, "adapters": adapters, "limit": MAX_HITS}).fetchall()
     visible = _visible_ids(ctx, rows)
     hits: list[Hit] = []
     for probe in probes:

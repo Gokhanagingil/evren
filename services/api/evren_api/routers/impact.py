@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, Query
 from psycopg import sql
 
 from evren_core.encoded_query import QueryError
+from evren_core.governance import not_retired_sql, retired_sql
 from evren_core.metadata import metadata_field_resolver
 from evren_core.priority import IMPACT_TR
 
@@ -39,10 +40,10 @@ walk(ci, depth, type_name, via, path) AS (
     FROM edges e WHERE e.{far} = %(start)s
   UNION ALL
   SELECT e.{near}, w.depth + 1, e.type_name, e.{far}, w.path || e.{near}::text
-    FROM edges e JOIN walk w ON e.{far} = w.ci
-   WHERE w.depth < %(depth)s AND NOT (e.{near}::text = ANY(w.path)))
+    FROM edges e JOIN walk w ON e.{far} = w.ci JOIN cmdb.cmdb_ci x ON x.sys_id = w.ci
+   WHERE w.depth < %(depth)s AND NOT (e.{near}::text = ANY(w.path)) AND {live_x})
 SELECT DISTINCT ON (w.ci) w.ci, w.depth, w.type_name, w.via, c.name, c.sys_class_name, c.used_for,
-       c.life_cycle_stage = 'End of Life' OR c.install_status = 7, {crit}
+       {retired_c}, {crit}
   FROM walk w JOIN cmdb.cmdb_ci c ON c.sys_id = w.ci
  ORDER BY w.ci, w.depth
  LIMIT %(limit)s
@@ -79,7 +80,8 @@ def _walk(ctx: Ctx, start: str, start_name: str, direction: Literal["up", "down"
     except QueryError:
         crit = "NULL"
     # near/far sabit iki değerden, kritiklik alanı sözlükten; kullanıcı girdisi değil
-    query = sql.SQL(_WALK.format(near=near, far=far, crit=crit))
+    # Emekli CI gösterilir (soluk) ama zincir onun üzerinden yürümez (C1.10; "ya şöyle olursa?" ve öncelikle aynı)
+    query = sql.SQL(_WALK.format(near=near, far=far, crit=crit, live_x=not_retired_sql("x"), retired_c=retired_sql("c")))
     with ctx.conn.cursor() as cur:
         cur.execute(query, {"types": list(kinds), "dirs": list(kinds.values()), "start": start, "depth": depth,
                             "limit": MAX_NODES + 1})
@@ -122,9 +124,11 @@ def impact(sys_id: str, ctx: Ctx = Depends(context), depth: int = Query(6, ge=1,
     ctx.require_record(row[0], "read", sys_id)  # koşullu okumada CI'ın koşulu (ör. talep edenin kendi sunucusu)
     up = _walk(ctx, sys_id, row[1] or "(adsız)", "up", depth)
     down = _walk(ctx, sys_id, row[1] or "(adsız)", "down", depth)
-    summary = {"affected_services": len(up["services"]),
-               "affected_production_services": sum(1 for n in up["services"] if n["production"]),
-               "affected": up["count"], "dependencies": down["count"],
+    live = [n for n in up["services"] if not n["retired"]]  # emekli hizmet etkilenmez (kritiklikle aynı; C1.10)
+    summary = {"affected_services": len(live),
+               "affected_production_services": sum(1 for n in live if n["production"]),
+               "affected": sum(1 for n in up["nodes"] if not n["retired"]),
+               "dependencies": sum(1 for n in down["nodes"] if not n["retired"]),
                "highest_criticality": highest_criticality(ctx, up["services"])}
     summary["text"] = impact_sentence(summary, up["hidden"])
     return {"sys_id": sys_id, "name": row[1], "depth": depth, "upstream": up, "downstream": down, "summary": summary}

@@ -24,6 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from evren_core.audit import safe_cell
 from evren_core.change_control import APPROVAL_TR, STATE_TR, TYPE_TR, VERDICT_TR
 from evren_core.encoded_query import QueryError
+from evren_core.governance import not_retired_sql
 from evren_core.health import attestation_invalid_sql, dangling_sql, duplicate_sql, reference_checks
 from evren_core.metadata import CORE_COLUMNS
 from evren_core.trust import summarize
@@ -47,7 +48,7 @@ from .manual import manual_relation_keys
 from .os_catalog import SCOPES as OS_SCOPES
 from .os_catalog import ci_os
 from .os_catalog import scope_sql as os_scope
-from .platform import _SERVER, _and, _coverage_sql, _not
+from .platform import _LIVE, _SERVER, _and, _coverage_sql, _not
 from .quality import ci_findings
 from .rule_exceptions import exceptions_for_ci
 from .staleness import ci_staleness
@@ -55,9 +56,10 @@ from .staleness import ci_staleness
 router = APIRouter(prefix="/api/v1", tags=["ci"])
 
 SCOPES: dict[str, sql.Composable] = {
-    "izlenmeyen": _and(_SERVER, _not(_coverage_sql("monitoring"))),
-    "korumasiz": _and(_SERVER, _not(_coverage_sql("security"))),
-    "itsm-yok": _and(_SERVER, _not(_coverage_sql("itsm"))),
+    # Kapsam boşlukları emekli sunucuyu saymaz (genel bakıştaki sayı, CMDB-01/02/04 ve sağlık ölçümüyle aynı; C1.10)
+    "izlenmeyen": _and(_SERVER, _LIVE, _not(_coverage_sql("monitoring"))),
+    "korumasiz": _and(_SERVER, _LIVE, _not(_coverage_sql("security"))),
+    "itsm-yok": _and(_SERVER, _LIVE, _not(_coverage_sql("itsm"))),
     "yetkisiz": sql.SQL("EXISTS (SELECT 1 FROM cmdb.ci_reconciliation_state s WHERE s.ci_sys_id = ci.sys_id "
                         "AND s.conflicts - '_dropped' <> '{}'::jsonb)"),
     # ADR-0025: açık (veya incelenen) yetkisiz değişiklik anomalisi olan CI'lar
@@ -77,7 +79,8 @@ def _health_scope(ctx: Ctx, scope: str) -> tuple[str, list[Any]]:
         checks = reference_checks(md, "ci")
         present = {t for t in {c.table for c in checks}
                    if ctx.conn.execute(f"SELECT EXISTS (SELECT 1 FROM {t})").fetchone()[0]}  # noqa: S608 - sabit liste
-        return dangling_sql([c for c in checks if c.table in present])
+        where, params = dangling_sql([c for c in checks if c.table in present])
+        return f"({where}) AND {not_retired_sql('ci')}", params  # sağlık ölçümü emekliyi saymaz (C1.10)
     return attestation_invalid_sql(ctx.policy_md.attestation_policy, md.hierarchy, "ci")
 
 

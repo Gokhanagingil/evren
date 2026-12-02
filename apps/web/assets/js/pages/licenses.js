@@ -279,6 +279,7 @@ function allocationList(detail, can, onRemove) {
   return h('ul', { class: 'mini', id: 'entAllocations' }, detail.allocations.map((a) => h('li', {},
     a.hidden ? h('span', { class: 'muted' }, a.ci_name) : h('a', { href: `#/ci/${a.ci}` }, a.ci_name),
     h('span', { class: 'muted small' }, ` · ${a.class_label} · ${num(a.quantity)} adet · ${formatDateTime(a.created_at)}${a.note ? ` · ${a.note}` : ''}`),
+    a.retired ? [' ', h('span', { class: 'pill warn' }, 'Emekli CI: hak tüketmez, kaldırın')] : null,
     can ? [' ', h('button', { class: 'btn ghost small', type: 'button', dataset: { allocation: a.sys_id }, onclick: () => onRemove(a) }, 'Kaldır')] : null)));
 }
 

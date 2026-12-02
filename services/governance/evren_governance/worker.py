@@ -170,7 +170,7 @@ class GovernanceWorker:
         totals = {"delivered": 0, "kept": 0, "failed": 0, "synced": 0, "external_closed": 0, "closed": 0,
                   "campaign_tasks": 0, "reminded": 0, "overdue": 0, "exceptions_expired": 0, "rules_inconclusive": 0,
                   "rules_triggered": 0, "findings_opened": 0, "findings_resolved": 0, "rule_tasks": 0,
-                  "tasks_reprioritized": 0, "priority_pushed": 0}
+                  "tasks_reprioritized": 0, "priority_pushed": 0, "campaign_tasks_cancelled": 0}
         if not self.leader.acquire(conn):  # başka örnek etkin (ADR-0057): yalnızca nabız
             self.heartbeat(conn)
             return totals
@@ -440,7 +440,11 @@ class GovernanceWorker:
             log.info("yürürlükteki politika güncellendi")
 
     def campaigns(self, conn: psycopg.Connection[Any], totals: dict[str, int]) -> None:
-        """Zamanı gelen etkin kampanyalar ve "şimdi çalıştır" istekleri."""
+        """Zamanı gelen etkin kampanyalar ve "şimdi çalıştır" istekleri. Önce emekliye ayrılan CI'ların açık kampanya
+        görevleri iptal edilir (C1.10, göç 0093): sorumlunun listesinde kalmaz, GRC sonucunda istisna sayılmaz."""
+        with conn.transaction():
+            totals["campaign_tasks_cancelled"] += int(conn.execute(
+                "SELECT gov.cancel_retired_campaign_tasks(%s)", (max(1, min(self.config.batch, 1000)),)).fetchone()[0])
         due = conn.execute("""SELECT sys_id FROM gov.campaign WHERE state = 'active' AND next_run_at <= now()
                                ORDER BY next_run_at LIMIT 5""").fetchall()
         for (cid,) in due:

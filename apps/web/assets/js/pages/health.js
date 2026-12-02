@@ -639,7 +639,7 @@ async function rulesTab(body, { onRoute }) {
       body: [
         h('div', { class: 'pills' }, pill(x.state_tr, STATE_TONE[x.state]), pill(x.severity_tr, SEV_TONE[x.severity]), pill(x.interval_tr, 'neutral')),
         x.state === 'draft' ? h('p', { class: 'notice' }, 'Taslak: değerlendirilmez. Bulguları önizleyip etkinleştirin.') : null,
-        lastBad ? h('p', { class: `notice ${lastBad.status === 'failed' ? 'bad' : 'warn'}` }, `Son değerlendirme ${lastBad.status_tr.toLowerCase()}: ${lastBad.note || 'neden yok'}`) : null,
+        lastBad ? h('p', { class: `notice ${lastBad.status === 'failed' ? 'bad' : 'warn'}` }, `Son değerlendirme ${lastBad.status_tr.toLocaleLowerCase('tr')}: ${lastBad.note || 'neden yok'}`) : null,
         x.description ? section('Neden önemli', h('p', { class: 'small' }, x.description)) : null,
         section('Kural', kv([['Tür', x.check_kind_tr], ['Ölçüt', paramText], ['Sınıf', x.scope_class_tr],
           ['Koşul', x.scope_query ? h('span', { class: 'mono' }, x.scope_query) : 'yok'], ['Sıklık', x.interval_tr],

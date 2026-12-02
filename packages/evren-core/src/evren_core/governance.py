@@ -393,8 +393,28 @@ FREQUENCIES = {
     "semiannual": ("Altı ayda bir", "0 9 1 1,7 *"),
     "annual": ("Her yıl", "0 9 1 1 *"),
 }
-#: Emekli CI kampanya kapsamına girmez (sahiplik onayıyla aynı kural)
-NOT_RETIRED_SQL = "(coalesce(c.life_cycle_stage, '') <> 'End of Life' AND coalesce(c.install_status, 0) <> 7)"
+_ALIAS = re.compile(r"^[a-z][a-z0-9_]{0,15}$")
+
+
+def not_retired_sql(alias: str = "c") -> str:
+    """Emekli olmayan CI koşulu; Evren'de emekliliğin **tek tanımı** (C1.10): yaşam döngüsü ``End of Life`` ya da kurulum
+    durumu 7 (Retired) olan CI emeklidir. Kapsam, sayım, liste, zincir ve kuralların hepsi bunu kullanır; sayı ile
+    bağlandığı liste böylece aynı CI'ları sayar. ``alias`` boşsa sütunlar ön eksizdir."""
+    if alias and not _ALIAS.match(alias):
+        raise ValueError(f"geçersiz tablo takma adı: {alias!r}")
+    p = f"{alias}." if alias else ""
+    return f"(coalesce({p}life_cycle_stage, '') <> 'End of Life' AND coalesce({p}install_status, 0) <> 7)"
+
+
+def retired_sql(alias: str = "c") -> str:
+    """Emekli CI koşulu (``not_retired_sql``'in tersi; NULL vermez)."""
+    return f"(NOT {not_retired_sql(alias)})"
+
+
+#: Emekli olmayan CI, ``c`` takma adıyla (kampanya, sahiplik onayı, maliyet, lisans, öncelik aynı kural)
+NOT_RETIRED_SQL = not_retired_sql("c")
+#: Liste sorgusu (encoded query) karşılığı: sayı ile bağlantı verdiği liste aynı CI'ları göstersin diye
+NOT_RETIRED_QUERY = "install_status!=7^life_cycle_stage!=End of Life"
 
 
 def next_run(schedule: str, tz: str, after: datetime) -> datetime:

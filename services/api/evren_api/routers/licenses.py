@@ -20,6 +20,7 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field
 
 from evren_core.controls import breaker_states
+from evren_core.governance import NOT_RETIRED_SQL, not_retired_sql
 from evren_core.licensing import (
     DEVICE_TR,
     LICENSE_TYPES,
@@ -181,7 +182,9 @@ def scope_sql(ctx: Ctx, scope: str, alias: str = "ci") -> tuple[str, list[Any]] 
         return None
     p, which = found
     if which is None:
-        return match_sql(ctx.policy_md, p, alias)
+        # Kullanan CI'lar: ürün sayfasındaki kullanım sayısı gibi emekliyi saymaz (C1.10)
+        where, params = match_sql(ctx.policy_md, p, alias)
+        return f"({where}) AND {not_retired_sql(alias)}", params
     return allocation_scope_sql(ctx.policy_md, p, which, alias)
 
 
@@ -312,18 +315,22 @@ def entitlement_detail(sys_id: str, ctx: Ctx = Depends(context)) -> dict[str, An
                                     WHERE license = %s ORDER BY at, id""", (sys_id,)).fetchall()]
     allocs = []
     rows = ctx.conn.execute(
-        """SELECT a.sys_id, a.allocated_to, c.name, c.sys_class_name, a.quantity, a.note, a.created_by, a.created_at
-             FROM sam.alm_entitlement_asset a JOIN cmdb.cmdb_ci c ON c.sys_id = a.allocated_to
-            WHERE a.licensed_by = %s AND a.state = 'active' ORDER BY lower(c.name)""", (sys_id,)).fetchall()
+        f"""SELECT a.sys_id, a.allocated_to, c.name, c.sys_class_name, a.quantity, a.note, a.created_by, a.created_at,
+                   NOT {NOT_RETIRED_SQL}
+              FROM sam.alm_entitlement_asset a JOIN cmdb.cmdb_ci c ON c.sys_id = a.allocated_to
+             WHERE a.licensed_by = %s AND a.state = 'active' ORDER BY lower(c.name)""",  # noqa: S608  # nosec B608
+        (sys_id,)).fetchall()
     shown = ctx.readable_cis([r[1] for r in rows])
     pres = ctx.state.presenter
-    for aid, ci, name, cls, qty, note, by, at in rows:
+    for aid, ci, name, cls, qty, note, by, at, retired in rows:
         allocs.append({"sys_id": aid, "ci": ci, "ci_name": (name or "(adsız)") if ci in shown else "(görme yetkiniz olmayan CI)",
                        "hidden": ci not in shown, "class_label": pres.class_label(cls), "quantity": qty, "note": note,
-                       "created_by": by, "created_at": at.isoformat()})
-    total = sum(a["quantity"] for a in allocs)
+                       "created_by": by, "created_at": at.isoformat(), "retired": bool(retired)})
+    # Emekli CI'daki atama hakkı tüketmez (ürün sayfasındaki "hakkı aşan" ve atama sınırıyla aynı; C1.10); kaldırılmalı
+    total = sum(a["quantity"] for a in allocs if not a["retired"])
+    stale = sum(a["quantity"] for a in allocs if a["retired"])
     metric = row["license_metric"]
-    return {**row, "history": history, "allocations": allocs, "allocated": total,
+    return {**row, "history": history, "allocations": allocs, "allocated": total, "stale_allocated": stale,
             "allocatable": row["state"] == "active" and metric in DEVICE_COLUMN_METRICS,
             "device_tr": DEVICE_TR.get(metric, "cihaz")}
 
@@ -394,8 +401,10 @@ class AllocationIn(BaseModel):
 
 
 def _allocated(ctx: Ctx, license_id: str) -> int:
-    row = ctx.conn.execute("SELECT coalesce(sum(quantity), 0) FROM sam.alm_entitlement_asset "
-                           "WHERE licensed_by = %s AND state = 'active'", (license_id,)).fetchone()
+    """Hakkın canlı CI'lara atanmış toplamı (emekli CI'daki atama sayılmaz; ``allocation_status`` ile aynı)."""
+    row = ctx.conn.execute(f"SELECT coalesce(sum(a.quantity), 0) FROM sam.alm_entitlement_asset a "  # noqa: S608  # nosec B608
+                           f"JOIN cmdb.cmdb_ci c ON c.sys_id = a.allocated_to "
+                           f"WHERE a.licensed_by = %s AND a.state = 'active' AND {NOT_RETIRED_SQL}", (license_id,)).fetchone()
     return int(row[0]) if row else 0
 
 
@@ -420,8 +429,8 @@ def allocate(sys_id: str, body: AllocationIn, ctx: Ctx = Depends(context)) -> JS
             raise ApiError(409, "hak_etkin_degil", "Etkin olmayan (emekli, başlamamış ya da süresi dolmuş) hak atanamaz.")
         if metric not in DEVICE_COLUMN_METRICS:
             raise ApiError(422, "atanamaz", f"{METRICS[metric]} ölçütündeki hak cihaza atanmaz.")
-        ci = cur.execute("SELECT name, sys_class_name, coalesce(install_status, 0), "
-                         "class_attributes->>'cpu_core_count' FROM cmdb.cmdb_ci WHERE sys_id = %s", (body.ci,)).fetchone()
+        ci = cur.execute(f"SELECT c.name, c.sys_class_name, CASE WHEN {NOT_RETIRED_SQL} THEN 0 ELSE 7 END, "  # noqa: S608  # nosec B608
+                         "c.class_attributes->>'cpu_core_count' FROM cmdb.cmdb_ci c WHERE c.sys_id = %s", (body.ci,)).fetchone()
         if ci is None or body.ci not in ctx.readable_cis([body.ci]):
             raise ApiError(404, "ci_yok", "CI bulunamadı.")
         ci_name, cls, status, cores = ci

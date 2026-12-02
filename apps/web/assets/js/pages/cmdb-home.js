@@ -119,7 +119,7 @@ export async function renderCmdbHome(view) {
   const strip = h('div', { class: 'grid cmdb-metrics' },
     metric({ label: 'Toplam CI', value: formatNumber(ov.total), foot: 'Görebildiğiniz bütün öğeler', href: '#/ci', id: 'cmdbTotal' }),
     metric({ label: 'Son 24 saatte değişen', value: formatNumber(ov.changed_24h), foot: 'Kaynaklardan ya da elle', href: listHref({ sorgu: `sys_updated_on>=${day}` }), id: 'cmdbChanged' }),
-    metric({ label: 'Sahibi olmayan', value: formatNumber(ov.unowned), tone: ov.unowned ? 'warn' : 'good', foot: 'Emekli olanlar hariç', href: listHref({ sorgu: 'owned_byISEMPTY^install_status!=7' }), id: 'cmdbUnowned' }),
+    metric({ label: 'Sahibi olmayan', value: formatNumber(ov.unowned), tone: ov.unowned ? 'warn' : 'good', foot: 'Emekli olanlar hariç', href: listHref({ sorgu: 'owned_byISEMPTY^install_status!=7^life_cycle_stage!=End of Life' }), id: 'cmdbUnowned' }),
     ov.queue_open !== undefined ? metric({ label: 'Eşleştirme bekleyen', value: formatNumber(ov.queue_open), tone: ov.queue_open ? 'warn' : 'good', foot: 'Kimliği belirsiz kayıtlar', href: '#/kuyruk', id: 'cmdbQueue' }) : null,
     ov.health ? metric({ label: 'CMDB sağlığı', value: Math.round(ov.health.score), foot: `Son ölçüm ${formatDateTime(ov.health.taken_at)}`, href: '#/saglik', id: 'cmdbHealth',
       tone: ov.health.score >= 80 ? 'good' : ov.health.score >= 60 ? 'warn' : 'bad' }) : null);

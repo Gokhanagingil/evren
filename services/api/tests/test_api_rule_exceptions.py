@@ -139,7 +139,7 @@ def test_rule_center_shows_the_exception_family_counts_and_pattern_hint(client):
         listing = a.get("/api/v1/rules/exceptions").json()
     hint = next(p for p in listing["patterns"] if p["attribute"] == "ram" and p["role"] == "Virtualization")
     assert hint["count"] >= 3 and "uzlaştırma önceliğini" in hint["message"]
-    assert listing["counts"]["pending"] >= 3 and listing["finding_exceptions"]["href"] == "#/kalite"
+    assert listing["counts"]["pending"] >= 3 and listing["finding_exceptions"]["href"] == "#/saglik/bulgular/istisna"
     fam = next(f for f in client.get("/api/v1/rules").json()["families"] if f["id"] == "exceptions")
     assert fam["tab"] == "istisnalar" and fam["editable"]
     imp = client.get("/api/v1/rules/impact").json()["exceptions"]

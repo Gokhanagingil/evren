@@ -263,6 +263,24 @@ def test_campaign_run_goes_once_with_sample_and_exceptions(tx, sim):
     assert tx.execute("SELECT send_requested_at FROM gov.grc_link WHERE sys_id = %s", (lid,)).fetchone()[0] is None
 
 
+def test_campaign_task_cancelled_by_retirement_leaves_the_sample(tx, sim):
+    """C1.10: görev süresinde emekliye ayrılan CI'ın iptal edilen görevi istisna sayılmaz, örneklemden düşer."""
+    cid, run = _campaign_with_run(tx, in_scope=3, outcomes=["confirmed", None, None], days_ago=30)
+    open_cis = [r[0] for r in tx.execute("SELECT ci_sys_id FROM gov.task WHERE source_ref = %s AND state = 'open' "
+                                         "ORDER BY ci_sys_id", (cid,)).fetchall()]
+    tx.execute("UPDATE cmdb.cmdb_ci SET install_status = 7 WHERE sys_id = %s", (open_cis[0],))
+    as_worker(tx)
+    assert tx.execute("SELECT gov.cancel_retired_campaign_tasks(1000)").fetchone()[0] >= 1
+    as_owner(tx)
+    lid = link(tx, f"campaign:{cid}", KTL_CAMPAIGN, "per_run")
+    cycle(tx, exporter(sim))
+    [execution] = sim.executions
+    assert execution["sample_size"] == 2 and execution["exceptions"] == 1
+    assert execution["provenance"]["campaign_run"] == run
+    [d] = deliveries(tx, lid)
+    assert d["status"] == "fail"
+
+
 def test_campaign_run_in_progress_is_not_sent(tx, sim):
     cid, _run = _campaign_with_run(tx, in_scope=2, outcomes=["confirmed", None])  # bir görev açık, süre dolmadı
     lid = link(tx, f"campaign:{cid}", KTL_CAMPAIGN, "per_run")

@@ -21,6 +21,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends
 
+from evren_core.governance import not_retired_sql
 from evren_core.identity import RuleSet
 from evren_core.readiness import CRITICAL_ROLES, assess, summary
 
@@ -73,7 +74,7 @@ def readiness(ctx: Ctx = Depends(context)) -> dict[str, Any]:
                           AND NOT EXISTS (SELECT 1 FROM ingest.connector_credential_status c
                                            WHERE c.data_source = d.name AND c.state = 'active')""")
         v["credentials_expired_in_use"] = cur.fetchone()[0]
-        cur.execute("SELECT sys_class_name FROM cmdb.cmdb_ci WHERE coalesce(install_status, 0) <> 7 GROUP BY 1")
+        cur.execute(f"SELECT sys_class_name FROM cmdb.cmdb_ci WHERE {not_retired_sql('')} GROUP BY 1")  # noqa: S608  # nosec B608
         ruleset = RuleSet.from_metadata(md.identification, md.hierarchy)
         v["classes_without_rule"] = sorted(c for (c,) in cur.fetchall()
                                            if c in md.hierarchy and ruleset.for_class(c) is None)
@@ -301,16 +302,22 @@ def attention(ctx: Ctx = Depends(context)) -> dict[str, Any]:
             items.append(_item("alerts", "Etkin platform uyarısı", other, "#/sistem-durumu/uyarilar",
                                f"{unacked} uyarı henüz onaylanmadı." if unacked else "Hepsi onaylandı; koşul kalkınca "
                                "kendiliğinden çözülür.", "warn"))
-    if ctx.grant("cmdb_ci", "write").allowed or ctx.grant("match_queue", "review_match").allowed:
-        # Yapay zekâ önerileri (ADR-0043): kararı verebileceğiniz bekleyen öneriler (kendi önerileriniz hariç)
-        kinds = [k for k, ok in (("ci_update", ctx.grant("cmdb_ci", "write").allowed),
-                                 ("match_decision", ctx.grant("match_queue", "review_match").allowed)) if ok]
-        n = ctx.conn.execute("SELECT count(*) FROM ai.proposal WHERE status = 'pending' AND kind = ANY(%s) "
-                             "AND proposed_by <> %s", (kinds, ctx.principal.audit_id)).fetchone()[0]
+    write = ctx.grant("cmdb_ci", "write")
+    if write.allowed or write.conditional or ctx.grant("match_queue", "review_match").allowed \
+            or ctx.grant("anomaly", "anomaly_review").allowed:
+        # Yapay zekâ önerileri (ADR-0043): kararı verebileceğiniz bekleyen öneriler (kendi önerileriniz hariç); karar
+        # yetkisi öneri listesindekiyle aynı hesap (koşullu yazma ve anomali incelemesi dahil; C1.10)
+        from .proposals import _can_decide
+        rows = ctx.conn.execute(
+            """SELECT p.kind, p.target, c.sys_class_name FROM ai.proposal p
+                 LEFT JOIN cmdb.cmdb_ci c ON p.kind = 'ci_update' AND c.sys_id = p.target
+                WHERE p.status = 'pending' AND p.proposed_by <> %s ORDER BY p.proposed_at DESC LIMIT 500""",
+            (ctx.principal.audit_id,)).fetchall()
+        n = sum(1 for kind, target, cls in rows if _can_decide(ctx, kind, cls, target))
         if n:
             items.append(_item("proposals", "Karar bekleyen yapay zekâ önerisi", n, "#/oneriler",
-                               "Ajanın önerdiği CI değişikliği veya eşleştirme kararı; gerekçesini okuyup kabul edin "
-                               "veya reddedin.", "info"))
+                               "Ajanın önerdiği CI değişikliği, eşleştirme kararı veya anomali incelemesi; gerekçesini "
+                               "okuyup kabul edin veya reddedin.", "info"))
     if ctx.grant("platform", "replica_admin").allowed:
         # ServiceNow replikası (ADR-0042): onay bekleyen toplu itme, karar bekleyen kayıt
         held, conflicts = ctx.conn.execute(

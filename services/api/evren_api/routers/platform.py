@@ -9,6 +9,7 @@ from psycopg import sql
 
 from evren_core import controls as ctl
 from evren_core import rule_center
+from evren_core.governance import not_retired_sql
 
 from ..deps import Ctx, context
 from ..present import COVERAGE_ROLES
@@ -18,6 +19,8 @@ router = APIRouter(prefix="/api/v1", tags=["platform"])
 _SERVER = sql.SQL("ci.sys_class_name IN (SELECT descendant FROM meta.class_closure WHERE ancestor = 'cmdb_ci_server')")
 _NETGEAR = sql.SQL("ci.sys_class_name IN (SELECT descendant FROM meta.class_closure WHERE ancestor = 'cmdb_ci_netgear')")
 _PROD = sql.SQL("ci.used_for = 'Production'")
+#: Emekli olmayan CI (tek tanım, C1.10): kapsam sayıları, bağlandıkları liste ve GRC kontrolleri aynı CI'ları sayar
+_LIVE = sql.SQL(not_retired_sql("ci"))
 
 
 def _and(*parts: sql.Composable) -> sql.Composed:
@@ -77,6 +80,7 @@ def me(ctx: Ctx = Depends(context)) -> dict[str, Any]:
                     "iam_read": ctx.grant("iam", "iam_admin").allowed or ctx.grant("audit", "audit_read").allowed,
                     "task_admin": ctx.grant("governance", "task_admin").allowed,
                     "audit_read": ctx.grant("audit", "audit_read").allowed,
+                    "audit_review": ctx.grant("audit", "audit_review").allowed,
                     # Teslim denetimi (C1.8): kural istisnası, lisans hakkı, paylaşılan liste görünümü kartları
                     "rules_admin": ctx.grant("rules", "rules_admin").allowed,
                     "license_write": ctx.grant("license", "write").allowed,
@@ -343,10 +347,11 @@ def summary(ctx: Ctx = Depends(context)) -> dict[str, Any]:
     with ctx.conn.cursor() as cur:
         cur.execute(sql.SQL("""SELECT count(*), count(*) FILTER (WHERE {s}), count(*) FILTER (WHERE {n}),
                                count(*) FILTER (WHERE ci.sys_class_name = 'cmdb_ci_vmware_instance'),
-                               count(*) FILTER (WHERE {s} AND NOT {m}), count(*) FILTER (WHERE {s} AND NOT {e}),
-                               count(*) FILTER (WHERE {s} AND NOT {i})
+                               count(*) FILTER (WHERE {s} AND {lv} AND NOT {m}),
+                               count(*) FILTER (WHERE {s} AND {lv} AND NOT {e}),
+                               count(*) FILTER (WHERE {s} AND {lv} AND NOT {i})
                           FROM cmdb.cmdb_ci ci""").format(
-            s=_SERVER, n=_NETGEAR, m=_coverage_sql("monitoring"), e=_coverage_sql("security"), i=_coverage_sql("itsm")))
+            s=_SERVER, n=_NETGEAR, lv=_LIVE, m=_coverage_sql("monitoring"), e=_coverage_sql("security"), i=_coverage_sql("itsm")))
         total, servers, net, vms, unmon, unprot, noitsm = cur.fetchone()  # type: ignore[misc]
         cur.execute("SELECT kind, count(*) FROM ingest.match_candidate WHERE status = 'open' GROUP BY 1")
         q = dict(cur.fetchall())

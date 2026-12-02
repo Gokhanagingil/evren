@@ -35,6 +35,12 @@ export async function renderReview(view, param) {
     view.append(h('div', { class: 'notice', role: 'note' }, h('strong', {}, 'Demo modu. '), 'Gözden geçirme canlı API ile çalışır.'));
     return {};
   }
+  if (!param) {
+    // Gözden geçirme bir göreve bağlıdır; görev seçilmeden açılırsa API'ye boş kimlik gönderilmez (C1.10)
+    view.append(h('div', { class: 'notice', role: 'note' }, 'Gözden geçirilecek görev seçilmedi. ',
+      h('a', { href: '#/gorevler' }, 'Görevlerim'), ' listesinden kontrol listeli bir görevi açın.'));
+    return {};
+  }
   const box = h('div', { id: 'reviewPage' });
   view.append(box);
 

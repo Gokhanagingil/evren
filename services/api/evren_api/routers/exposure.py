@@ -15,6 +15,7 @@ from psycopg import sql
 
 from evren_core.controls import breaker_states
 from evren_core.exposure import BAND_TR, BANDS, SEVERITY_OF_BAND
+from evren_core.governance import not_retired_sql
 from evren_core.priority import services_sql
 
 from ..deps import Ctx, context
@@ -41,7 +42,7 @@ def exposure(ctx: Ctx = Depends(context), band: str = Query("medium", max_length
     pol = md.exposure_policy
     now = datetime.now(UTC)
     fresh_after = now - timedelta(days=pol.max_age_days)
-    where: list[sql.Composable] = [sql.SQL("coalesce(ci.install_status, 0) <> 7")]
+    where: list[sql.Composable] = [sql.SQL(not_retired_sql("ci"))]  # emeklinin tek tanımı (CMDB-07 ve görevle aynı)
     params: list[Any] = []
     if row_filter is not None:
         where.append(sql.SQL(row_filter[0]))

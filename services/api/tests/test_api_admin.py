@@ -19,12 +19,15 @@ def test_attention_lists_only_work_the_person_may_do():
         assert ids(reader) == {}  # okuyucuya düşen karar yok
     with make_client(("evren_reader", "evren_match_reviewer"), "eslestirici") as reviewer:
         got = ids(reviewer)
-        assert set(got) <= {"queue", "coverage_identity"}
+        # Bekleyen eşleştirme önerisi varsa o da eşleştiricinin işidir (sıra bağımsız: başka sınamalar öneri bırakır)
+        assert set(got) <= {"queue", "coverage_identity", "proposals"}
+        if "proposals" in got:
+            assert got["proposals"]["href"] == "#/oneriler"
         if "queue" in got:  # demo verisinde açık kuyruk kaydı var
             assert got["queue"]["href"] == "#/kuyruk" and got["queue"]["count"] > 0
     with make_client(("evren_operator",), "operator") as operator:
         got = ids(operator)
-        assert set(got) <= {"system"}
+        assert set(got) <= {"system", "alerts", "alerts_critical"}  # etkin platform uyarısı da operatörün işi
         if "system" in got:
             assert got["system"]["href"] == "#/sistem-durumu" and got["system"]["hint"]
 

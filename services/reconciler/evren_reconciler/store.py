@@ -38,6 +38,7 @@ from evren_core.attestation import ATTESTED, NOT_REVIEWED, REASONS_TR, REJECTED
 from evren_core.change_control import LOCAL_TZ, ChangeRecord, evaluate
 from evren_core.circuit_breaker import BreakerState, BreakerVerdict, evaluate_run
 from evren_core.envelope import IngestRecord, RelationRef
+from evren_core.governance import not_retired_sql
 from evren_core.identity import IdentityResolver, Outcome, Resolution, RuleSet, dependent_keys, extract_keys
 from evren_core.identity.adapters import source_record_from_ingest
 from evren_core.identity.index import CandidateProfile
@@ -623,8 +624,8 @@ class ReconcilerStore:
         target = (values.get("target") or "").strip().lower() or None
         ci = None
         if target:
-            cur.execute("""SELECT sys_id FROM cmdb.cmdb_ci WHERE lower(fqdn) = %s AND fqdn IS NOT NULL
-                              AND coalesce(install_status, 0) <> 7 LIMIT 2""", (target,))
+            cur.execute(f"""SELECT sys_id FROM cmdb.cmdb_ci WHERE lower(fqdn) = %s AND fqdn IS NOT NULL
+                              AND {not_retired_sql('')} LIMIT 2""", (target,))  # noqa: S608  # nosec B608 - sabit
             rows = cur.fetchall()
             ci = rows[0][0] if len(rows) == 1 else None
         values = {**values, "target": target, "ci_sys_id": ci}
