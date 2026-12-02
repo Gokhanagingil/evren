@@ -3,7 +3,8 @@
 import { h, clear, dataTable, formatDate, formatDateTime, fromIstanbulInput, kv, pill, section, toIstanbulInput } from '../lib/dom.js';
 import { closeDetail, closeOverlay, dialog, openDetail, setHeader, toast } from '../lib/shell.js';
 import { spofView } from './scenario.js';
-import { OUTCOME, ROLE_TR, attest, backend, ciAsOf, ciDetail, ciFacets, ciImpact, ciRecentChanges, ciSearch, ciSpof, ciTimeline, interpretQuestion, interpretWithAi, reviewAnomaly, splitCi, srcChip } from '../lib/data.js';
+import { OUTCOME, ROLE_TR, attest, backend, ciAsOf, ciColumns, ciDetail, ciExportUrl, ciFacets, ciImpact, ciRecentChanges, ciSearch, ciSpof, ciTimeline, deleteListView, interpretQuestion, interpretWithAi, listViews, reviewAnomaly, saveListView, splitCi, srcChip, updateListView } from '../lib/data.js';
+import { conditionCount, describeQuery, openColumnChooser, openConditionBuilder, openSaveView } from '../lib/listtools.js';
 import { STATE_TONE, openRejectDialog, waitForRequests } from './attestation.js';
 import { STAGE_TONE, observationList, openDecisionDialog, sendDecision } from './staleness.js';
 import { openEditDialog } from './ci-edit.js';
@@ -135,6 +136,10 @@ function changeSection(cc, review = null) {
         h('div', { class: 'cell-sub' }, changeWindow(c)))))) : null);
 }
 const PAGE = 100;
+// Liste araçları (C1.3, ADR-0084): öntanımlı sütunlar ve sözlükte olmayan, listeye özgü sütun
+const DEFAULT_COLUMNS = ['name', 'sys_class_name', 'ip_address', 'os', 'used_for', '_sources'];
+const BUILTIN = new Set(['name', 'sys_class_name', 'ip_address', 'os', 'used_for', '_sources']);
+const PSEUDO_COLUMNS = [{ name: '_sources', label: 'Kaynaklar (Evren)' }];
 const SPLIT_TONE = { pending: 'warn', applied: 'good', rejected: 'bad' };
 // Öznitelik güveni (A1.7, ADR-0063): satır özetinde yalnız dikkat isteyen düzeyler; "tek kaynak" olağandır, gösterilmez
 const TRUST_TONE = { verified: 'good', weak: 'warn', conflict: 'bad' };
@@ -157,7 +162,11 @@ export async function renderCis(view, param) {
   const { mode, me } = await backend();
   const facets = await ciFacets();
   const roleOf = Object.fromEntries(facets.sources.map((x) => [x.name, x.role]));
-  const state = { q: '', cls: '', src: '', scope: '', query: '' };
+  const state = { q: '', cls: '', src: '', scope: '', query: '', columns: null, sort: '' };
+  let colMeta = null;      // { fields, default } — sınıfa göre (API modunda)
+  let views = { items: [], can_share: false };
+  let currentView = null;
+  let skipped = [];
   let rows = [];
   let nextCursor = null;
   let total = 0;
@@ -192,10 +201,14 @@ export async function renderCis(view, param) {
   const more = h('button', { class: 'btn secondary', type: 'button', id: 'ciMore', onclick: () => load(true) }, 'Daha fazla yükle');
   let table = null;
 
+  const chosenColumns = () => state.columns || DEFAULT_COLUMNS;
+  const extraFields = () => chosenColumns().filter((c) => !BUILTIN.has(c));
+
   async function load(append = false) {
     const my = ++seq;
-    const res = await ciSearch({ ...state, cursor: append ? nextCursor : null, limit: PAGE });
+    const res = await ciSearch({ ...state, fields: extraFields(), cursor: append ? nextCursor : null, limit: PAGE });
     if (my !== seq) return; // eski yanıt yeni aramayı ezmesin
+    skipped = res.skipped_fields || [];
     rows = append ? rows.concat(res.items) : res.items;
     nextCursor = res.next_cursor;
     total = res.count;
@@ -203,22 +216,40 @@ export async function renderCis(view, param) {
     renderList();
   }
 
+  const labelOf = (name) => colMeta?.fields.find((f) => f.name === name)?.label || PSEUDO_COLUMNS.find((f) => f.name === name)?.label || name;
+  const COLUMN_DEF = {
+    name: { key: 'name', label: 'Ad', render: (c) => h('span', {}, h('span', { class: 'cell-primary' }, c.name),
+      c.fqdn ? h('span', { class: 'cell-sub' }, c.fqdn) : c.parent_name ? h('span', { class: 'cell-sub' }, `${c.parent_name} üzerinde`) : null) },
+    sys_class_name: { key: 'class_label', sortKey: 'sys_class_name', label: 'Sınıf', render: (c) => pill(c.class_label, 'neutral') },
+    ip_address: { key: 'ip_address', label: 'IP adresi', render: (c) => c.ip_address || '—' },
+    os: { key: 'os', label: 'İşletim sistemi', render: (c) => c.os || '—' },
+    used_for: { key: 'used_for_label', sortKey: 'used_for', label: 'Kullanım', render: (c) => (c.used_for ? c.used_for_label || c.used_for : '—') },
+    _sources: { key: 'sources', label: 'Kaynaklar', sortable: false,
+      render: (c) => h('span', { class: 'pills' }, c.sources.map((x) => srcChip(x, roleOf[x] || (x === 'Manual' ? 'Manual' : null)))) },
+  };
+  function columnDef(name) {
+    if (COLUMN_DEF[name]) return COLUMN_DEF[name];
+    return { key: `v.${name}`, sortKey: name, label: labelOf(name), render: (c) => c.values?.[name]?.display_value || '—' };
+  }
+
   function renderList() {
+    const cols = chosenColumns().filter((c) => !skipped.includes(c)).map(columnDef);
+    const sortKey = state.sort.replace(/^-/, '');
+    const current = cols.find((c) => (c.sortKey || c.key) === sortKey);
     table = dataTable({
       label: 'Konfigürasyon öğeleri', rows, idOf: (c) => c.sys_id, selectedId: () => selected,
-      onOpen: (c, tr) => open(c.sys_id, tr), sort: mode === 'api' ? undefined : { key: 'name', dir: 1 },
-      columns: [
-        { key: 'name', label: 'Ad', render: (c) => h('span', {}, h('span', { class: 'cell-primary' }, c.name),
-          c.fqdn ? h('span', { class: 'cell-sub' }, c.fqdn) : c.parent_name ? h('span', { class: 'cell-sub' }, `${c.parent_name} üzerinde`) : null) },
-        { key: 'class_label', label: 'Sınıf', render: (c) => pill(c.class_label, 'neutral') },
-        { key: 'ip_address', label: 'IP adresi', render: (c) => c.ip_address || '—' },
-        { key: 'os', label: 'İşletim sistemi', render: (c) => c.os || '—' },
-        { key: 'used_for_label', label: 'Kullanım', render: (c) => (c.used_for ? c.used_for_label || c.used_for : '—') },
-        { key: 'sources', label: 'Kaynaklar', sortable: false,
-          render: (c) => h('span', { class: 'pills' }, c.sources.map((x) => srcChip(x, roleOf[x] || (x === 'Manual' ? 'Manual' : null)))) },
-      ],
+      onOpen: (c, tr) => open(c.sys_id, tr),
+      sort: mode === 'api' ? (current ? { key: current.key, dir: state.sort.startsWith('-') ? -1 : 1 } : { key: 'name', dir: 1 }) : { key: 'name', dir: 1 },
+      onSort: mode === 'api' ? ({ key, dir }) => {
+        const col = cols.find((c) => c.key === key);
+        const field = col?.sortKey || key;
+        state.sort = field === 'name' && dir > 0 ? '' : `${dir < 0 ? '-' : ''}${field}`;
+        load();
+      } : undefined,
+      columns: cols,
     });
     clear(listBox).append(table);
+    if (skipped.length) listBox.prepend(h('p', { class: 'muted small', id: 'ciSkipped' }, `Bu sınıfta olmayan ya da göremediğiniz sütunlar gösterilmiyor: ${skipped.map(labelOf).join(', ')}.`));
     if (nextCursor) listBox.append(h('div', { class: 'toolbar' }, more));
   }
 
@@ -786,9 +817,10 @@ export async function renderCis(view, param) {
       h('button', { class: 'btn ghost small', type: 'button', id: 'ciAskClear', onclick: () => {
         Object.assign(state, { q: '', cls: '', src: '', scope: '', query: '' });
         selCls.value = ''; selScope.value = ''; selSrc.value = ''; search.value = '';
-        clear(askActive); clear(askPlan); load(); askInput.focus();
+        clear(askActive); clear(askPlan); paintFilter(); load(); askInput.focus();
       } }, 'Süzgeci kaldır')));
     clear(askPlan);
+    paintFilter();
     load();
     document.getElementById('ciCount')?.focus?.();
   }
@@ -844,17 +876,112 @@ export async function renderCis(view, param) {
 
   let typing = null;
   search.addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(() => { state.q = search.value.trim(); load(); }, mode === 'api' ? 250 : 0); });
-  const dropAsk = () => { if (state.query) { state.query = ''; clear(askActive); } };
-  selCls.addEventListener('change', () => { dropAsk(); state.cls = selCls.value; load(); });
+  const dropAsk = () => { if (state.query && askActive.childNodes.length) { state.query = ''; clear(askActive); paintFilter(); } };
+  selCls.addEventListener('change', async () => { dropAsk(); state.cls = selCls.value; await refreshColumns(); load(); });
   selSrc.addEventListener('change', () => { dropAsk(); state.src = selSrc.value; load(); });
   selScope.addEventListener('change', () => { dropAsk(); state.scope = selScope.value; load(); });
+
+  // ------------------------------------------------------------------ liste araçları (C1.3, ADR-0084; yalnız API modunda)
+  const filterBtn = h('button', { class: 'btn secondary small', type: 'button', id: 'ciFilter', 'aria-haspopup': 'dialog',
+    onclick: () => openConditionBuilder({ fields: colMeta?.fields || [], query: state.query, onApply: (q) => {
+      state.query = q; clear(askActive); paintFilter(); load();
+    } }) }, 'Süzgeç');
+  const columnsBtn = h('button', { class: 'btn secondary small', type: 'button', id: 'ciColumns', 'aria-haspopup': 'dialog',
+    onclick: () => openColumnChooser({ fields: colMeta?.fields || [], extra: PSEUDO_COLUMNS, chosen: chosenColumns(),
+      defaults: DEFAULT_COLUMNS, max: (colMeta?.max_fields || 20) + 1, onApply: (cols) => { state.columns = cols; load(); } }) }, 'Sütunlar');
+  const viewSel = h('select', { class: 'compact', id: 'ciView', 'aria-label': 'Kayıtlı görünüm' });
+  const viewSave = h('button', { class: 'btn ghost small', type: 'button', id: 'ciViewSave', 'aria-haspopup': 'dialog' }, 'Görünümü kaydet…');
+  const viewDelete = h('button', { class: 'btn ghost small', type: 'button', id: 'ciViewDelete', hidden: true }, 'Kaldır');
+  const exportLink = h('a', { class: 'btn ghost small', id: 'ciExport', href: '#', download: '' }, 'Dışa aktar (CSV)');
+  const filterLine = h('div', { id: 'ciFilterLine', 'aria-live': 'polite' });
+
+  function definition() {
+    return { columns: chosenColumns(), query: state.query || undefined, class_name: state.cls || undefined,
+      scope: state.scope || undefined, source: state.src || undefined, q: state.q || undefined, sort: state.sort || undefined };
+  }
+  function exportHref() {
+    const fields = chosenColumns().filter((c) => c !== 'name' && c !== '_sources');
+    return ciExportUrl({ ...state, fields });
+  }
+  exportLink.addEventListener('click', () => { exportLink.href = exportHref(); });
+  function paintFilter() {
+    const n = conditionCount(state.query);
+    filterBtn.textContent = n ? `Süzgeç (${n})` : 'Süzgeç';
+    filterBtn.setAttribute('aria-pressed', n ? 'true' : 'false');
+    clear(filterLine);
+    if (!state.query || askActive.childNodes.length) return;
+    filterLine.append(h('div', { class: 'filter-line' }, h('span', { class: 'small' }, 'Süzgeç: ', h('strong', {}, describeQuery(state.query, colMeta?.fields || []))),
+      h('button', { class: 'btn ghost small', type: 'button', id: 'ciFilterEdit', onclick: () => filterBtn.click() }, 'Düzenle'),
+      h('button', { class: 'btn ghost small', type: 'button', id: 'ciFilterClear', onclick: () => { state.query = ''; paintFilter(); load(); } }, 'Kaldır')));
+  }
+  async function refreshColumns() {
+    if (mode !== 'api') return;
+    colMeta = await ciColumns(state.cls).catch(() => colMeta);
+    paintFilter();
+  }
+  function paintViews(selectId = currentView?.sys_id || '') {
+    const shared = views.items.filter((v) => v.shared);
+    const mine = views.items.filter((v) => !v.shared);
+    clear(viewSel).append(h('option', { value: '' }, 'Görünüm: varsayılan'),
+      shared.length ? h('optgroup', { label: 'Paylaşılan' }, shared.map((v) => h('option', { value: v.sys_id }, v.name))) : null,
+      mine.length ? h('optgroup', { label: 'Benim' }, mine.map((v) => h('option', { value: v.sys_id }, v.name))) : null);
+    viewSel.value = selectId;
+    currentView = views.items.find((v) => v.sys_id === viewSel.value) || null;
+    viewDelete.hidden = !currentView?.can_edit;
+  }
+  async function refreshViews(selectId) {
+    views = await listViews().catch(() => views);
+    paintViews(selectId);
+  }
+  async function applyView(v) {
+    const d = v?.definition || {};
+    Object.assign(state, { columns: d.columns?.length ? d.columns : null, query: d.query || '', cls: d.class_name || '',
+      scope: d.scope || '', src: d.source || '', q: d.q || '', sort: d.sort || '' });
+    selCls.value = state.cls; ensureScopeOption(state.scope); selScope.value = state.scope; selSrc.value = state.src; search.value = state.q;
+    clear(askActive); clear(askPlan);
+    await refreshColumns();
+    paintFilter();
+    await load();
+  }
+  viewSel.addEventListener('change', async () => {
+    currentView = views.items.find((v) => v.sys_id === viewSel.value) || null;
+    viewDelete.hidden = !currentView?.can_edit;
+    await applyView(currentView);
+  });
+  viewSave.addEventListener('click', () => openSaveView({ current: currentView, canShare: views.can_share, onSave: async ({ name, shared, overwrite }) => {
+    const res = overwrite && currentView
+      ? await updateListView(currentView.sys_id, { name, definition: definition() })
+      : await saveListView({ name, shared, definition: definition() });
+    toast(res.message);
+    await refreshViews(res.sys_id);
+  } }));
+  viewDelete.addEventListener('click', () => {
+    if (!currentView) return;
+    const v = currentView;
+    const yes = h('button', { class: 'btn', type: 'button', id: 'ciViewDeleteYes', onclick: async () => {
+      try {
+        const res = await deleteListView(v.sys_id);
+        closeOverlay();
+        toast(res.message);
+        await refreshViews('');
+      } catch (err) { toast(err.message); }
+    } }, 'Kaldır');
+    dialog({ title: 'Görünümü kaldır', body: [h('p', {}, `"${v.name}" görünümü kaldırılsın mı?${v.shared ? ' Paylaşılan görünüm herkesten kalkar.' : ''} Liste verisi değişmez.`)],
+      footer: [h('button', { class: 'btn secondary', type: 'button', onclick: closeOverlay }, 'Vazgeç'), yes], focus: yes });
+  });
 
   if (mode === 'api') {
     view.append(h('div', { class: 'ask-box' }, h('div', { class: 'filters' }, askInput, askGo),
       h('p', { class: 'muted small', id: 'ciAskHelp' }, 'Doğal dille sorun; Evren sorunuzu süzgeçlere çevirir ve önce size gösterir. Liste yetkinizle süzülür.'),
       askPlan, askActive));
   }
-  view.append(h('div', { class: 'toolbar' }, h('div', { class: 'filters' }, search, selCls, selSrc, selScope), count), listBox);
+  view.append(h('div', { class: 'toolbar' }, h('div', { class: 'filters' }, search, selCls, selSrc, selScope), count));
+  if (mode === 'api') {
+    view.append(h('div', { class: 'toolbar list-tools', role: 'toolbar', 'aria-label': 'Liste araçları' },
+      h('div', { class: 'filters' }, filterBtn, columnsBtn, viewSel, viewSave, viewDelete), exportLink), filterLine);
+    await Promise.all([refreshColumns(), refreshViews('')]);
+  }
+  view.append(listBox);
   if (!(param && param.startsWith('kapsam='))) await load();
   await applyParam(param);
   return { update: applyParam };

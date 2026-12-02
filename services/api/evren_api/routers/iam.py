@@ -63,7 +63,7 @@ RESOURCES = {
     "*": "Her şey", "cmdb_ci": "Bütün CI'lar", "cmdb_rel_ci": "İlişkiler", "match_queue": "Eşleştirme kuyruğu",
     "schema": "Veri modeli", "rules": "Kurallar", "iam": "Kullanıcılar ve roller", "audit": "Denetim izi",
     "ingest": "Alım", "data_source": "Veri kaynakları", "anomaly": "Anomaliler", "platform": "Sistem durumu",
-    "governance": "Yönetişim görevleri",
+    "governance": "Yönetişim görevleri", "list_view": "Paylaşılan liste görünümleri",
 }
 EVENTS = {"role_insert": "Rol verildi", "role_update": "Rol yenilendi", "role_delete": "Rol geri alındı",
           "user_create": "Kişi eklendi", "user_update": "Kişi güncellendi",

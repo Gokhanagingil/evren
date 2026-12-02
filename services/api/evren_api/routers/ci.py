@@ -7,18 +7,23 @@ elle düzenleme ``ingest.manual_edit``'e (göç 0008) yazılır; uzlaştırıcı
 from __future__ import annotations
 
 import base64
+import csv
+import io
 import json
 import re
+from datetime import UTC, datetime
 from typing import Any
 
 import psycopg
 from fastapi import APIRouter, Depends, Query
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from psycopg import sql
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field
 
+from evren_core.audit import safe_cell
 from evren_core.change_control import APPROVAL_TR, STATE_TR, TYPE_TR, VERDICT_TR
+from evren_core.encoded_query import QueryError
 from evren_core.health import attestation_invalid_sql, dangling_sql, duplicate_sql, reference_checks
 from evren_core.metadata import CORE_COLUMNS
 from evren_core.trust import summarize
@@ -135,12 +140,10 @@ def _like(q: str) -> str:
     return "%" + q.lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
 
 
-@router.get("/ci")
-def list_cis(ctx: Ctx = Depends(context), q: str | None = Query(None, max_length=200),
-             cls: str | None = Query(None, alias="class", max_length=80),
-             source: str | None = Query(None, max_length=64), scope: str | None = Query(None, max_length=80),
-             query: str | None = Query(None, max_length=2000),
-             cursor: str | None = Query(None, max_length=512), limit: int = Query(100, ge=1, le=1000)) -> dict[str, Any]:
+def _list_filters(ctx: Ctx, cls: str | None, source: str | None, scope: str | None, query: str | None,
+                  q: str | None) -> tuple[list[sql.Composable], list[Any]]:
+    """CI listesinin süzgeçleri (sınıf, kaynak, kapsam, alan koşulları, serbest arama); liste, dışa aktarma ve
+    karşılama sayfası aynı süzgeci kullanır. Satır süzgeci (ABAC) her zaman ilk koşuldur."""
     md = ctx.state.metadata
     if cls and cls not in md.hierarchy:  # girdi doğrulaması yetki denetiminden önce: yazım hatası "ret" kaydı üretmez
         raise ApiError(400, "gecersiz_sinif", "Sınıf sözlükte yok.")
@@ -202,17 +205,127 @@ def list_cis(ctx: Ctx = Depends(context), q: str | None = Query(None, max_length
                              "OR coalesce(ci.ip_address, '') LIKE %s OR ci.sys_id = %s)"))
         like = _like(q.strip())
         params += [like, like, like, q.strip().lower()]
+    return where, params
+
+
+#: Liste araçları (C1.3, ADR-0084): ek sütun sayısı ve sıralamalı sayfalamanın üst sınırı
+MAX_LIST_FIELDS = 20
+MAX_SORT_OFFSET = 10_000
+_FIELD_NAME = re.compile(r"[a-z0-9_]+(\.[a-z0-9_]+)?")
+#: Ek sütun olarak seçilemeyen alanlar (listede zaten var ya da iç alan)
+_HIDDEN_COLUMNS = {"sys_id", "class_attributes"}
+
+
+def _list_plan(ctx: Ctx, cls: str | None) -> Any:
+    """Sütun ve sıralama için Table API'nin alan planı: görünürlük (sınıf, hassasiyet, koşullu okuma) aynıdır. Görünen
+    değerler arayüzde Türkçe etiketle (Table API ServiceNow'daki gibi sözlük etiketini döndürür; bu plan istek başınadır)."""
+    from .sn_table import _Plan
+
+    table = cls or "cmdb_ci"
+    plan = _Plan(ctx, table)
+    md = ctx.state.metadata
+    plan.labels["sys_class_name"] = {c["name"]: c.get("label_tr") or c.get("label") or c["name"] for c in md.classes}
+    for name, fdef in md.fields_of(table).items():
+        if name in plan.labels and fdef.get("choice") and (ch := md.choice_list(fdef["_table"], name)):
+            plan.labels[name] = {str(v["value"]): v.get("label_tr") or v.get("label") or str(v["value"])
+                                 for v in ch["values"]}
+    return plan
+
+
+def _pick_fields(plan: Any, raw: str | None) -> tuple[list[str], list[str]]:
+    """İstenen ek sütunlar → (kullanılabilen, atlanan). Görülemeyen ya da sözlükte olmayan alan atlanır."""
+    if not raw:
+        return [], []
+    wanted = list(dict.fromkeys(f.strip() for f in raw.split(",") if f.strip()))[:MAX_LIST_FIELDS]
+    keep, skipped = [], []
+    for f in wanted:
+        if not _FIELD_NAME.fullmatch(f) or f in _HIDDEN_COLUMNS:
+            skipped.append(f[:80])
+            continue
+        try:
+            plan.resolver(f)
+        except (QueryError, ApiError):  # alan yok ya da görülemiyor: atlanır, yanıt bildirir
+            skipped.append(f)
+            continue
+        keep.append(f)
+    return keep, skipped
+
+
+def _field_values(ctx: Ctx, plan: Any, ids: list[str], fields: list[str]) -> dict[str, dict[str, Any]]:
+    """Sayfadaki CI'ların ek sütun değerleri: ham değer ve görünen değer (seçim etiketi, başvurunun adı)."""
+    if not ids or not fields:
+        return {}
+    out: dict[str, dict[str, Any]] = {}
+    for start in range(0, len(ids), 1000):
+        chunk = ids[start:start + 1000]
+        rows, _total = plan.select(ctx, ctx.request, where="c.sys_id = ANY(%s)", params=[chunk], order="",
+                                   fields=["sys_id", *fields], limit=len(chunk), offset=0, plain=True, display="all")
+        for r in rows:
+            out[r["sys_id"]["value"]] = {f: r[f] for f in fields}
+    return out
+
+
+def _sort_spec(plan: Any, sort: str | None) -> tuple[str, bool] | None:
+    """``alan`` ya da ``-alan`` → (SQL ifadesi, azalan mı). Ad artan sırası öntanımlıdır (dizinli yol)."""
+    if not sort or sort in ("name", "+name"):
+        return None
+    desc = sort.startswith("-")
+    name = sort.lstrip("+-")
+    if not _FIELD_NAME.fullmatch(name):
+        raise ApiError(400, "gecersiz_siralama", "Sıralama alanı geçersiz.")
+    try:
+        expr = plan.resolver(name).sql
+    except (QueryError, ApiError):
+        raise ApiError(400, "gecersiz_siralama", f"'{name}' alanına göre sıralanamaz (alan yok ya da görme yetkiniz "
+                                                 "yok).") from None
+    # IP adresi metin olarak değil adres sırasıyla (10.9 < 10.77)
+    return (f"meta.try_inet(({expr})::text)" if name.endswith("ip_address") else expr), desc
+
+
+def _sorted_ids(ctx: Ctx, filters: sql.Composable, params: list[Any], spec: tuple[str, bool], offset: int,
+                limit: int) -> list[str]:
+    expr, desc = spec
+    # sıralama ifadesi sözlükten çözülür (Table API planı); değerler parametre
+    q = sql.SQL("SELECT c.sys_id FROM cmdb.cmdb_ci c WHERE c.sys_id IN (SELECT ci.sys_id FROM cmdb.cmdb_ci ci "
+                "WHERE {f}) ORDER BY {e} {d} NULLS LAST, c.sys_id LIMIT %s OFFSET %s").format(
+        f=filters, e=sql.SQL(expr), d=sql.SQL("DESC" if desc else "ASC"))
+    return [r[0] for r in ctx.conn.execute(q, (*params, limit, offset)).fetchall()]
+
+
+@router.get("/ci")
+def list_cis(ctx: Ctx = Depends(context), q: str | None = Query(None, max_length=200),
+             cls: str | None = Query(None, alias="class", max_length=80),
+             source: str | None = Query(None, max_length=64), scope: str | None = Query(None, max_length=80),
+             query: str | None = Query(None, max_length=4000),
+             fields: str | None = Query(None, max_length=1500), sort: str | None = Query(None, max_length=80),
+             cursor: str | None = Query(None, max_length=512), limit: int = Query(100, ge=1, le=1000)) -> dict[str, Any]:
+    """CI listesi. ``fields``: ek sütunlar (sözlük alanları, en çok 20; görülemeyen atlanır, ``skipped_fields``).
+    ``sort``: ``alan`` ya da ``-alan`` (öntanımlı ad sırası); sıralamalı listede sayfalama ilk 10.000 kayıtla sınırlı."""
+    where, params = _list_filters(ctx, cls, source, scope, query, q)
+    plan = _list_plan(ctx, cls) if (fields or sort) else None
+    extra, skipped = _pick_fields(plan, fields) if plan else ([], [])
+    spec = _sort_spec(plan, sort) if plan else None
     filters = sql.SQL(" AND ").join(where)
     page_where: sql.Composable = filters
     page_params = list(params)
-    if cursor:
+    ordered: list[str] | None = None
+    offset = 0
+    if spec is not None:
+        if cursor:
+            if not re.fullmatch(r"o:\d{1,5}", cursor) or int(cursor[2:]) > MAX_SORT_OFFSET:
+                raise ApiError(400, "gecersiz_imlec", "Sayfalama imleci geçersiz.")
+            offset = int(cursor[2:])
+        ordered = _sorted_ids(ctx, filters, params, spec, offset, limit + 1)
+        page_where, page_params = sql.SQL("ci.sys_id = ANY(%s)"), [ordered]
+    elif cursor:
         name, sys_id = _cursor_decode(cursor)
         page_where = _and(filters, sql.SQL("(lower(coalesce(ci.name, '')), ci.sys_id) > (%s, %s)"))
         page_params += [name, sys_id]
     # Süzgeçsiz liste ad sırası dizininden yürür (göç 0047). Süzgeç varken önce süzülür, sonra yalnız sonuç sıralanır
     # (OFFSET 0 çiti): planlayıcı eşleşmelerin ad sırasına eşit dağıldığını varsayar; sınıf veya kaynak adla kümelenince
     # (bütün ağ cihazları sunuculardan önce gibi) dizinden yürüyüş 100.000 satır gezer (yük testi, docs/12).
-    source_sql = (sql.SQL("cmdb.cmdb_ci ci WHERE {}").format(page_where) if len(where) == 1 else sql.SQL(
+    source_sql = (sql.SQL("cmdb.cmdb_ci ci WHERE {}").format(page_where) if len(where) == 1 or ordered is not None
+                  else sql.SQL(
         "(SELECT ci.sys_id, ci.name, ci.sys_class_name, ci.ip_address, ci.fqdn, ci.class_attributes, ci.used_for "
         "FROM cmdb.cmdb_ci ci WHERE {} OFFSET 0) ci").format(page_where))
     with ctx.conn.cursor() as cur:
@@ -230,6 +343,9 @@ def list_cis(ctx: Ctx = Depends(context), q: str | None = Query(None, max_length
                 ORDER BY lower(coalesce(ci.name, '')), ci.sys_id LIMIT %s""").format(cov=_COVERAGE_CASE, source=source_sql),
             (*page_params, limit + 1))
         rows = cur.fetchall()
+        if ordered is not None:
+            pos = {sid: i for i, sid in enumerate(ordered)}
+            rows.sort(key=lambda r: pos[r[0]])
         cur.execute(sql.SQL("SELECT count(*) FROM (SELECT 1 FROM cmdb.cmdb_ci ci WHERE {} LIMIT 10001) t").format(filters),
                     params)
         total = cur.fetchone()[0]  # type: ignore[index]
@@ -241,8 +357,99 @@ def list_cis(ctx: Ctx = Depends(context), q: str | None = Query(None, max_length
                       "class_label": pres.class_label(cls_name), "ip_address": ip, "fqdn": fqdn, "os": os_,
                       "used_for": used_for, "used_for_label": pres.choice("used_for", used_for) if used_for else None,
                       "sources": sources, "coverage": {f: f in cov for f in COVERAGE_ROLES}, "parent_name": parent_name})
-    nxt = _cursor_encode(rows[limit - 1][7], rows[limit - 1][0]) if len(rows) > limit else None
-    return {"items": items, "count": total if total <= 10000 else "10000+", "next_cursor": nxt, "limit": limit}
+    if ordered is not None:
+        more = len(rows) > limit and offset + limit < MAX_SORT_OFFSET
+        nxt = f"o:{offset + limit}" if more else None
+    else:
+        nxt = _cursor_encode(rows[limit - 1][7], rows[limit - 1][0]) if len(rows) > limit else None
+    if extra:
+        values = _field_values(ctx, plan, [i["sys_id"] for i in items], extra)
+        for i in items:
+            i["values"] = values.get(i["sys_id"], {})
+    out: dict[str, Any] = {"items": items, "count": total if total <= 10000 else "10000+", "next_cursor": nxt,
+                           "limit": limit}
+    if fields:
+        out["fields"], out["skipped_fields"] = extra, skipped
+    if sort:
+        out["sort"] = sort
+    return out
+
+
+#: Sözlükte etiketi olmayan sistem alanları (ServiceNow adları korunur, etiketleri Türkçe)
+_SYSTEM_LABELS = {"sys_class_name": "Sınıf", "sys_created_on": "Oluşturulma", "sys_updated_on": "Son güncelleme",
+                  "sys_created_by": "Oluşturan", "sys_updated_by": "Son güncelleyen", "sys_mod_count": "Güncelleme sayısı"}
+#: Liste açılınca gelen sütunlar (kayıtlı görünüm yoksa)
+DEFAULT_COLUMNS = ("name", "sys_class_name", "ip_address", "os", "used_for")
+EXPORT_MAX = 10_000
+
+
+def _column_labels(ctx: Ctx, cls: str | None) -> dict[str, str]:
+    md = ctx.state.metadata
+    labels = dict(_SYSTEM_LABELS)
+    for name, fdef in md.fields_of(cls or "cmdb_ci").items():
+        labels[name] = fdef.get("label_tr") or fdef.get("label") or name
+    return labels
+
+
+@router.get("/ci/columns")
+def list_columns(ctx: Ctx = Depends(context),
+                 cls: str | None = Query(None, alias="class", max_length=80)) -> dict[str, Any]:
+    """Liste sütunu ve süzgeç alanı olarak kullanılabilecek alanlar (C1.3, ADR-0084): sınıfın sözlük alanları ve sistem
+    alanları; kişinin göremediği alan listede yoktur. Seçim listeli alanlarda değerler ve etiketleri gelir."""
+    md = ctx.state.metadata
+    if cls and cls not in md.hierarchy:
+        raise ApiError(400, "gecersiz_sinif", "Sınıf sözlükte yok.")
+    ctx.listing_grant(cls or "cmdb_ci", "ci")
+    plan = _list_plan(ctx, cls)
+    labels = _column_labels(ctx, cls)
+    out = []
+    for name, (_sql, ftype, target) in plan.fields.items():
+        if name in _HIDDEN_COLUMNS or "." in name:
+            continue
+        item: dict[str, Any] = {"name": name, "label": labels.get(name, name), "type": ftype}
+        if target:
+            item["reference"] = target
+        if name in plan.labels:
+            item["choices"] = [{"value": v, "label": lbl} for v, lbl in sorted(plan.labels[name].items(),
+                                                                              key=lambda kv: kv[1].casefold())][:500]
+        out.append(item)
+    out.sort(key=lambda f: f["label"].casefold())
+    return {"class": cls or "cmdb_ci", "fields": out, "default": [c for c in DEFAULT_COLUMNS if c in plan.fields],
+            "max_fields": MAX_LIST_FIELDS}
+
+
+@router.get("/ci/export")
+def export_cis(ctx: Ctx = Depends(context), q: str | None = Query(None, max_length=200),
+               cls: str | None = Query(None, alias="class", max_length=80),
+               source: str | None = Query(None, max_length=64), scope: str | None = Query(None, max_length=80),
+               query: str | None = Query(None, max_length=4000), fields: str | None = Query(None, max_length=1500),
+               sort: str | None = Query(None, max_length=80)) -> Response:
+    """Listenin o anki hâli CSV olarak (aynı süzgeç, sütun ve sıra; en çok 10.000 satır). Hücreler formül olarak
+    yorumlanmaz; her dışa aktarma denetim izine yazılır (kim, hangi süzgeç, kaç satır)."""
+    where, params = _list_filters(ctx, cls, source, scope, query, q)
+    filters = sql.SQL(" AND ").join(where)
+    plan = _list_plan(ctx, cls)
+    extra, _skipped = _pick_fields(plan, fields or ",".join(DEFAULT_COLUMNS))
+    columns = list(dict.fromkeys(["name", *extra]))
+    spec = _sort_spec(plan, sort) or (plan.resolver("name").sql, False)
+    ids = _sorted_ids(ctx, filters, params, spec, 0, EXPORT_MAX + 1)
+    truncated = len(ids) > EXPORT_MAX
+    ids = ids[:EXPORT_MAX]
+    values = _field_values(ctx, plan, ids, columns)
+    labels = _column_labels(ctx, cls)
+    buf = io.StringIO()
+    w = csv.writer(buf, delimiter=";", lineterminator="\r\n")
+    w.writerow(["sys_id", *(labels.get(c, c) for c in columns)])
+    for sid in ids:
+        row = values.get(sid, {})
+        w.writerow([sid, *(safe_cell(str((row.get(c) or {}).get("display_value") or "")) for c in columns)])
+    ctx.security_event("ci_export", "allow", cls or "cmdb_ci",
+                       {"rows": len(ids), "truncated": truncated, "class": cls, "scope": scope, "source": source,
+                        "query": (query or "")[:500], "search": bool(q), "fields": columns})
+    stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M")
+    return Response("\ufeff" + buf.getvalue(), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="evren-ci-{stamp}.csv"',
+                             "Cache-Control": "no-store", "X-Evren-Truncated": "1" if truncated else "0"})
 
 
 def _sn_edits(ctx: Ctx, sys_id: str) -> list[dict[str, Any]]:

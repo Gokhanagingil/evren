@@ -404,7 +404,19 @@ const SCOPE_TEST = {
 };
 
 /** CI arama: API'de sunucu tarafında sayfalanır (imleç); demoda istemcide süzülür. */
-export async function ciSearch({ q = '', cls = '', src = '', scope = '', query = '', cursor = null, limit = 100 } = {}) {
+function ciParams({ q = '', cls = '', src = '', scope = '', query = '', fields = [], sort = '' }) {
+  const p = new URLSearchParams();
+  if (q) p.set('q', q);
+  if (cls) p.set('class', cls);
+  if (src) p.set('source', src);
+  if (scope) p.set('scope', scope);
+  if (query) p.set('query', query);
+  if (fields?.length) p.set('fields', fields.join(','));
+  if (sort) p.set('sort', sort);
+  return p;
+}
+
+export async function ciSearch({ q = '', cls = '', src = '', scope = '', query = '', fields = [], sort = '', cursor = null, limit = 100 } = {}) {
   if (!(await isApi())) {
     const d = await demo();
     const n = fold(q);
@@ -413,14 +425,24 @@ export async function ciSearch({ q = '', cls = '', src = '', scope = '', query =
       && (!n || fold([c.name, c.fqdn, c.ip_address, c.os, c.sys_id, c.class_label].join(' ')).includes(n)));
     return { items, count: items.length, next_cursor: null };
   }
-  const p = new URLSearchParams({ limit: String(limit) });
-  if (q) p.set('q', q);
-  if (cls) p.set('class', cls);
-  if (src) p.set('source', src);
-  if (scope) p.set('scope', scope);
-  if (query) p.set('query', query);
+  const p = ciParams({ q, cls, src, scope, query, fields, sort });
+  p.set('limit', String(limit));
   if (cursor) p.set('cursor', cursor);
   return api(`/api/v1/ci?${p}`);
+}
+
+/** Liste araçları (C1.3, ADR-0084): sütun ve süzgeç alanları, dışa aktarma adresi, kayıtlı görünümler. */
+export const ciColumns = (cls = '') => api(`/api/v1/ci/columns${cls ? `?class=${encodeURIComponent(cls)}` : ''}`);
+export const ciExportUrl = (state) => `/api/v1/ci/export?${ciParams(state)}`;
+export const listViews = (list = 'cmdb_ci') => api(`/api/v1/list-views?list=${encodeURIComponent(list)}`);
+export function saveListView(body) {
+  return api('/api/v1/list-views', { method: 'POST', body: JSON.stringify(body) });
+}
+export function updateListView(id, body) {
+  return api(`/api/v1/list-views/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(body) });
+}
+export function deleteListView(id) {
+  return api(`/api/v1/list-views/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
 /**

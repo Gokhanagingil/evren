@@ -604,6 +604,19 @@ Encrypt); API, veritabanı ve öteki servisler dışarıya port açmaz.
 | T | Test sunucusundaki öteki uygulamanın (GRC Platformu) dağıtımla bozulması | Ayrı compose projesi ve ağ; öteki konteynerlerin önce/sonra karşılaştırması; prune ve `down -v` yok; port ve ağ çakışması önceden denetlenir | `deploy/server/deploy.sh` |
 | I | Dağıtım sırlarının (SSH anahtarı, yönetici parolası) iş akışı günlüğüne düşmesi | Değerler GitHub ortam gizli değerinde; günlüğe yalnız parmak izi; parola maskelenir ve SSH standart girdisiyle gider; bilinen sunucu anahtarı zorunlu (`StrictHostKeyChecking=yes`); eylemler SHA ile sabit | `.github/workflows/deploy-test.yml` |
 
+### Liste araçları ve dışa aktarma (ADR-0084)
+
+Yeni dış arayüz: `/api/v1/ci/columns`, `/api/v1/ci/export`, `/api/v1/list-views`; `/api/v1/ci` ve Table API'de
+`INSUBNET`/`NOTINSUBNET` işleçleri. Yeni tablo `ui.list_view` (göç 0081).
+
+| Tehdit | Senaryo | Denetim | Nerede |
+| --- | --- | --- | --- |
+| I | Göremediği alanı sütun ya da süzgeç olarak ekleyip değerini öğrenme | Sütunlar ve süzgeç alanları Table API'nin alan planından (sınıf izni, hassasiyet, koşullu okuma); görülemeyen alan sütunda atlanır, süzgeçte 400 | `routers/ci._list_plan`, `test_extra_fields_sort_and_cursor` |
+| I | Toplu veri sızdırma (bütün CMDB'yi dışa aktarma) | Dışa aktarma kişinin yetkisiyle süzülür, en çok 10.000 satır; her dışa aktarma denetim izinde (kim, süzgeç, satır sayısı) | `routers/ci.export_cis`, `test_export_csv_is_safe_follows_the_view_and_is_audited` |
+| T | CSV formül enjeksiyonu (CI adına `=HYPERLINK(...)`) | Hücre `=`, `+`, `-`, `@` ile başlıyorsa önüne `'` konur | `evren_core.audit.safe_cell`, `test_export_neutralizes_formula_cells` |
+| T/I | Süzgeç değeriyle SQL enjeksiyonu ya da hata üretme | Alan adları sözlükten; değerler ve ağ blokları parametre; geçersiz IP metni `meta.try_inet` ile NULL (hata yok) | `evren_core.encoded_query`, göç 0081 |
+| S/E | Paylaşılan görünümle kullanıcıyı yanıltma ya da başkasının görünümünü değiştirme | Paylaşılan görünümü yalnız `list_view`/`write` (Konfigürasyon yöneticisi) yönetir, işlemler denetim izinde; başkasının kişisel görünümü görünmez ve değiştirilemez (404); görünüm yetki vermez | `routers/list_views`, `test_views_personal_and_shared_with_permissions` |
+
 ## Açık işler
 
 - Kurum sır kasası entegrasyonu ve SIEM ürününe özgü teslim (konu sözleşmesi hazır: `evren.audit.v1`; HEC veya Syslog/CEF ürün seçilince) — açık soru.

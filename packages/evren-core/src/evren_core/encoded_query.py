@@ -15,6 +15,11 @@ Desteklenen sözdizimi
 Operatörler: ``= != LIKE NOT LIKE STARTSWITH ENDSWITH IN NOT IN ISEMPTY ISNOTEMPTY
 > >= < <= BETWEEN ANYTHING INSTANCEOF``
 
+Evren eki (ServiceNow'da yok; C1.3): ``INSUBNET`` ve ``NOTINSUBNET`` — IP adresinin bir ağ bloğunda olup olmadığı.
+Değer CIDR (``10.20.0.0/16``), tek adres (``10.20.30.4``) ya da eksik oktetli önek (``10.20`` → ``10.20.0.0/16``);
+birden çok blok virgülle. Geçerli IP olmayan değer blokta sayılmaz; ``NOTINSUBNET`` ``!=`` gibi boş değeri de kapsar
+(yalnız adresi olanlar için ``ip_addressISNOTEMPTY`` eklenir).
+
 Güvenlik: değerler her zaman parametre olarak bağlanır; alan adları yalnızca
 çözümleyicinin (metadata sözlüğü) tanıdığı ifadelere dönüşür. ``javascript:``
 değerleri reddedilir — sunucu tarafında betik çalıştırılmaz.
@@ -30,6 +35,7 @@ from typing import Any
 
 __all__ = [
     "OPERATORS",
+    "parse_networks",
     "Condition",
     "EncodedQuery",
     "FieldRef",
@@ -39,6 +45,8 @@ __all__ = [
 ]
 
 OPERATORS = (
+    "NOTINSUBNET",
+    "INSUBNET",
     "ISNOTEMPTY",
     "ISEMPTY",
     "INSTANCEOF",
@@ -61,6 +69,7 @@ _COND = re.compile(r"^([a-z0-9_.]+?)(" + "|".join(re.escape(o) for o in OPERATOR
 _ESC = "\x00"
 MAX_CONDITIONS = 200
 MAX_IN_VALUES = 1000
+MAX_SUBNETS = 50
 
 
 class QueryError(ValueError):
@@ -161,6 +170,30 @@ ClassResolver = Callable[[str], Iterable[str]]
 _TEXT_TYPES = {"string", "reference", "choice", "sys_class_name", "ip_address", "mac_address", "email", "url"}
 
 
+def parse_networks(value: str) -> list[str]:
+    """``INSUBNET`` değeri → CIDR listesi. ``10.20`` gibi eksik oktetli IPv4 önek oktet sayısınca /8, /16, /24 olur."""
+    import ipaddress
+
+    out: list[str] = []
+    for raw in (v.strip() for v in value.split(",")):
+        if not raw:
+            continue
+        text = raw
+        if "/" not in raw and ":" not in raw:
+            parts = raw.rstrip(".").split(".")
+            if 1 <= len(parts) < 4 and all(p.isdigit() for p in parts):
+                text = ".".join(parts + ["0"] * (4 - len(parts))) + f"/{8 * len(parts)}"
+        try:
+            out.append(str(ipaddress.ip_network(text, strict=False)))
+        except ValueError:
+            raise QueryError(f"{raw!r} geçerli bir ağ bloğu değil (ör. 10.20.0.0/16 ya da 10.20)") from None
+    if not out:
+        raise QueryError("Ağ bloğu boş")
+    if len(out) > MAX_SUBNETS:
+        raise QueryError(f"En çok {MAX_SUBNETS} ağ bloğu verilebilir")
+    return out
+
+
 def _like_escape(value: str) -> str:
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
@@ -225,6 +258,13 @@ def compile_sql(
                 params.append([_convert(x, ftype) for x in values])
                 expr = f"{col} = ANY(%s)"
             return expr if op == "IN" else f"({col} IS NULL OR NOT ({expr}))"
+        if op in ("INSUBNET", "NOTINSUBNET"):
+            if not text:
+                raise QueryError(f"{op} yalnız metin (IP adresi) alanlarında kullanılabilir")
+            params.append(parse_networks(v))
+            # meta.try_inet: geçersiz metin NULL olur (göç 0081); blok listesi parametre
+            expr = f"meta.try_inet({col}::text) <<= ANY(%s::cidr[])"
+            return f"COALESCE({expr}, false)" if op == "INSUBNET" else f"NOT COALESCE({expr}, false)"
         if op == "BETWEEN":
             if "@" not in v:
                 raise QueryError("BETWEEN değeri 'alt@üst' biçiminde olmalı")

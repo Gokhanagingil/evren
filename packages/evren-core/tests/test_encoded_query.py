@@ -96,3 +96,26 @@ def test_condition_limit():
 def test_values_are_never_interpolated():
     where, params, _ = compile_sql(parse("name=x'; DROP TABLE cmdb.cmdb_ci;--"), resolve)
     assert "DROP" not in where and params == ["x'; drop table cmdb.cmdb_ci;--"]
+
+
+def test_subnet_operators_compile_to_safe_inet_comparison():
+    """C1.3 (ADR-0084): IP alanında ağ bloğu; blok listesi parametre, geçersiz metin blokta sayılmaz."""
+    from evren_core.encoded_query import parse_networks
+
+    fields = {"ip_address": FieldRef("c.ip_address", "string"), "ram": FIELDS["ram"]}
+    where, params, _ = compile_sql(parse("ip_addressNOTINSUBNET10.20^ORip_addressINSUBNET192.168.1.0/24,10.1.1.5"),
+                                   lambda f: fields[f])
+    assert where == ("(NOT COALESCE(meta.try_inet(c.ip_address::text) <<= ANY(%s::cidr[]), false) OR "
+                     "COALESCE(meta.try_inet(c.ip_address::text) <<= ANY(%s::cidr[]), false))")
+    assert params == [["10.20.0.0/16"], ["192.168.1.0/24", "10.1.1.5/32"]]
+    # INSUBNET, IN'den önce eşleşir (ayrıştırma sırası)
+    assert parse("ip_addressINSUBNET10.0.0.0/8").conditions[0].operator == "INSUBNET"
+    assert parse_networks("10") == ["10.0.0.0/8"] and parse_networks("10.20.30.") == ["10.20.30.0/24"]
+    assert parse_networks("fd00::/8") == ["fd00::/8"]
+    for bad in ("10.20.300", "ağ", "10.20.0.0/40", ""):
+        with pytest.raises(QueryError):
+            parse_networks(bad)
+    with pytest.raises(QueryError, match="yalnız metin"):
+        compile_sql(parse("ramINSUBNET10.0.0.0/8"), lambda f: fields[f])
+    with pytest.raises(QueryError, match="En çok"):
+        parse_networks(",".join(f"10.{i}" for i in range(60)))

@@ -21,6 +21,21 @@ Evren önce sorunuzu nasıl anladığını gösterir:
 
 **Listele** deyince liste bu süzgeçlerle, sizin yetkinizle gelir; **Süzgeci kaldır** geri alır. Onaylı bir model varsa anlaşılmayan soruda **Yapay zekâya sor** görünür. Onun planı da önce gösterilir.
 
+## Listeyi düzenlemek, süzmek, kaydetmek
+
+Listenin üstündeki araç çubuğu:
+
+- **Süzgeç:** koşulları tek tek kurarsınız: alan, işlem, değer. Aynı gruptaki koşullar "ve" ya da "veya" ile bağlanır.
+  "Başka koşul grubu" ikinci bir seçenek ekler. IP adresinde **şu ağda / şu ağda değil** vardır: `10.20` yazmak
+  10.20.x.x bloğunun tamamıdır.
+  Örnek: *Kullanım amacı: Üretim değil* ve *IP adresi 10.20 ağında değil*.
+- **Sütunlar:** alan ekleyin, çıkarın, ↑ ↓ ile sıralayın. Sütun başlığına tıklamak listeyi o alana göre sıralar.
+- **Görünümü kaydet:** sütunlar, süzgeç, sınıf ve sıra birlikte saklanır; açılır listeden tek tıkla geri gelir.
+  Konfigürasyon yöneticisi görünümü herkesle paylaşabilir.
+- **Dışa aktar (CSV):** listenin o anki hâli Excel'de açılır (en çok 10.000 satır).
+
+Göremediğiniz alanlar ne sütun ne süzgeç olarak listede çıkar.
+
 ## CI panelinde neler var?
 
 - **Öznitelikler ve kaynakları:** her değerin kaynağı ve güveni. **Doğrulanmış:** başka bir kaynak aynı değeri bildiriyor veya sahibi onayladı. **Zayıf:** değer eski ya da kuralsız. **Çelişkili:** yetkili başka bir kaynak farklı değer bildiriyor. Satırı açınca nedeni yazar. Turuncu nokta, kaynakların farklı değer bildirdiği anlamına gelir.

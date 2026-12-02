@@ -141,6 +141,13 @@ Platform yöneticisi rolü yalnızca acil durumda, süreli ve gerekçeli atanır
 - Görevler ayrılığı girişte ve her istekte denetlenir; çatışan atama oturumu durdurur.
 - Entra'dan kişi ve grup eşitlemesi (Graph) hedef ortamla gelecek (U10); o zamana kadar Entra kimliği "Kullanıcılar ve Roller" ekranında elle bağlanır.
 
+## Kayıtlı liste görünümleri (ADR-0084)
+
+- Herkes kendi liste görünümünü kaydeder (sütunlar, süzgeç, sınıf, sıra); bunun için yetki gerekmez.
+- Herkesin göreceği (paylaşılan) görünümü yalnız `list_view` / `write` izni olan kaydeder, değiştirir, kaldırır;
+  tohumda Konfigürasyon yöneticisi. Bu işlemler denetim izine yazılır.
+- Görünüm yetki vermez: açan kişinin sınıf, alan ve koşullu okuma yetkisi uygulanır.
+
 ## Yerel giriş (Entra öncesi; ADR-0083)
 
 - `EVREN_AUTH_MODE=local` kurulumlarında (test sunucusu, ilk kurulum) kişi kullanıcı adı ve parolayla girer. Rol eşlemesi

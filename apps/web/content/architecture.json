@@ -839,7 +839,7 @@
       "kind_label": "Evren bileşeni",
       "chapter": "consume",
       "phase": "F0",
-      "text": "Yerel REST API. OpenAPI 3.1 ile belgelenir. Yeniden denemeler idempotency_key ile güvenlidir; kaynak bilgisi provenance ile taşınır. GRC Platformu ile aynı sözleşme ilkelerini kullanır. Golden record'a yazmaz; kuyruk kararlarını kaydeder, uzlaştırıcı uygular (ADR-0010). Self-service gibi uygulamalar kişi adına Entra belirteciyle okur; Talep eden rolüyle yalnız kişinin CI'ları görünür. Ad ve IP çakışma denetimi kimlik motorunun normalleştirmesini kullanır; etki yanıtı en kritik hizmeti söyler (ADR-0064).",
+      "text": "Yerel REST API. OpenAPI 3.1 ile belgelenir. Yeniden denemeler idempotency_key ile güvenlidir; kaynak bilgisi provenance ile taşınır. GRC Platformu ile aynı sözleşme ilkelerini kullanır. Golden record'a yazmaz; kuyruk kararlarını kaydeder, uzlaştırıcı uygular (ADR-0010). Self-service gibi uygulamalar kişi adına Entra belirteciyle okur; Talep eden rolüyle yalnız kişinin CI'ları görünür. Ad ve IP çakışma denetimi kimlik motorunun normalleştirmesini kullanır; etki yanıtı en kritik hizmeti söyler (ADR-0064). Listeler sözlükten sütun, ServiceNow sorgu diliyle süzgeç (ağ bloğu eki), kayıtlı görünüm ve CSV dışa aktarma sunar (ADR-0084).",
       "tech": [
         "Python 3.12",
         "FastAPI",

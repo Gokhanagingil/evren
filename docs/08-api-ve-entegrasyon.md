@@ -84,6 +84,13 @@ Hepsi aynı yetki modelinden (docs/07) ve aynı golden record'dan geçer.
 - `POST /api/v1/query/interpret/ai` (`{"text"}`): onaylı modelle plan; yanıt sözlükle doğrulanır.
   - Hatalar: `502 model_yaniti_gecersiz`, `409 model_yok`, `403 yz_kapisi`.
 - `GET /api/v1/ci?query=<encoded query>`: CI listesinde alan koşulları; Table API'nin derleyicisi ve görünürlüğüyle.
+- Liste araçları (C1.3, ADR-0084):
+  - `GET /api/v1/ci/columns?class=`: sütun ve süzgeç alanı olabilecek, kişinin görebildiği alanlar (`name`, `label`, `type`, `reference`, Türkçe etiketli `choices`), öntanımlı sütunlar (`default`), `max_fields` (20).
+  - `GET /api/v1/ci?fields=a,b&sort=-alan`: ek sütunlar her öğede `values: {alan: {value, display_value}}` olarak gelir. Görülemeyen ya da sözlükte olmayan alan atlanır (`skipped_fields`). `sort`: `alan` ya da `-alan`; öntanımlı ad sırasıdır. Başka alana göre sıralamada imleç `o:<n>` biçimindedir ve sayfalama ilk 10.000 kayıtla sınırlıdır; IP adresi adres sırasıyla sıralanır. Geçersiz sıralama `400 gecersiz_siralama`.
+  - `GET /api/v1/ci/export?…`: listeyle aynı süzgeç, sütun ve sıra; CSV (`;`, UTF-8 BOM), en çok 10.000 satır (`X-Evren-Truncated`). Hücreler formül olarak yorumlanmaz; her dışa aktarma denetim izine `ci_export` olarak yazılır.
+  - `GET /api/v1/list-views?list=cmdb_ci`: kişinin görünümleri ve paylaşılanlar (`mine`, `shared`, `can_edit`, `definition`), `can_share`.
+  - `POST /api/v1/list-views`: `{name, shared?, definition: {columns, query, class_name, scope, source, q, sort}}` → 201. Paylaşılan görünüm `list_view`/`write` ister (Konfigürasyon yöneticisi; yoksa `403 paylasim_yetkisi_yok`). Aynı ad `409 ad_var`; geçersiz süzgeç ya da sınıf 422.
+  - `PATCH /api/v1/list-views/{sys_id}` (`name`, `definition`) ve `DELETE`: kişisel görünümü sahibi, paylaşılanı paylaşım yetkisi olan değiştirir. Başkasının kişisel görünümü 404. Paylaşılan görünüm işlemleri denetim izine `list_view_share` / `list_view_unshare` olarak yazılır.
   - Görülemeyen ya da sözlükte olmayan alan `400 gecersiz_sorgu` döner.
   - Planın `list` alanı doğrudan bu uca parametre olarak verilir.
 
@@ -610,6 +617,7 @@ Parametreler:
 - `sysparm_query` — encoded query:
   - Mantık: `^`, `^OR`, `^NQ`, `ORDERBY`, `ORDERBYDESC`.
   - Operatörler: `=`, `!=`, `LIKE`, `NOT LIKE`, `STARTSWITH`, `ENDSWITH`, `IN`, `NOT IN`, `ISEMPTY`, `ISNOTEMPTY`, `>`, `>=`, `<`, `<=`, `BETWEEN`, `ANYTHING`, `INSTANCEOF`. Metin karşılaştırması büyük/küçük harf duyarsızdır.
+  - Evren eki (ServiceNow'da yok; ADR-0084): `INSUBNET`, `NOTINSUBNET`. IP adresinin ağ bloğunda olup olmadığını sınar. Değer CIDR (`10.20.0.0/16`), tek adres ya da eksik oktetli önek (`10.20`) olabilir; birden çok blok virgülle verilir, en çok 50. Geçerli IP olmayan değer blokta sayılmaz. `NOTINSUBNET`, `!=` gibi boş değeri de kapsar.
 - `sysparm_fields`: bilinmeyen veya görülmeyen alan atlanır. Tek düzey dot-walk alanı da istenebilir (`owned_by.user_name`); yanıtta anahtar aynı adla döner.
 - `sysparm_limit` (varsayılan ve en çok 10000, ServiceNow'daki gibi), `sysparm_offset`. Sıralama `sys_id` ile tamamlanır; sayfalar kararlıdır.
 - `sysparm_exclude_reference_link`.

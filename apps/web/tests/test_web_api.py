@@ -4738,3 +4738,70 @@ def test_process_definition_editor_preview_draft_and_guards(browser, base_url, i
     mp.wait_for_selector("#procStates")
     assert mp.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
     mobile.close()
+
+
+def test_ci_list_tools_condition_builder_columns_views_and_export(page, base_url):
+    """C1.3 (ADR-0084): CI listesinde koşul kurucu (ağ bloğu dahil; Türkçe okunuş, ServiceNow sorgusu), sütun seçici
+    (ekle, sırala), sunucuda sıralama, kayıtlı görünüm (kaydet, seç, kaldır) ve aynı görünümle CSV. Klavye: Enter ile
+    kayıt; Esc ile pencere kapanır. Mobilde yatay taşma yok."""
+    import uuid
+
+    pg = page
+    pg.goto(base_url + "/#/ci")
+    pg.wait_for_selector("#ciFilter")
+    pg.select_option("#ciClass", "cmdb_ci_linux_server")
+    expect(pg.locator("#ciCount")).not_to_have_text("")
+    pg.click("#ciFilter")
+    pg.select_option("#qbField-0-0", "used_for")
+    pg.select_option("#qbOp-0-0", "!=")
+    pg.select_option("#qbValue-0-0", "Production")
+    pg.click("#qbAdd-0")
+    pg.select_option("#qbField-0-1", "ip_address")
+    pg.select_option("#qbOp-0-1", "NOTINSUBNET")
+    pg.fill("#qbValue-0-1", "10.20")
+    expect(pg.locator("#qbPreview")).to_contain_text("Kullanım amacı: Üretim değil ve IP adresi 10.20 ağında değil")
+    expect(pg.locator("#qbCode")).to_have_text("used_for!=Production^ip_addressNOTINSUBNET10.20")
+    pg.click("#qbApply")
+    expect(pg.locator("#ciFilter")).to_have_text("Süzgeç (2)")
+    expect(pg.locator("#ciFilterLine")).to_contain_text("10.20 ağında değil")
+    rows = pg.locator("#view tbody tr")
+    expect(rows.first).to_be_visible()
+    for ip in pg.locator("#view tbody tr td:nth-child(3)").all_inner_texts():
+        assert not ip.startswith("10.20.")
+    # Sütun ekle, sırala
+    pg.click("#ciColumns")
+    pg.fill("#colSearch", "Destek grubu")
+    pg.check("#colPick-support_group")
+    expect(pg.locator("#colChosen li").last).to_contain_text("Destek grubu")
+    pg.click("#colMove-5-up")                                         # destek grubu kaynaklardan önceye
+    pg.click("#colApply")
+    expect(pg.locator("#view thead th").nth(5)).to_contain_text("Destek grubu")
+    pg.locator("#view thead th button", has_text="IP adresi").click()
+    pg.locator("#view thead th button", has_text="IP adresi").click()
+    expect(pg.locator("#view thead th", has_text="IP adresi")).to_have_attribute("aria-sort", "descending")
+    # Görünümü kaydet (Enter), varsayılana dön, yeniden seç
+    name = f"Arayüz görünümü {uuid.uuid4().hex[:5]}"
+    pg.click("#ciViewSave")
+    pg.fill("#viewName", name)
+    pg.press("#viewName", "Enter")
+    expect(pg.locator("#ciView option:checked")).to_have_text(name)
+    pg.select_option("#ciView", "")
+    expect(pg.locator("#ciFilter")).to_have_text("Süzgeç")
+    pg.select_option("#ciView", label=name)
+    expect(pg.locator("#ciFilter")).to_have_text("Süzgeç (2)")
+    expect(pg.locator("#view thead th").nth(5)).to_contain_text("Destek grubu")
+    # Dışa aktarma aynı görünümle
+    with pg.expect_download() as dl:
+        pg.click("#ciExport")
+    text = open(dl.value.path(), encoding="utf-8-sig").read()
+    assert text.splitlines()[0].startswith("sys_id;Ad;Sınıf;IP adresi;İşletim sistemi;Kullanım amacı;Destek grubu")
+    # Esc pencereyi kapatır; görünüm kaldırılır
+    pg.click("#ciFilter")
+    pg.keyboard.press("Escape")
+    expect(pg.locator("#qbApply")).to_have_count(0)
+    pg.click("#ciViewDelete")
+    pg.click("#ciViewDeleteYes")
+    expect(pg.locator("#ciView option", has_text=name)).to_have_count(0)
+    pg.set_viewport_size({"width": 375, "height": 800})
+    pg.click("#ciFilter")
+    assert pg.evaluate("document.documentElement.scrollWidth") <= 375

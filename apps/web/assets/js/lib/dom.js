@@ -168,7 +168,11 @@ export function fold(text) {
 }
 
 /** Tablo: başlıklar sıralanabilir; satırlar klavyeyle açılabilir (Enter). */
-export function dataTable({ columns, rows, onOpen, selectedId, idOf = (r) => r.id, empty = 'Kayıt yok.', label, sort }) {
+/**
+ * Tablo. ``onSort`` verilirse sıralama sunucuda yapılır: başlık tıklanınca ``onSort({ key, dir })`` çağrılır, satırlar
+ * geldiği sırayla gösterilir (``sort`` o anki sırayı söyler).
+ */
+export function dataTable({ columns, rows, onOpen, selectedId, idOf = (r) => r.id, empty = 'Kayıt yok.', label, sort, onSort }) {
   const state = sort || { key: null, dir: 1 };
   const wrap = h('div', { class: 'tablewrap' });
   function render() {
@@ -179,7 +183,7 @@ export function dataTable({ columns, rows, onOpen, selectedId, idOf = (r) => r.i
     }
     const sorted = [...rows];
     const col = columns.find((c) => c.key === state.key);
-    if (col) {
+    if (col && !onSort) {
       const val = col.sortValue || ((r) => r[col.key]);
       sorted.sort((a, b) => String(val(a) ?? '').localeCompare(String(val(b) ?? ''), 'tr', { numeric: true }) * state.dir);
     }
@@ -188,7 +192,11 @@ export function dataTable({ columns, rows, onOpen, selectedId, idOf = (r) => r.i
       'aria-sort': state.key === c.key ? (state.dir > 0 ? 'ascending' : 'descending') : null,
     }, c.sortable === false ? c.label : h('button', {
       class: 'sort', type: 'button',
-      onclick: () => { state.dir = state.key === c.key ? -state.dir : 1; state.key = c.key; render(); },
+      onclick: () => {
+        state.dir = state.key === c.key ? -state.dir : 1;
+        state.key = c.key;
+        if (onSort) onSort({ key: c.key, dir: state.dir }); else render();
+      },
     }, c.label, h('span', { 'aria-hidden': 'true' }, state.key === c.key ? (state.dir > 0 ? '↑' : '↓') : '↕')))));
     const body = h('tbody', {}, sorted.map((r) => {
       const id = idOf(r);

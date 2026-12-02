@@ -706,6 +706,12 @@ def test_segregation_of_duties_enforced():
         ("evren_app_governance", "SELECT count(*) FROM iam.local_account"),
         ("evren_app_reconciler", "SELECT count(*) FROM iam.local_account"),
         ("evren_app_sync", "SELECT count(*) FROM iam.local_account"),
+        # 0081 (ADR-0084): kayıtlı liste görünümlerini yalnız API yazar; denetçi okur; öteki servisler göremez
+        ("evren_auditor_ro", "DELETE FROM ui.list_view WHERE false"),
+        ("evren_readonly", "SELECT count(*) FROM ui.list_view"),
+        ("evren_app_governance", "SELECT count(*) FROM ui.list_view"),
+        ("evren_app_reconciler", "SELECT count(*) FROM ui.list_view"),
+        ("evren_app_mcp", "SELECT count(*) FROM ui.list_view"),
     ],
 )
 def test_least_privilege_boundaries(role, statement):
@@ -731,6 +737,9 @@ def test_least_privilege_boundaries(role, statement):
         ("evren_app_ingest", "UPDATE ingest.source_run SET accepted_count = accepted_count WHERE false"),
         ("evren_auditor_ro", "SELECT name, token_hint, last_used_at FROM ingest.connector_credential"),
         ("evren_auditor_ro", "SELECT username, active, locked_until, last_login_at FROM iam.local_account"),
+        ("evren_auditor_ro", "SELECT name, owner, shared, definition FROM ui.list_view"),
+        ("evren_app_api", "DELETE FROM ui.list_view WHERE false"),
+        ("evren_app_mcp", "SELECT meta.try_inet('10.20.1.1') <<= '10.20.0.0/16'::cidr"),
         ("evren_app_api", "UPDATE iam.local_account SET failed_count = failed_count, session_version = session_version "
                           "WHERE false"),
         ("evren_app_indexer", "SELECT count(*) FROM cmdb.cmdb_ci"),
@@ -1503,3 +1512,29 @@ def test_local_account_cannot_be_deleted_or_renamed_even_by_owner():
              f"VALUES ('{name}y', 'x', 'düz-metin-parola', 't', 't')")
     assert psql(f"SET ROLE evren_app_api; UPDATE iam.local_account SET active = false, "
                 f"session_version = session_version + 1 WHERE username = '{name}' RETURNING session_version") == "2"
+
+
+def test_try_inet_never_raises_and_list_view_names_are_unique_per_owner():
+    """0081 (ADR-0084): geçersiz IP metni hata değil NULL; kişisel görünüm adı sahibine göre, paylaşılan ad listeye göre
+    tekildir; tanım nesne olmalı."""
+    import uuid
+
+    assert psql("SELECT meta.try_inet('10.20.1.5') <<= '10.20.0.0/16'::cidr, meta.try_inet('yok') IS NULL, "
+                "meta.try_inet('') IS NULL, meta.try_inet(' fd00::1 ') <<= 'fd00::/8'::cidr") == "t|t|t|t"
+    owner = f"t{uuid.uuid4().hex[:8]}"
+    ins = ("INSERT INTO ui.list_view (list_id, name, owner, shared, definition, created_by, updated_by) "
+           "VALUES ('cmdb_ci', '{n}', '{o}', {s}, '{{}}', 't', 't')")
+    psql(ins.format(n="Görünüm", o=owner, s="false"))
+    psql(ins.format(n="Görünüm", o=owner + "x", s="false"))           # başka sahip aynı adı kullanabilir
+    with pytest.raises(SqlError, match="duplicate key"):
+        psql(ins.format(n="görünüm", o=owner, s="false"))            # büyük/küçük harf duyarsız
+    name = f"Paylaşılan {owner}"
+    psql(ins.format(n=name, o=owner, s="true"))
+    with pytest.raises(SqlError, match="duplicate key"):
+        psql(ins.format(n=name, o=owner + "y", s="true"))
+    with pytest.raises(SqlError, match="check"):
+        psql("INSERT INTO ui.list_view (list_id, name, owner, definition, created_by, updated_by) "
+             f"VALUES ('task', 'x', '{owner}', '{{}}', 't', 't')")
+    with pytest.raises(SqlError, match="check"):
+        psql("INSERT INTO ui.list_view (list_id, name, owner, definition, created_by, updated_by) "
+             f"VALUES ('cmdb_ci', 'y', '{owner}', '[]', 't', 't')")
