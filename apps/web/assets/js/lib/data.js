@@ -330,10 +330,10 @@ export async function refSearch(table, q = '', limit = 200) {
 }
 
 /** Bağlayıcıyı şimdi çalıştır (ADR-0021, yalnızca API modu): istek yazılır, çalıştırıcı servisi yürütür (202). */
-export async function requestRun(source, { instance, mode, since, note }) {
+export async function requestRun(source, { instance, mode, since, note, fromArchiveRun }) {
   return api(`/api/v1/sources/${encodeURIComponent(source)}/run-requests`, {
     method: 'POST', body: JSON.stringify({ instance, mode, since: since || null, note: note || null,
-      idempotency_key: `ui-${crypto.randomUUID()}` }),
+      ...(fromArchiveRun ? { from_archive_run: fromArchiveRun } : {}), idempotency_key: `ui-${crypto.randomUUID()}` }),
   });
 }
 

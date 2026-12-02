@@ -198,19 +198,20 @@ def _connector_rows(cur: Any) -> tuple[dict[str, list[dict[str, Any]]], dict[str
             "seen_at": _iso(seen), "runner": runner, "available": bool(available)})
     cur.execute("""SELECT id, data_source, instance, mode, since, origin, scheduled_for, requested_by, requested_at,
                           note, status, started_at, finished_at, run_id, exit_code, summary, result_note,
-                          cancel_requested_at IS NOT NULL
+                          cancel_requested_at IS NOT NULL, from_archive_run
                      FROM (SELECT *, row_number() OVER (PARTITION BY data_source ORDER BY requested_at DESC) AS rn
                              FROM ingest.connector_run_request) r
                     WHERE rn <= 20 ORDER BY data_source, requested_at DESC""")
     requests: dict[str, list[dict[str, Any]]] = {}
     for (rid, ds, inst, mode, since, origin, slot, by, at, note, status, started, finished, run_id, rc, summary,
-         result, cancel) in cur.fetchall():
+         result, cancel, from_archive) in cur.fetchall():
         requests.setdefault(ds, []).append({
             "id": str(rid), "instance": inst, "mode": mode, "since": _iso(since), "origin": origin,
             "scheduled_for": _iso(slot), "requested_by": by, "requested_at": at.isoformat(), "note": note,
             "status": status, "status_label": REQUEST_STATUS[status], "started_at": _iso(started),
             "finished_at": _iso(finished), "run_id": str(run_id) if run_id else None, "exit_code": rc,
-            "summary": summary, "result_note": result, "cancel_requested": cancel})
+            "summary": summary, "result_note": result, "cancel_requested": cancel,
+            "from_archive_run": str(from_archive) if from_archive else None})
     return instances, requests
 
 

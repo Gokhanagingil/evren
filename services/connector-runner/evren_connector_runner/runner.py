@@ -53,7 +53,8 @@ MAX_CATCHUP_MINUTES = 60
 KILL_GRACE_SECONDS = 10
 PASS_ENV = ("PATH", "LANG", "LC_ALL", "SSL_CERT_FILE", "SSL_CERT_DIR", "HTTPS_PROXY", "https_proxy", "HTTP_PROXY",
             "http_proxy", "NO_PROXY", "no_proxy")
-SUMMARY_KEYS = ("fetched", "mapped", "skipped", "sent", "errors", "completed", "gateway_state")
+SUMMARY_KEYS = ("fetched", "mapped", "skipped", "sent", "errors", "completed", "gateway_state", "archive",
+                "from_archive")  # archive: içeriksiz özet (C1.9c)
 _URL = re.compile(r"https?://[^\s\"'<>]+")
 
 
@@ -268,17 +269,21 @@ class Runner:
         lifecycle = dict(conn.execute("SELECT name, lifecycle FROM ingest.data_source").fetchall())
         with conn.transaction():
             rows = conn.execute(
-                """SELECT id, instance, mode, since, origin, requested_by FROM ingest.connector_run_request
+                """SELECT id, instance, mode, since, origin, requested_by, from_archive_run
+                     FROM ingest.connector_run_request
                     WHERE status = 'pending' AND instance = ANY(%s) ORDER BY requested_at LIMIT %s
                     FOR UPDATE SKIP LOCKED""", (sorted(self.instances), free)).fetchall()
-            launch: list[tuple[uuid.UUID, InstanceConfig, str, datetime | None, uuid.UUID, str, str]] = []
-            for rid, name, mode, since, origin, by in rows:
+            launch: list[tuple[uuid.UUID, InstanceConfig, str, datetime | None, uuid.UUID, str, str, str | None]] = []
+            for rid, name, mode, since, origin, by, from_archive in rows:
                 inst = self.instances[name]
                 reason = None
+                archived: str | None = None
                 if lifecycle.get(inst.data_source) == "retired":
                     reason = "Veri kaynağı emekliye ayrılmış; çalıştırılmadı."
                 elif not inst.enabled:
                     reason = "Bağlayıcı örneği çalıştırıcıda devre dışı; çalıştırılmadı."
+                elif from_archive is not None:
+                    archived, reason = self.archived_run(inst.data_source, from_archive)
                 if reason:
                     conn.execute("""UPDATE ingest.connector_run_request SET status = 'rejected', finished_at = now(),
                                            result_note = %s WHERE id = %s""", (reason, rid))
@@ -295,10 +300,10 @@ class Runner:
                              (self.config.worker_id, f"connector_run_request:{rid}",
                               Jsonb({"instance": name, "origin": origin, "requested_by": by, "run_id": str(run_id),
                                      "mode": effective})))
-                launch.append((rid, inst, effective, since, run_id, origin, by))
-        for rid, inst, effective, since, run_id, _origin, _by in launch:
+                launch.append((rid, inst, effective, since, run_id, origin, by, archived))
+        for rid, inst, effective, since, run_id, _origin, _by, archived in launch:
             try:
-                self.jobs[rid] = self._spawn(rid, inst, effective, since, run_id)
+                self.jobs[rid] = self._spawn(rid, inst, effective, since, run_id, archived)
                 started += 1
             except OSError as exc:
                 self._finish(conn, rid, "failed", None, {"effective_mode": effective},
@@ -325,9 +330,27 @@ class Runner:
         env.update(inst.source_env())
         return env
 
-    def argv(self, inst: InstanceConfig, mode: str, since: datetime | None, run_id: uuid.UUID) -> list[str]:
+    def archived_run(self, data_source: str, run_id: uuid.UUID) -> tuple[str | None, str | None]:
+        """Arşivden yeniden işleme (C1.9c): çalışmanın arşiv dizini bu çalıştırıcının arşivinde aranır (API yol
+        vermez). Döner: (göreli dizin, ret gerekçesi). Yarım arşiv (manifesti olmayan) bulunmaz."""
+        if not self.config.archive_dir:
+            return None, "Bu çalıştırıcıda ham yük arşivi kapalı; arşivden yeniden işlenemez."
+        from evren_core.connectors.archive import ArchiveError, runs
+        try:
+            found = [r for r in runs(self.config.archive_dir)
+                     if r["run_id"] == str(run_id) and r["data_source"] == data_source]
+        except (ArchiveError, OSError):
+            return None, "Ham yük arşivi okunamadı."
+        if not found:
+            return None, "Bu çalışmanın arşivi bulunamadı (saklama süresi dolmuş olabilir)."
+        return str(found[0]["path"]), None
+
+    def argv(self, inst: InstanceConfig, mode: str, since: datetime | None, run_id: uuid.UUID,
+             archived: str | None = None) -> list[str]:
         args = [*self.command(inst), "--connector", inst.connector, "--name", inst.name, "--mode", mode,
                 "--run-id", str(run_id)]
+        if archived is not None:  # kaynağa bağlanılmaz: simülatör ve sayfa ayarı uygulanmaz
+            return [*args, "--from-archive", archived]
         if mode == "delta" and since is not None:
             args += ["--since", since.astimezone(UTC).isoformat()]
         if inst.simulate is not None:
@@ -339,10 +362,10 @@ class Runner:
         return args
 
     def _spawn(self, rid: uuid.UUID, inst: InstanceConfig, mode: str, since: datetime | None,
-               run_id: uuid.UUID) -> Job:
+               run_id: uuid.UUID, archived: str | None = None) -> Job:
         out, err = tempfile.TemporaryFile(), tempfile.TemporaryFile()  # boru tıkanması yok
         # kabuk yok, argümanlar sabit liste; ortam en az hâliyle (child_env)
-        proc = subprocess.Popen(self.argv(inst, mode, since, run_id), env=self.child_env(inst),
+        proc = subprocess.Popen(self.argv(inst, mode, since, run_id, archived), env=self.child_env(inst),
                                 stdin=subprocess.DEVNULL, stdout=out, stderr=err, cwd=str(REPO_ROOT),
                                 start_new_session=True)
         log.info("%s: çalışma başladı (istek=%s, çalışma=%s, mod=%s)", inst.name, rid, run_id, mode)

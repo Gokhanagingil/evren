@@ -36,12 +36,16 @@ class RunRequestBody(BaseModel):
     mode: Literal["snapshot", "delta"] = "snapshot"
     since: datetime | None = None
     note: str | None = Field(default=None, max_length=500)
+    # C1.9c: geçmiş bir çalışmanın ham yük arşivini yeniden işle (kaynağa bağlanmaz; her zaman tam liste)
+    from_archive_run: uuid.UUID | None = None
     idempotency_key: str = Field(pattern=_KEY)
 
     @model_validator(mode="after")
     def _since(self) -> RunRequestBody:
         if self.since is not None and (self.mode != "delta" or self.since.tzinfo is None):
             raise ValueError("since yalnızca delta ile ve saat dilimiyle verilir")
+        if self.from_archive_run is not None and self.mode != "snapshot":
+            raise ValueError("arşivden yeniden işleme tam liste (snapshot) olarak yapılır")
         return self
 
 
@@ -86,23 +90,34 @@ def request_run(name: str, body: RunRequestBody, ctx: Ctx = Depends(context)) ->
             raise ApiError(422, "ornek_devre_disi", "Bağlayıcı örneği çalıştırıcıda devre dışı.")
         if not inst[2]:
             raise ApiError(422, "calistirici_yok", "Bu örneği çalıştıran çalıştırıcı servisi şu an görülmüyor.")
+        if body.from_archive_run is not None:
+            # Yalnız bu kaynağın, arşivi yazılmış bir çalışması (özet çalıştırıcıdan; dosya yolu API'ye gelmez)
+            cur.execute("""SELECT summary->'archive'->>'records' FROM ingest.connector_run_request
+                            WHERE run_id = %s AND data_source = %s AND summary ? 'archive'""",
+                        (body.from_archive_run, name))
+            if cur.fetchone() is None:
+                raise ApiError(422, "arsiv_yok", "Bu çalışmanın ham yük arşivi yok (arşiv kapalıyken çalışmış olabilir).")
         try:
             with ctx.conn.transaction():
                 cur.execute("""INSERT INTO ingest.connector_run_request (instance, data_source, mode, since,
-                                                                        requested_by, note)
-                               VALUES (%s, %s, %s, %s, %s, %s) RETURNING id""",
-                            (body.instance, name, body.mode, body.since, p.audit_id, body.note))
+                                                                        requested_by, note, from_archive_run)
+                               VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id""",
+                            (body.instance, name, body.mode, body.since, p.audit_id, body.note,
+                             body.from_archive_run))
         except psycopg.errors.UniqueViolation:
             raise ApiError(409, "etkin_istek", "Bu örnek için bekleyen veya yürüyen bir çalışma var.") from None
         rid = cur.fetchone()[0]  # type: ignore[index]
         detail = {"id": str(rid), "instance": body.instance, "mode": body.mode,
-                  "since": body.since.isoformat() if body.since else None}
+                  "since": body.since.isoformat() if body.since else None,
+                  "from_archive_run": str(body.from_archive_run) if body.from_archive_run else None}
         cur.execute("INSERT INTO audit.security_event (principal, action, resource, decision, detail) "
                     "VALUES (%s, 'connector_run_request', %s, 'allow', %s)",
                     (p.audit_id, f"data_source:{name}", Jsonb(detail)))
         response = {"id": str(rid), "status": "pending", "status_label": REQUEST_STATUS["pending"],
                     "instance": body.instance, "data_source": name, "mode": body.mode, "replayed": False,
-                    "message": "Çalıştırma isteği kaydedildi; çalıştırıcı servisi birkaç saniye içinde başlatır."}
+                    "message": ("Arşivden yeniden işleme isteği kaydedildi; kaynağa bağlanılmaz, çalıştırıcı arşivi "
+                                "birkaç saniye içinde işler." if body.from_archive_run else
+                                "Çalıştırma isteği kaydedildi; çalıştırıcı servisi birkaç saniye içinde başlatır.")}
         remember(cur, p.audit_id, body.idempotency_key, f"/api/v1/sources/{name}/run-requests", digest, 202, response)
     return JSONResponse(response, status_code=202)
 

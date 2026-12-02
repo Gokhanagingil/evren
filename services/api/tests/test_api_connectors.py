@@ -122,6 +122,56 @@ def test_run_request_is_refused_for_unknown_stale_or_mismatched_instance(instanc
     assert inst["available"] is False
 
 
+def test_rerun_from_archive_needs_an_archived_run_of_the_same_source(instance, steward):
+    """C1.9c: arşivden yeniden işleme yalnız bu kaynağın arşivi yazılmış çalışması için ve yalnız tam liste olarak
+    istenir; dosya yolu API'ye gelmez, isteğin taşıdığı tek şey çalışma kimliğidir."""
+    url = "/api/v1/sources/Zabbix/run-requests"
+    archived, plain = uuid.uuid4(), uuid.uuid4()
+    with psycopg.connect(autocommit=True) as c:  # çalıştırıcının bitirdiği iki geçmiş çalışma (biri arşivli)
+        for run_id, summary in ((archived, '{"sent": 5, "archive": {"records": 5, "segments": 1, "completed": true}}'),
+                                (plain, '{"sent": 5}')):
+            rid = c.execute("""INSERT INTO ingest.connector_run_request (instance, data_source, mode, requested_by)
+                               VALUES (%s, 'Zabbix', 'snapshot', 'test') RETURNING id""", (INSTANCE,)).fetchone()[0]
+            c.execute("""UPDATE ingest.connector_run_request SET status = 'running', claimed_by = %s, run_id = %s,
+                                started_at = now() WHERE id = %s""", (RUNNER, run_id, rid))
+            c.execute("""UPDATE ingest.connector_run_request SET status = 'succeeded', summary = %s, finished_at = now()
+                          WHERE id = %s""", (summary, rid))
+    for run_id in (plain, uuid.uuid4()):
+        r = steward.post(url, json=run_body(from_archive_run=str(run_id)), headers=CSRF)
+        assert r.status_code == 422 and r.json()["error"]["code"] == "arsiv_yok"
+    delta = steward.post(url, json=run_body(mode="delta", from_archive_run=str(archived)), headers=CSRF)
+    assert delta.status_code == 422 and delta.json()["error"]["code"] == "gecersiz_istek"
+    other = steward.post("/api/v1/sources/BMC/run-requests", json=run_body(from_archive_run=str(archived)),
+                         headers=CSRF)
+    assert other.status_code == 422  # başka kaynağın örneği yok; arşiv de bu kaynağın değil
+    ok = steward.post(url, json=run_body(from_archive_run=str(archived)), headers=CSRF)
+    assert ok.status_code == 202 and "Arşivden yeniden işleme" in ok.json()["message"]
+    with psycopg.connect(autocommit=True) as c:
+        row = c.execute("SELECT mode, origin, from_archive_run FROM ingest.connector_run_request WHERE id = %s",
+                        (ok.json()["id"],)).fetchone()
+        assert row == ("snapshot", "manual", archived)
+        detail = c.execute("""SELECT detail FROM audit.security_event WHERE action = 'connector_run_request'
+                               AND detail->>'id' = %s""", (ok.json()["id"],)).fetchone()[0]
+        assert detail["from_archive_run"] == str(archived)
+        c.execute("UPDATE ingest.connector_run_request SET status = 'cancelled', finished_at = now() WHERE id = %s",
+                  (ok.json()["id"],))
+        with pytest.raises(psycopg.errors.CheckViolation) as exc:  # delta istek arşivden olamaz (veritabanı da reddeder)
+            c.execute("""INSERT INTO ingest.connector_run_request (instance, data_source, mode, requested_by,
+                                                                  from_archive_run)
+                         VALUES (%s, 'Zabbix', 'delta', 'test', %s)""", (INSTANCE, archived))
+        assert exc.value.diag.constraint_name == "connector_run_request_archive_snapshot"
+        pending = c.execute("""INSERT INTO ingest.connector_run_request (instance, data_source, mode, requested_by,
+                                                                        from_archive_run)
+                               VALUES (%s, 'Zabbix', 'snapshot', 'test', %s) RETURNING id""",
+                            (INSTANCE, archived)).fetchone()[0]
+        with pytest.raises(psycopg.errors.CheckViolation):  # yeniden işlenecek çalışma sonradan değişmez
+            c.execute("UPDATE ingest.connector_run_request SET from_archive_run = %s WHERE id = %s",
+                      (plain, pending))
+    req = next(q for s in steward.get("/api/v1/sources").json()["sources"] if s["name"] == "Zabbix"
+               for q in s["requests"] if q["id"] == ok.json()["id"])
+    assert req["from_archive_run"] == str(archived)
+
+
 def test_connector_rows_hidden_without_connector_read(instance, reader):
     doc = reader.get("/api/v1/sources").json()
     zbx = next(s for s in doc["sources"] if s["name"] == "Zabbix")

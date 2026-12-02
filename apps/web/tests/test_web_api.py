@@ -393,6 +393,31 @@ def test_connector_admin_runs_cancels_and_issues_token_once_with_keyboard(page, 
         page.keyboard.press("Enter")
         expect(requests).to_contain_text("İptal edildi")
 
+        # C1.9c: arşivi yazılmış geçmiş çalışma kaynağa bağlanmadan yeniden işlenir (dosya yolu girilmez)
+        archived = _uuid.uuid4()
+        with psycopg.connect(autocommit=True) as conn:
+            rid = conn.execute("""INSERT INTO ingest.connector_run_request (instance, data_source, mode, requested_by)
+                                  VALUES (%s, 'Zabbix', 'snapshot', 'webtest') RETURNING id""", (inst,)).fetchone()[0]
+            conn.execute("""UPDATE ingest.connector_run_request SET status = 'running', claimed_by = %s, run_id = %s,
+                                   started_at = now() WHERE id = %s""", (runner, archived, rid))
+            conn.execute("""UPDATE ingest.connector_run_request SET status = 'succeeded', finished_at = now(),
+                                   summary = '{"sent": 5, "fetched": 5, "archive": {"records": 5, "segments": 1,
+                                              "completed": true}}' WHERE id = %s""", (rid,))
+        page.locator("#requestsRefresh").click()
+        expect(requests).to_contain_text("arşiv: 5 kayıt")
+        page.locator(f"button[data-rerun='{archived}']").focus()
+        page.keyboard.press("Enter")
+        expect(page.locator("#rerunNote")).to_be_focused()
+        expect(page.locator(".overlay")).to_contain_text("Kaynağa bağlanılmaz")
+        page.keyboard.type("eşleme düzeltmesi")
+        page.keyboard.press("Enter")
+        expect(requests.locator("tr", has_text="arşivden yeniden işleme")).to_contain_text("Bekliyor")
+        with psycopg.connect(autocommit=True) as conn:
+            assert conn.execute("""SELECT from_archive_run FROM ingest.connector_run_request
+                                    WHERE instance = %s AND status = 'pending'""", (inst,)).fetchone()[0] == archived
+            conn.execute("""UPDATE ingest.connector_run_request SET status = 'cancelled', finished_at = now()
+                             WHERE instance = %s AND status = 'pending'""", (inst,))
+
         page.locator("#credIssue").focus()
         page.keyboard.press("Enter")
         expect(page.locator("#credName")).to_be_focused()

@@ -603,6 +603,9 @@ def test_segregation_of_duties_enforced():
         ("evren_app_connector", "SELECT count(*) FROM ingest.rule_exception"),
         ("evren_app_mcp", "SELECT count(*) FROM ingest.rule_exception"),
         ("evren_auditor_ro", "UPDATE ingest.rule_exception SET status = 'revoked' WHERE false"),
+        # 0091 (C1.9c): API yeniden işlenecek çalışmayı yalnız istek açarken yazar; çalıştırıcı değiştiremez
+        ("evren_app_api", "UPDATE ingest.connector_run_request SET from_archive_run = NULL WHERE false"),
+        ("evren_app_connector", "UPDATE ingest.connector_run_request SET from_archive_run = NULL WHERE false"),
         # 0090 (C1.9b): görev çalışanı eskime önerisinin aşamasını okur; gözlemleri okuyamaz, öneriyi değiştiremez
         ("evren_app_governance", "SELECT observations FROM insight.staleness_case"),
         ("evren_app_governance", "UPDATE insight.staleness_case SET status = 'retired' WHERE false"),
@@ -879,6 +882,10 @@ def test_least_privilege_boundaries(role, statement):
                           "remove_reason = 'yetki sınaması' WHERE false"),
         ("evren_app_governance", "SELECT licensed_by, allocated_to, quantity FROM sam.alm_entitlement_asset"),
         ("evren_auditor_ro", "SELECT licensed_by, allocated_to, quantity, state FROM sam.alm_entitlement_asset"),
+        # 0091 (C1.9c): API arşivden yeniden işleme isteği açar; çalıştırıcı isteğin arşiv kimliğini okur
+        ("evren_app_api", "INSERT INTO ingest.connector_run_request (instance, data_source, mode, requested_by, "
+                          "from_archive_run) SELECT 'x', 'Zabbix', 'snapshot', 'x', NULL WHERE false"),
+        ("evren_app_connector", "SELECT from_archive_run FROM ingest.connector_run_request WHERE false"),
         # 0090 (C1.9b): emekliye ayırma adayı bildirimi için aşama ve zaman
         ("evren_app_governance", "SELECT sys_id, ci_sys_id, status, stage, last_seen, updated_at FROM insight.staleness_case"),
         # 0089 (ADR-0090): API referans isteği yazar; uzlaştırıcı sonucunu işaretler ve satırı Evren kaynağıyla yazar

@@ -197,6 +197,7 @@ def main(argv: list[str] | None = None, env: dict[str, str] | None = None) -> in
         print(f"Yapılandırma hatası: {exc}", file=sys.stderr)
         return 2
     report = None
+    manifest: dict | None = None
     try:
         report = ConnectorRunner(client, mappings, port, archive=archive_hook).run(mode, args.since, run_id)
     except HttpError as exc:  # çalışma geçitte açılamadı
@@ -206,8 +207,11 @@ def main(argv: list[str] | None = None, env: dict[str, str] | None = None) -> in
         if recorder:
             recorder.save()
         if writer:
-            writer.close(completed=bool(report and report.completed))
+            manifest = writer.close(completed=bool(report and report.completed))
     out = report.as_json()
+    if manifest:  # C1.9c: arşivin içeriksiz özeti (yol, anahtar, veri yok); çalışma geçmişinde görünür
+        out["archive"] = {"records": manifest["records"], "segments": len(manifest["segments"]),
+                          "completed": manifest["completed"]}
     if args.from_archive:
         out["from_archive"] = True
     print(json.dumps(out, ensure_ascii=False))

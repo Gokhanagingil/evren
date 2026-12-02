@@ -96,14 +96,50 @@ function instancesSection(x, can, onChanged) {
   h('p', { class: 'small muted' }, 'Kaçırılan zamanlama telafi edilmez; çalıştırıcı geri gelince bir sonraki zamanlama çalışır. Bir örnekte aynı anda tek çalışma olur.'));
 }
 
+/** Ham yük arşivinden yeniden işleme (C1.9c): kaynağa bağlanılmaz; arşivdeki ham kayıtlar bugünkü eşlemeyle yeniden
+ * işlenir (ör. eşleme dosyası düzeltildikten sonra). Arşivi çalıştırıcı bulur; dosya yolu girilmez. */
+function rerunDialog(x, r, onChanged) {
+  const errors = h('div', { 'aria-live': 'polite' });
+  const note = h('input', { type: 'text', id: 'rerunNote', maxlength: '500', placeholder: 'Ör. eşleme düzeltmesi sonrası' });
+  const go = h('button', { class: 'btn', type: 'button', id: 'rerunGo', onclick: submit }, 'Yeniden işle');
+  async function submit() {
+    errors.replaceChildren();
+    go.disabled = true;
+    try {
+      const res = await requestRun(x.name, { instance: r.instance, mode: 'snapshot', note: note.value.trim(), fromArchiveRun: r.run_id });
+      closeOverlay();
+      toast(res.message);
+      await onChanged();
+    } catch (err) {
+      go.disabled = false;
+      errorNotice(errors, err);
+    }
+  }
+  const a = (r.summary || {}).archive || {};
+  dialog({
+    title: `Arşivden yeniden işle · ${r.instance}`,
+    body: [
+      h('p', {}, `${formatDateTime(r.started_at || r.requested_at)} çalışmasının arşivindeki ${formatNumber(a.records || 0)} ham kayıt bugünkü `,
+        'eşleme dosyalarıyla yeniden işlenir. ', h('strong', {}, 'Kaynağa bağlanılmaz'), '; kayıtlar alım geçidinden uzlaştırıcıya gider.'),
+      a.completed === false ? h('p', { class: 'notice warn', role: 'note' }, 'Bu çalışma yarım kalmıştı: arşiv tam liste değildir.') : null,
+      errors,
+      formOf(submit, h('label', { class: 'field', for: 'rerunNote' }, 'Not'), note),
+    ],
+    footer: [h('button', { class: 'btn secondary', type: 'button', onclick: closeOverlay }, 'Vazgeç'), go],
+    focus: note,
+  });
+}
+
 function summaryText(r) {
   const s = r.summary || {};
   const parts = [];
+  if (s.from_archive || r.from_archive_run) parts.push('arşivden yeniden işleme');
   if (s.sent !== undefined) parts.push(`${formatNumber(s.sent)} gönderildi`);
   if (s.fetched !== undefined && s.fetched !== s.sent) parts.push(`${formatNumber(s.fetched)} çekildi`);
   if (s.errors) parts.push(`${formatNumber(s.errors)} hata`);
   if (s.duration_s !== undefined) parts.push(`${formatNumber(Math.round(s.duration_s))} sn`);
   if (s.effective_mode && s.effective_mode !== r.mode) parts.push(`${MODE[s.effective_mode]} olarak çalıştı`);
+  if (s.archive) parts.push(`arşiv: ${formatNumber(s.archive.records)} kayıt`);
   return parts.join(' · ');
 }
 
@@ -130,7 +166,9 @@ function requestsSection(x, can, onChanged) {
       h('td', { class: 'small' }, summaryText(r) || '—', r.result_note ? h('span', { class: 'cell-sub' }, r.result_note) : null),
       can.connector_admin ? h('td', {}, ACTIVE.has(r.status) && !r.cancel_requested
         ? h('button', { class: 'btn secondary small', type: 'button', dataset: { cancel: r.id }, onclick: (ev) => cancel(r, ev.currentTarget) }, 'İptal et')
-        : null) : null))))),
+        : (r.summary || {}).archive && r.run_id && !ACTIVE.has(r.status)
+          ? h('button', { class: 'btn ghost small', type: 'button', dataset: { rerun: r.run_id }, onclick: () => rerunDialog(x, r, onChanged) }, 'Arşivden yeniden işle…')
+          : null) : null))))),
   h('div', { class: 'row-actions' }, h('button', { class: 'btn ghost small', type: 'button', id: 'requestsRefresh', onclick: onChanged }, 'Yenile')));
 }
 

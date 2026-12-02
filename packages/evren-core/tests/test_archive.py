@@ -138,12 +138,15 @@ def test_cli_archives_and_reprocesses_without_source(cli, capsys, tmp_path, keyf
     report = json.loads(capsys.readouterr().out)
     listed = runs(tmp_path / "arsiv")
     assert len(listed) == 1 and listed[0]["records"] == report["fetched"] and listed[0]["run_id"] == report["run_id"]
+    # C1.9c: çalışma özeti arşivin içeriksiz özetini taşır (yol, anahtar, veri yok)
+    assert report["archive"] == {"records": report["fetched"], "segments": listed[0]["segments"], "completed": True}
     original = [json.loads(x) for x in first.read_text(encoding="utf-8").splitlines()]
     assert all(r["raw_ref"].startswith("archive:Zabbix/") for r in original)
     again = tmp_path / "yeniden.ndjson"
     rc = cli(["--connector", "zabbix", "--from-archive", listed[0]["path"], "--dry-run", "--out", str(again)], env=env)
     report2 = json.loads(capsys.readouterr().out)
     assert rc == 0 and report2["from_archive"] and report2["sent"] == report["sent"] and report2["mode"] == "snapshot"
+    assert "archive" not in report2  # yeniden işleme yeni arşiv yazmaz
     redo = [json.loads(x) for x in again.read_text(encoding="utf-8").splitlines()]
     strip = lambda r: {k: v for k, v in r.items() if k not in ("run_id", "observed_at")}  # noqa: E731
     assert [strip(r) for r in redo] == [strip(r) for r in original]  # aynı kayıtlar, asıl raw_ref korunur

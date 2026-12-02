@@ -62,11 +62,14 @@ def make_runner(tmp_path, metadata, gateway_url, token, *, name="zbx", worker="r
     return Runner(cfg, metadata, load_instances(f, metadata, allow_simulate=True), command=command, **kw)
 
 
-def api_request(instance: str, *, mode: str = "snapshot", by: str = "ayse") -> uuid.UUID:
+def api_request(instance: str, *, mode: str = "snapshot", by: str = "ayse",
+                from_archive: uuid.UUID | None = None) -> uuid.UUID:
     with owner() as c:
         c.execute("SET ROLE evren_app_api")
-        return c.execute("""INSERT INTO ingest.connector_run_request (instance, data_source, mode, requested_by)
-                            VALUES (%s, 'Zabbix', %s, %s) RETURNING id""", (instance, mode, by)).fetchone()[0]
+        return c.execute("""INSERT INTO ingest.connector_run_request (instance, data_source, mode, requested_by,
+                                                                     from_archive_run)
+                            VALUES (%s, 'Zabbix', %s, %s, %s) RETURNING id""",
+                         (instance, mode, by, from_archive)).fetchone()[0]
 
 
 def request_row(rid: uuid.UUID) -> dict:
@@ -159,6 +162,46 @@ def test_runner_archives_runs_and_prunes_expired(tmp_path, metadata, gateway, to
     old.close(completed=True)
     assert runner.prune_archive(force=True) == [str(old.dir.relative_to(root))]
     assert len(runs(root)) == 1
+
+
+def test_rerun_from_archive_replays_without_the_source(tmp_path, metadata, gateway, token):
+    """C1.9c: istek yalnız çalışma kimliğini taşır; çalıştırıcı dizini kendi arşivinde bulur, kaynağa bağlanmadan
+    yeniden işler (yeni arşiv yazılmaz). Arşivi bulunmayan ya da arşivi kapalı çalıştırıcıdaki istek reddedilir."""
+    from cryptography.fernet import Fernet
+
+    from evren_core.connectors.archive import runs
+
+    key = tmp_path / "archive.key"
+    key.write_text(Fernet.generate_key().decode(), encoding="utf-8")
+    root = tmp_path / "arsiv"
+    runner = make_runner(tmp_path, metadata, gateway.url, token)
+    runner.config = dataclasses.replace(runner.config, archive_dir=str(root), archive_key_file=str(key))
+    with runner.open() as conn:
+        runner.register(conn)
+        first = api_request(PREFIX + "zbx")
+        runner.cycle(conn)
+        drive(runner, conn)
+        original = request_row(first)
+        assert original["summary"]["archive"] == {"records": 5, "segments": 1, "completed": True}
+        argv = runner.argv(runner.instances[PREFIX + "zbx"], "snapshot", None, uuid.uuid4(), "Zabbix/x/y")
+        assert argv[-2:] == ["--from-archive", "Zabbix/x/y"] and "--simulate" not in argv  # kaynağa gidilmez
+        again = api_request(PREFIX + "zbx", from_archive=original["run_id"])
+        assert runner.cycle(conn)["started"] == 1
+        drive(runner, conn)
+        missing = api_request(PREFIX + "zbx", from_archive=uuid.uuid4())
+        runner.cycle(conn)
+    row = request_row(again)
+    assert row["status"] == "succeeded" and row["summary"]["from_archive"] is True and row["summary"]["sent"] == 5
+    assert "archive" not in row["summary"] and len(runs(root)) == 1  # yeniden işleme yeni arşiv yazmaz
+    assert gateway.runs[str(row["run_id"])]["records"] == 5 and row["run_id"] != original["run_id"]
+    gone = request_row(missing)
+    assert gone["status"] == "rejected" and "arşivi bulunamadı" in gone["result_note"]
+    plain = make_runner(tmp_path, metadata, gateway.url, token, worker="r2")  # arşivi kapalı çalıştırıcı
+    with plain.open() as conn:
+        plain.register(conn)
+        closed = api_request(PREFIX + "zbx", from_archive=original["run_id"])
+        assert plain.cycle(conn)["started"] == 0
+    assert "arşivi kapalı" in request_row(closed)["result_note"]
 
 
 def test_failed_run_note_is_redacted(tmp_path, metadata, gateway, token):
