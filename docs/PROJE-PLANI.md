@@ -2,7 +2,7 @@
 
 > Bu dosya `apps/web/content/roadmap.json` dosyasından üretilir (`python tools/build_plan.py`); elle düzenlemeyin. Aynı plan uygulamadaki **Yol Haritası** sayfasında, mimari ise **Büyük Resim** ve **Mimari Harita** sayfalarındadır.
 
-**Son güncelleme:** 02.12.2026 · **Etkin faz:** F0 — Temel ve gölge mod · **İlerleme:** 59/89 adım tamamlandı
+**Son güncelleme:** 02.12.2026 · **Etkin faz:** F0 — Temel ve gölge mod · **İlerleme:** 59/97 adım tamamlandı
 
 ## Nasıl izlenir
 
@@ -14,7 +14,7 @@
 
 > Proje sahibinin beklentisi (25.11.2026): PostgreSQL, Kafka ve OpenSearch altyapısı kurulsun; kaynak verisi anlamlandırılarak akıl katmanından geçsin (elle girdi dahil); veri modeli oluşsun; büyük resim uçtan uca tamamlansın ve tek arayüzden yönetilsin. Fazlar yönetişim için kalır; sıra bu izlekle belirlenir. Dış girdiler (Entra, ServiceNow hesabı, kaynak hesapları, hedef ortam) en sondadır. Revizyon (30.11.2026, proje sahibinin isteği): izlek gelecekteki işleri de tahminleriyle listeler; tahmin yalnız Claude'un işidir (şirket sunucularına aktarım, Entra, hesaplar ve gerçek veriyle çalışma proje sahibindedir, U10). Bir adım bitince proje sahibi 30 dakika içinde dönmezse önerilen sıradaki adımla devam edilir (zamanlayıcıyla). Kurum tarafı maddeler (F2-02, F2-03, F2-04, F3-01; isteğe bağlı F2-15) izleğe girmez.
 
-**İzlek ilerlemesi:** 14/17 adım tamamlandı
+**İzlek ilerlemesi:** 14/18 adım tamamlandı
 
 - [x] **U1** Altyapı yığını: Evren konteyner imajı; tek komutla PostgreSQL + Kafka + OpenSearch + Evren servisleri; şema/rol kurulum aracı; CI'da yığın ayağa kalkar ve sağlık denetlenir — _Tamamlandı_ (ilgili: F0-10)
 - [x] **U2** Olay omurgası: alım geçidi (bağlayıcı kimliği) → Kafka → uzlaştırıcı tüketicisi → golden record → değişiklik olayları Kafka'ya (outbox yayını) — _Tamamlandı_ (ilgili: F0-10)
@@ -30,10 +30,11 @@
 - [x] **S1** Temel sağlamlaştırma (F1 kalanları): ölçek ve yük testi (40.000 sunucu + 100.000 ağ cihazı, sentetik); eşleştirme kuyruğunda toplu karar ve atama; ilişki tipi ve izinli ilişki kuralının değişiklik setiyle yönetimi; bağımlı CI kapsamının genişletilmesi (yazılım, dosya sistemi); ServiceNow'da elle yapılan değişikliklerin çekilmesi (simülatörle); hazırlama rolü ve self-service bağlayıcısı (simülatörle); yetkide ABAC koşulları; sağlık panosunun kalan ölçümleri (mükerrer adayı, kopuk referans, sahiplik onayı oranı); çalışma kapanışında ilişki yazımının toplu yapılması — _Tamamlandı_ (ilgili: F1-20, F1-29, F1-22, F1-23, F1-12, F1-31, F1-10, F1-09, F1-33)
 - [x] **A1** Evren ana kaynak (F2): yedekleme, felaket kurtarma ve yüksek erişilebilirlik (PostgreSQL PITR, Kafka, OpenSearch; geri yükleme tatbikatı); değişim geçmişi bölüm yönetimi; olay akışı ve imzalı webhook; görev kanalının Evren'e devri; GRC Platformu entegrasyonu (CMDB modülünün Evren'den beslenmesi, kanıt aktarımı); maruziyet yönetimi (zafiyet × kritiklik × hizmet); öznitelik güven puanı; self-service'in Evren'den okuması — _Tamamlandı_ (ilgili: F2-09, F2-10, F2-06, F2-11, F2-08, F2-12, F2-13, F2-14)
 - [x] **Z1** Zekâ (F3): değişiklik zekâsı (risk puanı, planlanan ↔ gözlenen); dondurma takvimi, risk eşikleri ve onay kurallarının panelden yönetimi; yaşam sonu, lisans ve maliyet radarı; lisans yönetimi (SAM) ve GRC köprüsü; "ya şöyle olursa?" simülasyonu; eşleşme açıklama asistanı; anomali açıklamaları; doğal dille CI sorgulama; operasyon yardımcısı (MCP); yapay zekâ etki değerlendirmesi ve ISO/IEC 42001 eşlemesi. Model bağımsız ve simülatörle; onaylı model seçimi şirket ortamında — _Tamamlandı_ (ilgili: F3-06, F3-08, F3-10, F3-07, F3-05, F3-11, F3-03, F3-04, F3-02, F3-09, F3-12)
-- [ ] **E1** ESM omurgası (F4): task veri modeli (ServiceNow task deseni); metadata ile süreç uygulaması kurma (kayıt türü, form, onay, SLA, panelden süreç tanımı; dört adım); süreç olaylarının ortak denetim izi; ESM süreç kataloğu ve ISO/IEC 20000-1 eşlemesi; olay → CI bağlama; alarm korelasyonu ve hizmet sağlığı; Teams ve e-postadan etkileşimli onay; kapalı döngü self servis; deneyim göstergeleri (XLA); otomasyon kataloğu; Incident/Change pilot kapsamı ve lisans çıkış planı — _Devam ediyor_ (ilgili: F4-02, F4-06, F4-04, F4-05, F4-01, F4-07, F4-08, F4-09, F4-10, F4-11, F4-03, F4-12) — tahmin: 15 adım · ~30–36 saat (tamamlandı: E1.1–E1.5; kalan 9)
+- [ ] **E1** ESM omurgası (F4): task veri modeli (ServiceNow task deseni); metadata ile süreç uygulaması kurma (kayıt türü, form, onay, SLA, panelden süreç tanımı; dört adım); süreç olaylarının ortak denetim izi; ESM süreç kataloğu ve ISO/IEC 20000-1 eşlemesi; olay → CI bağlama; alarm korelasyonu ve hizmet sağlığı; Teams ve e-postadan etkileşimli onay; kapalı döngü self servis; deneyim göstergeleri (XLA); otomasyon kataloğu; Incident/Change pilot kapsamı ve lisans çıkış planı — _Devam ediyor_ (ilgili: F4-02, F4-06, F4-04, F4-05, F4-01, F4-07, F4-08, F4-09, F4-10, F4-11, F4-03, F4-12) — tahmin: 15 adım · ~30–36 saat (tamamlandı: E1.1–E1.5; kalan 9 — şirket sunucularına aktarımdan sonra)
+- [ ] **C1** CMDB tamamlama (proje sahibinin 02.12.2026 listesi): sizden beklenenlerin tek belgede toplanması; test sunucusunda canlı yayın; liste ekranlarında sütun seçimi, koşul kurucu ve kayıtlı görünümler; işletim sistemi kataloğu ve normalizasyon; sertifika, VLAN/IP ağı ve lisans ataması ile CI ilişkileri; uygulama sahibinin dönemsel gözden geçirmesi ve GRC kanıtı; GRC ile sıkı bağ; yönetim panelinin konfigürasyon yöneticisi gözüyle tamamlanması; dış girdi gerektirmeyen CMDB kalanları; genel mantık gözden geçirmesi — _Devam ediyor_ (ilgili: F1-34, F1-35, F1-36, F1-37, F1-38, F1-39, F2-16, F2-17, F0-11, F1-03, F1-06, F1-14) — tahmin: 10 adım · ~28–35 saat
 - [ ] **D1** Şirket sunucularına aktarım paketi: üretim kurulumu (konteyner, yapılandırma şablonu, sır dosyaları), yükseltme ve geri dönüş yönergesi, kurulum sonrası duman testi, tek seferlik "sizden gerekenler" listesi (Entra kaydı, ServiceNow ve kaynak hesapları, ağ), kullanım kılavuzunun son hâli, son güvenlik gözden geçirmesi — _Planlandı_ (ilgili: F1-27) — tahmin: 3 adım · ~6–8 saat
 - [ ] **U10** Canlı kabul: Entra, ServiceNow, kaynak hesapları ve hedef ortam bilgileriyle bağlantılar ve kabul testleri — _Planlandı_ (ilgili: F0-07, F0-08, F0-09, F2-09, F1-27) — tahmin: proje sahibi: şirket sunucularına aktarım, Entra, hesaplar, gerçek veri (tahmine dahil değil; Evren tarafında destek)
-  - Sizden gereken: Entra uygulama kaydı, ServiceNow salt okunur hesabı, kaynak servis hesapları, hedef çalışma ortamı (en sonda)
+  - Sizden gereken: Tek listede: docs/14-sizden-beklenenler.md — test sunucusu SSH gizli değerleri (C1.2), hedef ortam ve altyapı, Entra kaydı, kaynak hesapları, kurum kararları ve onaylar, gerçek veriyle kabul
 
 ## Sıradaki adımlar (fazlara göre)
 
@@ -61,9 +62,14 @@
 | F1-02 | Entra uygulama izni Machine.Read.All (yalnızca okuma); vekil sunucu çıkış izni | Devam ediyor |
 | F1-03 | NNMi web servis kullanıcısı ve NNMi sürümü | Devam ediyor |
 | F1-04 | ServiceNow change_request ve task_ci okuma izni | Devam ediyor |
+| F1-15 | Bildirimler için SMTP aktarıcısı ve Teams gelen webhook adresi; izleme sistemi (Prometheus/OpenTelemetry toplayıcısı) kararı | Devam ediyor |
+| F1-16 | SIEM ürünü ve teslim biçimi (Kafka'dan doğrudan, HEC ya da Syslog/CEF); harici zaman damgası hizmeti (RFC 3161) | Devam ediyor |
 | F1-24 | ServiceNow'da görevin açılacağı tablo ve atama grubu kararı; o tabloya yazma izni olan entegrasyon hesabı (canlı kabul U10) | Devam ediyor |
 | F2-01 | ServiceNow tarafında Evren veri kaynağı için platform ekibi onayı | Devam ediyor |
 | F2-04 | ServiceNow hesap yöneticisiyle abonelik birimi görüşmesi | Planlandı |
+| F2-07 | Kurum MCP uygulamasının Evren bağlantısı için Entra uygulama kaydı ve uygulama rolleri | Devam ediyor |
+| F2-16 | GRC Platformu tarafında gereken değişikliklerin GRC deposunda yapılması (analizde listelenir) | Planlandı |
+| F2-17 | Evren deposuna test sunucusunun SSH gizli değerleri (adres, kullanıcı, özel anahtar, bilinen sunucu anahtarı) ve ilk yönetici parolası; sunucuda yaklaşık 8 GB boş bellek | Planlandı |
 | F3-01 | MID Server veya API ağ geçidi kapasitesi | Planlandı |
 
 ### Açık sorular
@@ -130,7 +136,7 @@ Güvenli temel, ServiceNow CMDB'nin aynı sys_id'lerle yüklenmesi ve ilk iki ka
 
 ## F1 · Tüm kaynaklar ve uzlaştırma
 
-_Ay 3–6 · Mar – May 2027 (öneri)_ · 24/33 adım
+_Ay 3–6 · Mar – May 2027 (öneri)_ · 24/39 adım
 
 Beş kaynağın tamamı canlı. Öznitelik düzeyinde uzlaştırma, devre kesici, eskime, kaynak bilgisi ve sağlık ölçümü çalışır.
 
@@ -168,8 +174,10 @@ Beş kaynağın tamamı canlı. Öznitelik düzeyinde uzlaştırma, devre kesici
   - Not: 26.11.2026 (ADR-0024, U5.4): çalıştırıcı tarafında şifreli parça dosyaları (Fernet, anahtar döndürme), veri içermeyen manifest ve özet denetimi, göreli raw_ref, saklama süresiyle günlük temizlik, connector_run --from-archive ile kaynaksız yeniden işleme; yığın duman testinde sınandı. S3 yazıcısı ve saklama süresinin kurum onayı U10.
 - [ ] **F1-15** Gözlemlenebilirlik: servis metrikleri, Kafka tüketici gecikmesi, uyarılar (OpenTelemetry) — _Devam ediyor_
   - Not: 28.11.2026 (U8.9, ADR-0040, göç 0035): platform uyarıları (metadata kuralları, süre koşulu, rollere bildirim, gerekçeli onay, geçmiş), bildirim merkezi (uygulama içi, e-posta, Teams; görev atama, hatırlatma, süre aşımı ve tırmanma), /metrics (Prometheus metin biçimi; OpenTelemetry Collector prometheus alıcısıyla da okunur). Kalan: izleme (tracing) ve kurumun izleme sistemiyle canlı kabul (U10).
+  - Sizden gereken: Bildirimler için SMTP aktarıcısı ve Teams gelen webhook adresi; izleme sistemi (Prometheus/OpenTelemetry toplayıcısı) kararı
 - [ ] **F1-16** Denetim ve güvenlik olaylarının kurum SIEM'ine aktarımı — _Devam ediyor_
   - Not: 27.11.2026 (U8.8, ADR-0039, göç 0034): tek denetim izi görünümü, istek kimliği ve kaynak IP, saatlik zincirli mühür ve doğrulama, dönem incelemesi kanıtı, Denetim İzi sayfası; olay, mühür ve doğrulama evren.audit.v1 konusunda. Kalan: SIEM ürününe özgü teslim ve canlı kabul (U10).
+  - Sizden gereken: SIEM ürünü ve teslim biçimi (Kafka'dan doğrudan, HEC ya da Syslog/CEF); harici zaman damgası hizmeti (RFC 3161)
 - [x] **F1-17** Sahiplik ve sertifikasyon: CI sahibinin periyodik onayı, sahipsiz CI raporu
   - Not: 26.11.2026 (ADR-0027, U6.4, göç 0025): metadata/attestation.yaml (üretim 180 gün, diğer 365 gün; alt sınıflara kalıtılır, emekli CI kapsam dışı); attest izni (CI sahibi rolü) + oturumun sys_user eşlemesi (Entra'da yalnızca entra_oid) + owned_by/managed_by; ingest.attestation_request → uzlaştırıcı yeniden denetler, Manual kaydına yazar (neden attestation); ret neden+gerekçe ister ve Veri sorumlusuna anomali açar, sonraki onay kapatır; süre dolumu ve sahip değişikliği Not Yet Reviewed yapar; Sahiplik Onayı sayfası (Bende/toplu onay, Onay bekleyen, Reddedilen, Sahipsiz), CI panelinde bölüm; GRC kontrolü CMDB-06. Entra kullanıcılarının entra_oid eşitlemesi U8.
 - [x] **F1-18** Uyum denetimi (beklenen–gerçek): metadata ile tanımlı kurallar, ör. üretim sunucusunun destek grubu, izlemesi ve korunması
@@ -205,6 +213,18 @@ Beş kaynağın tamamı canlı. Öznitelik düzeyinde uzlaştırma, devre kesici
   - Not: 29.11.2026: tamam (K1.1–K1.5). K1.5 dağıtım sonrası yeniden uzlaştırma: dağıtılan kural (ileri/geri, değişiklik dosyası veya doğrudan YAML) var olan CI'lara kendiliğinden yansır, ilerleme panelde. Sapmalar ADR-0047'de: rol engeli ve ayrı kural muafiyeti yerine alan başına engel ve bulgu istisnası; bağımlı tanımlama kuralı panelden değişmez. 29.11.2026: K1.4 tamam (önceki sürüme dönüş: yayında saklanan tersten geri alma taslağı, prova ve dört göz, en yeniden eskiye). Kalan: K1.5 dağıtım sonrası yeniden uzlaştırma (dağıtılan kural var olan CI'lara kendiliğinden yansımıyor). 29.11.2026: K1.3 tamam (istisna kayıtları: öznitelik engeli, kayıt yok sayma, birleştirme yasağı; dört göz, süre, bildirim, birikme uyarısı). Kalan: K1.4 önceki sürüme dönüş (yayımlanmış kural değişikliğinin tersi panelden taslak olarak). 29.11.2026: K1.2b tamam (tanımlama kuralı ve yeniden çözme provası). Kalan: K1.3 istisna kayıtları. 29.11.2026: K1.2a tamam (panelden uzlaştırma/tazeleme/eskime değişikliği, etki provası, kural 5 doğrulayıcıda). Kalan: K1.2b tanımlama kuralı, K1.3 istisna kayıtları. 29.11.2026: K1.1 tamam (ADR-0047). Kalan: K1.2 panelden değişiklik ve etki provası, K1.3 istisna kayıtları. 28.11.2026 proje sahibinin tespiti (Kaynaklar → Kurallar salt okunur). Değişmezler: golden record'a yine yalnızca uzlaştırıcı yazar (kural 1), şema/kural değişikliği metadata ve değişiklik setiyle (kural 6), kurallar role yazılır (kural 8), keşif yönetişim alanlarını ezemez (kural 5). Risk: tanımlama kuralı sistemin en tehlikeli ayarıdır (tek hatalı kural yüzlerce CI'ı birleştirebilir); bu yüzden doğrudan düzenleme yok, etki provası ve geri dönüş zorunlu. İstisna gölge bir kural kitabına dönüşmesin diye süreli; birikirse kural değişikliği önerilir. F1-05 ('bu değer nereden geldi?') K1.1'in parçası. İzlekte K1.
 - [x] **F1-33** Çalışma kapanışında ilişki yazımının toplu (küme tabanlı) yapılması: kaynak ilişkileri, bildiren kayıtları ve yeni ilişkinin değişim kaydı ilişki başına değil tek sorgu gruplarıyla
   - Not: 30.11.2026 (S1.3 ölçümü, ADR-0050): 10.000 sunucu × 8 bağımlı kayıtta çalışma kapanışı 40.000 "Runs on" ilişkisini ilişki başına yazıyor: ilk çalışmada 83 sn, değişmeyen tekrarda 40 sn (tek iş parçacığı, ilişki başına ~1–2 ms). 40.000 sunucu × 10 yazılımda kapanış dakikalarca sürer. Hedef: tekrar çalışmada birkaç saniye; yeni ilişkinin değişim kaydı ve olayı korunur. 30.11.2026 (ADR-0056, S1.8): küme tabanlı yazım — hedefler tek sorguda, ilişkiler/bildirenler/değişim kayıtları/olaylar toplu, değişmeyen satır yazılmaz. Aynı ortamda: ilk gün kapanışı 68,7 → 10,5 sn, tekrar 21,3 → 4,3 sn; sonuç birebir aynı (40.000 ilişki, 80.000 değişim kaydı ve olay).
+- [ ] **F1-34** Liste ekranları: sütun seçimi ve sırası, koşul kurucu (sözlükten alan, işlem, değer; VE/VEYA gruplar; IP alanında "şu ağda / şu ağda değil" işleci), sıralama, kayıtlı görünümler (kişisel ve paylaşılan) ve dışa aktarma; bütün listelerde ortak bileşen — _Planlandı_
+  - Not: 02.12.2026: proje sahibinin listesiyle eklendi (izlek C1).
+- [ ] **F1-35** İşletim sistemi kataloğu: işletim sistemleri ayrı tabloda (üretici, aile, sürüm, sürüm türü, destek bitişi yaşam sonu kataloğundan), bilgisayarlarla ilişki, serbest metinden normalleştirme kuralları; sürüm başına makine sayısı ve destek bitiş riski; benzer normalizasyon eksiklerinin giderilmesi — _Planlandı_
+  - Not: 02.12.2026: proje sahibinin listesiyle eklendi (izlek C1).
+- [ ] **F1-36** Sertifika, VLAN ve IP ağı kaydı ve CI ilişkileri; lisansın belirli CI'lara atanması; tutarlılık kuralları (test VLAN'ındaki üretim sunucusu, süresi dolan ya da yaklaşan sertifika → sahibine görev) — _Planlandı_
+  - Not: 02.12.2026: proje sahibinin listesiyle eklendi (izlek C1).
+- [ ] **F1-37** Uygulama sahibinin dönemsel gözden geçirmesi: kapsam, sıklık ve kontrol listesi panelden; gözden geçirme ekranında ilişkiler ve teknik ayrıntılar (sürüm, tür vb.) düzenlenir; değişiklik yoksa da kontrol listesiyle teyit; kanıt kaydı, GRC kontrolü ve kanıt gönderimi — _Planlandı_
+  - Not: 02.12.2026: proje sahibinin listesiyle eklendi (izlek C1).
+- [ ] **F1-38** Yönetim paneli: konfigürasyon yöneticisinin ihtiyaç duyduğu bütün tanım ve kural setleri panelden (sınıf, alan, seçim, ilişki, kimlik ve uzlaştırma kuralları, bağımlı CI kuralları, kataloglar, kontrol listeleri, liste görünümleri); eksiklerin denetimi ve giderilmesi — _Planlandı_
+  - Not: 02.12.2026: proje sahibinin listesiyle eklendi (izlek C1).
+- [ ] **F1-39** Uygulama genelinde mantık ve tutarlılık gözden geçirmesi; bulunan hata ve eksiklerin düzeltilmesi — _Planlandı_
+  - Not: 02.12.2026: proje sahibinin listesiyle eklendi (izlek C1).
 
 **Çıkış kriterleri**
 
@@ -222,7 +242,7 @@ Beş kaynağın tamamı canlı. Öznitelik düzeyinde uzlaştırma, devre kesici
 
 ## F2 · Evren ana kaynak, ServiceNow replika
 
-_Ay 6–9 · Haz – Ağu 2027 (öneri)_ · 9/15 adım
+_Ay 6–9 · Haz – Ağu 2027 (öneri)_ · 9/17 adım
 
 Evren ana kaynak olur. ServiceNow CMDB'yi IRE API üzerinden besler. Task kayıtları ve business rule'lar değişmeden çalışmaya devam eder.
 
@@ -240,6 +260,7 @@ Evren ana kaynak olur. ServiceNow CMDB'yi IRE API üzerinden besler. Task kayıt
   - Not: 30.11.2026 (A1.3, ADR-0059, göç 0058): dış sistem CI olaylarına (oluşturuldu, değişti, birleştirme ayrıldı) HTTPS ile abone olur. Kaynak olay kaydı, teslimi görev çalışanı yapar (tek etkin örnek; Kafka gerekmez; satır işaretiyle dağıtım). CloudEvents toplu gövdesi (en çok 100 olay), olay kimliğiyle en az bir kez teslim; Standard Webhooks imzası (HMAC-SHA256, 5 dk pencere; alıcı örneği belgede ve testte çalıştırılır). Sır bir kez gösterilir, anahtar dosyasıyla şifreli; abonelik makine rolüne bağlı (koşulsuz okuma izni, hassasiyet süzgeci; kısıtlı veri gitmez). SSRF: yalnız https, bütün adresler denetlenir, bağlantı sabitlenir, yönlendirme izlenmez, özel ağ yalnız izin listesiyle. Üstel yeniden deneme, 10 başarısızlıkta askıya alma ve uyarı; duraklatılan veya askıdaki abonelik biriktirir; elle yeniden gönderme. Olay Abonelikleri sayfası, Sistem Durumu bileşeni, kılavuz konusu. Bilinen sınır: canlı alıcıyla kabul U10'da; testler simülatör alıcı ve yerel TLS sunucusuyla.
 - [ ] **F2-07** Evren MCP sunucusu ve kurum MCP uygulaması sözleşmesi — _Devam ediyor_
   - Not: 28.11.2026 (U9.2, ADR-0043): Evren MCP sunucusu API'de (POST /mcp): sekiz okuma ve iki öneri aracı, çağıranın rolleriyle; Entra taşıyıcı belirteci; öneriler ai.proposal (göç 0037), İşlerim → Öneriler, öneren karar veremez. Kalan: kurum MCP uygulamasıyla uçtan uca kabul (U10).
+  - Sizden gereken: Kurum MCP uygulamasının Evren bağlantısı için Entra uygulama kaydı ve uygulama rolleri
 - [x] **F2-08** GRC Platformu (tedarik) entegrasyonu: CMDB modülünün Evren'den beslenmesi ve CMDB tabanlı otomatik kontroller
   - Not: 30.11.2026 (A1.5, ADR-0061, göç 0060): CMDB modülü Evren'i Table API ile okur (görünen değer true/all, tek düzey dot-walk ilişki türü ve referans tablolarına; GRC'nin birebir isteğiyle sözleşme testi; Entra istemci kimliği; GRC'de kod değişikliği yok). Kontroller tek yerde (CMDB-01…06, kalite kuralları, kampanyalar; örnek ve istisna; emekli CI kapsam dışı; kısmi veride inconclusive). Bağ Evren kontrolü ↔ GRC otomatik kontrolü (iki yönde tekil, gerekçeli, Platform operatörü); görev çalışanı kanıtı salt eklenir anlık görüntüyle sabitler, GRC'ye kanıt dosyası ve sonuç gönderir (işlem anahtarı, iki sistemde SHA-256, yeniden deneme, kalıcı ret); GRC Kontrolleri sayfasında bağ, şimdi gönder, gönderim geçmişi; Sistem Durumu bileşeni. İtirazla yapılmayanlar: webhook ile besleme, GRC itme ucu, MCP aracılığı, yeni yerel makine kimliği. Kalan: GRC ve Entra ile canlı kabul (U10); u_ alanları Z1 ve A1.6.
 - [x] **F2-09** Yedekleme, felaket kurtarma ve yüksek erişilebilirlik: PostgreSQL PITR, Kafka/OpenSearch çoğaltma, geri yükleme tatbikatı
@@ -253,6 +274,12 @@ Evren ana kaynak olur. ServiceNow CMDB'yi IRE API üzerinden besler. Task kayıt
 - [x] **F2-13** Her öznitelikte güven puanı (kaynak bilgisinden): API ve raporlarda "yalnızca doğrulanmış veri" süzgeci
   - Not: 01.12.2026 (A1.7, ADR-0063): puan değil düzey ve gerekçe — Doğrulanmış (yetkili ve taze kaynak; başka bağımsız kaynak aynı değeri bildiriyor ya da yönetişim alanında sahiplik onayı geçerli), Tek kaynak, Zayıf (eski, kuralsız, tazeleme yedeği, görülmeyen kayıt, eski elle değer), Çelişkili (yetkili başka kaynak taze gözlemde farklı değer), Bilinmiyor. Değerler normalleştirilerek karşılaştırılır; sağlıksız ve istisnalı kaynak doğrulamaz. Saklanmaz, okuma anında kaynak bilgisinden türetilir (uzlaştırıcı yalnız kararın türünü yazar). CI ayrıntısında her öznitelikte güven ve özet; Table API'de sysparm_evren_min_trust (verified/single; alan boşaltır, satır gizlemez, X-Evren-Trust-Masked). İtirazla yapılmayanlar: tek sayı, saklama, kaynak katsayısı, satır gizleme, yapay zekâ güveni. Ertelenen: sağlık panosunda doğrulanmış değer oranı (ölçek maliyeti) ve REST CI listesinde süzgeç.
 - [ ] **F2-15** ServiceNow uyumlu API genişletmesi (yalnızca gerçek bir tüketici isterse): görünen değer (sysparm_display_value), dot-walk, IRE related öğeleri, değişiklik ve görev tabloları — _Planlandı_
+- [ ] **F2-16** GRC Platformu ile sıkı bağ: iki yönlü boşluk analizi (CI envanteri, uygulama ve sahip verisi, kritiklik, kontrol ve kanıt, risk kabulü ve istisna) ve Evren tarafındaki eksiklerin kapatılması — _Planlandı_
+  - Not: 02.12.2026: proje sahibinin listesiyle eklendi (izlek C1).
+  - Sizden gereken: GRC Platformu tarafında gereken değişikliklerin GRC deposunda yapılması (analizde listelenir)
+- [ ] **F2-17** Test sunucusunda canlı yayın: yerel kullanıcı girişi (Entra öncesi; parola, ilk girişte değişim, deneme sınırı), GRC'deki gibi yalıtılmış dağıtım iş akışı, HTTPS, demo verisi — _Planlandı_
+  - Not: 02.12.2026: proje sahibinin listesiyle eklendi (izlek C1).
+  - Sizden gereken: Evren deposuna test sunucusunun SSH gizli değerleri (adres, kullanıcı, özel anahtar, bilinen sunucu anahtarı) ve ilk yönetici parolası; sunucuda yaklaşık 8 GB boş bellek
 - [x] **F2-14** Self-service uygulamasının Evren'den okuması: talep formlarında seçim listeleri (uygulama/hizmet, maliyet merkezi, destek grubu, konum), talep edenin sorumlu olduğu CI'lar, değişiklik öncesi etki ve kritiklik, ad ve IP çakışma denetimi; REST veya ServiceNow uyumlu Table API, gerekirse olay aboneliği (F2-06)
   - Not: 01.12.2026 (A1.8, ADR-0064, göç 0062): ayrı self-service API'si açılmadı — seçim listeleri ve talep edenin CI'ları Table API'den, etki ve ad/IP çakışması REST'ten. Kişi adına okuma (Entra on-behalf-of) ve Talep eden rolü: CI okuma koşullu (sahip, yönetici, atanan, destek grubu), seçim listesi izni tabloya özel, kişi listesi yok. /api/v1 taşıyıcı belirteçle yalnız okunur. Çakışma denetimi kimlik motorunun normalleştirmesiyle (kullanımda, ayrılmış, kuyrukta, emekli, boş; görülemeyen CI yalnız sayıyla); Evren'in CI oluşturma penceresinde de çalışır. Etki yanıtında en kritik hizmet ve tek cümle. Kimlik başına istek sınırı (429, Retry-After). Olay aboneliği gerekmedi. Canlı kabul (kurum self-service'i ve Entra on-behalf-of) U10. 28.11.2026: Evren self-service'e veri itmez; self-service ihtiyacı olanı Evren'den okur. Böylece doğru veri talep anında doğar. Bugün ServiceNow CMDB'sini Table API ile okuyorsa yalnızca adres ve kimlik değişir (ADR-0044).
 

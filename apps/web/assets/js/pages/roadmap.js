@@ -35,7 +35,9 @@ export async function renderRoadmap(view, param) {
   const countLabel = h('span', { class: 'muted', id: 'filterCount' });
 
   function matches(item) {
-    if (statusFilter !== 'all' && item.status !== statusFilter) return false;
+    if (statusFilter === 'needs') {
+      if (!item.needs || item.status === 'done') return false;
+    } else if (statusFilter !== 'all' && item.status !== statusFilter) return false;
     if (!query) return true;
     const comps = (item.components || []).map((c) => arch.nodes[c]?.label || c);
     return [item.id, item.title, item.note || '', item.needs || '', ...comps].join(' ').toLocaleLowerCase('tr').includes(query);
@@ -84,8 +86,9 @@ export async function renderRoadmap(view, param) {
     countLabel.textContent = `${shown} iş kalemi gösteriliyor`;
   }
 
-  const filterButtons = [['all', 'Tümü'], ...ORDER.map((s) => [s, labels[s]])].map(([value, label]) => {
-    const n = value === 'all' ? all.length : all.filter((i) => i.status === value).length;
+  const filterButtons = [['all', 'Tümü'], ...ORDER.map((s) => [s, labels[s]]), ['needs', 'Sizden beklenenler']].map(([value, label]) => {
+    const n = value === 'all' ? all.length : value === 'needs' ? all.filter((i) => i.needs && i.status !== 'done').length
+      : all.filter((i) => i.status === value).length;
     return h('button', {
       class: 'btn secondary small', type: 'button', 'aria-pressed': value === statusFilter ? 'true' : 'false', dataset: { status: value },
       onclick: (ev) => {

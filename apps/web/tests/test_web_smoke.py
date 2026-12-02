@@ -395,6 +395,10 @@ def test_roadmap_filters_and_links(page, base_url):
     assert chips > 0 and chips == page.locator("#phases .item").count()
     page.click('[data-status="in_progress"]')
     assert page.locator("#phases .item").count() >= 1
+    # Sizden beklenenler (C1.1): yalnız açık ve "sizden gereken" satırı olan maddeler
+    page.click('[data-status="needs"]')
+    needs = page.locator("#phases .item").count()
+    assert needs >= 5 and page.locator("#phases .item .need").count() == needs
     page.click('[data-status="all"]')
 
     page.fill("#roadmapSearch", "eşleştirme kuyruğu")
