@@ -137,7 +137,8 @@ def test_partitions_open_ahead_and_rows_in_the_default_partition_are_rescued(db:
     refused(db, "evren_app_governance", "SELECT audit.history_purge('audit.ci_change', %s, %s, 1)", (SEP, OCT),
             "permission denied")
     overview = {r[0]: r for r in db.sql("SELECT * FROM audit.history_overview()", role="evren_app_api")}
-    assert set(overview) == {"audit.ci_change", "audit.security_event", "gov.task_event", "events.outbox"}
+    assert set(overview) == {"audit.ci_change", "audit.security_event", "gov.task_event", "itsm.sys_audit",
+                             "events.outbox"}       # E1.5: süreç kaydı geçmişi (ADR-0082)
     assert overview["audit.ci_change"][4] >= datetime(2028, 12, 1, tzinfo=UTC)
 
 
@@ -158,7 +159,7 @@ def sealed_history(db: Db) -> dict[str, Any]:
         change(conn, datetime.now(UTC) - timedelta(hours=2))
         conn.execute("""INSERT INTO audit.security_event (at, principal, action, resource, decision, detail)
                         VALUES (%s, 'test', 'login', NULL, 'allow', '{}')""", (OCT - timedelta(minutes=100),))
-        assert seal_streams(conn, now=OCT - timedelta(minutes=30)) == 3   # başlangıç mühürleri
+        assert seal_streams(conn, now=OCT - timedelta(minutes=30)) == 4   # başlangıç mühürleri (dört akış; E1.5)
         while seal_streams(conn):
             pass
     return {"sep_ids": sep}
