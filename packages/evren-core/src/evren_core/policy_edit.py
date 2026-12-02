@@ -356,8 +356,7 @@ POLICIES: dict[str, PolicySpec] = {
         "ve karar bekleyen onayın hatırlatılması. Yeni tanım yeni bağlanan sürelere uygulanır; işleyen süre bağlandığı "
         "süreyi korur, takvim ve tatil değişikliği hemen hesaba girer.",
         {"definitions": "Tanımlar", "schedules": "Takvimler", "holidays": "Resmî tatiller", "warn_pct": "Uyarı eşiği",
-         "approval_reminder_hours": "Onay hatırlatması", "tables": "Duraklatan ve tamamlayan durumlar",
-         "utc_offset": "Saat farkı"},
+         "approval_reminder_hours": "Onay hatırlatması", "utc_offset": "Saat farkı"},
         _v_sla,
         {"definitions": {"kind": "rows", "key": "id", "label": "label", "per_row": True, "removable": True,
                          "fields": [_text("Ad", 2, 80, "label"), *_SLA_DEF],

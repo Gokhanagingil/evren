@@ -49,6 +49,9 @@ def me(ctx: Ctx = Depends(context)) -> dict[str, Any]:
                     "license": ctx.grant("license", "read").allowed,  # Lisanslar sekmesi (Z1.6)
                     "task": ctx.grant("task", "read").allowed,  # Süreç kayıtları (E1.1)
                     "approve": ctx.grant("approval", "write").allowed,  # Onaylar (E1.3)
+                    # Süreç tanımı (E1.4b): kayıt okuyan ya da şema hazırlayan/onaylayan görür
+                    "process": (ctx.grant("task", "read").allowed or ctx.grant("schema", "schema_draft").allowed
+                                or ctx.grant("schema", "schema_approve").allowed),
                     # Toplu güncelleme (Z1.4b): koşullu yazma da yeter; satır başına yetki API'de denetlenir
                     "edit_ci": ctx.grant("cmdb_ci", "write").allowed or ctx.grant("cmdb_ci", "write").conditional,
                     "attest": ctx.grant("cmdb_ci", "attest").allowed,

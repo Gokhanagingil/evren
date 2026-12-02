@@ -19,9 +19,9 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-__all__ = ["APPROVAL_POLICIES", "REFERENCE_TARGETS", "ApprovalRequired", "ApprovalSpec", "ClosedRecord", "FormSection",
-           "Move", "TaskClass", "TaskField", "TaskModel", "TaskModelError", "Transition", "load_task_model",
-           "validate_task_model"]
+__all__ = ["APPROVAL_POLICIES", "REFERENCE_TARGETS", "SLA_ROLES", "SLA_ROLE_TR", "ApprovalRequired", "ApprovalSpec",
+           "ClosedRecord", "FormSection", "Move", "TaskClass", "TaskField", "TaskModel", "TaskModelError", "Transition",
+           "load_task_model", "validate_task_model"]
 
 TYPES = {"string", "integer", "boolean", "glide_date_time", "reference", "journal"}
 #: Başvuru alanlarının gösterebileceği tablolar (Evren'de karşılığı olan)
@@ -34,6 +34,10 @@ _KEYS = {"version", "number_digits", "priority_matrix", "classes", "choices"}
 _TRANSITION_KEYS = {"from", "to", "when", "approval", "reopen"}
 #: Onaycıyı belirleyen kurum politikaları (E1.3): change_risk → risk düzeyine göre gerekli mi ve hangi gruplar (Z1.3)
 APPROVAL_POLICIES = {"change_risk"}
+#: Durumun iş süresine etkisi (E1.4b, ADR-0081): bu durumda işleyen süre duraklar, tamamlanır ya da iptal olur
+SLA_ROLES = ("pause", "stop", "cancel")
+SLA_ROLE_TR = {"pause": "saat durur", "stop": "süre tamamlanır", "cancel": "süre iptal olur"}
+_STATE_KEYS = {"value", "label", "label_tr", "inactive", "requires", "stamp", "approval", "verify", "sla"}
 
 
 class TaskModelError(ValueError):
@@ -84,6 +88,7 @@ class State:
     requires: tuple[str, ...] = ()      # bu duruma girerken (ve bu durumdayken) dolu olması gereken alanlar
     stamp: tuple[str, ...] = ()         # bu duruma girince sistemin doldurduğu alanlar (zaman → an, metin → kişi)
     approval: ApprovalSpec | None = None
+    sla: str | None = None              # iş süresine etkisi: pause | stop | cancel (E1.4b)
 
 
 @dataclass(frozen=True)
@@ -167,6 +172,20 @@ class TaskModel:
 
     def initial_state(self, cls: str) -> int:
         return self.states(cls)[0].value
+
+    def sla_rule(self, cls: str) -> tuple[tuple[int, ...], tuple[int, ...], tuple[int, ...]]:
+        """İş süresinin durum kuralı (E1.4b): (duraklatan, tamamlayan, iptal eden) durumlar."""
+        st = self.states(cls)
+        return tuple(tuple(s.value for s in st if s.sla == r) for r in SLA_ROLES)  # type: ignore[return-value]
+
+    def owner(self, cls: str, section: str) -> str | None:
+        """Süreç bölümünü (``form``, ``transitions``, ``states``) zincirde tanımlayan sınıf; yoksa ``None``."""
+        for c in self.chain(cls):
+            k = self.classes[c]
+            if (section == "states" and k.states) or (section == "form" and k.form is not None) \
+                    or (section == "transitions" and k.transitions is not None):
+                return c
+        return None
 
     def is_active(self, cls: str, value: Any) -> bool:
         s = self.state(cls, value)
@@ -447,7 +466,8 @@ def load_task_model(doc: Mapping[str, Any] | None) -> TaskModel:
             tuple(_field(f, str(c["name"])) for f in c.get("fields") or []),
             tuple(State(int(s["value"]), str(s.get("label") or s["value"]), str(s.get("label_tr") or s["value"]),
                         bool(s.get("inactive")), tuple(str(x) for x in s.get("requires") or []),
-                        tuple(str(x) for x in s.get("stamp") or []), _approval_spec(s.get("approval")))
+                        tuple(str(x) for x in s.get("stamp") or []), _approval_spec(s.get("approval")),
+                        str(s["sla"]) if s.get("sla") else None)
                   for s in c.get("states") or []),
             None if c.get("transitions") is None else tuple(_transition(t) for t in c.get("transitions") or []),
             None if c.get("form") is None else tuple(FormSection(str(f.get("title") or ""), tuple(str(x) for x in
@@ -485,6 +505,10 @@ def _validate_process(doc: Mapping[str, Any], model: TaskModel, w: str) -> list[
             except (TypeError, ValueError, AttributeError):
                 errs.append(f"{at}: geçişin from/to değerleri tam sayı olmalı")
         for st in c.get("states") or []:
+            if isinstance(st, Mapping) and set(st) - _STATE_KEYS:
+                errs.append(f"{at}: durumda bilinmeyen anahtar {sorted(map(str, set(st) - _STATE_KEYS))}")
+            if isinstance(st, Mapping) and st.get("sla") is not None and st.get("sla") not in SLA_ROLES:
+                errs.append(f"{at}: durumun iş süresi etkisi {'|'.join(SLA_ROLES)} olmalı")
             ap = st.get("approval") if isinstance(st, Mapping) else None
             if ap is None:
                 continue
@@ -515,6 +539,14 @@ def _validate_process(doc: Mapping[str, Any], model: TaskModel, w: str) -> list[
                 if f is None or not f.read_only or f.type not in ("glide_date_time", "string"):
                     errs.append(f"{at}: '{s.label_tr}' durumunun damgası '{n}' salt okunur zaman ya da metin alanı olmalı")
         table = model.transitions(c.name) or ()
+        if states:
+            first = model.initial_state(c.name)
+            if states[first].sla in ("stop", "cancel"):
+                errs.append(f"{at}: ilk durum ('{states[first].label_tr}') iş süresini tamamlayamaz ya da iptal edemez")
+            # Açık durumdan çıkış yoksa o durumdaki kayıt mahsur kalır (E1.4b; geçiş tanımı yoksa durumlar serbest)
+            for s in states.values():
+                if model.transitions(c.name) is not None and not s.inactive and not any(s.value in t.sources for t in table):
+                    errs.append(f"{at}: açık '{s.label_tr}' durumundan hiçbir geçiş yok; bu durumdaki kayıtlar mahsur kalır")
         for s in states.values():
             if s.approval is None:
                 continue

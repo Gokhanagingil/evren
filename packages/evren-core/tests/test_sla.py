@@ -150,11 +150,12 @@ def test_shipped_policy_is_valid(md):
     (lambda d: d["definitions"].append({"id": "her-oncelik", "label": "Her öncelik", "table": "incident",
                                         "kind": "response", "duration_minutes": 60, "schedule": "mesai"}),
      "her öncelik"),
-    (lambda d: d["tables"]["incident"].update(pause=[3, 99]), "bu sınıfın durumu değil"),
-    (lambda d: d["tables"]["incident"].update(stop=[1]), "ilk durumu"),
-    (lambda d: d["tables"]["incident"].update(pause=[3, 7]), "yalnız bir işe"),
-    (lambda d: d["tables"].update(task={"stop": [3]}), "kayıt açılabilen bir sınıf değil"),
-    (lambda d: d["tables"]["sc_req_item"].update(stop=[]), "en az bir tamamlayan"),
+    (lambda d: d.update(tables={"incident": {"stop": [7]}}), "süreç tanımına taşındı"),
+    (lambda d: d["definitions"].append({**d["definitions"][0], "id": "gorev", "table": "task"}),
+     "kayıt açılabilen bir sınıf değil"),
+    (lambda d: d["definitions"].append({"id": "problem-cozum", "label": "Problem çözüm", "table": "problem",
+                                        "kind": "resolution", "duration_minutes": 600, "schedule": "mesai"}),
+     "süreyi tamamlayan durum yok"),
     (lambda d: d["schedules"][0].update(start="18:00", end="08:30"), "başlangıç bitişten önce"),
     (lambda d: d["schedules"][0].update(days=[]), "günler"),
     (lambda d: d["holidays"].append(dict(d["holidays"][0])), "iki kez"),
@@ -172,6 +173,19 @@ def test_validator_rejects(md, mutate, message):
     mutate(doc)
     errs = validate_sla(doc, md.tasks)
     assert any(message in e for e in errs), errs
+
+
+def test_state_sla_roles_live_in_the_process_model(md):
+    """E1.4b: hangi durumun saati durdurduğu süreç tanımındadır (task_model.yaml durumunda sla)."""
+    from evren_core.task_model import validate_task_model
+    assert md.sla_policy.tables["incident"].pause == (3, 6) and md.sla_policy.tables["incident"].stop == (7,)
+    assert md.sla_policy.tables["sc_req_item"].cancel == (4, 7)   # task tabanından kalıtılır
+    bad = copy.deepcopy(md.task_model)
+    inc = next(c for c in bad["classes"] if c["name"] == "incident")
+    inc["states"][0]["sla"] = "stop"
+    assert any("ilk durum" in e for e in validate_task_model(bad))
+    inc["states"][0]["sla"] = "sometimes"
+    assert any("iş süresi etkisi" in e for e in validate_task_model(bad))
 
 
 def test_empty_policy_attaches_nothing():

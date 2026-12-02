@@ -47,6 +47,10 @@ Panelden düzenlenen bölümler:
 Sınıf başına hangi durumun duraklattığı, tamamladığı ve iptal ettiği (`tables`) **süreç kuralıdır**. Süreç tanımıyla
 birlikte değişir (E1.4b) ve dosyada kalır.
 
+> **Güncelleme (E1.4b, ADR-0081):** durum kuralı `sla.yaml`'daki `tables` bölümünden çıkarıldı. Artık
+> `task_model.yaml`'da durumun `sla` rolüdür (`pause`, `stop`, `cancel`). Süreç tanımı ekranından `set_process`
+> işlemiyle değişir; iki yerde yönetilmez.
+
 ### 2. Koşullar bildirimseldir, betik yoktur
 
 - **Başlama:** kaydın sınıfı ve önceliği. Aynı sınıf ve türde bir kayda iki tanım uyamaz; doğrulayıcı reddeder.

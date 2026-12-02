@@ -25,7 +25,14 @@
 #   durum. Onay gerekmiyorsa ya da hepsi onaylanınca kayıt bu durumdan çıkan onaylı (approval: true) geçişle kendiliğinden
 #   ilerler. Onay satırları itsm.sysapproval_approver'dadır (ServiceNow deseni).
 #
-# Şema değişikliği bu dosyayla yapılır (kural 6); üretimde değişiklik setiyle yayınlanır.
+# * durum: sla → bu durumda kaydın iş süresine etkisi (E1.4, E1.4b; ADR-0080, ADR-0081): pause saat durur, stop süre
+#   tamamlanır, cancel süre iptal olur. Süre tanımları (hangi sınıf ve öncelikte ne kadar) kurum politikasıdır
+#   (metadata/sla.yaml); hangi durumun saati durdurduğu sürecin parçasıdır ve burada durur. İlk durum tamamlayamaz.
+# * Açık (inactive olmayan) her durumdan en az bir geçiş çıkmalıdır; yoksa o durumdaki kayıtlar mahsur kalır.
+#
+# Şema değişikliği bu dosyayla yapılır (kural 6); üretimde değişiklik setiyle yayınlanır. Form, geçişler ve durum kuralları
+# (zorunlu alanlar, iş süresi etkisi) panelden de değişir: Yönetim → Süreç tanımı, "set_process" işlemi (E1.4b; taslak →
+# onay → yayın, açık kayıtlara etki provası, dağıtımla yürürlüğe girer).
 version: 3
 number_digits: 7          # numara: önek + 7 hane (ör. INC0010001); sayaç önek başına itsm.number_counter'da
 # Öncelik: etki × aciliyet (ServiceNow'un varsayılan öncelik tablosu; kurum örneğinde dl_u_priority ile doğrulanmalı)
@@ -72,9 +79,9 @@ classes:
       - {value: -5, label: Pending, label_tr: Beklemede, verify: true}
       - {value: 1, label: Open, label_tr: Açık, verify: true}
       - {value: 2, label: Work in Progress, label_tr: Üzerinde çalışılıyor, verify: true}
-      - {value: 3, label: Closed Complete, label_tr: Tamamlandı, inactive: true, verify: true}
-      - {value: 4, label: Closed Incomplete, label_tr: Tamamlanmadan kapandı, inactive: true, verify: true}
-      - {value: 7, label: Closed Skipped, label_tr: Atlandı, inactive: true, verify: true}
+      - {value: 3, label: Closed Complete, label_tr: Tamamlandı, inactive: true, verify: true, sla: stop}
+      - {value: 4, label: Closed Incomplete, label_tr: Tamamlanmadan kapandı, inactive: true, verify: true, sla: cancel}
+      - {value: 7, label: Closed Skipped, label_tr: Atlandı, inactive: true, verify: true, sla: cancel}
     transitions:
       - {from: [-5, 1, 2], to: [-5, 1, 2, 3, 4, 7]}
     form:
@@ -105,10 +112,11 @@ classes:
     states:
       - {value: 1, label: New, label_tr: Yeni, verify: true}
       - {value: 2, label: In Progress, label_tr: Üzerinde çalışılıyor, verify: true}
-      - {value: 3, label: On Hold, label_tr: Beklemede, verify: true, requires: [hold_reason]}
-      - {value: 6, label: Resolved, label_tr: Çözüldü, requires: [close_code, close_notes], stamp: [resolved_at, resolved_by]}
-      - {value: 7, label: Closed, label_tr: Kapandı, inactive: true, requires: [close_code, close_notes]}
-      - {value: 8, label: Canceled, label_tr: İptal edildi, inactive: true}
+      - {value: 3, label: On Hold, label_tr: Beklemede, verify: true, requires: [hold_reason], sla: pause}
+      - {value: 6, label: Resolved, label_tr: Çözüldü, requires: [close_code, close_notes], stamp: [resolved_at, resolved_by],
+         sla: pause}
+      - {value: 7, label: Closed, label_tr: Kapandı, inactive: true, requires: [close_code, close_notes], sla: stop}
+      - {value: 8, label: Canceled, label_tr: İptal edildi, inactive: true, sla: cancel}
     transitions:
       - {from: [1], to: [2, 3, 6, 8]}
       - {from: [2], to: [3, 6, 8]}

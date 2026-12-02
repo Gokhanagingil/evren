@@ -2,8 +2,8 @@
 
 Kurum politikasıdır (``metadata/sla.yaml``; panelden değişiklik setiyle, dört göz): takvimler (mesai, 7/24), resmî
 tatiller, tanımlar (hangi sınıf, hangi öncelik, yanıt mı çözüm mü, süre, takvim), uyarı eşiği ve onay hatırlatma
-süresi. Sınıf başına hangi durumların duraklattığı, tamamladığı ve iptal ettiği süreç kuralıdır (``tables``; dosyada,
-süreç tanımıyla birlikte değişir).
+süresi. Hangi durumun saati durdurduğu, süreyi tamamladığı ve iptal ettiği sürecin parçasıdır: durumun ``sla`` rolü
+``metadata/task_model.yaml``'dadır (E1.4b, ADR-0081; Süreç tanımı ekranından değişir).
 
 Koşullar bildirimseldir (betik yok):
 
@@ -37,8 +37,7 @@ STAGE_TR = {"in_progress": "Sürüyor", "paused": "Duraklatıldı", "completed":
 #: Panelde seçilebilen gün kümeleri (1 Pazartesi … 7 Pazar)
 DAY_PRESETS: dict[str, list[int]] = {"Pazartesi–Cuma": [1, 2, 3, 4, 5], "Pazartesi–Cumartesi": [1, 2, 3, 4, 5, 6],
                                      "Her gün": [1, 2, 3, 4, 5, 6, 7]}
-_KEYS = {"version", "utc_offset", "schedules", "holidays", "tables", "definitions", "warn_pct",
-         "approval_reminder_hours"}
+_KEYS = {"version", "utc_offset", "schedules", "holidays", "definitions", "warn_pct", "approval_reminder_hours"}
 _SCHEDULE_KEYS = {"id", "label", "days", "start", "end", "holidays"}
 _DEF_KEYS = {"id", "label", "table", "kind", "priority", "duration_minutes", "schedule"}
 _HHMM = re.compile(r"^([01]\d|2[0-4]):([0-5]\d)$")
@@ -185,8 +184,9 @@ def _rows(value: Any) -> list[Mapping[str, Any]]:
     return [r for r in value if isinstance(r, Mapping)] if isinstance(value, list) else []
 
 
-def load_sla(doc: Mapping[str, Any] | None) -> SlaPolicy:
-    """Doğrulanmış belgeden politika (dosya yoksa boş: hiçbir kayda süre bağlanmaz)."""
+def load_sla(doc: Mapping[str, Any] | None, tasks: Any = None) -> SlaPolicy:
+    """Doğrulanmış belgeden politika (dosya yoksa boş: hiçbir kayda süre bağlanmaz). ``tasks``: süreç modeli; durum
+    kuralları (duraklatan, tamamlayan, iptal eden) oradan gelir."""
     d = doc or {}
     tz = _tz(str(d.get("utc_offset") or "+03:00"))
     hol = frozenset(date.fromisoformat(str(h.get("date"))) for h in _rows(d.get("holidays")))
@@ -195,9 +195,7 @@ def load_sla(doc: Mapping[str, Any] | None) -> SlaPolicy:
                                         _hhmm(str(s.get("start", "00:00"))), _hhmm(str(s.get("end", "24:00"))),
                                         bool(s.get("holidays")), tz, hol)
                  for s in _rows(d.get("schedules"))}
-    tables = {str(k): TableRule(tuple(int(x) for x in v.get("pause") or ()), tuple(int(x) for x in v.get("stop") or ()),
-                                tuple(int(x) for x in v.get("cancel") or ()))
-              for k, v in (d.get("tables") or {}).items() if isinstance(v, Mapping)}
+    tables = {c.name: TableRule(*tasks.sla_rule(c.name)) for c in tasks.concrete()} if tasks is not None else {}
     defs = tuple(Definition(str(x["id"]), str(x.get("label") or x["id"]), str(x.get("table")), str(x.get("kind")),
                             int(x["priority"]) if x.get("priority") is not None else None,
                             int(x.get("duration_minutes") or 0), str(x.get("schedule")))
@@ -212,6 +210,9 @@ def validate_sla(doc: Mapping[str, Any] | None, tasks: Any = None) -> list[str]:
     w = "sla.yaml"
     errs: list[str] = []
     extra = set(doc) - _KEYS
+    if "tables" in extra:
+        errs.append(f"{w}: durum kuralları (tables) süreç tanımına taşındı: task_model.yaml durumunun sla rolü (E1.4b)")
+        extra.discard("tables")
     if extra:
         errs.append(f"{w}: bilinmeyen anahtar {sorted(extra)}")
     if not _OFFSET.match(str(doc.get("utc_offset", "+03:00"))):
@@ -219,9 +220,6 @@ def validate_sla(doc: Mapping[str, Any] | None, tasks: Any = None) -> list[str]:
     for k in ("schedules", "holidays", "definitions"):
         if doc.get(k) is not None and not isinstance(doc.get(k), list):
             errs.append(f"{w}: {k} liste olmalı")
-    tables = doc.get("tables") or {}
-    if not isinstance(tables, Mapping):
-        errs.append(f"{w}: tables sözlük olmalı")
     if errs:
         return errs
     seen_days: set[str] = set()
@@ -260,26 +258,6 @@ def validate_sla(doc: Mapping[str, Any] | None, tasks: Any = None) -> list[str]:
             errs.append(f"{at}: başlangıç ve bitiş SS:DD olmalı, başlangıç bitişten önce (ör. 08:30–18:00)")
         if not isinstance(s.get("holidays", False), bool):
             errs.append(f"{at}: tatiller evet ya da hayır olmalı")
-    for t, rule in tables.items():
-        if tasks is not None and (t not in tasks.classes or tasks.classes[t].abstract):
-            errs.append(f"{w}: '{t}' kayıt açılabilen bir sınıf değil")
-            continue
-        if not isinstance(rule, Mapping) or set(rule) - {"pause", "stop", "cancel"}:
-            errs.append(f"{w}: '{t}' süreç kuralı yalnız pause, stop ve cancel içerir")
-            continue
-        if tasks is not None:
-            known = {s.value for s in tasks.states(t)}
-            for key in ("pause", "stop", "cancel"):
-                bad = [x for x in rule.get(key) or [] if x not in known]
-                if bad:
-                    errs.append(f"{w}: '{t}'.{key} bu sınıfın durumu değil: {bad}")
-            if tasks.initial_state(t) in set(rule.get("stop") or []) | set(rule.get("cancel") or []):
-                errs.append(f"{w}: '{t}' ilk durumu tamamlayan ya da iptal eden durum olamaz")
-        if not rule.get("stop"):
-            errs.append(f"{w}: '{t}' en az bir tamamlayan durum (stop) olmalı")
-        groups = [set(rule.get(k) or []) for k in ("pause", "stop", "cancel")]
-        if groups[0] & groups[1] or groups[0] & groups[2] or groups[1] & groups[2]:
-            errs.append(f"{w}: '{t}' bir durum yalnız bir işe bakar (duraklatma, tamamlama ya da iptal)")
     ids: set[str] = set()
     slots: dict[tuple[str, str], list[tuple[int | None, str]]] = {}
     for dfn in doc.get("definitions") or []:
@@ -297,8 +275,11 @@ def validate_sla(doc: Mapping[str, Any] | None, tasks: Any = None) -> list[str]:
             errs.append(f"{at}: bilinmeyen alan {sorted(set(dfn) - _DEF_KEYS)}")
         if not 2 <= len(str(dfn.get("label") or "").strip()) <= 80:
             errs.append(f"{at}: ad 2–80 karakter olmalı")
-        if dfn.get("table") not in tables:
-            errs.append(f"{at}: sınıfın süreç kuralı (tables) tanımlı olmalı")
+        table = str(dfn.get("table"))
+        if tasks is not None and (table not in tasks.classes or tasks.classes[table].abstract):
+            errs.append(f"{at}: '{table}' kayıt açılabilen bir sınıf değil")
+        elif tasks is not None and dfn.get("kind") == "resolution" and not tasks.sla_rule(table)[1]:
+            errs.append(f"{at}: '{table}' sürecinde süreyi tamamlayan durum yok (Süreç tanımı → durumun iş süresi etkisi)")
         if dfn.get("kind") not in KIND_TR:
             errs.append(f"{at}: tür yanıt (response) ya da çözüm (resolution) olmalı")
         pr = dfn.get("priority")

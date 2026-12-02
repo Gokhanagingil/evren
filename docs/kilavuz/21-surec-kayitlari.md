@@ -68,6 +68,24 @@ Süreler takvimde geçen iş süresidir. Mesai takviminde gece, hafta sonu ve re
 
 Kayıtlar listesinde **İş süresi** sütunu ve **Aşılan** / **Dolmak üzere** süzgeci vardır. Hedef süreler, takvimler ve resmî tatiller kurum politikasıdır: **Yönetim → Politikalar → İş süresi hedefleri** (değişikliği bir kişi hazırlar, başka biri onaylar).
 
+## Süreç tanımını değiştirmek
+
+[Süreç tanımı](#/surec-tanimi) sayfası (Yönetim) her kayıt türünün sürecini gösterir:
+
+- **Durumlar ve kurallar:** her durumda kaç açık kayıt olduğu, duruma girerken hangi alanların zorunlu olduğu ve durumun iş süresine etkisi (saat işler, durur, tamamlanır, iptal olur);
+- **Durum geçişleri:** her durumdan elle geçilebilen durumlar ve özel geçişler (onaylar tamamlanınca, türe göre, yeniden açma);
+- **Form:** bölümler ve alanların sırası.
+
+Şema tasarımcısı **Düzenle…** ile değiştirir. **Etkiyi gör** açık kayıtlara etkisini gösterir ve hiçbir şey kaydetmez. Prova şunları sayar: geçişi kalkan kayıtlar, yeni zorunlu alanı boş olan kayıtlar, iş süresi etkisi değişen kayıtlar. **Taslak oluştur** değişiklik seti açar. Seti başka biri onaylar ve yayınlar; değişiklik dağıtımla yürürlüğe girer ve her kaydın bir sonraki güncellemesinde uygulanır.
+
+Güvenlik için bazı değişiklikler kabul edilmez:
+
+- açık bir durumdan hiç geçiş bırakmamak (o durumdaki kayıtlar mahsur kalırdı);
+- zorunlu alanı formdan çıkarmak;
+- onay akışını bozmak.
+
+Durum eklenip kaldırılamaz. Geri almak için Şema'da yayınlanmış seti açın ve **Geri al**'a basın; geri alma da taslak olarak açılır ve onaylanır.
+
 ## Not eklemek
 
 **İş notu** yalnız ekibe, **yorum** kayıttaki herkese açıktır. Notlar yalnız eklenir; değiştirilemez ve silinemez. Kayıt da silinmez; kapanır.
@@ -83,3 +101,4 @@ Süreç uzmanı rolü kayıtları görür, açar, günceller ve not ekler. Onayl
 - [Süreç uygulaması: form ve durum geçişleri (karar kaydı)](belge:adr/0078-surec-uygulamasi-form-ve-gecisler)
 - [Onay akışı (karar kaydı)](belge:adr/0079-onay-akisi)
 - [İş süresi hedefleri (karar kaydı)](belge:adr/0080-is-suresi-hedefleri)
+- [Süreç tanımının panelden düzenlenmesi (karar kaydı)](belge:adr/0081-surec-tanimi-panelden)

@@ -14,6 +14,7 @@ import { renderCost } from './pages/cost.js';
 import { renderLicenses } from './pages/licenses.js';
 import { renderAiGovernance } from './pages/ai-governance.js';
 import { renderPolicies } from './pages/policies.js';
+import { renderProcess } from './pages/process.js';
 import { renderOverview } from './pages/overview.js';
 import { renderQueue } from './pages/queue.js';
 import { renderAnomalies } from './pages/anomalies.js';
@@ -93,6 +94,8 @@ const ROUTES = {
     help: 'Her veri kaynağı bir rolü doldurur. Kurallar role bağlı olduğu için ürün değiştiğinde kurallar değişmez. Devre kesici kısmi çalışmada yıkıcı işlemleri durdurur.' },
   politikalar: { title: 'Politikalar', icon: 'flag', render: renderPolicies,
     help: 'Kurumun karar verdiği değerler: değişiklik dondurma takvimi, risk düzeyine göre onay kuralları ve risk eşikleri; görev önceliği ve süreleri, maruziyet görevleri, öznitelik güveni, yedeklilik, sahiplik onayı dönemi, değişim geçmişinin saklanması ve platform uyarıları. Bir değeri değiştirdiğinizde "Etkiyi gör" neyin nasıl değişeceğini gösterir (önce → sonra, etkilenen görev, CI veya değişiklik sayısı; hiçbir şey kaydetmez); "Taslak oluştur" değişiklik seti açar. Seti onaya gönderin; başka bir Politika yöneticisi onaylayıp yayınlayınca hemen yürürlüğe girer. Evren değişikliği onaylamaz: ServiceNow\'daki onay bu kurallarla karşılaştırılır, onay gerekirken onaysız planlanan değişiklik Değişiklikler sekmesinde "Onay eksik" olur.' },
+  'surec-tanimi': { title: 'Süreç tanımı', tab: 'Süreç tanımı', icon: 'sliders', render: renderProcess, need: 'process',
+    help: 'Kayıt türlerinin (olay, problem, değişiklik, talep) durum kuralları, geçişleri ve formu. Durumlar tablosu her durumda kaç açık kayıt olduğunu, duruma girerken hangi alanların zorunlu olduğunu ve durumun iş süresine etkisini (saat işler, durur, tamamlanır, iptal olur) gösterir. "Düzenle…" ile değiştirin; "Etkiyi gör" açık kayıtlara etkisini gösterir (geçişi kalkan, yeni zorunlu alanı boş, iş süresi değişen kayıtlar; hiçbir şey kaydetmez), "Taslak oluştur" şema değişiklik seti açar. Şema tasarımcısı hazırlar, başkası onaylar ve yayınlar; değişiklik dağıtımla yürürlüğe girer. Durum eklenip kaldırılmaz; açık bir durumdan hiçbir geçiş kalmazsa değişiklik reddedilir. Geri almak için Şema → seti açın → "Geri al".' },
   'yapay-zeka': { title: 'Yapay zekâ', icon: 'shield', render: renderAiGovernance,
     help: 'Yapay zekâ yönetişimi (ISO/IEC 42001): Evren\'in yapay zekâ kullanımları, her birinin etki değerlendirmesi ve onaylı modeller. Bir kullanım yalnız açıksa, etki değerlendirmesi geçerliyse (gözden geçirme tarihi geçmemiş, kalan risk kabul edilen düzeyde) ve öneriyi yapan model onaylıysa çalışır; kapı her istekte bakar, reddedilen istek denetim izine yazılır. Yapay zekâ önerir, insan karar verir: öneriyi yapan kabul edemez. YZ-01 ve YZ-02 kontrolleri GRC Platformu\'na kanıt olarak gider. Değiştirmek için Politikalar → Yapay zekâ yönetişimi (değişiklik seti, dört göz). ISO/IEC 42001 madde numaraları ve Evren\'deki karşılıkları açılır bölümdedir; standardın metni lisanslıdır, GRC Platformu\'nda tutulur.' },
   sema: { title: 'Şema ve Değişiklikler', tab: 'Şema', icon: 'key', render: renderSchema,
@@ -128,7 +131,7 @@ const HUBS = [
   { id: 'islerim', label: 'İşlerim', icon: 'inbox', routes: ['gorevler', 'kayitlar', 'onaylar', 'kuyruk', 'anomaliler', 'sahiplik-onayi', 'oneriler'] },
   { id: 'cmdb', label: 'CMDB', icon: 'server', routes: ['ci', 'iliski-haritasi', 'degisiklikler', 'senaryo', 'saglik', 'eskime', 'yasam-sonu', 'maliyet', 'lisanslar', 'maruziyet', 'veri-modeli'], also: ['degisiklik-plani'] },
   { id: 'kaynaklar', label: 'Kaynaklar', icon: 'plug', routes: ['kaynaklar', 'kurallar', 'golge-mod', 'replika', 'olay-abonelikleri', 'kontroller'] },
-  { id: 'yonetim', label: 'Yönetim', icon: 'gear', routes: ['yonetim', 'kullanicilar', 'politikalar', 'yapay-zeka', 'sema', 'denetim', 'sistem-durumu'] },
+  { id: 'yonetim', label: 'Yönetim', icon: 'gear', routes: ['yonetim', 'kullanicilar', 'politikalar', 'surec-tanimi', 'yapay-zeka', 'sema', 'denetim', 'sistem-durumu'] },
   { id: 'kilavuz', label: 'Kılavuz', icon: 'book', routes: ['kilavuz', 'buyuk-resim', 'mimari', 'yol-haritasi'], also: ['belge'] },
 ];
 const HUB_OF = Object.fromEntries(HUBS.flatMap((hb) => [...hb.routes, ...(hb.also || [])].map((r) => [r, hb])));

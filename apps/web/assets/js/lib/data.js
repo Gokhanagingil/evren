@@ -544,6 +544,11 @@ export const policyList = () => api('/api/v1/policies');
 export const policyView = (id) => api(`/api/v1/policies/${encodeURIComponent(id)}`);
 /** Yapay zekâ yönetişimi (Z1.5, ADR-0070): kullanımlar, kapı, değerlendirmeler, modeller, YZ kontrolleri, 42001. */
 export const aiGovernance = () => api('/api/v1/ai/governance');
+/** Süreç tanımı (E1.4b, ADR-0081): kayıt türünün durum kuralları, geçişleri, formu; prova açık kayıtlara etkiyi verir. */
+export const processView = (cls) => api(`/api/v1/processes${cls ? `?class=${encodeURIComponent(cls)}` : ''}`);
+export function processPreview(changes) {
+  return api('/api/v1/schema/process-preview', { method: 'POST', body: JSON.stringify({ changes }) });
+}
 export function policyPreview(changes) {
   return api('/api/v1/schema/policy-preview', { method: 'POST', body: JSON.stringify({ changes }) });
 }

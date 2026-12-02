@@ -556,6 +556,19 @@ Okumak için `task/read` gerekir (Süreç uzmanı, Denetçi); yazmak için `task
   - `GET /api/v1/records?sla=breached|warning`: aşılmış ya da uyarı eşiğini geçmiş süresi olan kayıtlar. Her satırda
     `sla_mark` (`breached` | `warning` | boş).
   - Tanımlar `GET /api/v1/policies/sla`'dadır; değişiklik set akışıyla (`set_policy`, dört göz) yapılır.
+- Süreç tanımı (E1.4b, ADR-0081)
+  - `GET /api/v1/processes?class=<sınıf>`: kayıt türleri (açık kayıt sayısıyla) ve seçilen türün süreci.
+    - `definition.states`: `value`, `label`, `initial`, `inactive`, `approval`, `open`, `requires`, `sla`,
+      `sla_label`, `plain` (elle geçilebilen), `special` (onayla, türe göre, yeniden açma), `reachable`.
+    - `definition.form`: bölümler ve alanlar (`mandatory`, `read_only`, `required_by`).
+    - `definition.raw`: değişiklik içeriği için ham değer. `own` ve `inherits`: bölüm sınıfa özgü mü, kalıtılıyor mu.
+    - Ayrıca `pending` (bu türe dokunan bekleyen setler) ve `undeployed` (yayınlanıp dağıtım bekleyenler; birbirini geri
+      alan çiftler hariç).
+    - `task/read` ya da şema hazırlama/onay izni gerekir.
+  - `POST /api/v1/schema/process-preview`: `{changes: [{op: "set_process", table, element: form | transitions |
+    states, payload: {value} | {remove: true}}]}` → doğrulama ve açık kayıtlara etki (`dry_run`: `classes`, `notes`,
+    `affected`, `high`). Yazmaz; `schema_draft` gerekir.
+  - Değişiklik `/api/v1/schema/change-sets` akışıyla yapılır; set onaya gönderilince etkide `process_dry_run` bulunur.
 - Table API'de task tabloları henüz yoktur.
 
 ## ServiceNow uyumlu Table API (ADR-0044)

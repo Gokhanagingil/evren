@@ -152,6 +152,12 @@ Evren'in task tarafı ServiceNow'la aynı adlarla başlar. Model `metadata/task_
   - Olayları API kaydın işleminde yazar; uyarı ve ihlal işaretini görev çalışanı koyar; ilerleme okuma anında
     hesaplanır.
   - Satır silinmez; biten satır değişmez; ihlal işareti kalkmaz.
+  - Hangi durumun saati durdurduğu (`pause`), süreyi tamamladığı (`stop`) ve iptal ettiği (`cancel`) sürecin
+    parçasıdır: durumun `sla` rolü `task_model.yaml`'dadır (E1.4b).
+- **Süreç tanımının değişmesi (E1.4b, ADR-0081):** form, geçişler ve durum kuralları (girerken zorunlu alanlar, iş
+  süresi etkisi) panelden `set_process` şema işlemiyle değişir.
+  - Şema değişiklik setidir: dört göz, değişiklik dosyası, dağıtımla yürürlük, tersi taslak.
+  - Durum eklenip kaldırılmaz. Açık bir durumdan hiçbir geçiş kalmazsa doğrulayıcı reddeder.
 - **İlişkili tablolar:**
   - `itsm.task_ci (task, ci_item)`: etkilenen CI'lar;
   - `itsm.sys_journal_field`: `work_notes` ve `comments` günlüğü, yalnız eklenir.

@@ -953,3 +953,10 @@ ul.slas { list-style: none; padding: 0; }
 ul.slas > li { display: grid; gap: 4px; }   /* kart görünümü .mini li'den */
 progress.sla-bar { width: 100%; height: 8px; accent-color: var(--info); }
 progress.sla-bar.warn { accent-color: var(--warn); } progress.sla-bar.bad { accent-color: var(--bad); }
+
+/* Süreç tanımı (E1.4b): onay kutusu ızgarası (zorunlu alanlar, hedef durumlar) ve sıralanabilir alan listesi */
+fieldset.checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 6px 14px; border: 1px solid var(--stroke);
+  border-radius: 8px; padding: 10px 12px; margin: 0 0 10px; }
+fieldset.checks legend { font-size: 12.5px; font-weight: 700; padding: 0 4px; }
+ol.reorder li { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+ol.reorder .row-actions { display: inline-flex; gap: 2px; flex-wrap: wrap; }

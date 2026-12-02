@@ -33,6 +33,7 @@ from evren_core.changeset import (
     OP_TR,
     OPERATIONS,
     POLICY_OPERATIONS,
+    PROCESS_OPERATIONS,
     RELATION_OPERATIONS,
     RULE_OPERATIONS,
     SENSITIVITIES,
@@ -198,6 +199,13 @@ def _impact(ctx: Ctx, cur: Any, changes: list[Change]) -> list[dict[str, Any]]:
         dry = policy_dry_run(ctx, base, apply_changes(base, changes))
         out.append({"change": "Politika değişikliğinin etki provası", "notes": dry["notes"], "high": dry["high"],
                     "policy_dry_run": dry})
+    if any(c.op in PROCESS_OPERATIONS for c in changes):
+        # Süreç değişikliği (E1.4b): açık kayıtlara etki (geçişi kalkan, yeni zorunlu alanı boş, iş süresi değişen)
+        from ..process_view import dry_run as process_dry_run
+        base = _effective_metadata(ctx, cur)
+        pdry = process_dry_run(cur, base, apply_changes(base, changes), changes)
+        out.append({"change": "Süreç değişikliğinin etki provası", "notes": pdry["notes"], "high": pdry["high"],
+                    "process_dry_run": pdry})
     if any(c.op in RULE_OPERATIONS for c in changes):
         # Kural değişikliği (K1.2): bugünkü kaynak kayıtları üzerinde eski/yeni kuralla kuru çalıştırma
         base = _effective_metadata(ctx, cur)
@@ -401,10 +409,10 @@ def catalog(ctx: Ctx = Depends(context)) -> dict[str, Any]:
                      "lifecycle_label": LIFECYCLE_TR[s.lifecycle], "role_rank": s.role_rank,
                      "transitions": [{"value": t, "label": LIFECYCLE_TR[t]} for t in TRANSITIONS[s.lifecycle]]}
                     for s in sorted(reg.sources.values(), key=lambda s: (s.role, s.role_rank, s.name))],
-        # Kural işlemleri Kural merkezi'nden (etki provasıyla), ilişki işlemleri Veri modeli → İlişki kuralları'ndan
-        # hazırlanır; gelişmiş formda yer almaz (K1.2, F1-22)
+        # Kural işlemleri Kural merkezi'nden (etki provasıyla), ilişki işlemleri Veri modeli → İlişki kuralları'ndan,
+        # süreç işlemi Süreç tanımı'ndan hazırlanır; gelişmiş formda yer almaz (K1.2, F1-22, E1.4b)
         "operations": [{"op": op, "label": OP_TR[op]} for op in OPERATIONS
-                       if op not in RULE_OPERATIONS and op not in RELATION_OPERATIONS and op not in POLICY_OPERATIONS],
+                       if op not in (*RULE_OPERATIONS, *RELATION_OPERATIONS, *POLICY_OPERATIONS, *PROCESS_OPERATIONS)],
         "field_types": list(FIELD_TYPES), "sensitivities": list(SENSITIVITIES),
         "can_draft": ctx.grant("schema", "schema_draft").allowed,
         "can_approve": ctx.grant("schema", "schema_approve").allowed,
@@ -529,6 +537,26 @@ def policy_preview(body: RulePreview, ctx: Ctx = Depends(context)) -> dict[str, 
         if not validation["ok"]:
             return {"ok": False, "errors": validation["errors"], "changes": [describe(c) for c in changes]}
         dry = policy_dry_run(ctx, _effective_metadata(ctx, cur), result)
+    return {"ok": True, "errors": [], "changes": [describe(c) for c in changes], "dry_run": dry}
+
+
+@router.post("/process-preview", dependencies=[Depends(require_csrf)])
+def process_preview(body: RulePreview, ctx: Ctx = Depends(context)) -> dict[str, Any]:
+    """Süreç değişikliğinin etki provası (E1.4b, ADR-0081): doğrulama (mahsur durum, formda olmayan zorunlu alan, onay
+    akışı) ve açık kayıtlara etki. Yazmaz; yalnız sayı ve görülebilen kayıt numarası (Süreç uzmanı ve şema rolleri)."""
+    ctx.require("schema", "schema_draft")
+    try:
+        changes = parse_changes([c.model_dump() for c in body.changes])
+    except ChangeError as exc:
+        raise ApiError(422, "gecersiz_degisiklik", "Değişiklik doğrulanamadı.", [{"hata": e} for e in exc.errors]) from None
+    if any(c.op not in PROCESS_OPERATIONS for c in changes):
+        raise ApiError(422, "gecersiz_degisiklik", "Önizleme yalnızca süreç işlemleri içindir.")
+    from ..process_view import dry_run as process_dry_run
+    with ctx.conn.cursor() as cur:
+        result, validation = _validate(ctx, cur, changes)
+        if not validation["ok"]:
+            return {"ok": False, "errors": validation["errors"], "changes": [describe(c) for c in changes]}
+        dry = process_dry_run(cur, _effective_metadata(ctx, cur), result, changes)
     return {"ok": True, "errors": [], "changes": [describe(c) for c in changes], "dry_run": dry}
 
 

@@ -215,7 +215,7 @@ class Metadata:
     @property
     def sla_policy(self) -> SlaPolicy:
         """İş süresi hedefleri (E1.4): takvimler, tatiller, tanımlar, uyarı eşiği; dosya yoksa hiçbir kayda süre bağlanmaz."""
-        return load_sla(self.sla or None)
+        return load_sla(self.sla or None, self.tasks)
 
     @property
     def trend_policy(self) -> TrendPolicy:

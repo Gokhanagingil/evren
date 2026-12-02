@@ -4609,3 +4609,71 @@ def test_record_slas_bar_filter_and_policy_panel(browser, itsm_agent_url, policy
     mp.wait_for_selector("#policyRows-definitions")
     assert mp.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
     mobile.close()
+
+
+def test_process_definition_editor_preview_draft_and_guards(browser, base_url, itsm_agent_url):
+    """E1.4b (ADR-0081): Yönetim → Süreç tanımı. Durum kuralı (zorunlu alan) klavyeyle düzenlenir, "Etkiyi gör" açık
+    kayıtlara etkiyi söyler, "Taslak oluştur" şema seti açar ve sayfa bekleyen seti gösterir; geçişleri boşaltmak (mahsur
+    durum) reddedilir; form bölümünde alan sırası değişir; kalıtılan bölüm söylenir. Şema rolü olmayan Süreç uzmanı
+    görür ama düzenleyemez. Mobilde yatay taşma yok."""
+    context = browser.new_context(viewport={"width": 1440, "height": 900}, locale="tr-TR")
+    pg = context.new_page()
+    problems: list[str] = []
+    pg.on("pageerror", lambda e: problems.append(str(e)))
+    try:
+        pg.goto(base_url + "/#/surec-tanimi")
+        expect(pg.locator('#subnav a[data-route="surec-tanimi"]')).to_have_attribute("aria-current", "page")
+        expect(pg.locator('#procStates tr[data-state="3"]')).to_contain_text("saat durur")
+        expect(pg.locator('#procTransitions tr[data-state="6"]')).to_contain_text("yeniden açma")
+        expect(pg.locator("#processBox")).not_to_contain_text("null")
+        shot(pg, "web_api_process_page")
+        # Durum kuralı: Üzerinde çalışılıyor'a girerken atama grubu zorunlu
+        pg.locator("#prState-2").focus()
+        pg.keyboard.press("Enter")
+        expect(pg.locator("#dialogTitle")).to_contain_text("'Üzerinde çalışılıyor' durumu")
+        expect(pg.locator("#pr-req-state")).to_have_count(0)   # durumun kendisi zorunlu alan olamaz
+        pg.locator("#pr-req-assignment_group").check()
+        pg.locator("#ruleImpactBtn").click()
+        expect(pg.locator("#processPreviewNotes")).to_contain_text("'Üzerinde çalışılıyor' durumunda 'Atama grubu' zorunlu olur")
+        expect(pg.locator("#ruleCreate")).to_be_enabled()
+        shot(pg, "web_api_process_state_preview")
+        pg.locator("#ruleCreate").click()
+        expect(pg.locator("#ruleDraftDone")).to_contain_text("Taslak oluşturuldu")
+        assert re.fullmatch(r"#/sema/[0-9a-f]{32}", pg.locator("#ruleDraftLink").get_attribute("href"))
+        pg.keyboard.press("Escape")
+        expect(pg.locator("#processPending")).to_contain_text("Durum kuralları")
+        # Geçişleri boşaltmak: durum mahsur kalır → reddedilir
+        pg.locator("#prTrans-2").click()
+        for box in pg.locator("#prTargets input").all():
+            box.uncheck()
+        pg.locator("#ruleImpactBtn").click()
+        expect(pg.locator("#rulePreviewErrors")).to_contain_text("mahsur kalır")
+        expect(pg.locator("#ruleCreate")).to_be_disabled()
+        pg.keyboard.press("Escape")
+        # Form: ilk bölümde ilk alan bir aşağı; prova açık kayıtların etkilenmediğini söyler
+        pg.locator("#prSec-0").click()
+        first = pg.locator("#prSecFields li").first.inner_text()
+        pg.locator("#prSecFields li").first.get_by_role("button", name=re.compile("aşağı")).click()
+        expect(pg.locator("#prSecFields li").nth(1)).to_contain_text(first.split("\n")[0])
+        pg.locator("#ruleImpactBtn").click()
+        expect(pg.locator("#processPreviewNotes")).to_contain_text("açık kayıtlar etkilenmez")
+        pg.keyboard.press("Escape")
+        # Kalıtılan bölüm: talep kalemi durumları görev kaydından
+        pg.get_by_role("tab", name=re.compile("^Talep kalemi")).click()
+        expect(pg.locator("#processBox")).to_contain_text("Görev kaydı türünden kalıtılıyor")
+        assert not problems, problems
+    finally:
+        context.close()
+    agent = browser.new_context(viewport={"width": 1440, "height": 900}, locale="tr-TR")
+    ap = agent.new_page()
+    ap.goto(itsm_agent_url + "/#/surec-tanimi")
+    expect(ap.locator("#procStates")).to_be_visible()
+    expect(ap.locator("#processBox")).to_contain_text("Şema tasarımcısı rolü gerekir")
+    expect(ap.locator("#prState-2")).to_have_count(0)
+    agent.close()
+    mobile = browser.new_context(viewport={"width": 390, "height": 844}, locale="tr-TR")
+    mp = mobile.new_page()
+    mp.goto(base_url + "/#/surec-tanimi")
+    mp.wait_for_selector("#procStates")
+    assert mp.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+    mobile.close()

@@ -52,6 +52,12 @@ Onaylayıcı (`evren_approver`, E1.3, ADR-0079):
 - Görev çalışanı yalnız uyarı ve ihlal işaretini ve hedef anlarını yazar; satır ekleyemez, aşamayı değiştiremez.
 - Süre tanımları kurum politikasıdır: Politika yöneticisi taslak açar, başkası onaylar.
 
+Süreç tanımı (E1.4b, ADR-0081):
+
+- Süreç kayıtlarını okuyanlar (Süreç uzmanı, Denetçi) ve şema rolleri görür.
+- Değişikliği Şema tasarımcısı hazırlar (`schema_draft`), Şema onaylayıcısı onaylar ve yayınlar (`schema_approve`).
+- Hazırlayan onaylayamaz. Süreç uzmanı ve Politika yöneticisi süreç tanımını değiştiremez.
+
 ## Koşullu izinler (ABAC; S1.6, ADR-0054)
 
 Koşullu izin kaynağın geneline değil, koşulu sağlayan kayda verilir. Dil `evren_core.abac` modülündedir:
