@@ -22,9 +22,10 @@ import hashlib
 import json
 import logging
 import re
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -47,7 +48,7 @@ from evren_core.normalization import company_key, resolve_company
 from evren_core.reconcile import Reconciler, SourceValues
 from evren_core.reference import ROLE_TABLES, ReferenceDataError, coerce_reference, evidence_sys_id, is_reference
 from evren_core.replica import ALWAYS_EXCLUDED, REPLICA_FIELDS_SQL, edited_fields, same_value
-from evren_core.rule_center import reconcile_fingerprints, rollout_scope
+from evren_core.rule_center import reconcile_fingerprints, rekey_scope, rollout_scope
 from evren_core.staleness import RETIRED_VALUES
 from evren_core.staleness import Observation as Sighting
 from evren_core.staleness import Verdict as StaleVerdict
@@ -67,6 +68,10 @@ REFERENCE_COLUMNS = frozenset({
 })
 SMALLINT_COLUMNS = frozenset({"operational_status", "install_status"})
 BOOLEAN_COLUMNS = frozenset({"attested"})
+#: Sayısal sütunlar (ölçek): Decimal olarak yerleşir ve sayıyla karşılaştırılır. Metin olarak yerleştirilince
+#: veritabanından okunan Decimal'la hiç eşit olmuyor, her uzlaştırma "değişti" sayılıyor ve denetim kaydı yazılamadığı
+#: için uzlaştırma düşüyordu (C1.8'de bulundu; Z1.4b maliyet).
+NUMERIC_COLUMNS = {"cost": Decimal("0.01")}
 #: Kaynak tarafından yazılamaz; uzlaştırıcı türetir veya özel işlemle değişir.
 SYSTEM_MANAGED = frozenset({"discovery_source", "first_discovered", "last_discovered", "duplicate_of"})
 DISCOVERY_ROLES = frozenset({"Discovery", "Virtualization", "Network"})
@@ -197,7 +202,13 @@ def content_hash(record: IngestRecord) -> str:
 
 
 def _jsonable(value: Any) -> Any:
-    return value.isoformat() if isinstance(value, datetime) else value
+    """Denetim izine yazılacak eski değer: tarih ISO metni; sayısal sütun (``cost``, numeric) Decimal okunur, JSON'a
+    sayı olarak yazılır (C1.8'de bulunan hata: maliyeti değişen CI'ın uzlaştırması düşüyordu)."""
+    if isinstance(value, datetime):
+        return value.isoformat()
+    if isinstance(value, Decimal):
+        return int(value) if value == value.to_integral_value() else float(value)
+    return value
 
 
 class ReconcilerStore:
@@ -1191,6 +1202,14 @@ class ReconcilerStore:
                     return "column", int(value)
                 except (TypeError, ValueError):
                     return None
+            if attribute in NUMERIC_COLUMNS:
+                try:
+                    number = Decimal(str(value).strip())
+                except (ArithmeticError, ValueError):
+                    return None
+                if not number.is_finite() or number < 0:
+                    return None
+                return "column", number.quantize(NUMERIC_COLUMNS[attribute], rounding=ROUND_HALF_UP)
             if attribute in BOOLEAN_COLUMNS:
                 if isinstance(value, bool):
                     return "column", value
@@ -1296,7 +1315,7 @@ class ReconcilerStore:
                 winners[name]["excepted"] = excepted
             old = current[name] if where == "column" else attrs.get(name)
             if old != value:
-                changes.append({"attribute": name, "old": _jsonable(old), "new": value, "source": d.data_source,
+                changes.append({"attribute": name, "old": _jsonable(old), "new": _jsonable(value), "source": d.data_source,
                                 "reason": reason})
                 if where == "column":
                     columns[name] = value
@@ -2002,19 +2021,32 @@ class ReconcilerStore:
                                    ON CONFLICT (scope) DO UPDATE SET fingerprint = EXCLUDED.fingerprint,
                                                                      updated_at = now()""", (scope, fp))
             classes, sources = rollout_scope(old, prints)
-            if not old or not (classes or sources):
+            # Bağımlı tanımlama kuralı değişti (C1.8, ADR-0089): yerel anahtarlar yeni girdilerle yazılacak
+            rekey = rekey_scope(self.md, old, prints)
+            if not old or not (classes or sources or rekey):
                 return None
-            cur.execute("""SELECT count(*) FROM cmdb.cmdb_ci c
-                            WHERE EXISTS (SELECT 1 FROM ingest.identity_link l WHERE l.ci_sys_id = c.sys_id AND l.active
-                                            AND (c.sys_class_name = ANY(%s) OR l.data_source = ANY(%s)))""",
-                        (classes, sources))
-            total = cur.fetchone()[0]
-            cur.execute("""INSERT INTO meta.rule_rollout (classes, sources, change_files, total) VALUES (%s, %s, %s, %s)
-                           RETURNING sys_id""", (classes, sources, new_files, total))
-            rid = cur.fetchone()[0]
-        log.info("kural değişikliği dağıtıldı: %d sınıf, %d kaynak, %d CI yeniden uzlaştırılacak", len(classes),
-                 len(sources), total)
-        return {"sys_id": rid, "classes": classes, "sources": sources, "change_files": new_files, "total": total}
+            out: dict[str, Any] = {"classes": classes, "sources": sources, "change_files": new_files, "total": 0,
+                                   "rekey_classes": rekey, "rekey_total": 0}
+            if classes or sources:
+                cur.execute("""SELECT count(*) FROM cmdb.cmdb_ci c
+                                WHERE EXISTS (SELECT 1 FROM ingest.identity_link l WHERE l.ci_sys_id = c.sys_id AND l.active
+                                                AND (c.sys_class_name = ANY(%s) OR l.data_source = ANY(%s)))""",
+                            (classes, sources))
+                out["total"] = cur.fetchone()[0]
+                cur.execute("""INSERT INTO meta.rule_rollout (classes, sources, change_files, total)
+                               VALUES (%s, %s, %s, %s) RETURNING sys_id""", (classes, sources, new_files, out["total"]))
+                out["sys_id"] = cur.fetchone()[0]
+            if rekey:
+                cur.execute("""SELECT count(DISTINCT k.ci_sys_id) FROM ingest.dependent_key k
+                                 JOIN cmdb.cmdb_ci c ON c.sys_id = k.ci_sys_id WHERE c.sys_class_name = ANY(%s)""", (rekey,))
+                out["rekey_total"] = cur.fetchone()[0]
+                cur.execute("""INSERT INTO meta.rule_rollout (rekey_classes, change_files, total) VALUES (%s, %s, %s)
+                               RETURNING sys_id""", (rekey, new_files, out["rekey_total"]))
+                out["rekey_id"] = cur.fetchone()[0]
+        log.info("kural değişikliği dağıtıldı: %d sınıf, %d kaynak, %d CI yeniden uzlaştırılacak; bağımlı kimlik: %d "
+                 "sınıf, %d CI'ın anahtarı yazılacak", len(classes), len(sources), out["total"], len(rekey),
+                 out["rekey_total"])
+        return out
 
     def register_normalization_rollout(self) -> dict[str, Any] | None:
         """Normalleştirme (C1.4, ADR-0085): üretici takma adları ya da şirket kayıtları değişince üreticisi çözülemeyen
@@ -2052,12 +2084,28 @@ class ReconcilerStore:
         out = {"batches": 0, "cis": 0, "changed": 0, "failed": 0, "running": False}
         for _ in range(max_batches):
             with self.conn.transaction(), self.conn.cursor(row_factory=dict_row) as dcur:
-                dcur.execute("""SELECT sys_id, classes, sources, last_ci, dropped_attr FROM meta.rule_rollout
+                dcur.execute("""SELECT sys_id, classes, sources, last_ci, dropped_attr, rekey_classes FROM meta.rule_rollout
                                  WHERE status = 'running' ORDER BY created_at, sys_id LIMIT 1 FOR UPDATE SKIP LOCKED""")
                 ro = dcur.fetchone()
                 if ro is None:
                     break
                 with self.conn.cursor() as cur:
+                    if ro["rekey_classes"]:  # bağımlı kimlik (C1.8): yerel anahtarı olan bağımlı CI'lar
+                        cis, changed, failed, conflicts = self._rekey_batch(cur, ro, batch)
+                        finished = len(cis) < batch
+                        cur.execute("""UPDATE meta.rule_rollout SET done = done + %s, changed = changed + %s,
+                                              failed = failed + %s, conflicts = conflicts + %s,
+                                              last_ci = coalesce(%s, last_ci),
+                                              status = CASE WHEN %s THEN 'done' ELSE status END,
+                                              finished_at = CASE WHEN %s THEN now() END
+                                        WHERE sys_id = %s""",
+                                    (len(cis), changed, failed, conflicts, cis[-1] if cis else None, finished, finished,
+                                     ro["sys_id"]))
+                        out["batches"] += 1
+                        out["cis"] += len(cis)
+                        out["changed"] += changed
+                        out["failed"] += failed
+                        continue
                     if ro["dropped_attr"]:  # normalleştirme (C1.4): yalnız bu alanı düşürülmüş CI'lar
                         cur.execute("""SELECT s.ci_sys_id FROM cmdb.ci_reconciliation_state s
                                         WHERE s.ci_sys_id > %s AND s.conflicts -> '_dropped' ? %s
@@ -2097,6 +2145,62 @@ class ReconcilerStore:
             cur.execute("SELECT EXISTS (SELECT 1 FROM meta.rule_rollout WHERE status = 'running')")
             out["running"] = bool(cur.fetchone()[0])
         return out
+
+    def _rekey_batch(self, cur: psycopg.Cursor[Any], ro: Mapping[str, Any], batch: int
+                     ) -> tuple[list[str], int, int, int]:
+        """Bağımlı tanımlama kuralı değişen sınıflarda bir parti CI'ın yerel anahtarını yazar (C1.8, ADR-0089).
+        Dönüş: (CI'lar, yeni anahtar yazılan, hata, çakışma)."""
+        cur.execute("""SELECT DISTINCT k.ci_sys_id FROM ingest.dependent_key k JOIN cmdb.cmdb_ci c ON c.sys_id = k.ci_sys_id
+                        WHERE c.sys_class_name = ANY(%s) AND k.ci_sys_id > %s ORDER BY 1 LIMIT %s""",
+                    (ro["rekey_classes"], ro["last_ci"] or "", batch))
+        cis = [r[0] for r in cur.fetchall()]
+        changed = failed = conflicts = 0
+        for ci in cis:
+            try:
+                with self.conn.transaction():
+                    wrote, clash = self._rekey_dependent(cur, ci)
+                changed += wrote
+                conflicts += clash
+            except psycopg.OperationalError:
+                raise
+            except Exception:
+                failed += 1
+                log.exception("bağımlı anahtar yazılamadı: iş=%s ci=%s", ro["sys_id"], ci)
+        return cis, changed, failed, conflicts
+
+    def _rekey_dependent(self, cur: psycopg.Cursor[Any], ci: str) -> tuple[bool, bool]:
+        """Bağımlı CI'ın yerel anahtarlarını güncel kuralın girdileriyle, bağlı kaynak kayıtlarından yazar (alımdaki
+        anahtarla aynı hesap: ``dependent_keys``). Ana CI var olan anahtarlardan alınır (ayırmada taşınmış olabilir).
+        Eski anahtarlar silinmez (kural 3). Anahtar aynı ana CI içinde başka CI'da varsa yazılmaz, çakışma sayılır.
+        Dönüş: (yeni anahtar yazıldı mı, çakışma var mı)."""
+        cur.execute("SELECT sys_class_name FROM cmdb.cmdb_ci WHERE sys_id = %s", (ci,))
+        row = cur.fetchone()
+        rule = self.rules.for_class(row[0]) if row else None
+        if row is None or rule is None or rule.independent:
+            return False, False
+        family = rule.scope(row[0], self.hierarchy.family(row[0]))
+        cur.execute("SELECT DISTINCT parent_ci_sys_id FROM ingest.dependent_key WHERE ci_sys_id = %s", (ci,))
+        parents = [r[0] for r in cur.fetchall()]
+        cur.execute("""SELECT sr.data_source, sr.attributes FROM ingest.identity_link l
+                         JOIN ingest.source_record sr USING (data_source, source_key)
+                        WHERE l.active AND l.ci_sys_id = %s AND sr.status IN ('active', 'missing')
+                        ORDER BY sr.data_source, sr.source_key""", (ci,))
+        wrote = clash = False
+        for ds, attrs in cur.fetchall():
+            for signature, value in dependent_keys(rule, attrs or {}):
+                for parent in parents:
+                    cur.execute("""INSERT INTO ingest.dependent_key (parent_ci_sys_id, family, signature, value, ci_sys_id,
+                                                                     data_source)
+                                   VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING RETURNING 1""",
+                                (parent, family, signature, value, ci, ds))
+                    if cur.fetchone():
+                        wrote = True
+                        continue
+                    cur.execute("""SELECT ci_sys_id FROM ingest.dependent_key WHERE parent_ci_sys_id = %s AND family = %s
+                                      AND signature = %s AND value = %s""", (parent, family, signature, value))
+                    other = cur.fetchone()
+                    clash = clash or (other is not None and other[0] != ci)
+        return wrote, clash
 
     # ------------------------------------------------------------------ istisnalar (K1.3, ADR-0047)
 

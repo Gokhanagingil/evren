@@ -107,8 +107,14 @@ export async function renderRules(view, param) {
       h('h2', { id: 'recentRulesH' }, 'Son kural değişiklikleri'),
       running.length ? h('p', { class: 'notice info', role: 'status', id: 'rolloutRunning' },
         h('strong', {}, 'Dağıtılan kural uygulanıyor: '),
-        running.map((x) => `${n(x.done)}/${n(x.total)} CI yeniden uzlaştırıldı`).join(' · '),
-        '. Golden record değerleri yeni kurala göre güncelleniyor.') : null,
+        running.map((x) => (x.rekey ? `${n(x.done)}/${n(x.total)} bağımlı CI'ın yerel anahtarı yeni girdilerle yazıldı`
+          : `${n(x.done)}/${n(x.total)} CI yeniden uzlaştırıldı`)).join(' · '),
+        '. Golden record ve kimlik anahtarları yeni kurala göre güncelleniyor.') : null,
+      (impact?.rollouts || []).filter((x) => x.rekey && x.conflicts).slice(0, 1).map((x) => h('p', {
+        class: 'notice warn', role: 'status', id: 'rekeyConflicts' },
+      h('strong', {}, 'Bağımlı kimlik çakışması: '),
+      `${n(x.conflicts)} bağımlı CI yeni girdilerle aynı üst CI içindeki başka bir CI'la aynı anahtarı alıyor; yeni kural `
+        + 'bunları ayırt edemiyor. Girdiye ayırt edici bir alan ekleyin ya da mükerrerleri eşleştirme kuyruğunda birleştirin.'))[0] || null,
       items.length
         ? h('ul', { class: 'mini' }, items.map((r) => h('li', {},
           h('a', { href: `#/sema/${r.id}` }, r.name), ' ',
@@ -141,8 +147,9 @@ export async function renderRules(view, param) {
       return h('section', { class: 'panel' },
         h('div', { class: 'panel-title' }, h('h2', {}, `${r.class_label} · ${r.applies_to}`),
           h('div', { class: 'pills' }, pill(r.independent ? 'Bağımsız' : 'Bağımlı (üst CI bağlamında)', r.independent ? 'neutral' : 'purple'),
-            r.independent ? editBtn(`idEdit-${ri}`, 'Değiştir…', (opener) => editIdentification({ rule: r, roles: sv.roles, opener })) : null)),
+            editBtn(`idEdit-${ri}`, 'Değiştir…', (opener) => editIdentification({ rule: r, roles: sv.roles, opener })))),
         h('p', { class: 'intro' }, r.description),
+        r.context ? h('p', { class: 'muted small id-context' }, `${r.context.text}. ${r.context.scope_text}`) : null,
         summary ? h('p', { class: 'family-impact' }, summary) : null,
         h('div', { class: 'tablewrap' }, h('table', { 'aria-label': `${r.class_label} tanımlama kuralı` },
           h('thead', {}, h('tr', {}, h('th', { class: 'num' }, 'Öncelik'), h('th', {}, 'Kural'), h('th', {}, 'Köken'),

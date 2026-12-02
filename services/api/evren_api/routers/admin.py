@@ -5,6 +5,10 @@
   yetkisiz değişiklikler, devre kesicisi açık kaynaklar, süresi yaklaşan bağlayıcı kimlikleri, denetim izi (bozulmuş
   mühür, durmuş mühürleme, haftalık inceleme), sistem durumu.
   Panel bunları "Size düşen işler" olarak gösterir; her biri ilgili ekrana götürür.
+* ``GET /api/v1/admin/readiness``: teslim denetimi (C1.8, ADR-0089): konfigürasyon yöneticisine teslimde gereken
+  tanımlar yapılmış mı (veri kaynağı, kimlik kuralları, referans verisi, kritik roller ve dört göz, görev kanalı,
+  bildirim, kalite kuralı, kampanya, kataloglar, dondurma takvimi, bekleyen setler, GRC bağları, yedek). Yalnız sayı
+  döner; yönetim rollerinden biri (görev, şema, politika, yetki, platform, denetim) gerekir.
 * ``GET /api/v1/docs`` ve ``GET /api/v1/docs/{ad}``: teknik belgeler (``docs/*.md``, ``docs/adr/*.md``) uygulama içinde.
   Oturum ister (mimari ve güvenlik tasarımı oturumsuz erişime açılmaz); ad yalnızca izinli biçimde ve docs altında
   çözülür (dizin dışına çıkılamaz).
@@ -16,6 +20,9 @@ from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends
+
+from evren_core.identity import RuleSet
+from evren_core.readiness import CRITICAL_ROLES, assess, summary
 
 from ..config import REPO_ROOT
 from ..deps import Ctx, context
@@ -31,6 +38,90 @@ DOC_NAME = re.compile(r"^(?:adr/)?[0-9A-Za-z][0-9A-Za-z.-]{0,120}$")
 
 def _item(iid: str, label: str, count: int, href: str, hint: str, tone: str = "warn") -> dict[str, Any]:
     return {"id": iid, "label": label, "count": count, "href": href, "hint": hint, "tone": tone}
+
+
+_READINESS_GRANTS = (("governance", "task_admin"), ("schema", "schema_draft"), ("schema", "schema_approve"),
+                     ("policy", "policy_draft"), ("iam", "iam_admin"), ("platform", "read"), ("audit", "audit_read"))
+
+
+@router.get("/admin/readiness")
+def readiness(ctx: Ctx = Depends(context)) -> dict[str, Any]:
+    """Teslim denetimi (C1.8, ADR-0089): tanımlar yapılmış mı? Yalnız sayılar; kararı ``evren_core.readiness`` verir."""
+    if not any(ctx.grant(r, o).allowed for r, o in _READINESS_GRANTS):
+        raise ApiError(403, "yetki_yok", "Teslim denetimi yönetim rollerine açıktır.")
+    md, pol = ctx.state.metadata, ctx.policy_md
+    v: dict[str, Any] = {}
+    with ctx.conn.cursor() as cur:
+        cur.execute("""SELECT count(*) FILTER (WHERE lifecycle = 'active'), count(*) FILTER (WHERE lifecycle = 'shadow')
+                         FROM ingest.data_source WHERE active AND kind NOT IN ('manual', 'platform')""")
+        v["sources_active"], v["sources_shadow"] = cur.fetchone()
+        cur.execute("""WITH s AS (SELECT name FROM ingest.data_source WHERE active AND lifecycle = 'active'
+                                     AND kind NOT IN ('manual', 'platform')),
+                            last AS (SELECT DISTINCT ON (r.data_source) r.data_source, r.breaker_state
+                                       FROM ingest.source_run r JOIN s ON s.name = r.data_source
+                                      WHERE r.completed ORDER BY r.data_source, r.started_at DESC)
+                       SELECT count(*) FILTER (WHERE last.data_source IS NULL),
+                              count(*) FILTER (WHERE last.breaker_state IS NOT NULL AND last.breaker_state <> 'ok')
+                         FROM s LEFT JOIN last ON last.data_source = s.name""")
+        v["sources_never_ran"], v["sources_unhealthy"] = cur.fetchone()
+        cur.execute("""SELECT count(*) FILTER (WHERE state = 'active'),
+                              count(*) FILTER (WHERE state = 'active' AND expires_at < now() + interval '30 days')
+                         FROM ingest.connector_credential_status""")
+        v["credentials_active"], v["credentials_expiring"] = cur.fetchone()
+        cur.execute("""SELECT count(*) FROM ingest.data_source d WHERE d.active AND d.lifecycle = 'active'
+                          AND d.kind NOT IN ('manual', 'platform')
+                          AND NOT EXISTS (SELECT 1 FROM ingest.connector_credential_status c
+                                           WHERE c.data_source = d.name AND c.state = 'active')""")
+        v["credentials_expired_in_use"] = cur.fetchone()[0]
+        cur.execute("SELECT sys_class_name FROM cmdb.cmdb_ci WHERE coalesce(install_status, 0) <> 7 GROUP BY 1")
+        ruleset = RuleSet.from_metadata(md.identification, md.hierarchy)
+        v["classes_without_rule"] = sorted(c for (c,) in cur.fetchall()
+                                           if c in md.hierarchy and ruleset.for_class(c) is None)
+        v["groups"] = cur.execute("SELECT count(*) FROM ref.sys_user_group").fetchone()[0]
+        v["users"] = cur.execute("SELECT count(*) FROM ref.sys_user").fetchone()[0]
+        # Kritik roller: doğrudan ya da kapsayan rolle (iam.role_contains) verilmiş, süresi dolmamış atamalar
+        contains: dict[str, set[str]] = {}
+        for role, inner in cur.execute("SELECT role, contains FROM iam.role_contains").fetchall():
+            contains.setdefault(role, set()).add(inner)
+
+        def expand(role: str, seen: set[str] | None = None) -> set[str]:
+            seen = seen if seen is not None else set()
+            if role in seen:
+                return seen
+            seen.add(role)
+            for r in contains.get(role, ()):
+                expand(r, seen)
+            return seen
+
+        holders: dict[str, set[str]] = {}
+        for principal, role in cur.execute("""SELECT principal_type || ':' || principal_id, role FROM iam.principal_role
+                                               WHERE expires_at IS NULL OR expires_at > now()""").fetchall():
+            for r in expand(role):
+                holders.setdefault(r, set()).add(principal)
+        v["roles_held"] = {r: len(holders.get(r, ())) for r in CRITICAL_ROLES}
+        v["schema_people"] = len(holders.get("evren_schema_designer", set()) | holders.get("evren_schema_approver", set()))
+        row = cur.execute("""SELECT label_tr FROM gov.task_channel WHERE is_default AND lifecycle <> 'retired'
+                              ORDER BY name LIMIT 1""").fetchone()
+        v["default_channel"] = row[0] if row else None
+        v["routes_active"] = cur.execute("SELECT count(*) FROM notify.route WHERE active").fetchone()[0]
+        v["rules_active"], v["rules_draft"] = cur.execute(
+            """SELECT count(*) FILTER (WHERE state = 'active'), count(*) FILTER (WHERE state = 'draft')
+                 FROM insight.quality_rule""").fetchone()
+        v["campaigns_active"] = cur.execute("SELECT count(*) FROM gov.campaign WHERE state = 'active'").fetchone()[0]
+        v["sets_draft"], v["sets_in_review"], v["sets_approved"] = cur.execute(
+            """SELECT count(*) FILTER (WHERE state = 'draft'), count(*) FILTER (WHERE state = 'in_review'),
+                      count(*) FILTER (WHERE state = 'approved') FROM meta.schema_change_set""").fetchone()
+        v["grc_links"] = cur.execute("SELECT count(*) FROM gov.grc_link WHERE state = 'active'").fetchone()[0]
+        v["grc_controls"] = cur.execute("SELECT count(*) FROM gov.grc_control WHERE present").fetchone()[0]
+        for kind, key in (("base", "backup_age_days"), ("drill", "drill_age_days")):
+            row = cur.execute("""SELECT extract(day FROM now() - max(finished_at))::int FROM ops.backup_event
+                                  WHERE kind = %s AND status = 'ok'""", (kind,)).fetchone()
+            v[key] = row[0] if row else None
+    v["lifecycle_products"] = len(pol.lifecycle_policy.products)
+    v["os_entries"] = len(pol.normalization_policy.operating_systems)
+    v["freeze_periods"] = len(pol.change_risk_policy.freeze)
+    results = assess(v)
+    return {"items": results, "summary": summary(results)}
 
 
 @router.get("/admin/attention")

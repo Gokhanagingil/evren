@@ -5,7 +5,7 @@
 import { h, clear, fold, pill } from '../lib/dom.js';
 import { icon } from '../lib/icons.js';
 import { closeOverlay, dialog, setHeader, toast } from '../lib/shell.js';
-import { adminAttention, backend, ciDetail, ciSearch } from '../lib/data.js';
+import { adminAttention, adminReadiness, backend, ciDetail, ciSearch } from '../lib/data.js';
 import { openCreateDialog } from './ci-create.js';
 import { openImportDialog } from './ci-import.js';
 import { openAddRelationDialog } from './ci-relations.js';
@@ -22,6 +22,7 @@ const ROLE_FOR = {
   iam_admin: 'Yetki yöneticisi', audit_read: 'Denetçi', iam_read: 'Yetki yöneticisi veya Denetçi',
   task_admin: 'Konfigürasyon yöneticisi', replica_admin: 'Konfigürasyon yöneticisi veya Platform yöneticisi',
   policy_draft: 'Politika yöneticisi veya Konfigürasyon yöneticisi',
+  rules_admin: 'Veri sorumlusu', license_write: 'Lisans yöneticisi', list_view: 'Konfigürasyon yöneticisi',
 };
 
 /** CI seçici: ilişki eklemek gibi bir CI üzerinde yapılan işler için. */
@@ -58,6 +59,8 @@ function tasks(goCi) {
         run: () => openImportDialog(() => { location.hash = '#/ci'; }) },
       { id: 'ci-bul', title: 'CI bul ve düzenle', icon: 'search', guide: 'ci-bulma', href: '#/ci',
         desc: 'Ara, süz, bir CI açıp değerlerinin nereden geldiğini gör ve düzelt.' },
+      { id: 'liste-gorunumu', title: 'Herkesin göreceği liste görünümü kaydet', icon: 'layers', cap: 'list_view', guide: 'ci-bulma',
+        href: '#/ci', desc: 'Sütunları, koşulları ve sırayı seçin; "Görünümü kaydet"te paylaşımı açın. Görünüm yetki vermez.' },
       { id: 'iliski', title: 'İlişki ekle', icon: 'graph', cap: 'relate', guide: 'ci-ekleme',
         desc: 'Bir CI seçin ve başka bir CI ile ilişkilendirin; izin verilmeyen ilişki reddedilir.',
         run: () => pickCi('İlişki ekle: CI seçin', async (id) => {
@@ -85,6 +88,42 @@ function tasks(goCi) {
         href: '#/sema', desc: 'Başkasının hazırladığı değişiklik setini inceleyin, onaylayın veya reddedin.' },
       { id: 'model', title: 'Veri modelini incele', icon: 'tree', guide: 'veri-modeli', href: '#/veri-modeli',
         desc: 'Sınıf ağacı, alanlar, kimlik kuralları ve izinli ilişkiler.' },
+    ] },
+    { group: 'Kurallar', desc: 'Kimlik, uzlaştırma, tazeleme ve eskime kuralları; değişiklik setiyle, etki provasıyla.', items: [
+      { id: 'kural-tanimlama', title: 'Tanımlama (kimlik) kuralını değiştir', icon: 'sliders', cap: 'schema_draft',
+        guide: 'entegrasyonlar', href: '#/kurallar/tanimlama',
+        desc: 'Bir sınıfın kaydı hangi alanlarla tanınır (seri, UUID, FQDN…); bağımlı CI\'lar (disk, arayüz) üst CI içinde. Yeniden çözme provası gösterilir.' },
+      { id: 'kural-uzlastirma', title: 'Uzlaştırma önceliğini değiştir', icon: 'sliders', cap: 'schema_draft',
+        guide: 'entegrasyonlar', href: '#/kurallar/uzlastirma',
+        desc: 'Hangi alanda hangi kaynak rolü öncelikli; keşif yönetişim alanlarını ezemez. Değişecek değerler önceden sayılır.' },
+      { id: 'kural-tazeleme', title: 'Veri tazeleme ve eskime sürelerini değiştir', icon: 'clock', cap: 'schema_draft',
+        guide: 'yasam-dongusu', href: '#/kurallar/tazeleme',
+        desc: 'Öncelikli kaynağın verisi ne zaman eskimiş sayılır; görülmeyen CI ne zaman emeklilik önerisine düşer.' },
+      { id: 'kural-istisna', title: 'Kural istisnalarını karara bağla', icon: 'shield', cap: 'rules_admin',
+        guide: 'entegrasyonlar', href: '#/kurallar/istisnalar',
+        desc: 'Öznitelik engeli, kaydı yok sayma, birleştirme yasağı: talepleri onaylayın, süresini ve gerekçesini görün.' },
+      { id: 'iliski-kurali', title: 'İlişki tipi veya izinli ilişki ekle', icon: 'graph', cap: 'schema_draft', guide: 'veri-modeli',
+        href: '#/veri-modeli/iliskiler',
+        desc: 'Yeni ilişki tipi ya da hangi sınıfın hangisine hangi ilişkiyle bağlanabileceği; alt sınıflar devralır.' },
+      { id: 'surec-tanimi', title: 'Süreç tanımını düzenle', icon: 'sliders', cap: 'schema_draft', guide: 'surec-tanimi',
+        href: '#/surec-tanimi', desc: 'Kayıt formları, izinli durum geçişleri, duruma girerken zorunlu alanlar ve iş süresi davranışı.' },
+    ] },
+    { group: 'Kataloglar', desc: 'Evren\'in okuma anında kullandığı kurum katalogları; değişiklik setiyle, dört gözle.', items: [
+      { id: 'katalog-yasam-sonu', title: 'Yaşam sonu kataloğunu düzenle', icon: 'clock', cap: 'policy_draft', guide: 'raporlar',
+        href: '#/politikalar/lifecycle', desc: 'Ürün ve sürümlerin destek bitişleri, ek sözleşmeler; radar, kalite kuralı ve GRC sütunları buradan.' },
+      { id: 'katalog-isletim-sistemi', title: 'İşletim sistemi kataloğunu ve üretici adlarını düzenle', icon: 'server', cap: 'policy_draft',
+        guide: 'isletim-sistemleri', href: '#/politikalar/normalization',
+        desc: 'Kaynaklardan gelen işletim sistemi adlarının aile ve sürüme eşlenmesi; üretici takma adları.' },
+      { id: 'katalog-lisans', title: 'Lisans kataloğunu düzenle', icon: 'key', cap: 'policy_draft', guide: 'lisanslar',
+        href: '#/politikalar/licensing', desc: 'Lisanslı ürünlerin CMDB\'de nasıl tanındığı ve ölçütü (kurulum, çekirdek, host).' },
+      { id: 'lisans-hakki', title: 'Lisans hakkı gir ve cihaza ata', icon: 'key', cap: 'license_write', guide: 'lisanslar',
+        href: '#/lisanslar', desc: 'Satın alınan hak, sözleşme ve tedarikçi kodu; CSV ile toplu yükleme; hakkın cihazlara atanması.' },
+      { id: 'katalog-maliyet', title: 'Maliyet politikasını düzenle', icon: 'sliders', cap: 'policy_draft', guide: 'raporlar',
+        href: '#/politikalar/cost', desc: 'Para birimi, maliyetin anlamı ve hangi sınıflarda beklendiği.' },
+      { id: 'katalog-sla', title: 'İş süresi hedeflerini düzenle', icon: 'clock', cap: 'policy_draft', guide: 'kayitlar',
+        href: '#/politikalar/sla', desc: 'Takvim, mesai ve tatiller; hangi kayıtta hangi hedefin başlayıp duracağı.' },
+      { id: 'yapay-zeka', title: 'Yapay zekâ kullanımlarını yönet', icon: 'shield', cap: 'policy_draft', guide: 'raporlar',
+        href: '#/yapay-zeka', desc: 'Kullanımların durumu, onaylı modeller ve etki değerlendirmeleri (ISO/IEC 42001).' },
     ] },
     { group: 'Kurum politikaları', desc: 'Kurumun karar verdiği değerler; değişiklik setiyle, dört gözle.', items: [
       { id: 'dondurma', title: 'Değişiklik dondurma takvimini düzenle', icon: 'clock', cap: 'policy_draft', guide: 'raporlar',
@@ -128,6 +167,8 @@ function tasks(goCi) {
         href: '#/replika', desc: 'Önce gölge, sonra etkin; kapsam, toplu itme onayı ve çelişki kararları.' },
       { id: 'olay-aboneligi', title: 'Dış sistemi CI değişikliklerine abone et', icon: 'bell', cap: 'ops_admin', guide: 'olay-abonelikleri',
         href: '#/olay-abonelikleri', desc: 'ITSM, izleme veya GRC sistemine imzalı webhook; sınama, teslim geçmişi ve yeniden gönderme.' },
+      { id: 'grc-bagi', title: 'Kontrolleri GRC Platformu\'na bağla', icon: 'shield', cap: 'ops_admin', guide: 'raporlar',
+        href: '#/kontroller', desc: 'Evren kontrolü ve kalite kuralını GRC\'deki otomatik kontrole bağlayın; sonuç ve kanıt saatte bir gider.' },
     ] },
     { group: 'Yönetişim görevleri', desc: 'Sorumlulara zamanlanmış ve kurala bağlı görevler; şimdilik ServiceNow, ileride Evren üzerinden.', items: [
       { id: 'zamanli-gorev', title: 'Zamanlanmış görev tanımla', icon: 'clock', cap: 'task_admin', guide: 'gorevler',
@@ -135,6 +176,9 @@ function tasks(goCi) {
         desc: 'Ör. uygulama sahiplerine her çeyrek veri güncelliği teyidi veya erişim gözden geçirme.' },
       { id: 'kampanyalar', title: 'Kampanyaları izle', icon: 'calendar', cap: 'task_admin', guide: 'gorevler',
         href: '#/gorevler/kampanyalar', desc: 'Etkin, duraklatılmış ve taslak kampanyalar; çalışmalar ve açık görev sayıları.' },
+      { id: 'kontrol-listesi', title: 'Uygulama gözden geçirmesi için kontrol listesi tanımla', icon: 'check', cap: 'task_admin',
+        guide: 'gozden-gecirme', href: '#/gorevler/kampanyalar/yeni',
+        desc: 'Kampanyaya şablondan ya da kendi maddelerinizle kontrol listesi ekleyin; sahibin yanıtı GRC\'ye kanıt olur.' },
       { id: 'kural-gorevi', title: 'Kuraldan görev aç', icon: 'sliders', cap: 'task_admin', guide: 'saglik',
         href: '#/saglik/kurallar/yeni',
         desc: 'Ör. hiçbir uygulama veya sunucuyla ilişkisi olmayan veritabanı bulununca sahibine görev.' },
@@ -157,7 +201,7 @@ function tasks(goCi) {
       { id: 'saglik', title: 'CMDB sağlık panosu', icon: 'heart', guide: 'saglik', href: '#/saglik',
         desc: 'Tamlık, doğruluk, uyum ve kapsam puanları; kural bulguları ve eğilim.' },
       { id: 'bulgular', title: 'Bulguları izle', icon: 'inbox', guide: 'saglik', href: '#/saglik/bulgular',
-        desc: 'Kuralların bulduğu CI\'lar, nedeni, sorumlusu ve görevi; istisnalar.' },
+        desc: 'Kuralların bulduğu CI\'lar, nedeni, sorumlusu ve görevi; istisnalar ve GRC\'ye bağlı kuralda istisna talepleri.' },
     ] },
     { group: 'İşletim', desc: 'Platformun sağlığı ve izlenebilirliği.', items: [
       { id: 'durum', title: 'Sistem durumunu izle', icon: 'heart', cap: 'system', guide: 'isletim', href: '#/sistem-durumu',
@@ -177,6 +221,39 @@ function tasks(goCi) {
 }
 
 const TODO_FIRST = 4;
+
+const READY = { ok: ['Hazır', 'good'], warn: ['Eksik', 'warn'], todo: ['Yapılmadı', 'bad'], info: ['Bilgi', 'neutral'] };
+
+/** Teslim denetimi (C1.8, ADR-0089): konfigürasyon yöneticisine teslimde gereken tanımlar. Önce eksikler; hazır
+ * olanlar istenince açılır. Her satır düzeltmenin yapıldığı ekrana ve düzeltecek role yol gösterir. */
+function readinessBox(data) {
+  if (!data) return null;
+  const s = data.summary;
+  const row = (r) => h('li', { class: `ready-row tone-${READY[r.status][1]}`, dataset: { id: r.id } },
+    h('div', { class: 'ready-head' }, pill(READY[r.status][0], READY[r.status][1]), h('strong', {}, r.title),
+      h('span', { class: 'muted small' }, ` · ${r.group}`)),
+    h('p', { class: 'small' }, r.detail),
+    h('p', { class: 'small muted' }, 'Kim düzeltir: ', r.role, ' · ', h('a', { href: r.href }, 'Ekranı aç')));
+  const open = data.items.filter((r) => r.status === 'warn' || r.status === 'todo');
+  const rest = data.items.filter((r) => !(r.status === 'warn' || r.status === 'todo'));
+  const restList = h('ul', { class: 'ready-list', id: 'readyRest', hidden: true }, rest.map(row));
+  const more = rest.length ? h('button', { type: 'button', class: 'btn ghost small', id: 'readyMore', 'aria-controls': 'readyRest',
+    'aria-expanded': 'false' }, `Hazır ve bilgi satırlarını göster (${rest.length})`) : null;
+  more?.addEventListener('click', () => {
+    const show = restList.hidden;
+    restList.hidden = !show;
+    more.setAttribute('aria-expanded', String(show));
+    more.textContent = show ? 'Hazır olanları gizle' : `Hazır ve bilgi satırlarını göster (${rest.length})`;
+  });
+  return h('section', { class: 'panel', id: 'adminReadiness', 'aria-labelledby': 'readyH' },
+    h('h2', { id: 'readyH' }, 'Teslim denetimi'),
+    h('p', { class: 'muted small', id: 'readySummary' }, `${s.total} denetimin ${s.ok} tanesi hazır`,
+      s.warn ? `, ${s.warn} eksik` : '', s.todo ? `, ${s.todo} yapılmadı` : '', '. ',
+      'Evren\'i konfigürasyon yöneticisine teslim etmeden önce yapılması gereken tanımlar.'),
+    open.length ? h('ul', { class: 'ready-list', id: 'readyOpen' }, open.map(row))
+      : h('p', { class: 'notice good' }, 'Bütün tanımlar yapılmış.'),
+    more, restList);
+}
 
 function attentionBox(items, mode) {
   const box = h('section', { class: 'panel todo-panel', id: 'adminAttention', 'aria-labelledby': 'attH' },
@@ -232,6 +309,12 @@ export async function renderAdmin(view, param) {
     attention = (await adminAttention()) || [];
   } catch {
     attention = [];
+  }
+  let ready = null;
+  try {
+    ready = await adminReadiness();
+  } catch {
+    ready = null;
   }
 
   // Görevi başlatır; pencere açılamazsa (yetki, ağ) kullanıcı nedenini görür
@@ -296,7 +379,8 @@ export async function renderAdmin(view, param) {
     }
   });
 
-  view.append(attentionBox(attention, mode), h('div', { class: 'toolbar' }, search, count), body);
+  view.append(...[attentionBox(attention, mode), readinessBox(ready), h('div', { class: 'toolbar' }, search, count), body]
+    .filter(Boolean));
 
   async function update(p) {
     if (!p) return;

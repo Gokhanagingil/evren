@@ -2173,6 +2173,7 @@
       "sentence": "MAC adresi ve Ad aynıysa aynı CI sayılır."
      }
     ],
+    "context": null,
     "attribute_options": [
      {
       "name": "serial_number",
@@ -2257,6 +2258,7 @@
       "sentence": "Korelasyon kimliği aynıysa aynı CI sayılır."
      }
     ],
+    "context": null,
     "attribute_options": [
      {
       "name": "serial_number",
@@ -2331,6 +2333,7 @@
       "sentence": "Örnek UUID aynıysa aynı CI sayılır."
      }
     ],
+    "context": null,
     "attribute_options": [
      {
       "name": "serial_number",
@@ -2410,7 +2413,54 @@
       "sentence": "Nesne kimliği aynıysa aynı CI sayılır."
      }
     ],
-    "attribute_options": []
+    "context": {
+     "kind": "relation",
+     "text": "Üst CI: vCenter (İçerir::İçinde ilişkisiyle)",
+     "class_scoped": false,
+     "scope_text": "Anahtar sınıf ailesinde aranır (aynı ailenin alt sınıfları aynı CI olabilir)."
+    },
+    "attribute_options": [
+     {
+      "name": "serial_number",
+      "label": "Seri numarası",
+      "key": true
+     },
+     {
+      "name": "name",
+      "label": "Ad",
+      "key": true
+     },
+     {
+      "name": "fqdn",
+      "label": "FQDN",
+      "key": true
+     },
+     {
+      "name": "mac_address",
+      "label": "MAC adresi",
+      "key": true
+     },
+     {
+      "name": "ip_address",
+      "label": "IP adresi",
+      "key": true
+     },
+     {
+      "name": "correlation_id",
+      "label": "Korelasyon kimliği",
+      "key": true
+     },
+     {
+      "name": "object_id",
+      "label": "Nesne kimliği",
+      "key": true
+     },
+     {
+      "name": "region",
+      "label": "Bölge",
+      "key": true
+     }
+    ]
    },
    {
     "applies_to": "cmdb_ci_appl",
@@ -2428,7 +2478,49 @@
       "sentence": "Ad aynıysa aynı CI sayılır."
      }
     ],
-    "attribute_options": []
+    "context": {
+     "kind": "relation",
+     "text": "Üst CI: Donanım (Üzerinde çalışır::Çalıştırır ilişkisiyle)",
+     "class_scoped": false,
+     "scope_text": "Anahtar sınıf ailesinde aranır (aynı ailenin alt sınıfları aynı CI olabilir)."
+    },
+    "attribute_options": [
+     {
+      "name": "serial_number",
+      "label": "Seri numarası",
+      "key": true
+     },
+     {
+      "name": "name",
+      "label": "Ad",
+      "key": true
+     },
+     {
+      "name": "fqdn",
+      "label": "FQDN",
+      "key": true
+     },
+     {
+      "name": "mac_address",
+      "label": "MAC adresi",
+      "key": true
+     },
+     {
+      "name": "ip_address",
+      "label": "IP adresi",
+      "key": true
+     },
+     {
+      "name": "correlation_id",
+      "label": "Korelasyon kimliği",
+      "key": true
+     },
+     {
+      "name": "object_id",
+      "label": "Nesne kimliği",
+      "key": true
+     }
+    ]
    },
    {
     "applies_to": "cmdb_ci_network_adapter",
@@ -2446,7 +2538,49 @@
       "sentence": "MAC adresi aynıysa aynı CI sayılır."
      }
     ],
-    "attribute_options": []
+    "context": {
+     "kind": "reference",
+     "text": "Üst CI: Bağlı olduğu CI alanındaki CI",
+     "class_scoped": false,
+     "scope_text": "Anahtar sınıf ailesinde aranır (aynı ailenin alt sınıfları aynı CI olabilir)."
+    },
+    "attribute_options": [
+     {
+      "name": "serial_number",
+      "label": "Seri numarası",
+      "key": true
+     },
+     {
+      "name": "name",
+      "label": "Ad",
+      "key": true
+     },
+     {
+      "name": "fqdn",
+      "label": "FQDN",
+      "key": true
+     },
+     {
+      "name": "mac_address",
+      "label": "MAC adresi",
+      "key": true
+     },
+     {
+      "name": "ip_address",
+      "label": "IP adresi",
+      "key": true
+     },
+     {
+      "name": "correlation_id",
+      "label": "Korelasyon kimliği",
+      "key": true
+     },
+     {
+      "name": "object_id",
+      "label": "Nesne kimliği",
+      "key": true
+     }
+    ]
    },
    {
     "applies_to": "cmdb_ci_cloud_service_account",
@@ -2473,6 +2607,7 @@
       "sentence": "Korelasyon kimliği aynıysa aynı CI sayılır."
      }
     ],
+    "context": null,
     "attribute_options": [
      {
       "name": "serial_number",
@@ -2561,6 +2696,7 @@
       "sentence": "Korelasyon kimliği aynıysa aynı CI sayılır."
      }
     ],
+    "context": null,
     "attribute_options": [
      {
       "name": "serial_number",
@@ -2649,6 +2785,7 @@
       "sentence": "Ad aynıysa aynı CI sayılır."
      }
     ],
+    "context": null,
     "attribute_options": [
      {
       "name": "serial_number",
@@ -2728,6 +2865,7 @@
       "sentence": "Alt ağ (CIDR) aynıysa aynı CI sayılır."
      }
     ],
+    "context": null,
     "attribute_options": [
      {
       "name": "serial_number",
@@ -2816,6 +2954,7 @@
       "sentence": "Ad aynıysa aynı CI sayılır."
      }
     ],
+    "context": null,
     "attribute_options": [
      {
       "name": "serial_number",
@@ -2900,6 +3039,7 @@
       "sentence": "Parmak izi aynıysa aynı CI sayılır."
      }
     ],
+    "context": null,
     "attribute_options": [
      {
       "name": "serial_number",
@@ -2979,6 +3119,7 @@
       "sentence": "Korelasyon kimliği aynıysa aynı CI sayılır."
      }
     ],
+    "context": null,
     "attribute_options": [
      {
       "name": "serial_number",
@@ -3062,6 +3203,7 @@
       "sentence": "Ad aynıysa aynı CI sayılır."
      }
     ],
+    "context": null,
     "attribute_options": [
      {
       "name": "serial_number",
@@ -3145,6 +3287,7 @@
       "sentence": "Ad aynıysa aynı CI sayılır."
      }
     ],
+    "context": null,
     "attribute_options": [
      {
       "name": "serial_number",
@@ -3219,6 +3362,7 @@
       "sentence": "Ad aynıysa aynı CI sayılır."
      }
     ],
+    "context": null,
     "attribute_options": [
      {
       "name": "serial_number",
@@ -3293,6 +3437,7 @@
       "sentence": "Ad aynıysa aynı CI sayılır."
      }
     ],
+    "context": null,
     "attribute_options": [
      {
       "name": "serial_number",
@@ -3367,6 +3512,7 @@
       "sentence": "Ad aynıysa aynı CI sayılır."
      }
     ],
+    "context": null,
     "attribute_options": [
      {
       "name": "serial_number",
@@ -3442,7 +3588,54 @@
       "sentence": "Ad alanı ve Ad aynıysa aynı CI sayılır."
      }
     ],
-    "attribute_options": []
+    "context": {
+     "kind": "relation",
+     "text": "Üst CI: Kubernetes kümesi (İçerir::İçinde ilişkisiyle)",
+     "class_scoped": true,
+     "scope_text": "Anahtar kaydın kendi sınıfında aranır."
+    },
+    "attribute_options": [
+     {
+      "name": "serial_number",
+      "label": "Seri numarası",
+      "key": true
+     },
+     {
+      "name": "name",
+      "label": "Ad",
+      "key": true
+     },
+     {
+      "name": "fqdn",
+      "label": "FQDN",
+      "key": true
+     },
+     {
+      "name": "mac_address",
+      "label": "MAC adresi",
+      "key": true
+     },
+     {
+      "name": "ip_address",
+      "label": "IP adresi",
+      "key": true
+     },
+     {
+      "name": "correlation_id",
+      "label": "Korelasyon kimliği",
+      "key": true
+     },
+     {
+      "name": "object_id",
+      "label": "Nesne kimliği",
+      "key": true
+     },
+     {
+      "name": "namespace",
+      "label": "Ad alanı",
+      "key": true
+     }
+    ]
    },
    {
     "applies_to": "cmdb_ci_kubernetes_namespace",
@@ -3460,7 +3653,54 @@
       "sentence": "Ad aynıysa aynı CI sayılır."
      }
     ],
-    "attribute_options": []
+    "context": {
+     "kind": "relation",
+     "text": "Üst CI: Kubernetes kümesi (İçerir::İçinde ilişkisiyle)",
+     "class_scoped": true,
+     "scope_text": "Anahtar kaydın kendi sınıfında aranır."
+    },
+    "attribute_options": [
+     {
+      "name": "serial_number",
+      "label": "Seri numarası",
+      "key": true
+     },
+     {
+      "name": "name",
+      "label": "Ad",
+      "key": true
+     },
+     {
+      "name": "fqdn",
+      "label": "FQDN",
+      "key": true
+     },
+     {
+      "name": "mac_address",
+      "label": "MAC adresi",
+      "key": true
+     },
+     {
+      "name": "ip_address",
+      "label": "IP adresi",
+      "key": true
+     },
+     {
+      "name": "correlation_id",
+      "label": "Korelasyon kimliği",
+      "key": true
+     },
+     {
+      "name": "object_id",
+      "label": "Nesne kimliği",
+      "key": true
+     },
+     {
+      "name": "namespace",
+      "label": "Ad alanı",
+      "key": true
+     }
+    ]
    },
    {
     "applies_to": "cmdb_ci_kubernetes_node",
@@ -3478,7 +3718,54 @@
       "sentence": "Ad aynıysa aynı CI sayılır."
      }
     ],
-    "attribute_options": []
+    "context": {
+     "kind": "relation",
+     "text": "Üst CI: Kubernetes kümesi (İçerir::İçinde ilişkisiyle)",
+     "class_scoped": true,
+     "scope_text": "Anahtar kaydın kendi sınıfında aranır."
+    },
+    "attribute_options": [
+     {
+      "name": "serial_number",
+      "label": "Seri numarası",
+      "key": true
+     },
+     {
+      "name": "name",
+      "label": "Ad",
+      "key": true
+     },
+     {
+      "name": "fqdn",
+      "label": "FQDN",
+      "key": true
+     },
+     {
+      "name": "mac_address",
+      "label": "MAC adresi",
+      "key": true
+     },
+     {
+      "name": "ip_address",
+      "label": "IP adresi",
+      "key": true
+     },
+     {
+      "name": "correlation_id",
+      "label": "Korelasyon kimliği",
+      "key": true
+     },
+     {
+      "name": "object_id",
+      "label": "Nesne kimliği",
+      "key": true
+     },
+     {
+      "name": "namespace",
+      "label": "Ad alanı",
+      "key": true
+     }
+    ]
    },
    {
     "applies_to": "cmdb_ci_file_system",
@@ -3496,7 +3783,54 @@
       "sentence": "Bağlama noktası aynıysa aynı CI sayılır."
      }
     ],
-    "attribute_options": []
+    "context": {
+     "kind": "reference",
+     "text": "Üst CI: Bağlı bilgisayar alanındaki CI",
+     "class_scoped": false,
+     "scope_text": "Anahtar sınıf ailesinde aranır (aynı ailenin alt sınıfları aynı CI olabilir)."
+    },
+    "attribute_options": [
+     {
+      "name": "serial_number",
+      "label": "Seri numarası",
+      "key": true
+     },
+     {
+      "name": "name",
+      "label": "Ad",
+      "key": true
+     },
+     {
+      "name": "fqdn",
+      "label": "FQDN",
+      "key": true
+     },
+     {
+      "name": "mac_address",
+      "label": "MAC adresi",
+      "key": true
+     },
+     {
+      "name": "ip_address",
+      "label": "IP adresi",
+      "key": true
+     },
+     {
+      "name": "correlation_id",
+      "label": "Korelasyon kimliği",
+      "key": true
+     },
+     {
+      "name": "object_id",
+      "label": "Nesne kimliği",
+      "key": true
+     },
+     {
+      "name": "mount_point",
+      "label": "Bağlama noktası",
+      "key": true
+     }
+    ]
    },
    {
     "applies_to": "cmdb_ci_cluster_node",
@@ -3514,7 +3848,49 @@
       "sentence": "Ad aynıysa aynı CI sayılır."
      }
     ],
-    "attribute_options": []
+    "context": {
+     "kind": "reference",
+     "text": "Üst CI: Küme alanındaki CI",
+     "class_scoped": false,
+     "scope_text": "Anahtar sınıf ailesinde aranır (aynı ailenin alt sınıfları aynı CI olabilir)."
+    },
+    "attribute_options": [
+     {
+      "name": "serial_number",
+      "label": "Seri numarası",
+      "key": true
+     },
+     {
+      "name": "name",
+      "label": "Ad",
+      "key": true
+     },
+     {
+      "name": "fqdn",
+      "label": "FQDN",
+      "key": true
+     },
+     {
+      "name": "mac_address",
+      "label": "MAC adresi",
+      "key": true
+     },
+     {
+      "name": "ip_address",
+      "label": "IP adresi",
+      "key": true
+     },
+     {
+      "name": "correlation_id",
+      "label": "Korelasyon kimliği",
+      "key": true
+     },
+     {
+      "name": "object_id",
+      "label": "Nesne kimliği",
+      "key": true
+     }
+    ]
    },
    {
     "applies_to": "cmdb_ci_logical_datacenter",
@@ -3532,7 +3908,54 @@
       "sentence": "Nesne kimliği aynıysa aynı CI sayılır."
      }
     ],
-    "attribute_options": []
+    "context": {
+     "kind": "relation",
+     "text": "Üst CI: Bulut hizmet hesabı (Barındırılır::Barındırır ilişkisiyle)",
+     "class_scoped": false,
+     "scope_text": "Anahtar sınıf ailesinde aranır (aynı ailenin alt sınıfları aynı CI olabilir)."
+    },
+    "attribute_options": [
+     {
+      "name": "serial_number",
+      "label": "Seri numarası",
+      "key": true
+     },
+     {
+      "name": "name",
+      "label": "Ad",
+      "key": true
+     },
+     {
+      "name": "fqdn",
+      "label": "FQDN",
+      "key": true
+     },
+     {
+      "name": "mac_address",
+      "label": "MAC adresi",
+      "key": true
+     },
+     {
+      "name": "ip_address",
+      "label": "IP adresi",
+      "key": true
+     },
+     {
+      "name": "correlation_id",
+      "label": "Korelasyon kimliği",
+      "key": true
+     },
+     {
+      "name": "object_id",
+      "label": "Nesne kimliği",
+      "key": true
+     },
+     {
+      "name": "region",
+      "label": "Bölge",
+      "key": true
+     }
+    ]
    },
    {
     "applies_to": "cmdb_ci_database",
@@ -3550,7 +3973,49 @@
       "sentence": "Ad aynıysa aynı CI sayılır."
      }
     ],
-    "attribute_options": []
+    "context": {
+     "kind": "relation",
+     "text": "Üst CI: Veritabanı örneği (İçerir::İçinde ilişkisiyle)",
+     "class_scoped": false,
+     "scope_text": "Anahtar sınıf ailesinde aranır (aynı ailenin alt sınıfları aynı CI olabilir)."
+    },
+    "attribute_options": [
+     {
+      "name": "serial_number",
+      "label": "Seri numarası",
+      "key": true
+     },
+     {
+      "name": "name",
+      "label": "Ad",
+      "key": true
+     },
+     {
+      "name": "fqdn",
+      "label": "FQDN",
+      "key": true
+     },
+     {
+      "name": "mac_address",
+      "label": "MAC adresi",
+      "key": true
+     },
+     {
+      "name": "ip_address",
+      "label": "IP adresi",
+      "key": true
+     },
+     {
+      "name": "correlation_id",
+      "label": "Korelasyon kimliği",
+      "key": true
+     },
+     {
+      "name": "object_id",
+      "label": "Nesne kimliği",
+      "key": true
+     }
+    ]
    }
   ],
   "relations": {

@@ -1104,7 +1104,31 @@ def test_admin_panel_guides_tasks_by_permission_and_deep_links(page, base_url):
         assert page.locator("#adminTodo li:visible").count() == total
         more.click()
         assert page.locator("#adminTodo li:visible").count() == 4
-    expect(page.locator(".task-group")).to_have_count(8)
+    expect(page.locator(".task-group")).to_have_count(10)
+    # Teslim denetimi (C1.8, ADR-0089): önce eksikler; hazır olanlar istenince, klavyeyle
+    box = page.locator("#adminReadiness")
+    expect(box.locator("h2")).to_have_text("Teslim denetimi")
+    expect(page.locator("#readySummary")).to_contain_text("denetimin")
+    rows = page.locator("#adminReadiness .ready-row")
+    expect(rows.first).to_be_visible()
+    expect(rows.first.locator("a")).to_have_text("Ekranı aç")
+    more = page.locator("#readyMore")
+    if more.count():
+        expect(page.locator("#readyRest")).to_be_hidden()
+        more.focus()
+        page.keyboard.press("Enter")
+        expect(more).to_have_attribute("aria-expanded", "true")
+        expect(page.locator("#readyRest")).to_be_visible()
+        page.keyboard.press("Enter")
+        expect(page.locator("#readyRest")).to_be_hidden()
+    # Kurallar ve kataloglar (C1.8): bu oturumda Şema tasarımcısı ve Veri sorumlusu var
+    expect(page.locator("#task-kural-tanimlama-go")).to_have_attribute("href", "#/kurallar/tanimlama")
+    expect(page.locator("#task-kural-istisna-go")).to_have_attribute("href", "#/kurallar/istisnalar")
+    expect(page.locator("#task-iliski-kurali-go")).to_have_attribute("href", "#/veri-modeli/iliskiler")
+    expect(page.locator("#task-katalog-lisans .task-locked")).to_contain_text("Politika yöneticisi")
+    expect(page.locator("#task-lisans-hakki .task-locked")).to_contain_text("Lisans yöneticisi rolü gerekir")
+    expect(page.locator("#task-liste-gorunumu .task-locked")).to_contain_text("Konfigürasyon yöneticisi rolü gerekir")
+    expect(page.locator("#task-grc-bagi .task-locked")).to_contain_text("Platform operatörü")
     # Kurum politikaları (Z1.3): bu oturumda Politika yöneticisi yok, görev gereken rolü söyler
     expect(page.locator("#task-dondurma .task-locked")).to_contain_text("Politika yöneticisi veya Konfigürasyon yöneticisi")
     # Bu oturumda Şema onaylayıcı yok: görev açılmaz, hangi rolün gerektiğini söyler
@@ -2691,12 +2715,29 @@ def test_rule_center_tabs_with_edit_buttons_do_not_overflow_on_mobile(page, base
 def test_identification_rule_editor_adds_entries_and_previews_merge_risks(page, base_url):
     """K1.2b (ADR-0047): tanımlama kuralının girdileri düzenlenir (öncelik + öznitelik), girdi eklenir/kaldırılır;
     prova kayıtları bağ yok sayılarak eski/yeni kuralla çözer ve var olan bağların değişmediğini söyler. Bağımlı
-    kuralda düzenleme düğmesi yoktur."""
+    kuralda (C1.8, ADR-0089) üst bağlam sabit gösterilir, seçenekler sınıfın alanlarıdır; prova var olan bağımlı CI'ların
+    yeni yerel anahtarını sayar."""
     page.goto(base_url + "/#/kurallar/tanimlama")
     page.wait_for_selector("#tab-tanimlama[aria-selected=true]")
     rules = page.evaluate("fetch('/api/v1/rules').then((r) => r.json())")["identification"]
-    dep = next(i for i, r in enumerate(rules) if not r["independent"])
-    assert page.locator(f"#idEdit-{dep}").count() == 0
+    dep = next(i for i, r in enumerate(rules) if r["applies_to"] == "cmdb_ci_appl")
+    expect(page.locator(".id-context").first).to_be_visible()
+    page.locator(f"#idEdit-{dep}").focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("#idContext")).to_contain_text("Bağımlı kural")
+    expect(page.locator("#idContext")).to_contain_text("Üst bağlam bu ekrandan değişmez")
+    assert page.locator("#idEntries input[value=namespace]").count() == 0  # sınıfın alanı değil
+    page.locator("#idAddEntry").click()
+    added = page.locator("#idEntries fieldset.id-entry").last
+    added.locator("input[type=number]").fill("200")
+    added.locator("input[value=correlation_id]").check()
+    page.locator("#ruleImpactBtn").click()
+    expect(page.locator("#rulePreviewNotes")).to_contain_text("Bağımlı kimlik provası")
+    expect(page.locator("#rulePreviewNotes")).to_contain_text("eski anahtarlar silinmez")
+    expect(page.locator("#ruleCreate")).to_be_enabled()
+    shot(page, "api_dependent_rule_editor")
+    page.keyboard.press("Escape")
+    expect(page.locator(".overlay")).to_have_count(0)
     hw = next(i for i, r in enumerate(rules) if r["applies_to"] == "cmdb_ci_hardware")
     page.locator(f"#idEdit-{hw}").focus()
     page.keyboard.press("Enter")

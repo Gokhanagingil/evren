@@ -2,7 +2,7 @@
 
 > Bu dosya `apps/web/content/roadmap.json` dosyasından üretilir (`python tools/build_plan.py`); elle düzenlemeyin. Aynı plan uygulamadaki **Yol Haritası** sayfasında, mimari ise **Büyük Resim** ve **Mimari Harita** sayfalarındadır.
 
-**Son güncelleme:** 02.12.2026 · **Etkin faz:** F0 — Temel ve gölge mod · **İlerleme:** 65/100 adım tamamlandı
+**Son güncelleme:** 02.12.2026 · **Etkin faz:** F0 — Temel ve gölge mod · **İlerleme:** 66/100 adım tamamlandı
 
 ## Nasıl izlenir
 
@@ -137,7 +137,7 @@ Güvenli temel, ServiceNow CMDB'nin aynı sys_id'lerle yüklenmesi ve ilk iki ka
 
 ## F1 · Tüm kaynaklar ve uzlaştırma
 
-_Ay 3–6 · Mar – May 2027 (öneri)_ · 29/42 adım
+_Ay 3–6 · Mar – May 2027 (öneri)_ · 30/42 adım
 
 Beş kaynağın tamamı canlı. Öznitelik düzeyinde uzlaştırma, devre kesici, eskime, kaynak bilgisi ve sağlık ölçümü çalışır.
 
@@ -224,8 +224,8 @@ Beş kaynağın tamamı canlı. Öznitelik düzeyinde uzlaştırma, devre kesici
   - Not: 02.12.2026: proje sahibinin listesiyle eklendi (izlek C1). Tamamlandı (C1.5, ADR-0086): cmdb_ci_certificate (parmak izi kimlik), VLAN alt ağı, CI'ın ağı (VLAN üyeliği ya da en dar alt ağ), network_mismatch ve certificate_expiry kuralları (göç 0083; sahipsiz sertifikanın görevi kullananın sorumlusuna), CI ayrıntısında ağ, sertifika ve lisans satırları; lisans hakkının cihaza atanması (sam.alm_entitlement_asset, göç 0084; hakkı aşamaz, silinmez), atamasız kullanım ve geri alınabilir hak. Sınır: toplu atama CSV'si ve kullanıcı ataması yok; sertifika için otomatik kaynak yok.
 - [x] **F1-37** Uygulama sahibinin dönemsel gözden geçirmesi: kapsam, sıklık ve kontrol listesi panelden; gözden geçirme ekranında ilişkiler ve teknik ayrıntılar (sürüm, tür vb.) düzenlenir; değişiklik yoksa da kontrol listesiyle teyit; kanıt kaydı, GRC kontrolü ve kanıt gönderimi
   - Not: 02.12.2026: proje sahibinin listesiyle eklendi (izlek C1). Tamamlandı (C1.6, ADR-0087): kampanyada kontrol listesi (en çok 15 madde; "Uygulama sahibi gözden geçirmesi" şablonu), kontrol listeli görev yalnız gözden geçirme ekranından teyit edilir (bilgiler ve ilişkiler aynı ekranda düzeltilir, maddeler tek tek, beyan ve onay penceresi), teyit değiştirilemez kanıt (gov.task_review: kişi, an, maddeler, beyan, kaydın anlık görüntüsü ve SHA-256 özeti, değişiklikler; göç 0085), değişiklik varsa "düzeltildi", sahibin teyidi sahiplik onayını yeniler, kanıt özeti kampanya sonucuyla GRC kanıt dosyasında. GRC'de kontrolün bağlanması kurum ayarı (U10).
-- [ ] **F1-38** Yönetim paneli: konfigürasyon yöneticisinin ihtiyaç duyduğu bütün tanım ve kural setleri panelden (sınıf, alan, seçim, ilişki, kimlik ve uzlaştırma kuralları, bağımlı CI kuralları, kataloglar, kontrol listeleri, liste görünümleri); eksiklerin denetimi ve giderilmesi — _Planlandı_
-  - Not: 02.12.2026: proje sahibinin listesiyle eklendi (izlek C1).
+- [x] **F1-38** Yönetim paneli: konfigürasyon yöneticisinin ihtiyaç duyduğu bütün tanım ve kural setleri panelden (sınıf, alan, seçim, ilişki, kimlik ve uzlaştırma kuralları, bağımlı CI kuralları, kataloglar, kontrol listeleri, liste görünümleri); eksiklerin denetimi ve giderilmesi
+  - Not: 02.12.2026: proje sahibinin listesiyle eklendi (izlek C1). C1.8 tamam (ADR-0089): yönetim panelinde teslim denetimi (on altı soru; yalnız sayı, düzeltecek rol ve ekran); panelde kural (tanımlama, uzlaştırma, tazeleme ve eskime, istisnalar, ilişki, süreç), katalog (yaşam sonu, işletim sistemi, lisans, maliyet, iş süresi, yapay zekâ), GRC bağı, kontrol listesi ve paylaşılan liste görünümü kartları; bağımlı CI tanımlama kuralının girdileri değişiklik setiyle (prova: ayırt edilemeyen ve alanı eksik CI), dağıtımdan sonra yerel anahtarların yeniden yazılması (göç 0087). Yan bulgu düzeltildi: maliyeti olan CI'ın uzlaştırması düşüyordu (sayısal sütun). Referans verisi ve seçim listeleri C1.8b'de (F1-41).
 - [ ] **F1-39** Uygulama genelinde mantık ve tutarlılık gözden geçirmesi; bulunan hata ve eksiklerin düzeltilmesi — _Planlandı_
   - Not: 02.12.2026: proje sahibinin listesiyle eklendi (izlek C1).
 - [ ] **F1-41** Referans verisi ve seçim listelerinin panelden yönetimi (kullanıma başlamadan önceki tanımlar): Yönetim → Referans verileri — destek grupları, konumlar (üst konumla), departman, maliyet merkezi ve şirket elle ya da CSV ile girilir, değişiklik geçmişi gerekçeli; ServiceNow'dan gelen kayıtla aynı ad çakışırsa kural (kaynak sahipliği); seçim listeleri (kurulum durumu, yaşam döngüsü aşaması, aşama durumu, kullanım amacı vb.) değişiklik setiyle: yeni değer, Türkçe etiket ve sıra, kullanımdan kaldırma (değer silinmez, anlamı değiştirilemez; kullanan CI sayısı ve kurallara etkisi önce gösterilir); alt kategori (subcategory) serbest metinden kategoriye bağlı seçim listesine, mevcut değerlerin eşlenmesiyle — _Planlandı_

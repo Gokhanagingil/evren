@@ -220,7 +220,11 @@ ADR-0015. `GET /api/v1/schema/catalog` (sınıflar ve kendi alanları, referans 
   - `queue` (eşleştirme kuyruğu), `schema_review` (onay bekleyen, hazırlayan kendisi değil), `schema_publish`, `schema_draft` (kendi taslağı);
   - `staleness` (emekliye ayırma adayı), `unauthorized` (yetkisiz değişiklik), `credentials` (14 gün içinde süresi dolacak bağlayıcı kimliği), `breaker` (devre kesicisi açık kaynak);
   - `attestation` (kişinin onayını bekleyen CI), `system` (sistem durumu `warn` veya `bad`).
-- `/api/v1/me` → `can`: arayüz görev kartlarını bununla açar veya kilitler (`create_ci`, `relate`, `review_match`, `retire`, `schema_draft`, `schema_approve`, `connector_read`, `connector_admin`, `anomaly_review`, `iam_admin`, `audit_read`, `system` …). Asıl yetki denetimi her uç noktadadır.
+- `GET /api/v1/admin/readiness` (C1.8, ADR-0089): teslim denetimi. Herhangi bir yönetim izni yeter (görev, şema, politika, yetki, platform okuma, denetim); okuyucu `403 yetki_yok`. Yanıt:
+  - `items`: her öğe `id`, `group`, `title`, `status` (`ok` | `warn` | `todo` | `info`), `detail` (tek cümle, yalnız sayı), `role` (düzeltecek rol) ve `href` (düzeltmenin yapıldığı ekran) taşır.
+  - Denetimler: `sources`, `source_health`, `credentials`, `identification`, `reference`, `roles`, `four_eyes`, `task_channel`, `notifications`, `quality`, `campaign`, `lifecycle`, `freeze`, `pending_sets`, `grc`, `backup`.
+  - `summary`: `{ok, warn, todo, info, total}`; `total` bilgi satırlarını saymaz.
+- `/api/v1/me` → `can`: arayüz görev kartlarını bununla açar veya kilitler (`create_ci`, `relate`, `review_match`, `retire`, `schema_draft`, `schema_approve`, `connector_read`, `connector_admin`, `anomaly_review`, `iam_admin`, `audit_read`, `system`, `rules_admin`, `license_write`, `list_view` …). Asıl yetki denetimi her uç noktadadır.
 - `GET /api/v1/docs`: teknik belgeler (`docs`) ve ADR'ler (`adrs`), her biri `name` ve `title`.
 - `GET /api/v1/docs/{ad}`: `{"name", "title", "markdown", "base"}`. Ad `06-guvenlik`, `adr/0033-…` ya da `adr/README` biçimindedir; geçersiz ad `400 gecersiz_belge`, olmayan belge `404 bulunamadi`. Oturum gerekir.
 - Kullanım kılavuzu API'den gelmez: `apps/web/content/guide.json` statik içeriktir (`docs/kilavuz` → `tools/build_guide.py`).

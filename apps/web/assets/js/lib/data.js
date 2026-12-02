@@ -625,6 +625,17 @@ export async function adminAttention() {
   return (await api('/api/v1/admin/attention')).items;
 }
 
+/** Teslim denetimi (C1.8, ADR-0089): tanımlar yapılmış mı; yönetim rolü yoksa null (403 sessiz). */
+export async function adminReadiness() {
+  if (!(await isApi())) return null;
+  try {
+    return await api('/api/v1/admin/readiness');
+  } catch (err) {
+    if (err.status === 403) return null;
+    throw err;
+  }
+}
+
 /** Kullanım kılavuzu (docs/kilavuz → content/guide.json; tools/build_guide.py). */
 export const guide = () => loadJSON('/content/guide.json');
 

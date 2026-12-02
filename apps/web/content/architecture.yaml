@@ -54,7 +54,7 @@ chapters:
       - {id: match_queue, kind: human, col: 2, row: 1, span: 2, label: Eşleştirme kuyruğu, sub: ["Yan yana karşılaştırma, açıklama", "birleştir / ayır (geri alınabilir)"]}
       - {id: unauthorized, kind: engine, col: 4, row: 1, label: Değişiklik zekâsı, sub: ["Sapma ↔ onaylı pencere;", "risk, çakışma, gözlenen"]}
       - {id: analytics, kind: store, col: 5, row: 1, label: Trend ve anomali, sub: ["OpenSearch RCF,", "sağlık metrikleri"]}
-      - {id: dependent_ids, kind: engine, col: 0, row: 1, span: 2, label: Bağımlı CI kimliği, sub: ["Uygulama, adaptör: üst CI", "bağlamında tanımlanır"]}
+      - {id: dependent_ids, kind: engine, col: 0, row: 1, span: 2, label: Bağımlı CI kimliği, sub: ["Uygulama, adaptör: üst CI bağlamında;", "kural değişince anahtar yeniden yazılır"]}
       - {id: gov_tasks, kind: human, col: 4, row: 2, span: 2, label: Yönetişim görevleri, sub: ["Zamanlanmış kampanya + bulgu kuralı", "→ sorumluya görev (ServiceNow / Evren)"]}
       - {id: rule_center, kind: human, col: 2, row: 2, span: 2, label: Kural merkezi, sub: ["Kural değişikliği: etki provası", "istisna: gerekçeli, süreli, dört göz"]}
     edges:
@@ -234,7 +234,7 @@ details:
     security: []
   identity:
     phase: F0
-    text: Önce ServiceNow IRE semantiğindeki tanımlama kuralları denenir, sonra olasılıksal skor. Ad eşleşse bile seri, UUID, işletim sistemi, sınıf veya FQDN çelişiyorsa otomatik birleştirme yapılmaz. "srv-01" ile "srv-02" ayrı cihazdır. Bağımlı CI'lar (ağ adaptörü, uygulama) ana CI bağlamında yerel anahtarla tanınır; anahtar küresel dizine girmez (ADR-0029).
+    text: Önce ServiceNow IRE semantiğindeki tanımlama kuralları denenir, sonra olasılıksal skor. Ad eşleşse bile seri, UUID, işletim sistemi, sınıf veya FQDN çelişiyorsa otomatik birleştirme yapılmaz. "srv-01" ile "srv-02" ayrı cihazdır. Bağımlı CI'lar (ağ adaptörü, uygulama) ana CI bağlamında yerel anahtarla tanınır; anahtar küresel dizine girmez (ADR-0029). Bağımlı kuralın girdileri panelden değişince uzlaştırıcı var olan bağımlı CI'ların anahtarlarını yeni girdilerle yazar; eski anahtar silinmez (ADR-0089).
     tech: ["evren_core.identity", "metadata/identification_rules.yaml"]
     security: [Birleştirme bağlantıdır, geri alınabilir]
   reconcile:

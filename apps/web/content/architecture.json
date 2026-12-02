@@ -378,7 +378,7 @@
       "kind_label": "Evren bileşeni",
       "chapter": "sense",
       "phase": "F0",
-      "text": "Önce ServiceNow IRE semantiğindeki tanımlama kuralları denenir, sonra olasılıksal skor. Ad eşleşse bile seri, UUID, işletim sistemi, sınıf veya FQDN çelişiyorsa otomatik birleştirme yapılmaz. \"srv-01\" ile \"srv-02\" ayrı cihazdır. Bağımlı CI'lar (ağ adaptörü, uygulama) ana CI bağlamında yerel anahtarla tanınır; anahtar küresel dizine girmez (ADR-0029).",
+      "text": "Önce ServiceNow IRE semantiğindeki tanımlama kuralları denenir, sonra olasılıksal skor. Ad eşleşse bile seri, UUID, işletim sistemi, sınıf veya FQDN çelişiyorsa otomatik birleştirme yapılmaz. \"srv-01\" ile \"srv-02\" ayrı cihazdır. Bağımlı CI'lar (ağ adaptörü, uygulama) ana CI bağlamında yerel anahtarla tanınır; anahtar küresel dizine girmez (ADR-0029). Bağımlı kuralın girdileri panelden değişince uzlaştırıcı var olan bağımlı CI'ların anahtarlarını yeni girdilerle yazar; eski anahtar silinmez (ADR-0089).",
       "tech": [
         "evren_core.identity",
         "metadata/identification_rules.yaml"
@@ -506,8 +506,8 @@
     "dependent_ids": {
       "label": "Bağımlı CI kimliği",
       "sub": [
-        "Uygulama, adaptör: üst CI",
-        "bağlamında tanımlanır"
+        "Uygulama, adaptör: üst CI bağlamında;",
+        "kural değişince anahtar yeniden yazılır"
       ],
       "kind": "engine",
       "kind_label": "Evren bileşeni",

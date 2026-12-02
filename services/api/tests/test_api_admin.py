@@ -43,6 +43,42 @@ def test_me_reports_admin_capabilities_for_the_panel():
         can = c.get("/api/v1/me").json()["can"]
         assert can["schema_draft"] is True and can["schema_approve"] is False
         assert can["connector_admin"] is True and can["iam_admin"] is False and can["system"] is True
+        # C1.8: kural istisnası (Veri sorumlusu), lisans hakkı ve paylaşılan liste görünümü kartları
+        assert can["rules_admin"] is True and can["license_write"] is False and can["list_view"] is False
+    with make_client(("evren_config_manager",), "konfig-yonetici") as c:
+        can = c.get("/api/v1/me").json()["can"]
+        assert can["list_view"] is True and can["task_admin"] is True and can["rules_admin"] is False
+
+
+def test_readiness_counts_what_is_defined_for_admin_roles_only():
+    """C1.8 (ADR-0089): teslim denetimi yönetim rollerine açıktır; yalnız sayı ve durum döner, her satır düzeltme
+    ekranına ve role yol gösterir."""
+    import psycopg
+
+    from evren_core.readiness import CHECKS
+
+    with make_client(("evren_reader",), "okuyucu-teslim") as reader:
+        r = reader.get("/api/v1/admin/readiness")
+        assert r.status_code == 403 and r.json()["error"]["code"] == "yetki_yok"
+    with make_client(("evren_config_manager",), "konfig-teslim") as c:
+        body = c.get("/api/v1/admin/readiness").json()
+    items = {i["id"]: i for i in body["items"]}
+    assert [i["id"] for i in body["items"]] == [ch.id for ch in CHECKS]
+    assert all(set(i) == {"id", "group", "title", "status", "detail", "role", "href"} for i in body["items"])
+    s = body["summary"]
+    assert s["total"] == s["ok"] + s["warn"] + s["todo"] == len(CHECKS) - s["info"]
+    with psycopg.connect() as conn:
+        groups = conn.execute("SELECT count(*) FROM ref.sys_user_group").fetchone()[0]
+        draft_sets = conn.execute("SELECT count(*) FROM meta.schema_change_set WHERE state = 'draft'").fetchone()[0]
+    assert items["reference"]["status"] == ("ok" if groups else "todo")
+    if items["reference"]["status"] == "ok":
+        assert f"{groups} destek grubu" in items["reference"]["detail"]
+    assert items["pending_sets"]["status"] in {"ok", "info", "warn"} and (
+        draft_sets == 0 or f"{draft_sets} taslak" in items["pending_sets"]["detail"])
+    assert items["roles"]["href"] == "#/kullanicilar/roller" and items["roles"]["role"] == "Yetki yöneticisi"
+    assert items["identification"]["href"] == "#/kurallar/tanimlama"
+    with make_client(("evren_operator",), "operator-teslim") as op:  # platform okuyucusu da görür
+        assert op.get("/api/v1/admin/readiness").status_code == 200
 
 
 def test_technical_docs_are_listed_and_served_by_name(client):

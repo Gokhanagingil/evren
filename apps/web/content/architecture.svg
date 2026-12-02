@@ -229,13 +229,13 @@
 <text x="1064.0" y="968.0" fill="#4a5684" font-size="12" font-weight="400" text-anchor="start">OpenSearch RCF,</text>
 <text x="1064.0" y="984.0" fill="#4a5684" font-size="12" font-weight="400" text-anchor="start">sağlık metrikleri</text>
 </g>
-<g class="node" id="n-dependent_ids" data-node="dependent_ids" data-chapter="sense" tabindex="0" role="button" aria-label="Bağımlı CI kimliği: Uygulama, adaptör: üst CI bağlamında tanımlanır">
+<g class="node" id="n-dependent_ids" data-node="dependent_ids" data-chapter="sense" tabindex="0" role="button" aria-label="Bağımlı CI kimliği: Uygulama, adaptör: üst CI bağlamında; kural değişince anahtar yeniden yazılır">
 <rect x="50.0" y="905.0" width="380.0" height="98.0" rx="10" fill="#183349" stroke="#183349" stroke-width="1.6"/>
 <rect x="390.0" y="914.0" width="30" height="18" rx="9" fill="#3f7f5f" stroke="#ffffff" stroke-width="1"/>
 <text x="405.0" y="927.0" fill="#ffffff" font-size="11" font-weight="700" text-anchor="middle">F1</text>
 <text x="64.0" y="931.0" fill="#ffffff" font-size="15" font-weight="700" text-anchor="start">Bağımlı CI kimliği</text>
-<text x="64.0" y="949.0" fill="#c9dceb" font-size="12" font-weight="400" text-anchor="start">Uygulama, adaptör: üst CI</text>
-<text x="64.0" y="965.0" fill="#c9dceb" font-size="12" font-weight="400" text-anchor="start">bağlamında tanımlanır</text>
+<text x="64.0" y="949.0" fill="#c9dceb" font-size="12" font-weight="400" text-anchor="start">Uygulama, adaptör: üst CI bağlamında;</text>
+<text x="64.0" y="965.0" fill="#c9dceb" font-size="12" font-weight="400" text-anchor="start">kural değişince anahtar yeniden yazılır</text>
 </g>
 <g class="node" id="n-gov_tasks" data-node="gov_tasks" data-chapter="sense" tabindex="0" role="button" aria-label="Yönetişim görevleri: Zamanlanmış kampanya + bulgu kuralı → sorumluya görev (ServiceNow / Evren)">
 <rect x="850.0" y="1043.0" width="380.0" height="79.0" rx="10" fill="#fff6e6" stroke="#b07a1f" stroke-width="1.6"/>

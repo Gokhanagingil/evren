@@ -14,6 +14,7 @@ from typing import Any
 
 from evren_core import rule_center
 from evren_core.changeset import RULE_OPERATIONS, Change
+from evren_core.identity import RuleSet
 from evren_core.identity.index import CandidateProfile
 from evren_core.identity.model import IdentityKeys, SourceRecord
 from evren_core.metadata import Metadata
@@ -106,6 +107,30 @@ def _identify_cases(cur: Any, classes: list[str], limit: int) -> tuple[list[tupl
     return out, more
 
 
+def _dependent_cases(cur: Any, classes: list[str], limit: int
+                     ) -> tuple[list[tuple[str, str, str, str, list[dict[str, Any]]]], bool]:
+    """Bu sınıflardaki yerel anahtarı olan bağımlı CI'lar (ana CI'larıyla) ve bağlı kaynak kayıtlarının öznitelikleri
+    (uzlaştırıcının anahtarı kurduğu girdi; C1.8)."""
+    cur.execute("""SELECT c.sys_id, c.name, c.sys_class_name, min(k.parent_ci_sys_id)
+                     FROM cmdb.cmdb_ci c JOIN ingest.dependent_key k ON k.ci_sys_id = c.sys_id
+                    WHERE c.sys_class_name = ANY(%s)
+                    GROUP BY c.sys_id, c.name, c.sys_class_name, c.sys_updated_on
+                    ORDER BY c.sys_updated_on DESC, c.sys_id LIMIT %s""", (classes, limit + 1))
+    rows = cur.fetchall()
+    more, rows = len(rows) > limit, rows[:limit]
+    if not rows:
+        return [], False
+    cur.execute("""SELECT l.ci_sys_id, sr.attributes FROM ingest.identity_link l
+                     JOIN ingest.source_record sr USING (data_source, source_key)
+                    WHERE l.active AND l.ci_sys_id = ANY(%s::bpchar[]) AND sr.status IN ('active', 'missing')""",
+                ([r[0] for r in rows],))
+    attrs: dict[str, list[dict[str, Any]]] = {}
+    for ci, a in cur.fetchall():
+        attrs.setdefault(str(ci), []).append(a or {})
+    return [(str(ci), str(name or ci), str(cls), str(parent), attrs.get(str(ci), []))
+            for ci, name, cls, parent in rows], more
+
+
 def _ci_names(cur: Any, ids: set[str]) -> dict[str, str]:
     if not ids:
         return {}
@@ -121,7 +146,8 @@ def rule_dry_run(cur: Any, base: Metadata, proposed: Metadata, changes: Iterable
         return None
     now = now or datetime.now(UTC)
     classes = rule_center.affected_classes(proposed, items)
-    out: dict[str, Any] = {"reconcile": None, "staleness": None, "identify": None, "sampled": False, "limit": limit}
+    out: dict[str, Any] = {"reconcile": None, "staleness": None, "identify": None, "dependent": None, "sampled": False,
+                           "limit": limit}
     if classes["reconcile"]:
         cis, more = _pick(cur, classes["reconcile"], limit)
         out["reconcile"] = rule_center.reconciliation_dry_run(base, proposed, _reconcile_cases(cur, cis), now=now)
@@ -130,8 +156,22 @@ def rule_dry_run(cur: Any, base: Metadata, proposed: Metadata, changes: Iterable
         cis, more = _pick(cur, classes["staleness"], limit)
         out["staleness"] = rule_center.staleness_dry_run(base, proposed, _staleness_cases(cur, proposed, cis), now=now)
         out["sampled"] |= more
-    if classes["identify"]:
-        cases, more = _identify_cases(cur, classes["identify"], min(limit, rule_center.IDENTITY_DRY_RUN_LIMIT))
+    # Bağımlı kural (C1.8): kayıt küresel çözülmez; var olan bağımlı CI'ların yeni yerel anahtarları denenir
+    dep_rules = [c.table for c in items if c.op == "set_identification_rule"
+                 and any(r["applies_to"] == c.table and not r.get("independent", True) for r in proposed.identification)]
+    dep_classes = rule_center.dependent_rule_classes(proposed, dep_rules)
+    if dep_classes:
+        cases_d, more = _dependent_cases(cur, dep_classes, min(limit, rule_center.IDENTITY_DRY_RUN_LIMIT * 4))
+        out["dependent"] = rule_center.dependent_dry_run(base, proposed, cases_d)
+        out["sampled"] |= more
+    # Yalnız kuralı gerçekten değişen sınıflar: kendi kuralı olan alt sınıf (ör. uygulamanın altındaki vCenter) denenmez;
+    # kaldırmada üst sınıfın kuralına geçen sınıf eski metadata'dan bulunur
+    tables = {c.table for c in items if c.op == "set_identification_rule"}
+    governed = [RuleSet.from_metadata(m.identification, m.hierarchy) for m in (base, proposed)]
+    independent = [c for c in classes["identify"] if c not in dep_classes
+                   and any((r := g.for_class(c)) is not None and r.applies_to in tables for g in governed)]
+    if independent:
+        cases, more = _identify_cases(cur, independent, min(limit, rule_center.IDENTITY_DRY_RUN_LIMIT))
         ide = rule_center.identification_dry_run(base, proposed, cases, _ReadOnlyIndex(cur))
         names = _ci_names(cur, {x for s in ide["samples"] for x in (s["current_ci"], s["to_ci"]) if x})
         for smp in ide["samples"]:
@@ -139,6 +179,6 @@ def rule_dry_run(cur: Any, base: Metadata, proposed: Metadata, changes: Iterable
             smp["to_name"] = names.get(smp["to_ci"] or "")
         out["identify"] = ide
         out["sampled"] |= more
-    out["high"] = any(bool((out[k] or {}).get("high")) for k in ("reconcile", "staleness", "identify"))
+    out["high"] = any(bool((out[k] or {}).get("high")) for k in ("reconcile", "staleness", "identify", "dependent"))
     out["notes"] = rule_center.dry_run_notes(out, {r["name"]: r["label_tr"] for r in proposed.source_roles})
     return out

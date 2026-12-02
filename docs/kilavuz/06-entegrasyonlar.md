@@ -11,7 +11,7 @@ Evren'e veri bağlayıcılarla gelir. Her kaynak bir **rolü** doldurur (keşif,
 ## Bir kaynağı çalıştırmak
 
 1. [Veri Kaynakları](#/kaynaklar) sayfasında kaynağı seçin.
-2. **Şimdi çalıştır** ile tam liste veya yalnızca değişenler için çalışma başlatın. Zamanlanmış çalışmalar da burada görünür.
+2. **Şimdi çalıştır** ile tam liste veya yalnızca değişenler için çalışma başlatın.
 
 ## Bağlayıcıya kimlik vermek
 
@@ -37,9 +37,9 @@ Yeni kaynak, veri modeli gibi değişiklik setiyle eklenir: [Yönetim Paneli](#/
 2. **Etkiyi gör** düğmesine basın. Evren değişikliği bugünkü kayıtlarda dener ve kaç değerin kaynağının değişeceğini gösterir.
 3. **Taslak oluştur** düğmesine basın. Değişiklik seti açılır; onaya gönderin.
 
-Tanımlama kuralında prova, son kayıtlar bugün ilk kez gelseydi nasıl eşleşeceklerini gösterir; var olan bağlar değişmez. Başka biri onaylar ve yayımlar. Etki büyükse onaylayan gerekçe yazmalıdır. Keşif araçları sahiplik ve destek grubu gibi alanlara hiçbir kuralda yazamaz; bu kutular kilitlidir.
+Tanımlama kuralında prova, son kayıtların bugün ilk kez gelseydi nasıl eşleşeceğini gösterir; var olan bağlar değişmez. Bağımlı CI kuralında (ağ adaptörü, uygulama) üst CI sabittir; prova ayırt edilemeyen CI'ları gösterir. Başka biri onaylar ve yayımlar. Etki büyükse onaylayan gerekçe yazmalıdır. Keşif araçları sahiplik ve destek grubu gibi alanlara hiçbir kuralda yazamaz; bu kutular kilitlidir.
 
-Yayımlanan kural dağıtılınca Evren etkilenen CI'ları kendiliğinden yeniden uzlaştırır; ilerlemeyi setin sayfasında ve Kural merkezinde görürsünüz.
+Dağıtılan kural etkilenen CI'lara (bağımlı kuralda kimlik anahtarlarına) kendiliğinden uygulanır; ilerleme Kural merkezinde görünür.
 
 **Değişikliği geri almak:** Kural merkezinin özetindeki **Son kural değişiklikleri** bölümünden yayımlanmış seti açın ve **Geri alma taslağı…** düğmesine basın. Evren kuralın önceki hâlini yeni bir taslak olarak hazırlar; onaya gönderin. Aynı kurala sonra başka bir değişiklik dokunduysa önce onu geri alın.
 
@@ -56,15 +56,15 @@ Gerekçe yazın ve en çok 365 günlük süre verin. İstisnayı başka bir Veri
 
 Evren ana kaynaktır; ServiceNow CMDB'si Evren'in kopyasıdır. [ServiceNow Replikası](#/replika) sayfasında replika önce **gölge** modda çalışır: ServiceNow'a yazılmaz, kayıtların nasıl tanınacağı denenir. Çelişki yoksa **etkin** moda geçilir. ServiceNow bir kaydı beklenenden başka bir kayıtla eşleştirirse yazılmaz; **Karar bekleyenler** listesinde kabul edin, dışarıda tutun veya yeniden deneyin. Çok sayıda değişiklik birden gidecekse Evren onayınızı bekler.
 
-Geçiş döneminde ServiceNow'da CI'ları elle düzenlemeye devam edebilirsiniz. Evren bu değişiklikleri çeker. Alanı ServiceNow yönetiyorsa (ör. destek grubu) değer Evren'e alınır. Alanı başka bir kaynak yönetiyorsa (ör. keşfin bildirdiği işletim sistemi) Evren'in değeri ServiceNow'a yeniden yazılır. İkisi de CI ayrıntısında **ServiceNow'da elle değişiklikler** bölümünde ve replika sayfasında görünür. Evren, henüz çekmediği bir değişikliğin üzerine yazmaz.
+Geçiş döneminde ServiceNow'da elle yapılan değişiklikleri Evren çeker. Alanı ServiceNow yönetiyorsa (ör. destek grubu) değer Evren'e alınır. Alanı başka bir kaynak yönetiyorsa (ör. keşfin bildirdiği işletim sistemi) Evren'in değeri ServiceNow'a yeniden yazılır. İkisi de CI ayrıntısında **ServiceNow'da elle değişiklikler** bölümünde ve replika sayfasında görünür. Evren, henüz çekmediği bir değişikliğin üzerine yazmaz.
 
 ## Self-service talepleri
 
 Self-service'ten onaylanan yeni sunucu talebi, makine kurulmadan önce Evren'e gelir. CI **Kurulum bekliyor** durumunda doğar. Talepteki sahip, maliyet merkezi, ortam ve uygulama hizmeti CI'a yazılır. Keşif makineyi görünce aynı CI'a bağlanır ve gördüğü değerleri yazar. Talep bitince durum **Kurulu** olur.
 
-Talep numarası, talep eden ve istenen boyut CI ayrıntısının **Talep** bölümündedir. Talepteki sahip yanlışsa CI'ı düzenleyin; elle değer önce gelir. Taslak, reddedilen ve iptal edilen talepler CI açmaz.
+Talep numarası, talep eden ve istenen boyut CI ayrıntısının **Talep** bölümündedir. Sahip yanlışsa CI'ı düzenleyin; elle değer önce gelir. Taslak, reddedilen ve iptal edilen talepler CI açmaz.
 
-Self-service'ten onaylanan kaynak artırma talebi ve onu yapan otomasyon işi onaylı değişiklik sayılır. Bu yüzden yetkisiz değişiklik alarmı üretmez. Talepsiz otomasyon işi onay değildir. CI ayrıntısının **Değişiklik denetimi** bölümünde hangi işin, hangi talebe bağlı olduğu görünür.
+Self-service'ten onaylanan kaynak artırma talebi ve onu yapan otomasyon işi onaylı değişiklik sayılır; yetkisiz değişiklik alarmı üretmez. Talepsiz otomasyon işi onay değildir. CI ayrıntısının **Değişiklik denetimi** bölümünde hangi işin, hangi talebe bağlı olduğu görünür.
 
 Self-service talep formunu da Evren'den doldurur (seçim listeleri, sunucular, etki, ad/IP çakışması). Kişi yalnız kendi CI'larını görür (**Talep eden** rolü, [karar kaydı](belge:adr/0064-self-service-evrenden-okur)).
 

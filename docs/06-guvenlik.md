@@ -641,6 +641,18 @@ istisna talebi (göç 0086).
 | T | GRC'nin boş ya da yarım liste döndürmesiyle istisnaların toplu kalkması | Boş liste önceki yansımayı korur; sayfalama sınırı aşılırsa yansıma yazılmaz | `refresh_exceptions`, `GrcClient._list` |
 | I | Yaşam sonu sütunuyla görülemeyen CI hakkında bilgi | Sütun yalnız okunabilen satırlar için hesaplanır; sorguda kullanılamaz (görünmeyen değer süzgeçle sezdirilemez) | `routers/sn_table._fill_computed`, `test_grc_mapping_for_evren_reads_criticality_and_end_of_support` |
 
+### Teslim denetimi ve bağımlı kural (ADR-0089)
+
+Yeni uç: `GET /api/v1/admin/readiness` (salt okunur, yalnız sayı). Bağımlı tanımlama kuralı değişiklik setiyle değişir;
+uzlaştırıcı yerel anahtarları yeniden yazar (göç 0087: `meta.rule_rollout.rekey_classes`, `conflicts`).
+
+| Tehdit | Senaryo | Denetim | Nerede |
+| --- | --- | --- | --- |
+| I | Teslim denetiminden kurulumun yapısı (kaynak adı, kişi, CI) hakkında bilgi | Yalnız yönetim izinleri; yanıtta yalnız sayı ve sabit metin (sınıf adı dışında içerik yok); okuyucu 403 | `routers/admin.readiness`, `test_readiness_counts_what_is_defined_for_admin_roles_only` |
+| T/E | Bağımlı kural değişikliğiyle iki ayrı CI'ın aynı anahtarı alıp sonra gelen kaydın yanlış CI'a bağlanması | Prova ayırt edilemeyen CI'ları sayar, eşik üstünde gerekçe zorunlu; dağıtımda başka CI'ın anahtarı ezilmez, çakışma sayılır ve Kural merkezinde uyarı olur; değişiklik dört gözden geçer | `rule_center.dependent_dry_run`, `ReconcilerStore._rekey_dependent`, `test_changed_dependent_rule_rekeys_existing_cis_so_a_second_source_finds_them` |
+| T | Kural değişikliğiyle bağımlı CI anahtarlarının silinmesi (geri dönüşsüz kimlik kaybı) | Yeniden anahtarlama yalnız ekler (uzlaştırıcının `ingest.dependent_key` yetkisi SELECT, INSERT, UPDATE); bağımlı kural kaldırılamaz | göç 0027 ve 0087, `changeset._apply_identification` |
+| D | Maliyeti olan CI'ın uzlaştırmasının hep düşmesi (kaynak güncellemesi yazılamaz) | Sayısal sütun sayı olarak yerleşir ve karşılaştırılır; geçersiz değer gerekçesiyle düşürülür | `ReconcilerStore._coerce`, `test_changed_cost_reconciles_and_audits_the_old_number` |
+
 ## Açık işler
 
 - Kurum sır kasası entegrasyonu ve SIEM ürününe özgü teslim (konu sözleşmesi hazır: `evren.audit.v1`; HEC veya Syslog/CEF ürün seçilince) — açık soru.

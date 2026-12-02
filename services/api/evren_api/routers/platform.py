@@ -77,6 +77,10 @@ def me(ctx: Ctx = Depends(context)) -> dict[str, Any]:
                     "iam_read": ctx.grant("iam", "iam_admin").allowed or ctx.grant("audit", "audit_read").allowed,
                     "task_admin": ctx.grant("governance", "task_admin").allowed,
                     "audit_read": ctx.grant("audit", "audit_read").allowed,
+                    # Teslim denetimi (C1.8): kural istisnası, lisans hakkı, paylaşılan liste görünümü kartları
+                    "rules_admin": ctx.grant("rules", "rules_admin").allowed,
+                    "license_write": ctx.grant("license", "write").allowed,
+                    "list_view": ctx.grant("list_view", "write").allowed,
                     # Maruziyet listesi (ADR-0062): kısıtlı veri okuyucusu (Güvenlik okuyucu, Denetçi)
                     "exposure": ctx.grant("cmdb_ci", "read").can_see("restricted")},
             "sys_user": (lambda u: {"mapped": u is not None, "name": u["name"] if u else None})(ctx.sys_user())}
@@ -287,13 +291,14 @@ def rules_impact(ctx: Ctx = Depends(context),
                          FROM ingest.rule_exception""", (since,))
         x_pending, x_active, x_ended = cur.fetchone()
         # Dağıtım sonrası yeniden uzlaştırma işleri (K1.5): son beş
+        # Bağımlı kimlik (C1.8): yerel anahtarın yeniden yazılması aynı tabloda, ayrı kapsamla (rekey)
         cur.execute("""SELECT created_at, status, done, total, changed, failed, cardinality(classes),
-                              cardinality(sources), change_files, finished_at
+                              cardinality(sources), change_files, finished_at, cardinality(rekey_classes), conflicts
                          FROM meta.rule_rollout ORDER BY created_at DESC LIMIT 5""")
         rollouts = [{"created_at": c.isoformat(), "status": st, "done": d, "total": t, "changed": ch, "failed": fl,
                      "classes": nc, "sources": ns, "change_files": list(cf or []),
-                     "finished_at": fin.isoformat() if fin else None}
-                    for c, st, d, t, ch, fl, nc, ns, cf, fin in cur.fetchall()]
+                     "finished_at": fin.isoformat() if fin else None, "rekey": nr > 0, "conflicts": cn}
+                    for c, st, d, t, ch, fl, nc, ns, cf, fin, nr, cn in cur.fetchall()]
     view = ctx.state.rules_view
     return {
         "days": days, "since": since.isoformat(), "generated_at": now.isoformat(),

@@ -21,9 +21,11 @@ Kural işlemleri (K1.2, ADR-0047; ``metadata/reconciliation_rules.yaml``):
   kural eklenir; kural 5 (yönetişim alanları) ve kural 8 (ürün adı yok) doğrulanır; ``remove: true`` kaldırır
 * ``set_refresh_rule``        veri tazeleme süresi (sınıf × rol); ``remove: true`` kaldırır
 * ``set_staleness_rule``      eskime eşikleri (sınıf); ``remove: true`` kaldırır
-* ``set_identification_rule`` tanımlama (IRE) kuralının girdileri (``metadata/identification_rules.yaml``); yalnızca
-  bağımsız kurallar (bağımlı kural üst CI bağlamıyla çözülür, ADR-0029); yeni sınıf için açıklama zorunlu;
-  ``remove: true`` sınıfın kendi kuralını kaldırır (üst sınıfın kuralı geçerli olur)
+* ``set_identification_rule`` tanımlama (IRE) kuralının girdileri (``metadata/identification_rules.yaml``); yeni
+  sınıf için açıklama zorunlu; ``remove: true`` sınıfın kendi kuralını kaldırır (üst sınıfın kuralı geçerli olur).
+  Bağımlı kuralda (ADR-0029) yalnız girdiler değişir: üst bağlam (ilişki ya da başvuru alanı) ve kapsam sabittir,
+  öznitelikler sınıfın alanı olmalıdır, kural kaldırılamaz; uzlaştırıcı dağıtımdan sonra var olan bağımlı CI'ların
+  yerel anahtarlarını yeni girdilerle yeniden yazar (C1.8, ADR-0089)
 
 Süreç işlemi (E1.4b, ADR-0081; ``metadata/task_model.yaml``, kural 6):
 
@@ -571,7 +573,9 @@ MAX_ID_ENTRIES, MAX_ID_ATTRIBUTES = 10, 6
 
 def _apply_identification(cur: Any, c: Change, p: Mapping[str, Any], where: str, products: Iterable[str]) -> None:
     """Tanımlama kuralının girdileri (K1.2b). Var olan girdi aynı alanlarla kalırsa kökeni (ServiceNow IRE / Evren
-    uzantısı) korunur; panelden eklenen yeni girdi Evren uzantısıdır. Bağımlı kurala dokunulmaz (ADR-0029)."""
+    uzantısı) korunur; panelden eklenen yeni girdi Evren uzantısıdır. Bağımlı kuralda (ADR-0029) yalnız girdiler değişir:
+    üst bağlam ve kapsam olduğu gibi kalır, öznitelik sınıfın (ya da atalarının) alanı olmalıdır, çünkü yerel anahtar
+    kaydın özniteliklerinden kurulur (C1.8, ADR-0089)."""
     from .identity.rules import ATTRIBUTE_KEY_TYPES  # döngüsel içe aktarmayı önler
 
     if p.get("remove") is True:
@@ -581,7 +585,8 @@ def _apply_identification(cur: Any, c: Change, p: Mapping[str, Any], where: str,
         if rule is None:
             raise ChangeError([f"{where}: bu sınıfın kendi tanımlama kuralı yok"])
         if not rule.get("independent", True):
-            raise ChangeError([f"{where}: bağımlı kural (üst CI bağlamında tanımlanan sınıf) bu sürümde panelden değişmez"])
+            raise ChangeError([f"{where}: bağımlı kural kaldırılamaz; üst bağlamı olmadan bu sınıfın kaydı tanınamaz "
+                               "(girdileri değiştirilebilir)"])
         cur.identification.remove(rule)
         return
     if set(p) - {"entries", "description"}:
@@ -590,8 +595,8 @@ def _apply_identification(cur: Any, c: Change, p: Mapping[str, Any], where: str,
     if not (isinstance(entries, list) and 1 <= len(entries) <= MAX_ID_ENTRIES):
         raise ChangeError([f"{where}: 1–{MAX_ID_ENTRIES} girdi verilmeli"])
     rule = next((r for r in cur.identification if r["applies_to"] == c.table), None)
-    if rule is not None and not rule.get("independent", True):
-        raise ChangeError([f"{where}: bağımlı kural (üst CI bağlamında tanımlanan sınıf) bu sürümde panelden değişmez"])
+    dependent = rule is not None and not rule.get("independent", True)
+    class_fields = cur.fields_of(c.table) if dependent else {}
     old = {tuple(e["attributes"]): e for e in (rule or {}).get("entries", [])}
     seen: set[int] = set()
     out = []
@@ -610,6 +615,10 @@ def _apply_identification(cur: Any, c: Change, p: Mapping[str, Any], where: str,
             raise ChangeError([f"{where}: {i}. girdide desteklenmeyen öznitelik: {', '.join(unknown)}"])
         if not any(ATTRIBUTE_KEY_TYPES[a] for a in attrs):
             raise ChangeError([f"{where}: {i}. girdi en az bir kimlik anahtarı içermeli (seri tipi tek başına anahtar değil)"])
+        missing = [a for a in attrs if dependent and a not in class_fields]
+        if missing:
+            raise ChangeError([f"{where}: {i}. girdide bu sınıfta tanımlı olmayan alan: {', '.join(missing)} (bağımlı "
+                               "kuralın yerel anahtarı kaydın alanlarından kurulur)"])
         prior = old.get(tuple(attrs))
         item: dict[str, Any] = {"priority": prio, "attributes": list(attrs)}
         if prior is None or prior.get("evren_extension"):

@@ -285,7 +285,7 @@ def test_identification_rule_entries_change_and_keep_their_origin(md):
 
 
 @pytest.mark.parametrize(("table", "entries", "fragment"), [
-    ("cmdb_ci_appl", [(100, ["name"])], "bağımlı kural"),
+    ("cmdb_ci_appl", [(100, ["namespace"])], "tanımlı olmayan alan"),  # bağımlı kuralda yalnız sınıfın alanı (C1.8)
     ("cmdb_ci_hardware", [(100, ["hostname_x"])], "desteklenmeyen"),
     ("cmdb_ci_hardware", [(100, ["serial_number_type"])], "kimlik anahtarı"),
     ("cmdb_ci_hardware", [(100, ["name"]), (100, ["fqdn"])], "tekrarsız"),
@@ -354,7 +354,7 @@ def test_fingerprints_change_only_for_classes_and_sources_a_rule_touches(md):
     from evren_core.rule_center import reconcile_fingerprints, rollout_scope
 
     base = reconcile_fingerprints(md)
-    assert {k.split(":")[0] for k in base} == {"class", "source"}
+    assert {k.split(":")[0] for k in base} == {"class", "source", "ident"}  # ident: bağımlı kurallar (C1.8)
     assert reconcile_fingerprints(md) == base  # kararlı
     hw = ["cpu_count", "cpu_core_count", "cpu_speed", "cpu_type", "ram", "disk_space", "virtual"]
     swap = apply_changes(md, [Change("set_reconciliation_rule", "cmdb_ci_computer", None, {

@@ -49,6 +49,14 @@ function previewBox(res, roleLabel) {
       x.to_ci && x.to_ci !== x.current_ci ? [' (', h('a', { href: `#/ci/${x.to_ci}` }, x.to_name || x.to_ci), ')'] : null,
       x.risk ? h('span', { class: 'pill warn' }, RISK[x.risk]) : null))));
   }
+  const dep = d.dependent;
+  if (dep?.samples?.length) {
+    const DEP_RISK = { missing: 'yeni girdinin alanları yok', collision: 'aynı ana CI içinde aynı anahtar' };
+    parts.push(h('ul', { class: 'mini', id: 'rulePreviewDependents' }, dep.samples.slice(0, 6).map((x) => h('li', {},
+      h('a', { href: `#/ci/${x.ci}` }, x.name || x.ci),
+      x.others?.length ? ` ve ${x.others.join(', ')}` : null, ' ',
+      h('span', { class: `pill ${x.risk === 'collision' ? 'bad' : 'warn'}` }, DEP_RISK[x.risk] || x.risk)))));
+  }
   if (st?.samples?.length) {
     parts.push(h('p', { class: 'small muted' }, 'Örnek CI\'lar: ',
       st.samples.slice(0, 5).map((x, i) => [i ? ', ' : '', h('a', { href: `#/ci/${x.sys_id}` }, x.name || x.sys_id), ` (${x.from} → ${x.to})`])));
@@ -228,7 +236,8 @@ export function editStaleness({ rule, roles, opener }) {
   }, roleLabel, opener);
 }
 
-/** Tanımlama (IRE) kuralı: girdiler (öncelik + öznitelikler). Yalnızca bağımsız kurallar (bağımlı kural üst CI bağlamıyla). */
+/** Tanımlama (IRE) kuralı: girdiler (öncelik + öznitelikler). Bağımlı kuralda üst bağlam sabittir, yalnız girdiler
+ * değişir; seçenekler sınıfın alanlarıdır ve dağıtımdan sonra var olan bağımlı CI'ların anahtarı yeniden yazılır (C1.8). */
 export function editIdentification({ rule, roles, opener }) {
   const roleLabel = Object.fromEntries(roles.map((r) => [r.name, r.label_tr]));
   const options = rule.attribute_options || [];
@@ -267,9 +276,14 @@ export function editIdentification({ rule, roles, opener }) {
     return { change: { op: 'set_identification_rule', table: rule.applies_to, payload: { entries: entries.sort((a, b) => a.priority - b.priority) } },
       name: `Tanımlama kuralı: ${rule.class_label}`.slice(0, 120), description: 'Kural merkezi\'nden hazırlandı (tanımlama).' };
   };
+  const context = rule.independent ? null : h('div', { class: 'notice', id: 'idContext' },
+    h('strong', {}, 'Bağımlı kural. '), rule.context ? `${rule.context.text}. ${rule.context.scope_text} ` : '',
+    'Üst bağlam bu ekrandan değişmez; yalnız girdiler değişir.');
   openFlow({
     title: `Tanımlama kuralını değiştir: ${rule.class_label}`,
-    intro: 'Girdiler küçük öncelikten büyüğe denenir; seçilen özniteliklerin hepsi aynıysa kayıt o CI sayılır. Var olan bağlar değişmez; kural yalnızca yeni gelen kayıtlara uygulanır.',
-    fields: [list, add], read, focus: list.querySelector('input'),
+    intro: rule.independent
+      ? 'Girdiler küçük öncelikten büyüğe denenir; seçilen özniteliklerin hepsi aynıysa kayıt o CI sayılır. Var olan bağlar değişmez; kural yalnızca yeni gelen kayıtlara uygulanır.'
+      : 'Girdiler küçük öncelikten büyüğe denenir; aynı üst CI içinde seçilen alanların hepsi aynıysa kayıt o CI sayılır. Yayından sonra var olan bağımlı CI\'ların anahtarı yeni girdilerle yeniden yazılır; eski anahtarlar silinmez, bağlar değişmez.',
+    fields: [context, list, add].filter(Boolean), read, focus: list.querySelector('input'),
   }, roleLabel, opener);
 }

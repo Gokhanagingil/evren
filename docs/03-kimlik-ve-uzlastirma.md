@@ -83,6 +83,10 @@ Kurallar: `metadata/identification_rules.yaml`, `metadata/reconciliation_rules.y
    - Yerel anahtar (MAC, ad, bağlama noktası…) ana CI bağlamında `ingest.dependent_key` tablosunda aranır ve küresel dizine hiç girmez. Aynı MAC iki cihazda iki ayrı adaptördür; iki kaynak aynı sunucunun aynı adaptörünü bildirirse tek CI olur.
    - Ana kayıt henüz bağlı değilse kayıt bekletilir ve çalışma sonunda yeniden denenir. Ana kaydı veya anahtar öznitelikleri eksik kayıt "yetersiz" kuyruğuna gider; tahminle CI açılmaz.
    - Ana CI ile bağ kurala göre kurulur: başvuru alanına (ör. adaptörün `cmdb_ci` alanı) yazılır ya da ilişki olarak eklenir. İlişkinin yönü izinli ilişki kurallarından belirlenir (uygulama `Runs on` sunucu).
+   - Bağımlı kuralın girdileri Kural merkezi'nden değişiklik setiyle değişir (C1.8, ADR-0089). Üst bağlam ve kapsam sabittir; öznitelik sınıfın alanı olmalıdır.
+     - Prova var olan bağımlı CI'ların yeni anahtarını kurar. Alanı eksik olanları ve aynı ana CI içinde ayırt edilemeyenleri sayar.
+     - Dağıtımdan sonra uzlaştırıcı, kuralın izi (`ident:<sınıf>`) değişen sınıflarda anahtarları bağlı kaynak kayıtlarından yeni girdilerle yazar (`meta.rule_rollout.rekey_classes`).
+     - Eski anahtar silinmez. Başka CI'da olan anahtar yazılmaz, çakışma olarak sayılır.
 7. **Aile.** Adaylar sınıf ailesi içinde aranır. Aile listesinde olmayan dal, `cmdb_ci`'ın ilk alt sınıfıyla kendi ailesini kurar (ADR-0019).
 
 Ağırlıklar başlangıç değeridir. Eşleştirme kuyruğundaki insan kararlarıyla kalibre edilir; hedef ölçüt yanlış birleştirme oranı < %0,5.

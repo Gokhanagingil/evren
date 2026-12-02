@@ -628,6 +628,14 @@ label.check input { width: 16px; height: 16px; min-height: 16px; accent-color: v
 @media (max-width: 640px) { .sys-grid { grid-template-columns: minmax(0, 1fr); } }
 /* Yönetim paneli (U8.2, ADR-0033): görev odaklı tek merkez */
 .todo-panel { margin-bottom: 18px; }
+/* Teslim denetimi (C1.8): eksikler önce, hazır olanlar istenince */
+#adminReadiness { margin-bottom: 18px; }
+.ready-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
+.ready-list[hidden] { display: none; }
+.ready-row { border: 1px solid var(--stroke); border-radius: 10px; padding: 10px 12px; display: grid; gap: 4px; min-width: 0; }
+.ready-row p { margin: 0; overflow-wrap: anywhere; }
+.ready-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+#readyMore { margin-top: 8px; }
 .todo-panel h2 { margin-bottom: 10px; }
 .todo-empty { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--good); font-weight: 600; font-size: 13.5px; }
 .todo-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; }

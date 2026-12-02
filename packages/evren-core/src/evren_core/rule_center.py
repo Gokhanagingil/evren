@@ -47,12 +47,15 @@ __all__ = [
     "OUTCOME_LABELS",
     "REFRESH_REASON",
     "affected_classes",
+    "dependent_dry_run",
+    "dependent_rule_classes",
     "dry_run_notes",
     "identification_dry_run",
     "identification_impact",
     "reconcile_fingerprints",
     "reconciliation_dry_run",
     "reconciliation_impact",
+    "rekey_scope",
     "rollout_scope",
     "rules_view",
     "staleness_dry_run",
@@ -171,8 +174,10 @@ def rules_view(md: Metadata) -> dict[str, Any]:
         ident.append({"applies_to": r["applies_to"], "class_label": labels.get(r["applies_to"], r["applies_to"]),
                       "description": r.get("description", ""), "independent": independent,
                       "entries": entries,
-                      # Düzenleyicinin seçenekleri (K1.2b); bağımlı kural panelden değişmez
-                      "attribute_options": identification_attributes(md, r["applies_to"]) if independent else []})
+                      # Bağımlı kuralın üst bağlamı (düzenleyicide sabit gösterilir; C1.8)
+                      "context": None if independent else _dependent_context(md, r, labels),
+                      # Düzenleyicinin seçenekleri (K1.2b); bağımlı kuralda yalnız sınıfın alanları (C1.8)
+                      "attribute_options": identification_attributes(md, r["applies_to"], dependent=not independent)})
     refresh = [{"applies_to": d["applies_to"], "class_label": labels.get(d["applies_to"], d["applies_to"]),
                 "role": d["role"], "effective_days": d["effective_days"],
                 "sentence": f"{role_labels.get(d['role'], d['role'])} verisi {d['effective_days']} günden eskiyse "
@@ -466,6 +471,16 @@ def dry_run_notes(result: Mapping[str, Any], role_labels: Mapping[str, str]) -> 
                          f"CI'a giderdi: {ide['would_merge']}; bağı yokken otomatik bağlanırdı: {ide['would_attach']}; "
                          f"mükerrer CI açardı: {ide['would_duplicate']}; kuyruğa düşerdi: {ide['to_review']}.")
         notes.append("Var olan bağlar değişmez (kural 3); kural yalnızca yeni gelen, henüz bağlanmamış kayıtlara uygulanır.")
+    dep = result.get("dependent")
+    if dep:
+        scope = f"{dep['cis']} bağımlı CI denendi" + (" (örneklem)" if result.get("sampled") else "")
+        notes.append(f"Bağımlı kimlik provası: {scope}; {dep['rekeyed']} CI'ın yerel anahtarı yeni girdilerle kurulur"
+                     + (f", {dep['missing']} CI'ın kaynak kayıtlarında yeni girdinin alanları yok (başka kaynaktan gelen "
+                        "kaydı kuyruğa düşer)" if dep["missing"] else "")
+                     + (f", {dep['collided_cis']} CI aynı ana CI içinde aynı anahtarı alır (ayırt edilemez; yanlış "
+                        "birleşme riski)" if dep["collisions"] else "") + ".")
+        notes.append("Dağıtımdan sonra uzlaştırıcı var olan bağımlı CI'ların anahtarlarını yeni girdilerle yeniden yazar; "
+                     "eski anahtarlar silinmez, bağlar değişmez.")
     if result.get("high"):
         notes.append("Yüksek etki: onaylayan gerekçe yazmalıdır (toplu değişiklik freni).")
     return notes
@@ -528,16 +543,99 @@ def identification_dry_run(old_md: Metadata, new_md: Metadata, records: Iterable
             "high": would_merge + would_attach + would_duplicate >= HIGH_IMPACT_IDENTITY}
 
 
-def identification_attributes(md: Metadata, class_name: str) -> list[dict[str, str]]:
+def identification_attributes(md: Metadata, class_name: str, *, dependent: bool = False) -> list[dict[str, str]]:
     """Bir sınıfın tanımlama girdisinde kullanılabilecek öznitelikler (desteklenen anahtar türleri; sınıf anahtarları
-    yalnızca sınıfta tanımlıysa), Türkçe etiketiyle — düzenleyicinin seçenekleri."""
+    yalnızca sınıfta tanımlıysa), Türkçe etiketiyle — düzenleyicinin seçenekleri. Bağımlı kuralda yerel anahtar kaydın
+    alanlarından kurulduğu için yalnız sınıfın (ya da atalarının) alanı olan öznitelikler (C1.8)."""
     fields = md.fields_of(class_name) if class_name in md.hierarchy else {}
     out = []
     for a, kt in ATTRIBUTE_KEY_TYPES.items():
-        if str(kt or "").startswith("attr:") and a not in fields:
+        if (dependent or str(kt or "").startswith("attr:")) and a not in fields:
             continue
         out.append({"name": a, "label": _attr_label(md, class_name, a), "key": bool(kt)})
     return out
+
+
+def _dependent_context(md: Metadata, rule: Mapping[str, Any], labels: Mapping[str, str]) -> dict[str, Any]:
+    """Bağımlı kuralın üst bağlamı, sade dille (ilişki ya da başvuru alanı; kapsam)."""
+    rel = rule.get("parent_relation") or {}
+    scoped = bool(rule.get("class_scoped"))
+    if rel:
+        types = {t["name"]: t.get("label_tr", t["name"]) for t in md.relationship_types}
+        parent = labels.get(rel.get("parent_class", ""), rel.get("parent_class", ""))
+        text = f"Üst CI: {parent} ({types.get(rel.get('type', ''), rel.get('type', ''))} ilişkisiyle)"
+    else:
+        ref = str(rule.get("parent_reference") or "")
+        text = f"Üst CI: {_attr_label(md, rule['applies_to'], ref)} alanındaki CI"
+    return {"kind": "relation" if rel else "reference", "text": text, "class_scoped": scoped,
+            "scope_text": "Anahtar kaydın kendi sınıfında aranır." if scoped
+            else "Anahtar sınıf ailesinde aranır (aynı ailenin alt sınıfları aynı CI olabilir)."}
+
+
+def dependent_rule_classes(md: Metadata, rule_classes: Iterable[str]) -> list[str]:
+    """Bağımlı kuralı ``rule_classes`` içinde olan bütün sınıflar (kuralın sınıfı ve kuralı kalıtan alt sınıfları;
+    uzlaştırıcının kural seçimiyle aynı: en yakın atadaki kural)."""
+    wanted = set(rule_classes)
+    if not wanted:
+        return []
+    rs = RuleSet.from_metadata(md.identification, md.hierarchy)
+    out = []
+    for cls in md.class_map:
+        rule = rs.for_class(cls)
+        if rule is not None and not rule.independent and rule.applies_to in wanted:
+            out.append(cls)
+    return sorted(out)
+
+
+def dependent_dry_run(old_md: Metadata, new_md: Metadata, cases: Iterable[tuple[str, str, str, str, list[Mapping[str, Any]]]],
+                      *, sample_limit: int = 10) -> dict[str, Any]:
+    """Bağımlı tanımlama kuralının yeni girdileriyle var olan bağımlı CI'ların yerel anahtarları (C1.8, ADR-0089).
+
+    ``cases``: ``(ci, ad, sınıf, ana CI, [bağlı kaynak kayıtlarının öznitelikleri])``. Hiçbir şey yazılmaz.
+
+    * ``rekeyed``: yeni girdilerle en az bir anahtarı kurulan CI (dağıtımdan sonra anahtarı yeniden yazılır);
+    * ``missing``: hiçbir kaynak kaydında yeni girdinin alanları yok; bu CI'ı başka kaynaktan gelen kayıt bulamaz
+      (o kayıt "kimlik yetersiz" olarak kuyruğa düşer);
+    * ``collisions``: aynı ana CI'da iki ayrı bağımlı CI yeni anahtarla aynı değeri alır; yeni kural bunları ayırt
+      edemez (ilk yazılan anahtarı alır, sonra gelen kayıt yanlış CI'a bağlanabilir) — yanlış birleşme riski.
+
+    Eski anahtarlar silinmez (kural 3); kural geri alınırsa yeniden kullanılır.
+    """
+    from .identity.dependent import dependent_keys  # döngüsel içe aktarmayı önler
+
+    new_rs = RuleSet.from_metadata(new_md.identification, new_md.hierarchy)
+    old_rs = RuleSet.from_metadata(old_md.identification, old_md.hierarchy)
+    n = rekeyed = missing = unchanged = 0
+    owners: dict[tuple[str, str, str, str], set[str]] = {}
+    names: dict[str, str] = {}
+    samples: list[dict[str, Any]] = []
+    for ci, name, cls, parent, records in cases:
+        n += 1
+        names[ci] = name
+        rule, old_rule = new_rs.for_class(cls), old_rs.for_class(cls)
+        if rule is None or rule.independent:
+            continue
+        family = rule.scope(cls, new_md.hierarchy.family(cls))
+        keys = {k for attrs in records for k in dependent_keys(rule, attrs)}
+        old_keys = ({k for attrs in records for k in dependent_keys(old_rule, attrs)}
+                    if old_rule is not None and not old_rule.independent else set())
+        if not keys:
+            missing += 1
+            if len(samples) < sample_limit:
+                samples.append({"ci": ci, "name": name, "class": cls, "risk": "missing"})
+            continue
+        rekeyed += 1
+        unchanged += keys <= old_keys
+        for sig, val in keys:
+            owners.setdefault((parent, family, sig, val), set()).add(ci)
+    collisions = [(k, sorted(v)) for k, v in owners.items() if len(v) > 1]
+    for (_parent, _family, sig, _val), cis in collisions[: max(0, sample_limit - len(samples))]:
+        samples.append({"ci": cis[0], "name": names.get(cis[0], cis[0]), "others": [names.get(c, c) for c in cis[1:]],
+                        "signature": sig, "risk": "collision"})
+    collided = len({c for _, cis in collisions for c in cis})
+    return {"cis": n, "rekeyed": rekeyed, "unchanged": unchanged, "missing": missing,
+            "collisions": len(collisions), "collided_cis": collided, "samples": samples,
+            "high": collided >= HIGH_IMPACT_IDENTITY}
 
 
 # ------------------------------------------------------------------ dağıtım sonrası uygulama (K1.5)
@@ -567,7 +665,23 @@ def reconcile_fingerprints(md: Metadata) -> dict[str, str]:
     for ds in md.data_sources:
         doc = json.dumps([ds.get("role"), ds.get("role_rank", 1), ds.get("lifecycle", "active")], default=str)
         out[f"source:{ds['name']}"] = hashlib.sha256(doc.encode()).hexdigest()[:32]
+    # Bağımlı tanımlama kuralları (C1.8, ADR-0089): yerel anahtarı belirleyen girdiler, kapsam ve üst bağlam. İz
+    # değişince uzlaştırıcı var olan bağımlı CI'ların anahtarlarını yeni girdilerle yeniden yazar (rekey_scope).
+    for r in md.identification:
+        if r.get("independent", True):
+            continue
+        entries = [list(e["attributes"]) for e in sorted(r["entries"], key=lambda e: e["priority"])]
+        doc = json.dumps([entries, bool(r.get("class_scoped")), r.get("parent_relation"), r.get("parent_reference")],
+                         sort_keys=True, default=str)
+        out[f"ident:{r['applies_to']}"] = hashlib.sha256(doc.encode()).hexdigest()[:32]
     return out
+
+
+def rekey_scope(md: Metadata, old: Mapping[str, str], new: Mapping[str, str]) -> list[str]:
+    """İzi değişen bağımlı tanımlama kurallarının kapsadığı sınıflar (kuralı kalıtan alt sınıflar dahil). Yeni eklenen
+    bağımlı kuralın henüz anahtarı yoktur (iz yalnız kaydedilir)."""
+    changed = [k.split(":", 1)[1] for k, v in new.items() if k.startswith("ident:") and k in old and old[k] != v]
+    return dependent_rule_classes(md, changed)
 
 
 def rollout_scope(old: Mapping[str, str], new: Mapping[str, str]) -> tuple[list[str], list[str]]:

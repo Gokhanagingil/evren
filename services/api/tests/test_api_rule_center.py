@@ -151,10 +151,19 @@ def test_identification_preview_resolves_recent_records_as_if_fresh_without_writ
         assert any("Var olan bağlar değişmez" in n for n in body["dry_run"]["notes"])
         smp = ide["samples"][0]
         assert {"data_source", "source_key", "from", "to", "risk"} <= set(smp) and "attributes" not in smp
+        # Bağımlı kural (C1.8): girdiler değişir; prova var olan bağımlı CI'ların yeni yerel anahtarını kurar
         dep = designer.post("/api/v1/schema/rule-preview", headers=CSRF, json={"changes": [
             {"op": "set_identification_rule", "table": "cmdb_ci_appl",
-             "payload": {"entries": [{"priority": 100, "attributes": ["name"]}]}}]}).json()
-        assert dep["ok"] is False and any("bağımlı kural" in e for e in dep["errors"])
+             "payload": {"entries": [{"priority": 100, "attributes": ["name"]},
+                                     {"priority": 200, "attributes": ["correlation_id"]}]}}]}).json()
+        assert dep["ok"], dep
+        d = dep["dry_run"]["dependent"]
+        assert d["cis"] >= 1 and d["rekeyed"] + d["missing"] == d["cis"] and dep["dry_run"]["identify"] is None
+        assert any("Bağımlı kimlik provası" in n for n in dep["dry_run"]["notes"])
+        assert all("value" not in smp for smp in d["samples"])  # değer yok, yalnız CI ve risk
+        bad = designer.post("/api/v1/schema/rule-preview", headers=CSRF, json={"changes": [
+            {"op": "set_identification_rule", "table": "cmdb_ci_appl", "payload": {"remove": True}}]}).json()
+        assert bad["ok"] is False and any("bağımlı kural kaldırılamaz" in e for e in bad["errors"])
     with psycopg.connect() as conn:  # prova hiçbir şey yazmaz
         after = conn.execute("SELECT (SELECT count(*) FROM ingest.identity_link), (SELECT count(*) FROM ingest.identity_key), "
                              "(SELECT count(*) FROM ingest.match_candidate)").fetchone()
@@ -162,7 +171,10 @@ def test_identification_preview_resolves_recent_records_as_if_fresh_without_writ
     rules = client.get("/api/v1/rules").json()["identification"]
     hw = next(r for r in rules if r["applies_to"] == "cmdb_ci_hardware")
     assert {"serial_number", "name", "ip_address"} <= {a["name"] for a in hw["attribute_options"]}
-    assert next(r for r in rules if r["applies_to"] == "cmdb_ci_appl")["attribute_options"] == []
+    appl = next(r for r in rules if r["applies_to"] == "cmdb_ci_appl")
+    assert "name" in {a["name"] for a in appl["attribute_options"]} and "namespace" not in {
+        a["name"] for a in appl["attribute_options"]}
+    assert appl["context"]["kind"] == "relation" and hw["context"] is None
 
 
 # ---------------------------------------------------------------------------------------------------------------- K1.4
