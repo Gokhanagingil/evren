@@ -3032,6 +3032,84 @@ def test_choice_lists_are_managed_from_data_model_with_keyboard(page, base_url, 
             conn.execute("UPDATE cmdb.cmdb_ci SET install_status = 7 WHERE sys_id = %s", (ci,))
 
 
+def test_reference_data_is_entered_by_hand_and_csv_with_keyboard(page, base_url, browser):
+    """C1.8b (ADR-0090): Yönetim → Referans verileri. ServiceNow'dan gelen grup salt okunur; yeni grup gerekçeyle
+    girilir, uzlaştırıcı yazınca Evren kaynağıyla listelenir ve geçmişi görünür; konum sekmesinde CSV önizlenir.
+    Klavyeyle kullanılır, mobilde taşma yok."""
+    import uuid as _uuid
+
+    import psycopg
+    from scenarios import apply_pending_reference
+
+    tag = _uuid.uuid4().hex[:6]
+    with psycopg.connect(autocommit=True) as conn:
+        conn.execute("""INSERT INTO iam.principal_role (principal_type, principal_id, role, granted_by, expires_at,
+                                                        justification)
+                        VALUES ('user', 'arayuz-testi', 'evren_config_manager', 'test-kurulum', now() + interval '1 hour',
+                                'Arayüz testi') ON CONFLICT DO NOTHING""")
+        conn.execute("INSERT INTO ref.sys_user_group (sys_id, name) VALUES (%s, %s)", (_uuid.uuid4().hex, f"Web SN Ekibi {tag}"))
+    try:
+        page.goto(base_url + "/#/referans-verileri")
+        page.wait_for_selector("#refList table")
+        expect(page.locator("#tab-sys_user_group")).to_have_attribute("aria-selected", "true")
+        expect(page).to_have_url(re.compile(r"#/referans-verileri/destek-gruplari$"))
+        page.fill("#refSearch", f"Web SN Ekibi {tag}")
+        row = page.locator("#refList tbody tr", has_text=f"Web SN Ekibi {tag}")
+        expect(row).to_contain_text("ServiceNow")
+        row.focus()
+        page.keyboard.press("Enter")
+        expect(page.locator("#detailContent")).to_contain_text("değişikliği ServiceNow'da yapın")
+        expect(page.locator("#refEdit")).to_have_count(0)
+        page.keyboard.press("Escape")
+        # Yeni grup: gerekçesiz gönderilmez
+        page.locator("#refNew").focus()
+        page.keyboard.press("Enter")
+        expect(page.locator("#ref-name")).to_be_focused()
+        page.keyboard.type(f"Web Evren Ekibi {tag}")
+        page.fill("#ref-email", "web.ekip@ornek.local")
+        page.click("#refSave")
+        expect(page.locator("#refEditResult [role=alert]")).to_contain_text("Gerekçe")
+        page.fill("#refReason", "Yeni ekip; ServiceNow'a sonra eklenecek")
+        page.click("#refSave")
+        expect(page.locator("#toast")).to_contain_text("isteği alındı")
+        assert f"Web Evren Ekibi {tag} eklendi" in apply_pending_reference()
+        page.fill("#refSearch", f"Web Evren Ekibi {tag}")
+        row = page.locator("#refList tbody tr", has_text=f"Web Evren Ekibi {tag}")
+        expect(row).to_contain_text("Evren")
+        row.click()
+        expect(page.locator("#refHistory")).to_contain_text("Uygulandı")
+        expect(page.locator("#refHistory")).to_contain_text("Yeni ekip; ServiceNow'a sonra eklenecek")
+        expect(page.locator("#refEdit")).to_be_visible()
+        expect(page.locator("#refActive")).to_have_text("Pasifleştir…")
+        shot(page, "api_refdata_detail")
+        page.keyboard.press("Escape")
+        # Konumlar: CSV önizleme hiçbir şey yazmaz
+        page.click("#tab-cmn_location")
+        expect(page).to_have_url(re.compile(r"#/referans-verileri/konumlar$"))
+        page.click("#refImport")
+        csv = f"Ad;Şehir;Üst konum\nWEB-{tag};Ankara;\nWEB-{tag} / Salon;;WEB-{tag}\nWEB-{tag};Bursa;\n".encode()
+        page.locator("#refFile").set_input_files(files=[{"name": "konumlar.csv", "mimeType": "text/csv", "buffer": csv}])
+        page.click("#refPreview")
+        expect(page.locator("#refImportResult [role=alert]")).to_contain_text("Gerekçe")
+        page.fill("#refImportReason", "Konum envanteri, arayüz sınaması")
+        page.click("#refPreview")
+        expect(page.locator("#refPreviewBox")).to_contain_text("2 yeni")
+        expect(page.locator("#refPreviewBox")).to_contain_text("1 tekrar")
+        expect(page.locator("#refApply")).to_have_text("Uygula (2 istek)")
+        shot(page, "api_refdata_import")
+        page.keyboard.press("Escape")
+        ctx = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True)
+        pg = ctx.new_page()
+        pg.goto(base_url + "/#/referans-verileri/konumlar")
+        pg.wait_for_selector("#refList table")
+        pg.wait_for_timeout(200)
+        assert pg.evaluate("document.scrollingElement.scrollWidth - window.innerWidth") <= 1
+        ctx.close()
+    finally:
+        with psycopg.connect(autocommit=True) as conn:
+            conn.execute("DELETE FROM iam.principal_role WHERE principal_id = 'arayuz-testi'")
+
+
 def test_servicenow_manual_edits_on_ci_and_replica_page_with_keyboard(page, base_url):
     """F1-12 (ADR-0051): ServiceNow'da elle yapılan değişiklik CI ayrıntısında (sonuç, kim, Evren değeri) ve SN
     replikası sayfasında özet olarak görünür; özet klavyeyle açılır."""

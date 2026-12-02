@@ -23,6 +23,7 @@ const ROLE_FOR = {
   task_admin: 'Konfigürasyon yöneticisi', replica_admin: 'Konfigürasyon yöneticisi veya Platform yöneticisi',
   policy_draft: 'Politika yöneticisi veya Konfigürasyon yöneticisi',
   rules_admin: 'Veri sorumlusu', license_write: 'Lisans yöneticisi', list_view: 'Konfigürasyon yöneticisi',
+  reference: 'Konfigürasyon yöneticisi',
 };
 
 /** CI seçici: ilişki eklemek gibi bir CI üzerinde yapılan işler için. */
@@ -67,6 +68,9 @@ function tasks(goCi) {
           const c = await ciDetail(id);
           if (c) openAddRelationDialog(c, () => goCi(id));
         }) },
+      { id: 'referans', title: 'Destek grubu, konum, departman, maliyet merkezi, şirket gir', icon: 'layers', cap: 'reference',
+        guide: 'referans-verileri', href: '#/referans-verileri',
+        desc: 'ServiceNow\'da olmayan referans kayıtlarını elle ya da CSV ile girin; ServiceNow\'dan gelenler orada değişir.' },
       { id: 'harita', title: 'İlişki haritasını görüntüle', icon: 'graph', guide: 'ci-bulma', href: '#/iliski-haritasi',
         desc: 'Bir CI\'ın çevresi: ona bağımlı olanlar ve bağımlılıkları, istenirse geçmiş bir anda.' },
       { id: 'kuyruk', title: 'Eşleştirme kararlarını ver', icon: 'inbox', cap: 'review_match', guide: 'eslestirme',
@@ -79,8 +83,9 @@ function tasks(goCi) {
       { id: 'alan', title: 'Sınıfa alan ekle', icon: 'tree', cap: 'schema_draft', guide: 'veri-modeli',
         desc: 'Adım adım: sınıf, alanlar (seçim değerleriyle); alt sınıflar devralır.',
         run: () => openFieldWizard() },
-      { id: 'secim', title: 'Seçim listesine değer ekle', icon: 'sliders', cap: 'schema_draft', guide: 'veri-modeli',
-        desc: 'Bir açılır listeye yeni bir değer ekleyin.', run: (opener) => openChangeSetFor({ op: 'add_choice' }, opener) },
+      { id: 'secim', title: 'Seçim listelerini yönet', icon: 'sliders', cap: 'schema_draft', guide: 'referans-verileri',
+        href: '#/veri-modeli/degerler',
+        desc: 'Değer ekleyin, etiketini ya da sırasını değiştirin, kullanımdan kaldırın; kaynakların liste dışı yazımlarını bir değere eşleyin.' },
       { id: 'degisiklik-seti', title: 'Değişiklik seti hazırla (gelişmiş)', icon: 'layers', cap: 'schema_draft', guide: 'veri-modeli',
         desc: 'Birden çok işlemi (alan değiştirme, kullanımdan kaldırma…) tek sette elle hazırlayın.',
         run: (opener) => openChangeSetFor({ op: 'modify_field' }, opener) },

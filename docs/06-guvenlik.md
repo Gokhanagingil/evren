@@ -653,6 +653,21 @@ uzlaştırıcı yerel anahtarları yeniden yazar (göç 0087: `meta.rule_rollout
 | T | Kural değişikliğiyle bağımlı CI anahtarlarının silinmesi (geri dönüşsüz kimlik kaybı) | Yeniden anahtarlama yalnız ekler (uzlaştırıcının `ingest.dependent_key` yetkisi SELECT, INSERT, UPDATE); bağımlı kural kaldırılamaz | göç 0027 ve 0087, `changeset._apply_identification` |
 | D | Maliyeti olan CI'ın uzlaştırmasının hep düşmesi (kaynak güncellemesi yazılamaz) | Sayısal sütun sayı olarak yerleşir ve karşılaştırılır; geçersiz değer gerekçesiyle düşürülür | `ReconcilerStore._coerce`, `test_changed_cost_reconciles_and_audits_the_old_number` |
 
+### Seçim listeleri ve referans verisi (ADR-0090)
+
+Yeni uçlar: `GET /api/v1/choices/{tablo}/{alan}/unlisted`, `/api/v1/refdata` (okuma, elle giriş, CSV). Yeni tablo
+`ingest.reference_edit` (göç 0089); seçim eşlemesinin geriye dönük uygulanması `meta.rule_rollout.value_match` (göç 0088).
+
+| Tehdit | Senaryo | Denetim | Nerede |
+| --- | --- | --- | --- |
+| E | API'nin referans satırını doğrudan yazması ya da isteğin sonucunu değiştirmesi | API yalnız istek sütunlarını ekler; durumu yalnız uzlaştırıcı işaretler, içeriği değiştiremez; istek silinmez | göç 0089, `test_postgres.py` |
+| T | Evren satırının ServiceNow alımıyla ezilmesi ya da ServiceNow satırının Evren'den değiştirilmesi | `source` koruması beş tabloda; API 409 `servicenow_kaydi`, uzlaştırıcı yeniden denetler | `ReconcilerStore.apply_reference`, `apply_reference_edits`, `test_servicenow_ingestion_does_not_overwrite_an_evren_location` |
+| T | Aynı adla ikinci kayıt açılıp CI'ların yanlış gruba bağlanması | Ad büyük/küçük harf duyarsız denetlenir (API ve uzlaştırıcı); ServiceNow aynı adı sonradan gönderirse işaretlenir, CI taşınması insan kararıdır | `routers/refdata._name_taken`, `apply_reference_edits` |
+| T | CSV'de alan adı ya da değerle SQL veya formül enjeksiyonu | Sütunlar `evren_core.refdata.TABLES` sözlüğünden; değer parametreli; başvuru sys_id'ye çözülür, bulunamazsa satır reddedilir; dosya en çok 2000 satır, 2 MB | `refdata.parse_csv`, `plan_csv`, `routers/refdata.import_csv` |
+| R | Kimin neden girdiğinin kaybolması | Gerekçe zorunlu (10–2000); istek, sonuç ve kişi `ingest.reference_edit`'te kalır; denetçi okur | göç 0089, `GET /api/v1/refdata/{tablo}/{id}/history` |
+| T | Seçim kodunun değiştirilip kayıtların anlamının sessizce değişmesi | Kod ve üst değer değişmez; değişiklik dört gözden geçer; eşleme ve kullanımdan kaldırma geri alınabilir | `changeset._apply_modify_choice`, `inverse_changes` |
+| D | Eşleme yayınıyla çok sayıda CI'ın yeniden uzlaştırılması | Etki provasında eşlenecek CI sayısı; 100'ü aşan değişiklik yüksek etki; yeniden uzlaştırma parti parti | `routers/schema._choice_impact`, `apply_rule_rollouts` |
+
 ## Açık işler
 
 - Kurum sır kasası entegrasyonu ve SIEM ürününe özgü teslim (konu sözleşmesi hazır: `evren.audit.v1`; HEC veya Syslog/CEF ürün seçilince) — açık soru.

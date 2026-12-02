@@ -30,7 +30,8 @@ CHECKS: tuple[Check, ...] = (
     Check("credentials", "Veri akışı", "Bağlayıcı kimliklerinin süresi", "Veri sorumlusu", "#/kaynaklar"),
     Check("identification", "Kurallar", "CI'ı olan her sınıfın tanımlama kuralı", "Şema tasarımcısı",
           "#/kurallar/tanimlama"),
-    Check("reference", "Referans verisi", "Destek grupları ve kişiler", "Veri sorumlusu", "#/kaynaklar"),
+    Check("reference", "Referans verisi", "Destek grupları ve kişiler", "Konfigürasyon yöneticisi",
+          "#/referans-verileri"),
     Check("roles", "Yetki", "Kritik roller atanmış", "Yetki yöneticisi", "#/kullanicilar/roller"),
     Check("four_eyes", "Yetki", "Değişiklik setleri için dört göz", "Yetki yöneticisi", "#/kullanicilar"),
     Check("task_channel", "Görevler", "Varsayılan görev kanalı", "Konfigürasyon yöneticisi", "#/gorevler/kanallar"),
@@ -101,7 +102,9 @@ def assess(values: Mapping[str, Any]) -> list[dict[str, Any]]:
                 out.append(_result(c, "ok", f"{groups} destek grubu, {users} kişi."))
             else:
                 out.append(_result(c, "todo", "Destek grubu ya da kişi kaydı yok: sahiplik ve görev atama çalışmaz. "
-                                              "Referans verisi kaynağını (ServiceNow ya da kurum dizini) çalıştırın."))
+                                              "Referans verisi kaynağını (ServiceNow ya da kurum dizini) "
+                                              "çalıştırın; ServiceNow'da olmayan grupları Referans verileri "
+                                              "sayfasından girin."))
         elif c.id == "roles":
             held = v.get("roles_held") or {}
             missing = [label for name, label in CRITICAL_ROLES.items() if not held.get(name)]

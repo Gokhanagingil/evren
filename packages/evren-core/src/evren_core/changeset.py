@@ -73,8 +73,9 @@ RULE_OPERATIONS = ("set_reconciliation_rule", "set_refresh_rule", "set_staleness
 #: İlişki modeli işlemleri (F1-22): Veri modeli → İlişki kuralları'ndan hazırlanır; etki, ilişki sayımıyla.
 RELATION_OPERATIONS = ("add_relationship_type", "modify_relationship_type", "add_relation_rule", "remove_relation_rule")
 #: Geri alınabilen işlemler (K1.4): tip eklemenin tersi yok (tip ServiceNow anahtarıdır, ilişkiler ona bağlanır).
+#: Seçim değerinin değiştirilmesi de geri alınır (C1.8b): etiket, sıra, kullanım ve eşleme önceki hâline döner.
 _INVERTIBLE = (*RULE_OPERATIONS, "modify_relationship_type", "add_relation_rule", "remove_relation_rule",
-               *POLICY_OPERATIONS, *PROCESS_OPERATIONS)
+               *POLICY_OPERATIONS, *PROCESS_OPERATIONS, "modify_choice")
 #: Uzlaştırma önceliği aralığı (küçük kazanır) ve kural açıklaması üst sınırı.
 PRIORITY_RANGE = (1, 999)
 FIELD_TYPES = ("string", "integer", "decimal", "boolean", "reference", "glide_date", "glide_date_time")
@@ -786,6 +787,8 @@ def rule_target(c: Change) -> tuple[str, ...] | None:
         return ("policy", c.table, str(c.element))
     if c.op in PROCESS_OPERATIONS:
         return ("process", c.table, str(c.element))
+    if c.op == "modify_choice":
+        return ("choice", c.table, str(c.element), str(c.payload.get("value")))
     return None
 
 
@@ -807,6 +810,23 @@ def _inverse(md: Any, c: Change) -> Change:
     if c.op in PROCESS_OPERATIONS:
         from .process_edit import process_inverse
         return Change(c.op, c.table, c.element, process_inverse(md, c.table, c.element))
+    if c.op == "modify_choice":
+        # Yalnız değiştirilen anahtarlar önceki değerleriyle döner (kod aynı; etiket yoksa kod etiket olur)
+        fdef = md.fields_of(c.table).get(str(c.element)) or {}
+        entry = md.choice_list(fdef.get("_table", c.table), str(c.element)) or {"values": []}
+        seqs = {str(v["value"]): s for v, s in zip(entry["values"], _seq_of(entry["values"]), strict=True)}
+        old_v = next(v for v in entry["values"] if str(v["value"]) == str(p["value"]))
+        back_choice: dict[str, Any] = {"value": old_v["value"]}
+        for key in p:
+            if key == "inactive":
+                back_choice[key] = bool(old_v.get("inactive", False))
+            elif key == "aliases":
+                back_choice[key] = list(old_v.get("aliases") or [])
+            elif key == "sequence":
+                back_choice[key] = int(seqs[str(old_v["value"])])
+            elif key in ("label_tr", "label"):
+                back_choice[key] = str(old_v.get(key) or old_v.get("label") or old_v["value"])[:80]
+        return Change(c.op, c.table, c.element, back_choice)
     if c.op == "add_relation_rule":
         return Change("remove_relation_rule", "cmdb_rel_rule", None,
                       {"parent": p["parent"], "type": p["type"], "child": p["child"]})

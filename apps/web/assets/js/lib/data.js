@@ -565,6 +565,19 @@ export function submitTaskReview(id, { checked, acknowledged, note }) {
     method: 'POST', body: JSON.stringify({ checked, acknowledged, note: note || '', idempotency_key: `ui-${crypto.randomUUID()}` }) });
 }
 
+// Referans verileri (C1.8b, F1-41, ADR-0090): grup, konum, departman, maliyet merkezi, şirket
+const refPath = (table, rest = '') => `/api/v1/refdata/${encodeURIComponent(table)}${rest}`;
+export const refdataSummary = () => api('/api/v1/refdata');
+export function refdataRows(table, { q = '', source = '', offset = 0, limit = 50 } = {}) {
+  const u = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+  if (q) u.set('q', q);
+  if (source) u.set('source', source);
+  return api(`${refPath(table)}?${u}`);
+}
+export const refdataHistory = (table, id) => api(refPath(table, `/${encodeURIComponent(id)}/history`));
+export const refdataCreate = (table, body) => api(refPath(table), { method: 'POST', body: JSON.stringify(body) });
+export const refdataUpdate = (table, id, body) => api(refPath(table, `/${encodeURIComponent(id)}`), { method: 'PATCH', body: JSON.stringify(body) });
+export const refdataImport = (table, body) => api(refPath(table, '/import'), { method: 'POST', body: JSON.stringify(body) });
 export const licenseView = () => api('/api/v1/licenses');
 export const licenseEntitlement = (id) => api(`/api/v1/licenses/entitlements/${encodeURIComponent(id)}`);
 export function createEntitlement(body) {

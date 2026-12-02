@@ -95,3 +95,28 @@ def test_deactivated_value_is_offered_only_as_current_and_cannot_be_chosen():
     with pytest.raises(ValueError, match="Kullanımdan kaldırılmış değer"):
         policy._coerce(None, spec, "Training")
     assert policy._coerce(None, spec, "Production") == "Production"
+
+
+def test_published_choice_change_can_be_reverted_through_four_eyes():
+    """Seçim değerinin değişikliği geri alınır (K1.4 deseni): tersi yayında saklanır, geri alma yine dört gözdür."""
+    change = {"op": "modify_choice", "table": "cmdb_ci", "element": "used_for",
+              "payload": {"value": "Demonstration", "label_tr": f"Gösterim {uuid.uuid4().hex[:4]}", "sequence": 1}}
+    with make_client(("evren_reader", "evren_schema_designer"), "secim-tasarimci") as designer, \
+            make_client(("evren_reader", "evren_schema_approver"), "secim-onaylayan") as approver:
+        def publish(sid):
+            assert designer.post(f"/api/v1/schema/change-sets/{sid}/submit", headers=CSRF, json={}).status_code == 200
+            assert approver.post(f"/api/v1/schema/change-sets/{sid}/approve", headers=CSRF, json={}).status_code == 200
+            assert approver.post(f"/api/v1/schema/change-sets/{sid}/publish", headers=CSRF, json={}).status_code == 200
+
+        r = designer.post("/api/v1/schema/change-sets", headers=CSRF, json={
+            "name": "Gösterim etiketi", "changes": [change], "idempotency_key": f"t-{uuid.uuid4()}"})
+        sid = r.json()["id"]
+        publish(sid)
+        rv = designer.post(f"/api/v1/schema/change-sets/{sid}/revert", headers=CSRF,
+                           json={"idempotency_key": f"rv-{uuid.uuid4().hex[:12]}"})
+        assert rv.status_code == 201, rv.text
+        back = designer.get(f"/api/v1/schema/change-sets/{rv.json()['id']}").json()
+        payload = back["changes"][0]["payload"]
+        assert back["changes"][0]["op"] == "modify_choice" and payload["value"] == "Demonstration"
+        assert payload["label_tr"] != change["payload"]["label_tr"] and payload["sequence"] != 1
+        publish(rv.json()["id"])  # sınamanın etkisi kalmaz

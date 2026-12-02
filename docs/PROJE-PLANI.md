@@ -2,7 +2,7 @@
 
 > Bu dosya `apps/web/content/roadmap.json` dosyasından üretilir (`python tools/build_plan.py`); elle düzenlemeyin. Aynı plan uygulamadaki **Yol Haritası** sayfasında, mimari ise **Büyük Resim** ve **Mimari Harita** sayfalarındadır.
 
-**Son güncelleme:** 02.12.2026 · **Etkin faz:** F0 — Temel ve gölge mod · **İlerleme:** 66/100 adım tamamlandı
+**Son güncelleme:** 02.12.2026 · **Etkin faz:** F0 — Temel ve gölge mod · **İlerleme:** 67/100 adım tamamlandı
 
 ## Nasıl izlenir
 
@@ -65,7 +65,6 @@
 | F1-15 | Bildirimler için SMTP aktarıcısı ve Teams gelen webhook adresi; izleme sistemi (Prometheus/OpenTelemetry toplayıcısı) kararı | Devam ediyor |
 | F1-16 | SIEM ürünü ve teslim biçimi (Kafka'dan doğrudan, HEC ya da Syslog/CEF); harici zaman damgası hizmeti (RFC 3161) | Devam ediyor |
 | F1-24 | ServiceNow'da görevin açılacağı tablo ve atama grubu kararı; o tabloya yazma izni olan entegrasyon hesabı (canlı kabul U10) | Devam ediyor |
-| F1-41 | Başlangıç referans verileri: konumlar, destek grupları, alt kategori değerleri (CSV; docs/14) | Planlandı |
 | F1-42 | Kurum dizini kararı (Entra ID mi AD LDAP mı) ve salt okunur okuma izni ya da bağlama hesabı (docs/14) | Planlandı |
 | F2-01 | ServiceNow tarafında Evren veri kaynağı için platform ekibi onayı | Devam ediyor |
 | F2-04 | ServiceNow hesap yöneticisiyle abonelik birimi görüşmesi | Planlandı |
@@ -137,7 +136,7 @@ Güvenli temel, ServiceNow CMDB'nin aynı sys_id'lerle yüklenmesi ve ilk iki ka
 
 ## F1 · Tüm kaynaklar ve uzlaştırma
 
-_Ay 3–6 · Mar – May 2027 (öneri)_ · 30/42 adım
+_Ay 3–6 · Mar – May 2027 (öneri)_ · 31/42 adım
 
 Beş kaynağın tamamı canlı. Öznitelik düzeyinde uzlaştırma, devre kesici, eskime, kaynak bilgisi ve sağlık ölçümü çalışır.
 
@@ -228,9 +227,8 @@ Beş kaynağın tamamı canlı. Öznitelik düzeyinde uzlaştırma, devre kesici
   - Not: 02.12.2026: proje sahibinin listesiyle eklendi (izlek C1). C1.8 tamam (ADR-0089): yönetim panelinde teslim denetimi (on altı soru; yalnız sayı, düzeltecek rol ve ekran); panelde kural (tanımlama, uzlaştırma, tazeleme ve eskime, istisnalar, ilişki, süreç), katalog (yaşam sonu, işletim sistemi, lisans, maliyet, iş süresi, yapay zekâ), GRC bağı, kontrol listesi ve paylaşılan liste görünümü kartları; bağımlı CI tanımlama kuralının girdileri değişiklik setiyle (prova: ayırt edilemeyen ve alanı eksik CI), dağıtımdan sonra yerel anahtarların yeniden yazılması (göç 0087). Yan bulgu düzeltildi: maliyeti olan CI'ın uzlaştırması düşüyordu (sayısal sütun). Referans verisi ve seçim listeleri C1.8b'de (F1-41).
 - [ ] **F1-39** Uygulama genelinde mantık ve tutarlılık gözden geçirmesi; bulunan hata ve eksiklerin düzeltilmesi — _Planlandı_
   - Not: 02.12.2026: proje sahibinin listesiyle eklendi (izlek C1).
-- [ ] **F1-41** Referans verisi ve seçim listelerinin panelden yönetimi (kullanıma başlamadan önceki tanımlar): Yönetim → Referans verileri — destek grupları, konumlar (üst konumla), departman, maliyet merkezi ve şirket elle ya da CSV ile girilir, değişiklik geçmişi gerekçeli; ServiceNow'dan gelen kayıtla aynı ad çakışırsa kural (kaynak sahipliği); seçim listeleri (kurulum durumu, yaşam döngüsü aşaması, aşama durumu, kullanım amacı vb.) değişiklik setiyle: yeni değer, Türkçe etiket ve sıra, kullanımdan kaldırma (değer silinmez, anlamı değiştirilemez; kullanan CI sayısı ve kurallara etkisi önce gösterilir); alt kategori (subcategory) serbest metinden kategoriye bağlı seçim listesine, mevcut değerlerin eşlenmesiyle — _Planlandı_
-  - Not: 02.12.2026: proje sahibinin eki (izlek C1, adım C1.8b). Bugün seçim listelerinde değişiklik setiyle yalnız değer ekleme (add_choice) var; referans verileri yalnız ServiceNow ilk yüklemesinden geliyor; subcategory serbest metin. ServiceNow'daki adlar ve subcategory'nin kategoriye bağlılığı herkese açık belgeyle doğrulanacak. İlk yükleme listeleri (konumlar, destek grupları, alt kategoriler) kurumdan gelir (docs/14).
-  - Sizden gereken: Başlangıç referans verileri: konumlar, destek grupları, alt kategori değerleri (CSV; docs/14)
+- [x] **F1-41** Referans verisi ve seçim listelerinin panelden yönetimi (kullanıma başlamadan önceki tanımlar): Yönetim → Referans verileri — destek grupları, konumlar (üst konumla), departman, maliyet merkezi ve şirket elle ya da CSV ile girilir, değişiklik geçmişi gerekçeli; ServiceNow'dan gelen kayıtla aynı ad çakışırsa kural (kaynak sahipliği); seçim listeleri (kurulum durumu, yaşam döngüsü aşaması, aşama durumu, kullanım amacı vb.) değişiklik setiyle: yeni değer, Türkçe etiket ve sıra, kullanımdan kaldırma (değer silinmez, anlamı değiştirilemez; kullanan CI sayısı ve kurallara etkisi önce gösterilir); alt kategori (subcategory) serbest metinden kategoriye bağlı seçim listesine, mevcut değerlerin eşlenmesiyle
+  - Not: 02.12.2026: proje sahibinin eki (izlek C1, adım C1.8b). Tamam (ADR-0090): seçim değerinin etiketi, sırası, kullanımdan kaldırılması ve eşlenen eski yazımlar değişiklik setiyle (modify_choice; kod ve üst değer değişmez; geri alınabilir), etki provasında kullanan ve eşlenecek CI sayısı; kategori ve alt kategori bağımlı seçim listesi (Evren uzantısı, tür metin; ServiceNow'da cmdb_categories ve Dependent Value deseni doğrulandı), liste dışı değerler ekranı ve eşlemenin dağıtımdan sonra eski değerli CI'lara uygulanması (göç 0088); Yönetim → Referans verileri: destek grubu, konum, departman, maliyet merkezi, şirket elle ya da CSV ile (gerekçeli istek, uzlaştırıcı yazar; ServiceNow satırı değişmez, Evren satırını ServiceNow ezmez, aynı ad açılmaz, sonradan çakışan ad işaretlenir; göç 0089). İlk yükleme listeleri kurumdan gelir (docs/14); kişi kurum dizininden (F1-42).
 - [ ] **F1-42** Kişi ve grup bilgisinin kurum dizininden alınması: salt okunur kimlik dizini kaynağı (Entra ID Graph ya da AD LDAP; kurum kararı) — sahip ve yöneten seçimi dizindeki kişilerden, grup üyeliği, ayrılan kişinin pasifleşmesi ve sahibi olduğu CI'lar için görev; elle kişi girişi yok — _Planlandı_
   - Not: 02.12.2026: proje sahibinin eki (izlek C1, adım C1.8b). Bağlayıcı simülatörle kurulur; canlı kabul dizin okuma izniyle (docs/14). Kişi tablosu bugün ServiceNow'dan gelir (sys_user); dizin geldiğinde ServiceNow kişi bilgisinin sahibi değil, eşleştirme kaynağı olur.
   - Sizden gereken: Kurum dizini kararı (Entra ID mi AD LDAP mı) ve salt okunur okuma izni ya da bağlama hesabı (docs/14)

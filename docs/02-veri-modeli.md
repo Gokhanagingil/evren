@@ -99,6 +99,31 @@ ServiceNow hangi sınıfın hangi sınıfa hangi tiple bağlanacağını yalnız
 - CI üzerindeki referans alanları yumuşak referanstır; ServiceNow'da da yabancı anahtar yoktur.
 - Kopuk referanslar CMDB sağlığında "yetim referans" metriği olarak izlenir.
 
+**Panelden giriş (C1.8b, ADR-0090).** Destek grubu, konum, departman, maliyet merkezi ve şirket ServiceNow'da yoksa
+Yönetim → Referans verileri'nden elle ya da CSV ile girilir.
+
+- İstek `ingest.reference_edit`'e yazılır (gerekçe zorunlu); satırı uzlaştırıcı `source = 'evren'` ile yazar.
+- ServiceNow'dan gelen satır Evren'de değişmez; Evren satırını ServiceNow alımı ezmez (`source` koruması beş tabloda;
+  göç 0089 konum, departman ve şirkete ekledi).
+- Aynı adla ikinci kayıt açılmaz. ServiceNow aynı adı sonradan gönderirse Evren satırı "ServiceNow'da da var" olur.
+- Satır silinmez; destek grubu ve maliyet merkezi pasifleşir.
+- Kişi (`sys_user`) panelden girilmez; kurum dizininden gelir (F1-42).
+
+## Seçim listeleri (C1.8b, ADR-0090)
+
+Seçim değerleri `metadata/choices.yaml`'dadır; ServiceNow `sys_choice` deseniyle kod (`value`), etiket, sıra ve bağımlı
+değer (`dependent_value`) taşır. Panelden (Veri modeli → Değerler) değişiklik setiyle yönetilir:
+
+- `add_choice`: yeni değer; bağımlı listede üst değer zorunlu; isteğe bağlı sıra (varsayılan 10, 20, 30…).
+- `modify_choice`: Türkçe/İngilizce etiket, sıra, kullanımdan kaldırma (`inactive`), eşlenen eski yazımlar (`aliases`).
+  Kod ve üst değer değişmez. Yalnız `modify_choice`'tan oluşan set geri alınabilir.
+- Kullanımdan kaldırılan değer kayıtta kalır, yeni elle seçimde sunulmaz; kaynak gönderirse yazılır.
+- Eşlenen eski yazım uzlaştırıcıda liste değerine çevrilir (büyük/küçük harf ve boşluk duyarsız); kaynağın yazımı
+  `normalized_from` olarak saklanır. Yayımlanan eşleme dağıtılınca o yazımı taşıyan CI'lar yeniden uzlaştırılır (göç
+  0088, `meta.rule_rollout.value_match`, iz anahtarı `norm:choice.<tablo>.<alan>`).
+- Kategori (`category`) ve alt kategori (`subcategory`) Evren uzantısı seçim listesidir; tür ServiceNow'daki gibi
+  metindir. Alt kategori kategoriye bağlıdır. Liste dışı değer reddedilmez, saklanır ve "Liste dışı değerler"de sayılır.
+
 ## Yüksek hacimli tablolar
 
 | Tablo | Tahmini satır | Strateji |
@@ -185,6 +210,6 @@ Kaynak tabloları: `meta.schema_change_set` ve `meta.schema_change`.
 3. Onay. Hazırlayan onaylayamaz ve reddedemez; API, veritabanı kısıtı ve tetikleyiciyle zorlanır.
 4. Yayın: `metadata/changes/` altına konacak değişiklik dosyası (SHA-256). PR ile repoya girer; yükleyici temel dosyalardan sonra ad sırasıyla uygular (ADR-0015).
 
-İşlemler: sınıf ekle (`u_`), alan ekle (`u_`, JSONB), alan etiketi/hassasiyeti/uzunluğu, alanı kullanımdan kaldır, seçim değeri ekle, veri kaynağı ekle (gölge), yaşam döngüsü değiştir.
+İşlemler: sınıf ekle (`u_`), alan ekle (`u_`, JSONB), alan etiketi/hassasiyeti/uzunluğu, alanı kullanımdan kaldır, seçim değeri ekle ve değiştir (etiket, sıra, kullanımdan kaldırma, eşleme; ADR-0090), veri kaynağı ekle (gölge), yaşam döngüsü değiştir.
 
 Alan silme şu sırayla yapılır: `deprecate_field` → arayüzden gizleme → saklama süresi → `drop_field`.

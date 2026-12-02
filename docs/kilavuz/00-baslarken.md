@@ -11,6 +11,7 @@ Evren, kurumun altyapısını tek ve güvenilir bir kayıtta toplar. Keşif, san
 - [Süreç kayıtları: olay, problem, değişiklik ve talep](kilavuz:kayitlar)
 - [Sorumlu olduğunuz kayıtları onaylamak](kilavuz:yasam-dongusu)
 - [Veri modeline sınıf veya alan eklemek](kilavuz:veri-modeli)
+- [Destek grubu, konum, şirket girmek; seçim listelerini yönetmek](kilavuz:referans-verileri)
 - [Yeni bir veri kaynağı bağlamak](kilavuz:entegrasyonlar)
 - [Dış sistemi CI değişikliklerine abone etmek](kilavuz:olay-abonelikleri)
 - [Kullanıcılara yetki vermek](kilavuz:kullanicilar)

@@ -90,6 +90,14 @@ def apply_pending_exceptions() -> list[str]:
         return [r.outcome for r in ReconcilerStore(conn, md).apply_exceptions()]
 
 
+def apply_pending_reference() -> list[str]:
+    """Uzlaştırıcıyı bir tur çalıştırır (referans verisi istekleri, ADR-0090); sonuç notlarını döner."""
+    md = load_metadata(REPO / "metadata")
+    with psycopg.connect(autocommit=True) as conn:
+        conn.execute("SET ROLE evren_app_reconciler")
+        return [r.summary for r in ReconcilerStore(conn, md).apply_reference_edits()]
+
+
 def apply_pending_relations() -> list[str]:
     """Uzlaştırıcıyı bir tur çalıştırır (elle ilişki istekleri); sonuç türlerini döner (U6.2)."""
     md = load_metadata(REPO / "metadata")

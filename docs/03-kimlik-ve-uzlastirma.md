@@ -117,6 +117,14 @@ Ağırlıklar başlangıç değeridir. Eşleştirme kuyruğundaki insan kararlar
 - **Gölge kaynak** (`lifecycle: shadow`) karar vermez; değeri karşılaştırma için `AttributeDecision.shadow` içinde döner. Emekli kaynak yok sayılır.
 - **Yetkisiz deneme:** yetkili hiçbir kaynak değer vermediğinde reddedilen değer kaybolmaz; `Reconciler.reconcile_report().rejected` ile raporlanır (CI 360° ekranında görünür).
 - Kural yoksa en güncel gözlem kazanır. `null` hiçbir zaman değer silmez.
+- **Seçim listesinin eşlenen eski yazımları (ADR-0090):** seçim listeli alanda kaynağın yazımı (ör. "Sunucu", "SERVER ")
+  listedeki bir değerin eşlenen eski yazımıysa liste değerine çevrilir; kaynağın yazımı kazananın yanında
+  `normalized_from` olarak saklanır. Eşlemesi olmayan liste dışı yazım olduğu gibi yazılır (reddedilmez). Kullanımdan
+  kaldırılan değeri kaynak gönderirse yazılır; yalnız elle yeni seçim engellenir. Eşleme değişince iz anahtarı
+  `norm:choice.<tablo>.<alan>` değişir ve o yazımları taşıyan CI'lar yeniden uzlaştırılır (`meta.rule_rollout.value_match`).
+- **Referans verisi isteği (ADR-0090):** `ingest.reference_edit` istekleri uzlaştırıcı turunda uygulanır: yeni satır
+  `source = 'evren'` ile yazılır; ServiceNow satırı, aynı ad, olmayan satır ve etkinlik sütunu olmayan tabloda
+  pasifleştirme gerekçesiyle reddedilir. İstekler yazıldıkları sırayla (`clock_timestamp()`) uygulanır.
 - **Yönetişim alanları** (destek grubu, sahip, yaşam döngüsü) yalnızca Manual ve geçiş döneminde ITSM rolü (ServiceNow) tarafından yazılır.
 - **Keşif sahipli alanlarda Manual en düşük önceliktedir (900):** elle girilen değer yalnızca keşif kaynağı yoksa geçerlidir.
 - **Elle düzenleme (ADR-0012):** CI başına tek `Manual` kaynak kaydı (`source_key` = CI sys_id). Arayüzdeki Düzenle penceresi yalnızca değişen alanları gönderir; uzlaştırıcı kayda ekler ve uzlaştırır. Sonuç alan başına: uygulandı, yedek (daha öncelikli kaynak var) veya kaldırıldı. Manual kayıt kimlik anahtarı eklemez.

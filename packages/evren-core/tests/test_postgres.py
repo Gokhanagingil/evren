@@ -603,6 +603,18 @@ def test_segregation_of_duties_enforced():
         ("evren_app_connector", "SELECT count(*) FROM ingest.rule_exception"),
         ("evren_app_mcp", "SELECT count(*) FROM ingest.rule_exception"),
         ("evren_auditor_ro", "UPDATE ingest.rule_exception SET status = 'revoked' WHERE false"),
+        # 0089 (ADR-0090): API referans isteği yazar ama sonucunu değiştiremez ve satırı yazamaz; istek silinmez
+        ("evren_app_api", "UPDATE ingest.reference_edit SET status = 'applied' WHERE false"),
+        ("evren_app_api", "DELETE FROM ingest.reference_edit WHERE false"),
+        ("evren_app_api", "INSERT INTO ref.cmn_location (sys_id, name) VALUES (repeat('a', 32), 'yetki sınaması')"),
+        ("evren_app_api", "UPDATE ref.sys_user_group SET name = name WHERE false"),
+        ("evren_app_reconciler", "UPDATE ingest.reference_edit SET values = '{}' WHERE false"),
+        ("evren_app_reconciler", "UPDATE ingest.reference_edit SET reason = 'x' WHERE false"),
+        ("evren_app_reconciler", "DELETE FROM ingest.reference_edit WHERE false"),
+        ("evren_app_reconciler", "DELETE FROM ref.cmn_location WHERE false"),
+        ("evren_auditor_ro", "UPDATE ingest.reference_edit SET status = 'rejected' WHERE false"),
+        ("evren_app_connector", "SELECT count(*) FROM ingest.reference_edit"),
+        ("evren_readonly", "SELECT count(*) FROM ingest.reference_edit"),
         # 0044 (ADR-0047 K1.5): kural izini ve yeniden uzlaştırma işini yalnız uzlaştırıcı yazar; işin kapsamı değişmez
         ("evren_app_api", "INSERT INTO meta.rule_rollout (classes) VALUES ('{cmdb_ci}')"),
         ("evren_app_api", "UPDATE meta.rule_rollout SET status = 'done' WHERE false"),
@@ -864,6 +876,16 @@ def test_least_privilege_boundaries(role, statement):
                           "remove_reason = 'yetki sınaması' WHERE false"),
         ("evren_app_governance", "SELECT licensed_by, allocated_to, quantity FROM sam.alm_entitlement_asset"),
         ("evren_auditor_ro", "SELECT licensed_by, allocated_to, quantity, state FROM sam.alm_entitlement_asset"),
+        # 0089 (ADR-0090): API referans isteği yazar; uzlaştırıcı sonucunu işaretler ve satırı Evren kaynağıyla yazar
+        ("evren_app_api", "BEGIN; INSERT INTO ingest.reference_edit (table_name, ref_sys_id, action, values, reason, "
+                          "requested_by) VALUES ('cmn_location', repeat('a', 32), 'create', '{\"name\": \"x\"}', "
+                          "'yetki sınaması gerekçesi', 'x'); ROLLBACK"),
+        ("evren_app_reconciler", "UPDATE ingest.reference_edit SET status = 'applied', result_note = 'x', applied_at = now() "
+                                 "WHERE false"),
+        ("evren_app_reconciler", "BEGIN; INSERT INTO ref.cmn_location (sys_id, name, source) VALUES (repeat('e', 32), "
+                                 "'yetki sınaması', 'evren'); ROLLBACK"),
+        ("evren_app_reconciler", "UPDATE ref.cmn_cost_center SET active = false WHERE false"),
+        ("evren_auditor_ro", "SELECT action, values, reason, requested_by, status FROM ingest.reference_edit"),
         # 0070 (Z1.6b): görev çalışanı hakları okur (uyum, LIS-01, görevler) ve GRC yansımasını yazar
         ("evren_app_governance", "SELECT product, license_metric, purchased_rights, end_date FROM sam.alm_license"),
         ("evren_app_governance", "BEGIN; DELETE FROM sam.grc_contract; INSERT INTO sam.grc_supplier (code, name) "
@@ -1258,7 +1280,9 @@ def test_credential_functions_validate_and_audit():
 
 def test_reconciler_reference_grants_match_reference_tables():
     """0020/0021: uzlaştırıcının ref sütun yetkileri evren_core.reference.ROLE_TABLES (referans ve değişiklik
-    tabloları) ile birebir (ADR-0022, ADR-0025)."""
+    tabloları) ile birebir (ADR-0022, ADR-0025). 0089 (ADR-0090): panelden yönetilen tablolarda satırı ``source =
+    'evren'`` ile ekler; kaynağı güncelleyemez."""
+    from evren_core.refdata import TABLES as PANEL_TABLES
     from evren_core.reference import ROLE_TABLES
 
     rows = psql("""SELECT table_name || ':' || privilege_type || ':' || string_agg(column_name, ',' ORDER BY column_name)
@@ -1274,7 +1298,8 @@ def test_reconciler_reference_grants_match_reference_tables():
             expected += [f"{t.db_table}:INSERT:{','.join(sorted(cols | {'sys_id', 'data_source', 'source_key'}))}",
                          f"{t.db_table}:UPDATE:{','.join(sorted(cols))}"]
             continue
-        expected += [f"{t.db_table}:INSERT:{','.join(sorted(cols | {'sys_id'}))}",
+        insert = cols | {"sys_id"} | ({"source"} if t.name in PANEL_TABLES else set())
+        expected += [f"{t.db_table}:INSERT:{','.join(sorted(insert))}",
                      f"{t.db_table}:UPDATE:{','.join(sorted(cols))}"]
     assert rows == sorted(expected)
 

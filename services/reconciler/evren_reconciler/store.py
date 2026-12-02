@@ -47,7 +47,14 @@ from evren_core.metadata import CORE_COLUMNS, Metadata
 from evren_core.normalization import company_key, resolve_company
 from evren_core.normalize import ascii_fold
 from evren_core.reconcile import Reconciler, SourceValues
-from evren_core.reference import ROLE_TABLES, ReferenceDataError, coerce_reference, evidence_sys_id, is_reference
+from evren_core.reference import (
+    REFERENCE_TABLES,
+    ROLE_TABLES,
+    ReferenceDataError,
+    coerce_reference,
+    evidence_sys_id,
+    is_reference,
+)
 from evren_core.replica import ALWAYS_EXCLUDED, REPLICA_FIELDS_SQL, edited_fields, same_value
 from evren_core.rule_center import alias_scope, reconcile_fingerprints, rekey_scope, rollout_scope
 from evren_core.staleness import RETIRED_VALUES
@@ -2321,13 +2328,81 @@ class ReconcilerStore:
              ORDER BY requested_at, sys_id
              LIMIT 1 FOR UPDATE SKIP LOCKED""", handle, fail, limit)
 
+    def apply_reference_edits(self, limit: int = 100) -> list[ApplyResult]:
+        """Referans verisinin elle girişi (C1.8b, ADR-0090): destek grubu, konum, departman, maliyet merkezi, şirket.
+
+        * Satır ``source = 'evren'`` ile yazılır; ServiceNow alımı bu satırı ezmez (``apply_reference`` koruması).
+        * ServiceNow'dan gelen satır burada değişmez (değişiklik ServiceNow'da yapılır, alımla gelir).
+        * Aynı adla (büyük/küçük harf duyarsız) ikinci satır açılmaz; ad değişikliği de aynı denetimden geçer.
+        * Sütunlar ve türler alımla aynı (``coerce_reference``); satır silinmez, etkinlik sütunu olan tabloda pasifleşir.
+        """
+        def handle(req: dict[str, Any]) -> ApplyResult:
+            spec = REFERENCE_TABLES[req["table_name"]]
+            table = sql.Identifier("ref", spec.db_table)
+            sid, action, values = req["ref_sys_id"], req["action"], dict(req["values"] or {})
+            with self.conn.cursor(row_factory=dict_row) as dcur:
+                dcur.execute(sql.SQL("SELECT * FROM {} WHERE sys_id = %s").format(table), (sid,))
+                row = dcur.fetchone()
+                if action == "create" and row is not None:
+                    raise ExceptionBlocked("bu kimlikle kayıt zaten var")
+                if action != "create":
+                    if row is None:
+                        raise ExceptionBlocked("kayıt bulunamadı")
+                    if row.get("source", "servicenow") != "evren":
+                        raise ExceptionBlocked("ServiceNow'dan gelen kayıt Evren'de değişmez; ServiceNow'da değiştirin")
+                if action in ("deactivate", "activate"):
+                    if not spec.has_active:
+                        raise ExceptionBlocked("bu tabloda kayıt pasifleştirilemez")
+                    dcur.execute(sql.SQL("UPDATE {} SET active = %s, sys_updated_on = now() WHERE sys_id = %s").format(
+                        table), (action == "activate", sid))
+                    note = "Kayıt pasifleştirildi" if action == "deactivate" else "Kayıt yeniden etkin"
+                else:
+                    try:
+                        typed = coerce_reference(spec.name, sid, {**({"name": row["name"]} if row else {}), **values})
+                    except ReferenceDataError as exc:
+                        raise ExceptionBlocked(str(exc)) from None
+                    cols = [c for c in typed if c in values]
+                    name = typed.get("name")
+                    if "name" in values:
+                        dcur.execute(sql.SQL("SELECT 1 FROM {} WHERE lower(name) = lower(%s) AND sys_id <> %s{}").format(
+                            table, sql.SQL(" AND active") if spec.has_active else sql.SQL("")), (name, sid))
+                        if dcur.fetchone():
+                            raise ExceptionBlocked(f"\"{name}\" adıyla kayıt zaten var")
+                    if action == "create":
+                        dcur.execute(sql.SQL("INSERT INTO {t} (sys_id, {cols}, source, sys_updated_on) "
+                                             "VALUES (%s, {vals}, 'evren', now())").format(
+                            t=table, cols=sql.SQL(", ").join(map(sql.Identifier, cols)),
+                            vals=sql.SQL(", ").join([sql.Placeholder()] * len(cols))), (sid, *(typed[c] for c in cols)))
+                        note = f"{name} eklendi"
+                    else:
+                        if not cols:
+                            raise ExceptionBlocked("değişecek alan yok")
+                        dcur.execute(sql.SQL("UPDATE {t} SET {upd}, sys_updated_on = now() WHERE sys_id = %s "
+                                             "AND source = 'evren'").format(
+                            t=table, upd=sql.SQL(", ").join(sql.SQL("{} = %s").format(sql.Identifier(c)) for c in cols)),
+                            (*(typed[c] for c in cols), sid))
+                        note = f"{name or row['name']} güncellendi ({', '.join(cols)})"
+                dcur.execute("""UPDATE ingest.reference_edit SET status = 'applied', result_note = %s, applied_at = now()
+                                 WHERE sys_id = %s""", (note, req["sys_id"]))
+            return ApplyResult("reference_edit", None, [], note)
+
+        def fail(cur: psycopg.Cursor[Any], req: dict[str, Any], note: str) -> None:
+            cur.execute("""UPDATE ingest.reference_edit SET status = 'rejected', result_note = %s, applied_at = now()
+                            WHERE sys_id = %s""", (note, req["sys_id"]))
+
+        return self._drain("reference", """
+            SELECT sys_id, table_name, ref_sys_id, action, values, requested_by FROM ingest.reference_edit
+             WHERE status = 'pending' ORDER BY requested_at, sys_id
+             LIMIT 1 FOR UPDATE SKIP LOCKED""", handle, fail, limit)
+
     def apply_requests(self, limit: int = 100) -> dict[str, list[ApplyResult]]:
         """Tüm insan isteklerini bir tur uygular: elle oluşturma, elle düzenleme, elle ilişki, sahiplik onayı, eskime
         kararı, kuyruk kararı, ayırma (bu sırayla)."""
         return {"create": self.apply_manual_creates(limit), "manual": self.apply_manual_edits(limit),
                 "relation": self.apply_manual_relations(limit), "attest": self.apply_attestations(limit),
                 "retire": self.apply_retirements(limit), "decision": self.apply_decisions(limit),
-                "split": self.apply_splits(limit), "exception": self.apply_exceptions(limit)}
+                "split": self.apply_splits(limit), "exception": self.apply_exceptions(limit),
+                "reference": self.apply_reference_edits(limit)}
 
     # ------------------------------------------------------------------ eskime işletimi (ADR-0028)
     def _observer_sources(self) -> list[str]:

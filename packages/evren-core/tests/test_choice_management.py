@@ -116,3 +116,26 @@ def test_alias_change_is_fingerprinted_and_scoped_to_the_old_values(metadata):
     assert scope == [{"table": "cmdb_ci", "field": "subcategory", "storage": "column", "values": ["Server", "Sunucu"]}]
     assert rule_center.alias_scope(new_md, {}, new) == []  # ilk çalıştırma: temel çizgi
     assert rule_center.rollout_scope(old, new) == ([], [])
+
+
+def test_choice_change_is_reversible_and_targets_one_value(metadata):
+    """K1.4 deseni: seçim değerinin etiketi, sırası, kullanımı ve eşlemesi önceki hâline döner (kod aynı)."""
+    from evren_core.changeset import inverse_changes, rule_target
+
+    changes = [_mod("subcategory", value="Computer", aliases=["Sunucu"], sequence=5),
+               _mod("used_for", value="Training", label_tr="Eğitim ortamı", inactive=True)]
+    after = apply_changes(metadata, changes)
+    back = inverse_changes(metadata, changes)
+    assert back is not None and [c.payload["value"] for c in back] == ["Training", "Computer"]
+    assert back[0].payload == {"value": "Training", "label_tr": _v(metadata, "used_for", "Training")["label_tr"],
+                               "inactive": False}
+    position = [v["value"] for v in _values(metadata, "subcategory")].index("Computer")
+    assert back[1].payload["aliases"] == [] and back[1].payload["sequence"] == (position + 1) * 10  # varsayılan sıra
+    restored = apply_changes(after, back)
+    for element in ("subcategory", "used_for"):
+        assert [(v["value"], v.get("label_tr"), v.get("inactive"), v.get("aliases")) for v in _values(restored, element)] \
+            == [(v["value"], v.get("label_tr"), v.get("inactive"), v.get("aliases")) for v in _values(metadata, element)]
+    assert rule_target(changes[0]) == ("choice", "cmdb_ci", "subcategory", "Computer")
+    # Değer eklemenin tersi yok: karışık set geri alınamaz (değer silinmez)
+    assert inverse_changes(metadata, [*changes, Change("add_choice", "cmdb_ci", "used_for",
+                                                         {"value": "Lab", "label_tr": "Laboratuvar"})]) is None

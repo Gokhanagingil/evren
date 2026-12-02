@@ -289,8 +289,8 @@ details:
     security: []
   dictionary:
     phase: F0
-    text: Sınıf ve alan tanımları veri olarak tutulur; yeni tablo veya alan eklemek DDL gerektirmez. 82 sınıflık ServiceNow uyumlu kütüphane (uç nokta, depolama, küme, Kubernetes, bulut, ara katman, CSDM) ve CSDM 5 yaşam döngüsü değer listeleri buradadır. Arayüzdeki Veri Modeli sayfası sınıf ağacını, alanları, kimlik kurallarını ve izinli ilişkileri gösterir; değişiklik oradan değişiklik setiyle başlatılır. İzinli ilişki kuralı ve ilişki tipinin etki yönü de değişiklik setiyle, var olan ilişkilerdeki etkisi gösterilerek değişir (ADR-0049). Kurumdaki ServiceNow örneğinden dışa aktarılarak doğrulanır.
-    tech: ["metadata/*.yaml", "tools/sn_metadata_export.py"]
+    text: Sınıf ve alan tanımları veri olarak tutulur; yeni tablo veya alan eklemek DDL gerektirmez. 82 sınıflık ServiceNow uyumlu kütüphane (uç nokta, depolama, küme, Kubernetes, bulut, ara katman, CSDM) ve CSDM 5 yaşam döngüsü değer listeleri buradadır. Arayüzdeki Veri Modeli sayfası sınıf ağacını, alanları, kimlik kurallarını ve izinli ilişkileri gösterir; değişiklik oradan değişiklik setiyle başlatılır. İzinli ilişki kuralı ve ilişki tipinin etki yönü de değişiklik setiyle, var olan ilişkilerdeki etkisi gösterilerek değişir (ADR-0049). Seçim değerinin etiketi, sırası ve kullanımdan kaldırılması ile kaynakların liste dışı yazımlarının bir değere eşlenmesi de değişiklik setiyledir; kod değişmez, eşleme yayımlanınca eski yazımlı CI'lar yeniden uzlaştırılır. Kategori ve alt kategori bağımlı seçim listesidir. Destek grubu, konum, departman, maliyet merkezi ve şirket ServiceNow'da yoksa Yönetim → Referans verileri'nden elle ya da CSV ile girilir; satırı uzlaştırıcı yazar, ServiceNow satırı Evren'de değişmez (ADR-0090). Kurumdaki ServiceNow örneğinden dışa aktarılarak doğrulanır.
+    tech: ["metadata/*.yaml", "tools/sn_metadata_export.py", evren_core/refdata.py, ingest.reference_edit]
     security: [Değişiklik yalnızca onaylı şema setiyle]
   provenance:
     phase: F1

@@ -354,7 +354,8 @@ def test_fingerprints_change_only_for_classes_and_sources_a_rule_touches(md):
     from evren_core.rule_center import reconcile_fingerprints, rollout_scope
 
     base = reconcile_fingerprints(md)
-    assert {k.split(":")[0] for k in base} == {"class", "source", "ident", "norm"}  # ident: bağımlı kurallar (C1.8), norm: seçim eşlemesi (C1.8b)
+    # ident: bağımlı kurallar (C1.8), norm: seçim eşlemesi (C1.8b)
+    assert {k.split(":")[0] for k in base} == {"class", "source", "ident", "norm"}
     assert reconcile_fingerprints(md) == base  # kararlı
     hw = ["cpu_count", "cpu_core_count", "cpu_speed", "cpu_type", "ram", "disk_space", "virtual"]
     swap = apply_changes(md, [Change("set_reconciliation_rule", "cmdb_ci_computer", None, {

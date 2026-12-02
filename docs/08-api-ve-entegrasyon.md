@@ -224,7 +224,7 @@ ADR-0015. `GET /api/v1/schema/catalog` (sınıflar ve kendi alanları, referans 
   - `items`: her öğe `id`, `group`, `title`, `status` (`ok` | `warn` | `todo` | `info`), `detail` (tek cümle, yalnız sayı), `role` (düzeltecek rol) ve `href` (düzeltmenin yapıldığı ekran) taşır.
   - Denetimler: `sources`, `source_health`, `credentials`, `identification`, `reference`, `roles`, `four_eyes`, `task_channel`, `notifications`, `quality`, `campaign`, `lifecycle`, `freeze`, `pending_sets`, `grc`, `backup`.
   - `summary`: `{ok, warn, todo, info, total}`; `total` bilgi satırlarını saymaz.
-- `/api/v1/me` → `can`: arayüz görev kartlarını bununla açar veya kilitler (`create_ci`, `relate`, `review_match`, `retire`, `schema_draft`, `schema_approve`, `connector_read`, `connector_admin`, `anomaly_review`, `iam_admin`, `audit_read`, `system`, `rules_admin`, `license_write`, `list_view` …). Asıl yetki denetimi her uç noktadadır.
+- `/api/v1/me` → `can`: arayüz görev kartlarını bununla açar veya kilitler (`create_ci`, `relate`, `review_match`, `retire`, `schema_draft`, `schema_approve`, `connector_read`, `connector_admin`, `anomaly_review`, `iam_admin`, `audit_read`, `system`, `rules_admin`, `license_write`, `list_view`, `reference` …). Asıl yetki denetimi her uç noktadadır.
 - `GET /api/v1/docs`: teknik belgeler (`docs`) ve ADR'ler (`adrs`), her biri `name` ve `title`.
 - `GET /api/v1/docs/{ad}`: `{"name", "title", "markdown", "base"}`. Ad `06-guvenlik`, `adr/0033-…` ya da `adr/README` biçimindedir; geçersiz ad `400 gecersiz_belge`, olmayan belge `404 bulunamadi`. Oturum gerekir.
 - Kullanım kılavuzu API'den gelmez: `apps/web/content/guide.json` statik içeriktir (`docs/kilavuz` → `tools/build_guide.py`).
@@ -250,6 +250,35 @@ ADR-0015. `GET /api/v1/schema/catalog` (sınıflar ve kendi alanları, referans 
 - `POST /api/v1/integrations/plan` (`connector_admin`): `{name, connector, url?, user?, token_file?, password_file?, tenant_id?, client_id?, client_secret_file?, scope?, ca_file?, gateway_token_file, schedule_choice: default|custom|manual, schedule?, schedule_mode, page_size?, api_release?, lookback_days?, max_runtime_minutes}` → `{yaml, secrets: [{key, path, what}], schedule, next_runs, warnings}`. Çalıştırıcının kurallarıyla doğrulanır (`yapilandirma_gecersiz` 422); sır değeri alanı yoktur; **saklanmaz**.
 - `GET /api/v1/integrations/{name}` (`connector_admin`): `steps` (`data_source`, `credential`, `instance` — bildirildi mi, çalıştırıcı canlı mı —, `run`), `complete`, `started`.
 - `POST /api/v1/schema/change-sets/validate` (`schema_draft`): `{changes}` → `{ok, errors, changes (açıklamalar), impact}`; kaydetmez.
+
+### Seçim listeleri ve referans verileri (ADR-0090)
+
+- Seçim değeri değişiklik setiyle değişir: `add_choice` `{value, label_tr, label?, dependent_value?, sequence?}`,
+  `modify_choice` `{value, label_tr?, label?, sequence?, inactive?, aliases?}`. Kod ve üst değer değişmez (422).
+  Doğrulamada `impact[]` her işlem için `ci_count` (değeri kullanan CI), `mapped_ci_count` (eşlenince değişecek CI),
+  `notes` (Türkçe) ve `high` (100'ü aşan değişiklik) taşır. Yalnız `modify_choice`'tan oluşan yayımlanmış set
+  `POST …/{id}/revert` ile geri alınır.
+- `GET /api/v1/choices/{tablo}/{alan}/unlisted` (CI okuma): listede olmayan değerler. Yanıt `{label, depends_on,
+  values: [{value, count, parent, suggestion, suggestion_label}], total_values, unlisted_cis, inactive_in_use}`.
+  Seçim listesi olmayan alan ya da bilinmeyen tablo `404`.
+- `GET /api/v1/refdata` (CI okuma): tablo başına `{table, label, singular, total, evren, servicenow, inactive, conflicts,
+  pending, can_deactivate, fields}`; `can_write`, `note`. Tablolar: `sys_user_group`, `cmn_location`,
+  `cmn_department`, `cmn_cost_center`, `core_company`; başka tablo `404`.
+- `GET /api/v1/refdata/{tablo}?q&source=evren|servicenow&limit&offset`: satırlar, başvuruların görünen adı
+  (`<alan>_display`), `source_label`, `editable` (yalnız Evren satırı), `used_by` (bağlı, emekli olmayan CI), `conflict`
+  (aynı ad ServiceNow'dan da geliyor), `pending` (bekleyen istek).
+- `GET /api/v1/refdata/{tablo}/{sys_id}/history`: istekler; her biri `action`, `changes [{field, label, value}]`
+  (başvuru adıyla), `reason`, `requested_by`, `requested_at`, `status` (`pending`/`applied`/`rejected`), `result_note`.
+- `POST /api/v1/refdata/{tablo}` (`reference/write`, CSRF) `{values, reason (10–2000)}` → `202 {sys_id, request,
+  message}`. Başvurular adla (kişi kullanıcı adıyla) verilir. Hatalar: `422 gecersiz_alan` (tanımsız alan, bulunamayan
+  başvuru, geçersiz e-posta), `409 ayni_ad`.
+- `PATCH /api/v1/refdata/{tablo}/{sys_id}` `{values?, active?, reason}` → `202`. ServiceNow satırı `409
+  servicenow_kaydi`; etkinlik sütunu olmayan tabloda `active` `422 pasiflestirilemez`; boş istek `422 bos_istek`.
+- `POST /api/v1/refdata/{tablo}/import` `{csv, reason, apply}`: `apply: false` önizleme (hiçbir şey yazmaz),
+  `apply: true` yeni ve Evren satırı güncellemelerini tek işlemde, ortak `batch_id` ile istek yapar. Yanıt `{counts
+  (create, update, unchanged, servicenow, duplicate, invalid), rows (ilk 500), total_rows, message}`; okunamayan dosya
+  `422 gecersiz_csv`.
+- `/api/v1/me` → `can.reference`: referans verisi girişi (Konfigürasyon yöneticisi).
 
 ### Denetim izi (ADR-0039)
 

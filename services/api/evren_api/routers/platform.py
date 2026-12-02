@@ -81,6 +81,8 @@ def me(ctx: Ctx = Depends(context)) -> dict[str, Any]:
                     "rules_admin": ctx.grant("rules", "rules_admin").allowed,
                     "license_write": ctx.grant("license", "write").allowed,
                     "list_view": ctx.grant("list_view", "write").allowed,
+                    # Referans verileri (C1.8b, ADR-0090): grup, konum, departman, maliyet merkezi, şirket girişi
+                    "reference": ctx.grant("reference", "write").allowed,
                     # Maruziyet listesi (ADR-0062): kısıtlı veri okuyucusu (Güvenlik okuyucu, Denetçi)
                     "exposure": ctx.grant("cmdb_ci", "read").can_see("restricted")},
             "sys_user": (lambda u: {"mapped": u is not None, "name": u["name"] if u else None})(ctx.sys_user())}

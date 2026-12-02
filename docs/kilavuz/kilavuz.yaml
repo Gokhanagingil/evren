@@ -70,6 +70,9 @@ topics:
   - {id: gozden-gecirme, file: 25-uygulama-gozden-gecirmesi.md, title: "Uygulama sahibinin gözden geçirmesi",
      summary: "Dönemsel gözden geçirme kampanyası, kaydı aynı ekranda düzeltmek, kontrol listesiyle teyit, kanıt ve GRC.",
      routes: [gozden-gecir]}
+  - {id: referans-verileri, file: 26-referans-verileri.md, title: "Referans verileri ve seçim listeleri",
+     summary: "Destek grubu, konum, departman, maliyet merkezi ve şirket girmek; seçim listesine değer eklemek, kaldırmak, eşlemek.",
+     routes: [referans-verileri]}
   - {id: sozluk, file: 11-sozluk.md, title: "Kavramlar sözlüğü",
      summary: "Evren'de geçen terimlerin kısa açıklamaları."}
   - {id: teknik, file: 12-teknik.md, title: "Teknik belgeler",

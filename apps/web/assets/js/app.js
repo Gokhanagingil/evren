@@ -45,6 +45,7 @@ import { renderProposals } from './pages/proposals.js';
 import { renderWebhooks } from './pages/webhooks.js';
 import { renderExposure } from './pages/exposure.js';
 import { renderReview } from './pages/review.js';
+import { renderRefdata } from './pages/refdata.js';
 
 const ROUTES = {
   'genel-bakis': { title: 'Genel Bakış', icon: 'home', render: renderOverview,
@@ -115,6 +116,8 @@ const ROUTES = {
     help: 'Bütün yönetim işlerinin başlangıç noktası. Bir görev seçin: Evren ilgili pencereyi veya sayfayı açar. Yetkiniz olmayan görev gri görünür ve hangi rolün gerektiğini söyler. "Size düşen işler" sizin karar vermeniz gereken bekleyen işlerdir.' },
   gorevler: { title: 'Görevler', icon: 'check', render: renderTasks,
     help: 'Size ve grubunuza atanan yönetişim görevleri. Bir göreve tıklayın: ne yapılacağı, CI, son tarih ve "Kararı ver". Görev ServiceNow\'da açıldıysa da karar burada verilir; Evren ServiceNow kaydını kararla kapatır. Konfigürasyon yöneticisi görev açar, iptal eder, atanmamış ve dikkat isteyen görevleri ve kanalları yönetir.' },
+  'referans-verileri': { title: 'Referans verileri', tab: 'Referans verileri', icon: 'layers', render: renderRefdata,
+    help: 'CI\'ların başvurduğu kayıtlar: destek grupları, konumlar, departmanlar, maliyet merkezleri ve şirketler. Çoğu ServiceNow\'dan gelir; ServiceNow\'dan gelen kayıt burada değişmez, değişikliği ServiceNow\'da yapın. ServiceNow\'da olmayan kaydı Konfigürasyon yöneticisi "Yeni…" ya da "CSV ile yükle…" ile girer; gerekçe zorunludur, kaydı uzlaştırıcı birkaç saniye içinde yazar. Aynı adla ikinci kayıt açılmaz; ServiceNow aynı adı sonradan gönderirse Evren kaydı "ServiceNow\'da da var" olur: bağlı CI\'ları ServiceNow kaydına taşıyın. Kayıt silinmez; destek grubu ve maliyet merkezi pasifleşir. Bir satıra tıklayın: alanlar, kullanan CI\'lar ve gerekçeli geçmiş.' },
   kullanicilar: { title: 'Kullanıcılar ve Roller', tab: 'Kullanıcılar', icon: 'key', render: renderUsers,
     help: 'Kişiler, gruplar, rol–yetki matrisi ve yetki geçmişi. Bir kişiye tıklayın: rolleri, kimin ne zaman hangi gerekçeyle verdiği ve "Rol ver" / "Geri al". Yetkili roller süreli verilir; kimse kendine rol veremez; birleşemeyen roller (görevler ayrılığı) önceden uyarılır. Yetki yöneticisi yönetir, Denetçi görür.' },
   kilavuz: { title: 'Kullanım Kılavuzu', tab: 'Kılavuz', icon: 'book', render: renderGuide,
@@ -140,7 +143,7 @@ const HUBS = [
   { id: 'islerim', label: 'İşlerim', icon: 'inbox', routes: ['gorevler', 'kayitlar', 'onaylar', 'kuyruk', 'anomaliler', 'sahiplik-onayi', 'oneriler'], also: ['gozden-gecir'] },
   { id: 'cmdb', label: 'CMDB', icon: 'server', routes: ['cmdb', 'ci', 'iliski-haritasi', 'degisiklikler', 'senaryo', 'saglik', 'eskime', 'isletim-sistemleri', 'yasam-sonu', 'maliyet', 'lisanslar', 'maruziyet', 'veri-modeli'], also: ['degisiklik-plani'] },
   { id: 'kaynaklar', label: 'Kaynaklar', icon: 'plug', routes: ['kaynaklar', 'kurallar', 'golge-mod', 'replika', 'olay-abonelikleri', 'kontroller'] },
-  { id: 'yonetim', label: 'Yönetim', icon: 'gear', routes: ['yonetim', 'kullanicilar', 'politikalar', 'surec-tanimi', 'yapay-zeka', 'sema', 'denetim', 'sistem-durumu'] },
+  { id: 'yonetim', label: 'Yönetim', icon: 'gear', routes: ['yonetim', 'kullanicilar', 'referans-verileri', 'politikalar', 'surec-tanimi', 'yapay-zeka', 'sema', 'denetim', 'sistem-durumu'] },
   { id: 'kilavuz', label: 'Kılavuz', icon: 'book', routes: ['kilavuz', 'buyuk-resim', 'mimari', 'yol-haritasi'], also: ['belge'] },
 ];
 const HUB_OF = Object.fromEntries(HUBS.flatMap((hb) => [...hb.routes, ...(hb.also || [])].map((r) => [r, hb])));
