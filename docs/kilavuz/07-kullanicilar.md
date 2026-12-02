@@ -1,6 +1,6 @@
 # Kullanıcılar, roller ve yetkiler
 
-Evren'e kurum hesabınızla (Entra ID) girersiniz. Ne yapabileceğinizi rolleriniz belirler. Rol verilmemiş bir kullanıcı hiçbir şey göremez.
+Evren'e kurum hesabınızla (Entra ID) girersiniz. Entra bağlanmadan önceki kurulumlarda (test sunucusu) kullanıcı adı ve parolayla girersiniz. Ne yapabileceğinizi rolleriniz belirler. Rol verilmemiş bir kullanıcı hiçbir şey göremez.
 
 ## Roller ne yapar?
 
@@ -19,6 +19,18 @@ Evren'e kurum hesabınızla (Entra ID) girersiniz. Ne yapabileceğinizi rollerin
 ## Yetki nasıl verilir?
 
 Yetki yöneticisi **Yönetim → Kullanıcılar ve Roller** ekranında kişiye veya Entra grubuna rol verir. Gerekçe zorunludur; yetkili roller süreli verilir. Rol hemen geçerli olur, geri alınan rol bir sonraki işlemde düşer.
+
+## Parola ile giriş (Entra öncesi)
+
+- **İlk giriş:** yetki yöneticisinin verdiği geçici parolayla girin; Evren sizden yeni parola ister. En az 12 karakter;
+  adınızı ya da kullanıcı adınızı içermesin. Uzun bir cümle iyi bir paroladır.
+- **Parola değiştirmek:** sol alttaki baş harfinize tıklayın → **Parolamı değiştir**. Başka cihazlardaki oturumlarınız
+  kapanır.
+- **Unuttum ya da kilitlendi:** art arda 5 hatalı denemede hesap 15 dakika kilitlenir. Yetki yöneticisinden
+  sıfırlama isteyin.
+- **Yetki yöneticisi için:** kişi panelinde **Giriş hesabı aç** ya da **Parolayı sıfırla** geçici parola üretir. Parola
+  bir kez gösterilir; kişiye güvenli bir yoldan iletin, e-postayla göndermeyin. **Girişi kapat** gerekçe ister ve
+  kişinin oturumlarını hemen kapatır. Kendi hesabınızı bu ekrandan yönetemezsiniz.
 
 ## Koşullu izinler
 

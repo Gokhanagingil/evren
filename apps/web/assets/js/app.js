@@ -3,7 +3,7 @@ import { h, append, clear, errorBox, fold } from './lib/dom.js';
 import { icon } from './lib/icons.js';
 import { setupNotifications } from './lib/notifications.js';
 import { backend, globalSearch, guide, overview, queueCounts, queueView, sourcesView } from './lib/data.js';
-import { closeDetail, closeOverlay, dialog, isDetailOpen, isOverlayOpen, palette, setHeader } from './lib/shell.js';
+import { closeDetail, closeOverlay, dialog, isDetailOpen, isOverlayOpen, palette, setHeader, toast } from './lib/shell.js';
 import { renderChanges } from './pages/changes.js';
 import { renderChangePlan } from './pages/change-plan.js';
 import { renderRecords } from './pages/records.js';
@@ -286,6 +286,40 @@ function setupShell() {
   });
 }
 
+/** Yerel hesabın parola değişimi (ADR-0083): eski parola zorunlu; öteki oturumlar kapanır. */
+function changePassword() {
+  const field = (id, label, auto) => [h('label', { for: id }, label),
+    h('input', { id, type: 'password', autocomplete: auto, maxlength: 128, required: true })];
+  const msg = h('p', { class: 'notice bad', id: 'pwError', role: 'alert', hidden: true });
+  const save = h('button', { class: 'btn', type: 'submit', id: 'pwSave', form: 'pwForm' }, 'Parolayı değiştir');
+  const form = h('form', { id: 'pwForm', class: 'pw-form', novalidate: true, onsubmit: async (ev) => {
+    ev.preventDefault();
+    const cur = document.getElementById('pwCurrent').value;
+    const a = document.getElementById('pwNew').value;
+    const fail = (text) => { msg.textContent = text; msg.hidden = false; };
+    if (!cur) { fail('Şu anki parolanızı yazın.'); return; }
+    if (a.length < 12) { fail('Yeni parola en az 12 karakter olmalı.'); return; }
+    if (a !== document.getElementById('pwNew2').value) { fail('Yeni parolalar aynı değil.'); return; }
+    save.disabled = true;
+    try {
+      const res = await fetch('/auth/local/password', { method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-Evren-Request': '1' },
+        body: JSON.stringify({ current_password: cur, new_password: a }) });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) { fail(data?.error?.message || `Parola değişmedi (HTTP ${res.status}).`); return; }
+      closeOverlay();
+      toast(data.message);
+    } finally { save.disabled = false; }
+  } },
+  field('pwCurrent', 'Şu anki parola', 'current-password'),
+  field('pwNew', 'Yeni parola (en az 12 karakter)', 'new-password'),
+  field('pwNew2', 'Yeni parola (tekrar)', 'new-password'), msg);
+  dialog({ title: 'Parolamı değiştir', body: [
+    h('p', { class: 'muted' }, 'Adınızı ya da kullanıcı adınızı içermeyen, uzun bir parola seçin. Değişince başka cihazlardaki oturumlarınız kapanır.'),
+    form], footer: [h('button', { class: 'btn secondary', type: 'button', onclick: closeOverlay }, 'Vazgeç'), save],
+  focus: form.querySelector('#pwCurrent') });
+}
+
 async function setupIdentity() {
   const { mode, me } = await backend();
   document.body.dataset.mode = mode;
@@ -302,10 +336,14 @@ async function setupIdentity() {
     avatar.setAttribute('aria-label', `Hesabım: ${me.name}`);
     avatar.title = me.name;
     setupNotifications();
-    if (me.mode === 'entra') {
+    if (me.mode === 'local') {
+      box.append(h('button', { class: 'btn ghost small', type: 'button', id: 'changePassword', onclick: changePassword },
+        'Parolamı değiştir'));
+    }
+    if (me.mode === 'entra' || me.mode === 'local') {
       box.append(h('button', { class: 'btn ghost small', type: 'button', id: 'signOut', onclick: async () => {
         await fetch('/auth/logout', { method: 'POST', credentials: 'same-origin', headers: { 'X-Evren-Request': '1' } });
-        location.assign('/auth/login');
+        location.assign(me.mode === 'local' ? '/giris.html' : '/auth/login');
       } }, 'Çıkış'));
     }
   }

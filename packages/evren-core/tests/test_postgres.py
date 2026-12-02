@@ -694,6 +694,18 @@ def test_segregation_of_duties_enforced():
         ("evren_app_connector", "SELECT count(*) FROM cmdb.ci_exposure_band"),
         ("evren_app_api", "SELECT gov.close_exposure_task(repeat('0', 32), 'high', 7)"),
         ("evren_auditor_ro", "SELECT gov.close_exposure_task(repeat('0', 32), 'high', 7)"),
+        # 0080 (ADR-0083): yerel hesabı yalnız API yazar; silinemez, kullanıcı adı ve açılış bilgisi değişmez; denetçi
+        # hesabı görür ama parola özetini göremez; öteki servisler hiç göremez
+        ("evren_app_api", "DELETE FROM iam.local_account WHERE false"),
+        ("evren_app_api", "UPDATE iam.local_account SET username = username WHERE false"),
+        ("evren_app_api", "UPDATE iam.local_account SET created_by = 'x' WHERE false"),
+        ("evren_auditor_ro", "SELECT password_hash FROM iam.local_account LIMIT 1"),
+        ("evren_auditor_ro", "UPDATE iam.local_account SET active = false WHERE false"),
+        ("evren_readonly", "SELECT count(*) FROM iam.local_account"),
+        ("evren_app_mcp", "SELECT count(*) FROM iam.local_account"),
+        ("evren_app_governance", "SELECT count(*) FROM iam.local_account"),
+        ("evren_app_reconciler", "SELECT count(*) FROM iam.local_account"),
+        ("evren_app_sync", "SELECT count(*) FROM iam.local_account"),
     ],
 )
 def test_least_privilege_boundaries(role, statement):
@@ -718,6 +730,9 @@ def test_least_privilege_boundaries(role, statement):
         ("evren_app_ingest", "SELECT count(*) FROM ingest.connector_credential"),
         ("evren_app_ingest", "UPDATE ingest.source_run SET accepted_count = accepted_count WHERE false"),
         ("evren_auditor_ro", "SELECT name, token_hint, last_used_at FROM ingest.connector_credential"),
+        ("evren_auditor_ro", "SELECT username, active, locked_until, last_login_at FROM iam.local_account"),
+        ("evren_app_api", "UPDATE iam.local_account SET failed_count = failed_count, session_version = session_version "
+                          "WHERE false"),
         ("evren_app_indexer", "SELECT count(*) FROM cmdb.cmdb_ci"),
         ("evren_app_indexer", "SELECT ci_sys_id, data_source FROM ingest.identity_link WHERE active LIMIT 1"),
         ("evren_readonly", "SELECT count(*) FROM meta.cmdb_rel_rule"),
@@ -1465,3 +1480,26 @@ def test_process_history_is_written_by_triggers_and_cannot_be_changed():
     with pytest.raises(SqlError, match=r"Saklama süresi dolmadı|arşiv|mühür"):
         psql("SET ROLE evren_app_archive; SELECT audit.history_purge('itsm.sys_audit', now() - interval '2 hours', "
              "now() - interval '1 hour', 1)")
+
+
+def test_local_account_cannot_be_deleted_or_renamed_even_by_owner():
+    """0080 (ADR-0083): yerel hesap silinmez (devre dışı bırakılır); kullanıcı adı ve açılış bilgisi değişmez; özet
+    biçimi ve kullanıcı adı biçimi denetlenir."""
+    import uuid
+
+    name = f"t{uuid.uuid4().hex[:10]}"
+    digest = "scrypt$32768$8$1$" + "A" * 22 + "$" + "B" * 43
+    psql(f"INSERT INTO iam.local_account (username, display_name, password_hash, created_by, updated_by) "
+         f"VALUES ('{name}', 'Deneme', '{digest}', 'test', 'test')")
+    with pytest.raises(SqlError, match="yerel hesap silinemez"):
+        psql(f"DELETE FROM iam.local_account WHERE username = '{name}'")
+    with pytest.raises(SqlError, match="kullanıcı adı ve açılış bilgisi değiştirilemez"):
+        psql(f"UPDATE iam.local_account SET username = '{name}x' WHERE username = '{name}'")
+    with pytest.raises(SqlError, match="check"):
+        psql("INSERT INTO iam.local_account (username, display_name, password_hash, created_by, updated_by) "
+             "VALUES ('Büyük', 'x', 'scrypt$1$1$1$a$b', 't', 't')")
+    with pytest.raises(SqlError, match="check"):
+        psql(f"INSERT INTO iam.local_account (username, display_name, password_hash, created_by, updated_by) "
+             f"VALUES ('{name}y', 'x', 'düz-metin-parola', 't', 't')")
+    assert psql(f"SET ROLE evren_app_api; UPDATE iam.local_account SET active = false, "
+                f"session_version = session_version + 1 WHERE username = '{name}' RETURNING session_version") == "2"

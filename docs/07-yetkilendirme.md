@@ -140,3 +140,14 @@ Platform yöneticisi rolü yalnızca acil durumda, süreli ve gerekçeli atanır
 - Oturum çerezinde yalnızca Entra uygulama rollerinden gelen Evren rolleri ve rol verilmiş gruplar bulunur. `iam.principal_role`'deki roller **her istekte** okunur: verilen rol yeniden girişsiz geçerli olur, geri alınan veya süresi dolan rol hemen düşer (ADR-0034). Yeni grup ataması yeniden girişte görülür (çerez sınırı).
 - Görevler ayrılığı girişte ve her istekte denetlenir; çatışan atama oturumu durdurur.
 - Entra'dan kişi ve grup eşitlemesi (Graph) hedef ortamla gelecek (U10); o zamana kadar Entra kimliği "Kullanıcılar ve Roller" ekranında elle bağlanır.
+
+## Yerel giriş (Entra öncesi; ADR-0083)
+
+- `EVREN_AUTH_MODE=local` kurulumlarında (test sunucusu, ilk kurulum) kişi kullanıcı adı ve parolayla girer. Rol eşlemesi
+  geliştirme kipindeki gibi kullanıcı adıyladır (küçük harf); gruplar `ref.sys_user_grmember` üyeliğinden gelir.
+- Giriş hesabını Yetki yöneticisi açar, parolasını sıfırlar, girişi kapatır (Kullanıcılar → kişi paneli). Kimse kendi
+  hesabını bu yoldan yönetemez. Parola değişince, sıfırlanınca ya da giriş kapanınca kişinin açık oturumları düşer.
+- İlk yönetici kurulum komutuyla açılır (`evren local-account bootstrap`): yükseltilmiş olmayan geniş bir rol kümesi ve
+  90 gün süreli Yetki yöneticisi. Denetçi rolü görevler ayrılığı gereği ayrı kişiye verilir.
+- Entra bağlandığında kip `entra` olur. Yerel hesaplar silinmez; giriş kapanır, rol atamaları Entra nesne kimliğiyle
+  yeniden verilir.

@@ -31,7 +31,7 @@ Hepsi aynı yetki modelinden (docs/07) ve aynı golden record'dan geçer.
 - **Zaman:** saat dilimli ISO 8601, UTC saklama.
 - **Hata gövdesi:** `{"error": {"code", "message" (Türkçe), "details"}}`.
 - **Sayfalama:** imleç + `limit` (en fazla 1000).
-- **Oturum:** tarayıcı için Entra ID OIDC + PKCE ve şifreli `__Host-` çerezi; durum değiştiren isteklerde `X-Evren-Request: 1` başlığı (ADR-0010). Makine hesapları (GRC Platformu, otomasyon) Entra istemci kimliği ve uygulama rolüyle gelir (ADR-0043, ADR-0061).
+- **Oturum:** tarayıcı için Entra ID OIDC + PKCE ve şifreli `__Host-` çerezi; durum değiştiren isteklerde `X-Evren-Request: 1` başlığı (ADR-0010). Entra bağlanmadan önceki kurulumlarda (test sunucusu) yerel kullanıcı girişi: `EVREN_AUTH_MODE=local`, giriş sayfası `/giris.html` (ADR-0083, aşağıda "Yerel giriş"). Makine hesapları (GRC Platformu, otomasyon) Entra istemci kimliği ve uygulama rolüyle gelir (ADR-0043, ADR-0061).
 - **İstek kimliği:** her yanıtta `X-Request-Id` (32 onaltılık). Aynı istekte yazılan güvenlik olaylarına işlenir; destek ve denetimde olayları bağlar (ADR-0039).
 - **Uygulanan uç noktalar** ve durumları: `services/api/README.md`. Makine tarafından okunur sözleşme: `GET /api/v1/openapi.json`.
 
@@ -320,6 +320,18 @@ Okuma: Yetki yöneticisi (`iam_admin`) veya Denetçi (`audit_read`); yazma yaln�
 - `POST /api/v1/iam/grants/revoke`: `{principal_type, target, role, reason}`; kendi rolü 403, olmayan atama 404.
 - `GET /api/v1/iam/events?limit=`: rol verme, yenileme, geri alma ve kişi değişiklikleri (yapan, kime, rol, süre, gerekçe).
 - `/api/v1/me` → `can.iam_read`, `can.task_admin`. Veritabanı rolleri her istekte okunur; verilen veya geri alınan rol bir sonraki istekte geçerlidir.
+
+### Yerel giriş (ADR-0083)
+
+Yalnız `EVREN_AUTH_MODE=local` iken açıktır; öteki kiplerde 404. Uçlar CSRF başlığı ister; yanıtlar önbelleğe alınmaz.
+
+- `GET /auth/login` → `303 /giris.html`.
+- `POST /auth/local/login`: `{username, password, new_password?}` → `200 {ok, name}` ve oturum çerezi. Kullanıcı adı büyük/küçük harf duyarsızdır. Bilinmeyen kullanıcı, yanlış parola, kilitli ya da kapalı hesap aynı `401 giris_basarisiz` iletisini alır. İlk girişte ve sıfırlamadan sonra `new_password` olmadan `409 parola_degisimi_gerekli`; kurala uymayan yeni parola `422 parola_kurali` (ayrıntıda `sorun`). Rolü yoksa `403 rol_yok`, görevler ayrılığı çatışmasında `403 gorevler_ayriligi`. IP başına sınır aşılırsa `429` ve `Retry-After`.
+- `POST /auth/local/password`: `{current_password, new_password}` → `200 {ok, message}` ve yenilenmiş çerez; kişinin öteki oturumları kapanır. Yanlış parola `403 parola_hatali`.
+- `POST /auth/logout`: çerezi siler.
+- `POST /api/v1/iam/people/{sys_id}/login` (`iam_admin`): giriş hesabı açar ya da parolayı sıfırlar → `{username, temporary_password, reset, message}`. Geçici parola yalnız bu yanıtta; kilit ve sayaç temizlenir, açık oturumlar düşer. Kendi kaydı `403 kendi_kaydi`, pasif kişi `409 pasif_kisi`, yerel kipte değilse `409 yerel_giris_kapali`.
+- `POST /api/v1/iam/people/{sys_id}/login/active` (`iam_admin`): `{active, reason (≥ 10)}`; hesap yoksa `404 giris_hesabi_yok`. Kapatma açık oturumları hemen düşürür.
+- Kişi listesinde ve ayrıntıda yerel kipte `login`: `null` (hesap yok) ya da `{active, must_change, locked, last_login_at}`; `can_sign_in` etkin hesap demektir.
 
 ### İlişki haritası ve zaman içinde sorgu (ADR-0031)
 

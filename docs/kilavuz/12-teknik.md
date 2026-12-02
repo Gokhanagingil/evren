@@ -5,7 +5,7 @@ Bu belgeler mimari, güvenlik ve entegrasyon ayrıntılarını anlatır. Günlü
 ## Mimari ve veri
 
 - [Mimari](belge:01-mimari) · [Veri modeli](belge:02-veri-modeli) · [Kimlik çözümleme ve uzlaştırma](belge:03-kimlik-ve-uzlastirma)
-- [Kaynaklar](belge:04-kaynaklar) · [ServiceNow geçişi](belge:05-servicenow-gecisi) · [CMDB yetenek kataloğu](belge:13-cmdb-evreni) · [Sizden beklenenler](belge:14-sizden-beklenenler)
+- [Kaynaklar](belge:04-kaynaklar) · [ServiceNow geçişi](belge:05-servicenow-gecisi) · [CMDB yetenek kataloğu](belge:13-cmdb-evreni) · [Sizden beklenenler](belge:14-sizden-beklenenler) · [Test sunucusunda yayın](belge:15-test-sunucusu)
 
 ## Güvenlik ve yetki
 

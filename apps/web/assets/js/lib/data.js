@@ -55,7 +55,10 @@ export function backend() {
       .then(async (b) => {
         if (b.mode !== 'api') return { mode: 'demo', me: null };
         const res = await fetch('/api/v1/me', { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } });
-        if (res.status === 401) { location.assign('/auth/login'); return new Promise(() => {}); }
+        if (res.status === 401) {
+          location.assign(b.auth_mode === 'local' ? '/giris.html' : '/auth/login');
+          return new Promise(() => {});
+        }
         if (!res.ok) throw new ApiError(res.status, await res.json().catch(() => null));
         return { mode: 'api', me: await res.json() };
       });
@@ -635,6 +638,13 @@ export function iamCreatePerson(body) {
 }
 export function iamUpdatePerson(id, body) {
   return api(`/api/v1/iam/people/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(body) });
+}
+/** Yerel giriş (ADR-0083): hesap aç ya da parolayı sıfırla — geçici parola yalnız bu yanıtta gelir. */
+export function iamLoginIssue(id) {
+  return api(`/api/v1/iam/people/${encodeURIComponent(id)}/login`, { method: 'POST' });
+}
+export function iamLoginActive(id, active, reason) {
+  return api(`/api/v1/iam/people/${encodeURIComponent(id)}/login/active`, { method: 'POST', body: JSON.stringify({ active, reason }) });
 }
 export function iamBindGroup(id, body) {
   return api(`/api/v1/iam/groups/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(body) });

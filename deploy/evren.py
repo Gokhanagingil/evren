@@ -8,6 +8,7 @@
     evren indexer      arama dizinleyicisi (CI olayları → OpenSearch); --reindex: tam yeniden dizinleme
     evren migrate      göçler + metadata tohumu + servis giriş rolleri (tek seferlik iş)
     evren connector    bağlayıcı kimlikleri: issue | list | revoke (yönetici bağlantısı)
+    evren local-account  yerel giriş hesapları: bootstrap | reset | disable | enable | list (ADR-0083; yönetici bağlantısı)
     evren connector-run  bağlayıcı çalıştır: kaynak → eşleme → alım geçidi (--connector zabbix; --help)
     evren connector-runner  bağlayıcı çalıştırıcı servisi: istekler + zamanlama (EVREN_CONNECTORS_FILE; --once, --check)
     evren connector-archive  ham yük arşivi: list | verify <çalışma> | prune --days N (EVREN_ARCHIVE_DIR)
@@ -87,6 +88,12 @@ def connector(args: list[str]) -> int:
     import connector_credential
 
     return connector_credential.main(args)
+
+
+def local_account(args: list[str]) -> int:
+    import local_account as la
+
+    return la.main(args)
 
 
 def connector_run(args: list[str]) -> int:
@@ -186,6 +193,8 @@ def main(argv: list[str]) -> int:
         return indexer(rest)
     if cmd == "connector":
         return connector(rest)
+    if cmd == "local-account":
+        return local_account(rest)
     if cmd == "connector-run":
         return connector_run(rest)
     if cmd == "connector-runner":

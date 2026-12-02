@@ -1,0 +1,358 @@
+# Evren — TEST SUNUCUSU yığını (C1.2, F2-17, ADR-0083). deploy/server/deploy.sh çalıştırır; elle başlatılmaz.
+#
+# Yalıtım: compose projesi "evren"; yalnızca bu projenin ağı, birimleri ve konteynerleri. Aynı sunucudaki başka
+# uygulamalara (ör. GRC Platformu) dokunulmaz. API dışarıya açılmaz; tek giriş TLS ters vekilidir (edge).
+#
+# Profiller (deploy.sh COMPOSE_PROFILES ile seçer):
+#   (her zaman)  postgres, migrate, api, worker (uzlaştırıcı), governance (görev çalışanı), sn-sync (replika simülatörü)
+#   full         + kafka, kafka-init, opensearch, indexer, ingest, gateway, connector-runner (~8 GB bellek)
+#   edge         + caddy (TLS: EVREN_EDGE=internal → kendi sertifika otoritesi; acme → Let's Encrypt, 443 boş olmalı)
+#   demo         sentetik demo verisi (boş veritabanına bir kez)
+#
+# Sırlar sunucuda bir kez üretilir ($EVREN_SECRETS, 0400) ve dosyadan okunur; ortam değişkenine, imaja, Git'e ve
+# günlüğe yazılmaz. Dış kaynaklara bağlanan servisler simülatörle çalışır (ServiceNow, GRC, e-posta/Teams, webhook):
+# test sunucusundan kurum sistemlerine istek gitmez.
+name: evren
+
+x-hardening: &hardening
+  security_opt:
+    - no-new-privileges:true
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: {max-size: "10m", max-file: "3"}
+
+x-evren: &evren
+  <<: *hardening
+  image: evren:${EVREN_RELEASE:-test}
+  build:
+    context: ../..
+    dockerfile: deploy/Dockerfile
+    args:
+      OS_UPDATES: ${EVREN_BUILD_OS_UPDATES:-1}   # sunucuda her zaman 1 (Debian güvenlik güncellemeleri)
+  read_only: true
+  tmpfs: ["/tmp"]
+  cap_drop: [ALL]
+  networks: [evren]
+
+x-kafka: &kafka
+  EVREN_KAFKA_BOOTSTRAP: ${EVREN_KAFKA_BOOTSTRAP:-}
+  EVREN_KAFKA_SECURITY_PROTOCOL: PLAINTEXT
+  EVREN_KAFKA_ALLOW_PLAINTEXT: "1"     # yalnız bu yığının iç ağında (dışarıya port yok)
+
+services:
+  postgres:
+    <<: *hardening
+    image: postgres:16@sha256:07abc3f43c9395b0bdbbab36bc25ddb0e8d83cd4fcafb5fb7d6abe14ff156dd8
+    environment:
+      POSTGRES_USER: evren_owner
+      POSTGRES_PASSWORD_FILE: /run/secrets/pg_owner_password
+      POSTGRES_DB: evren
+      POSTGRES_INITDB_ARGS: "--data-checksums"
+    secrets: [pg_owner_password]
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    networks: [evren]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U evren_owner -d evren"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  migrate:
+    <<: *evren
+    restart: "no"
+    command: ["migrate", "--service-roles", "/run/secrets"]
+    environment:
+      EVREN_DATABASE_URL_FILE: /run/secrets/owner_dsn
+    secrets: [owner_dsn, evren_api_svc, evren_worker_svc, evren_gateway_svc, evren_ingest_svc, evren_indexer_svc,
+              evren_connector_svc, evren_governance_svc, evren_sync_svc]
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  # Kurulum komutları (deploy.sh "run --rm" ile): yerel hesap (local-account), demo verisi (demo)
+  admin:
+    <<: *evren
+    restart: "no"
+    profiles: [tools]
+    command: ["local-account", "list"]
+    environment:
+      EVREN_DATABASE_URL_FILE: /run/secrets/owner_dsn
+    secrets: [owner_dsn]
+
+  demo:
+    <<: *evren
+    restart: "no"
+    profiles: [demo]
+    command: ["demo"]
+    environment:
+      EVREN_ALLOW_DEMO: "1"
+      EVREN_DATABASE_URL_FILE: /run/secrets/owner_dsn
+    secrets: [owner_dsn]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+
+  api:
+    <<: *evren
+    command: ["api"]
+    environment:
+      EVREN_AUTH_MODE: local               # Entra bağlanana kadar yerel hesaplar (ADR-0083)
+      EVREN_HOST: 0.0.0.0
+      EVREN_PORT: "8088"
+      EVREN_COOKIE_SECURE: "1"
+      EVREN_TRUSTED_PROXIES: ${EVREN_EDGE_IP:-172.30.231.10}
+      EVREN_DATABASE_URL_FILE: /run/secrets/api_dsn
+      EVREN_SESSION_KEY_FILE: /run/secrets/session_key
+      EVREN_WEBHOOK_KEY_FILE: /run/secrets/webhook_key
+      EVREN_AI_MODEL: simulate             # şablon simülatörü (model değil); dışarı veri gitmez
+      EVREN_OPENSEARCH_URL: ${EVREN_OPENSEARCH_URL:-}
+      EVREN_OPENSEARCH_ALLOW_HTTP: "1"
+    secrets: [api_dsn, session_key, webhook_key]
+    healthcheck:
+      test: ["CMD", "python", "/app/deploy/evren.py", "healthcheck", "api"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 15s
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+
+  worker:
+    <<: *evren
+    command: ["worker"]
+    environment:
+      <<: *kafka
+      EVREN_DATABASE_URL_FILE: /run/secrets/worker_dsn
+      EVREN_WORKER_POLL_SECONDS: "15"
+      EVREN_WORKER_HEALTH_FILE: /tmp/worker.alive
+    secrets: [worker_dsn]
+    healthcheck:
+      test: ["CMD", "python", "/app/deploy/evren.py", "healthcheck", "worker"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      kafka: {condition: service_healthy, required: false}
+
+  governance:
+    <<: *evren
+    command: ["governance"]
+    environment:
+      EVREN_DATABASE_URL_FILE: /run/secrets/governance_dsn
+      EVREN_SN_TASK_SIMULATE: "1"
+      EVREN_NOTIFY_SIMULATE: "1"
+      EVREN_WEBHOOK_KEY_FILE: /run/secrets/webhook_key
+      EVREN_WEBHOOK_SIMULATE: "1"
+      EVREN_GRC_SIMULATE: "1"
+      EVREN_PUBLIC_URL: ${EVREN_PUBLIC_URL:-https://127.0.0.1}
+      EVREN_WORKER_POLL_SECONDS: "15"
+      EVREN_WORKER_HEALTH_FILE: /tmp/governance.alive
+    secrets: [governance_dsn, webhook_key]
+    healthcheck:
+      test: ["CMD", "python", "/app/deploy/evren.py", "healthcheck", "governance"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+
+  sn-sync:
+    <<: *evren
+    command: ["sn-sync"]
+    environment:
+      EVREN_DATABASE_URL_FILE: /run/secrets/sync_dsn
+      EVREN_SN_REPLICA_SIMULATE: "1"
+      EVREN_WORKER_POLL_SECONDS: "30"
+      EVREN_WORKER_HEALTH_FILE: /tmp/sn-sync.alive
+    secrets: [sync_dsn]
+    healthcheck:
+      test: ["CMD", "python", "/app/deploy/evren.py", "healthcheck", "sn-sync"]
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+
+  # ---------------------------------------------------------------- full: olay omurgası, arama, alım geçidi
+  ingest:
+    <<: *evren
+    profiles: [full]
+    command: ["ingest"]
+    environment:
+      <<: *kafka
+      EVREN_DATABASE_URL_FILE: /run/secrets/ingest_dsn
+      EVREN_WORKER_HEALTH_FILE: /tmp/ingest.alive
+    secrets: [ingest_dsn]
+    healthcheck:
+      test: ["CMD", "python", "/app/deploy/evren.py", "healthcheck", "ingest"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      kafka-init: {condition: service_completed_successfully}
+
+  indexer:
+    <<: *evren
+    profiles: [full]
+    command: ["indexer"]
+    environment:
+      <<: *kafka
+      EVREN_OPENSEARCH_URL: http://opensearch:9200
+      EVREN_OPENSEARCH_ALLOW_HTTP: "1"
+      EVREN_DATABASE_URL_FILE: /run/secrets/indexer_dsn
+      EVREN_WORKER_HEALTH_FILE: /tmp/indexer.alive
+    secrets: [indexer_dsn]
+    healthcheck:
+      test: ["CMD", "python", "/app/deploy/evren.py", "healthcheck", "indexer"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 30s
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      kafka-init: {condition: service_completed_successfully}
+      opensearch: {condition: service_healthy}
+
+  gateway:
+    <<: *evren
+    profiles: [full]
+    command: ["gateway"]
+    environment:
+      <<: *kafka
+      EVREN_GATEWAY_HOST: 0.0.0.0
+      EVREN_GATEWAY_PORT: "8089"
+      EVREN_GATEWAY_INSECURE_HTTP: "1"     # yalnız iç ağ; dışarıya port yayınlanmaz
+      EVREN_DATABASE_URL_FILE: /run/secrets/gateway_dsn
+    secrets: [gateway_dsn]
+    healthcheck:
+      test: ["CMD", "python", "/app/deploy/evren.py", "healthcheck", "gateway"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      kafka-init: {condition: service_completed_successfully}
+
+  kafka:
+    <<: *hardening
+    profiles: [full]
+    image: apache/kafka:4.0.0@sha256:3f7b939115cd4872e9cee9369d80bd69712fde55f9902f46d793f64848dedc75
+    environment:
+      KAFKA_NODE_ID: "1"
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNAL://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_HEAP_OPTS: "-Xms512m -Xmx512m"
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    networks: [evren]
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 18
+      start_period: 20s
+
+  kafka-init:
+    <<: *hardening
+    profiles: [full]
+    image: apache/kafka:4.0.0@sha256:3f7b939115cd4872e9cee9369d80bd69712fde55f9902f46d793f64848dedc75
+    restart: "no"
+    entrypoint: ["/bin/bash", "/topics/create-topics.sh", "kafka:9092"]
+    volumes:
+      - ../kafka:/topics:ro
+    networks: [evren]
+    depends_on:
+      kafka: {condition: service_healthy}
+
+  opensearch:
+    <<: *hardening
+    profiles: [full]
+    image: opensearchproject/opensearch:2.19.1@sha256:72fe2fc84be8295906b8efca020b46c58ed45c8da60cd9b8b49e1991e38e89a4
+    environment:
+      discovery.type: single-node
+      plugins.security.disabled: "true"    # yalnız bu yığının iç ağında; dışarıya port yok
+      DISABLE_INSTALL_DEMO_CONFIG: "true"
+      OPENSEARCH_JAVA_OPTS: "-Xms512m -Xmx512m"
+    volumes:
+      - os_data:/usr/share/opensearch/data
+    networks: [evren]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:9200/_cluster/health?wait_for_status=yellow\\&timeout=5s >/dev/null"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 30s
+
+  # ---------------------------------------------------------------- edge: TLS ters vekili (tek dış giriş)
+  caddy:
+    <<: *hardening
+    profiles: [edge]
+    image: caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d
+    environment:
+      EVREN_SITE: ${EVREN_SITE:-localhost}
+    ports: ["${EVREN_EDGE_BIND:-0.0.0.0}:${EVREN_EDGE_PORT:-8443}:443"]
+    volumes:
+      - ./Caddyfile.${EVREN_EDGE:-internal}:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    read_only: true
+    tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=16m"]
+    mem_limit: 128m
+    pids_limit: 60
+    networks:
+      evren: {ipv4_address: "${EVREN_EDGE_IP:-172.30.231.10}"}
+    depends_on:
+      api: {condition: service_healthy}
+
+networks:
+  evren:
+    ipam:
+      config:
+        - subnet: ${EVREN_SUBNET:-172.30.231.0/24}
+
+secrets:
+  pg_owner_password: {file: "${EVREN_SECRETS}/pg_owner_password"}
+  owner_dsn: {file: "${EVREN_SECRETS}/owner_dsn"}
+  api_dsn: {file: "${EVREN_SECRETS}/api_dsn"}
+  worker_dsn: {file: "${EVREN_SECRETS}/worker_dsn"}
+  gateway_dsn: {file: "${EVREN_SECRETS}/gateway_dsn"}
+  ingest_dsn: {file: "${EVREN_SECRETS}/ingest_dsn"}
+  indexer_dsn: {file: "${EVREN_SECRETS}/indexer_dsn"}
+  governance_dsn: {file: "${EVREN_SECRETS}/governance_dsn"}
+  sync_dsn: {file: "${EVREN_SECRETS}/sync_dsn"}
+  connector_dsn: {file: "${EVREN_SECRETS}/connector_dsn"}
+  evren_api_svc: {file: "${EVREN_SECRETS}/evren_api_svc"}
+  evren_worker_svc: {file: "${EVREN_SECRETS}/evren_worker_svc"}
+  evren_gateway_svc: {file: "${EVREN_SECRETS}/evren_gateway_svc"}
+  evren_ingest_svc: {file: "${EVREN_SECRETS}/evren_ingest_svc"}
+  evren_indexer_svc: {file: "${EVREN_SECRETS}/evren_indexer_svc"}
+  evren_connector_svc: {file: "${EVREN_SECRETS}/evren_connector_svc"}
+  evren_governance_svc: {file: "${EVREN_SECRETS}/evren_governance_svc"}
+  evren_sync_svc: {file: "${EVREN_SECRETS}/evren_sync_svc"}
+  session_key: {file: "${EVREN_SECRETS}/session_key"}
+  webhook_key: {file: "${EVREN_SECRETS}/webhook_key"}
+
+volumes:
+  pg_data:
+  kafka_data:
+  os_data:
+  caddy_data:
+  caddy_config:

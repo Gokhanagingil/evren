@@ -1,0 +1,149 @@
+name: Test sunucusuna dağıt (yalıtılmış)
+# Yalnızca elle başlatılır (C1.2, F2-17, ADR-0083). Önce hızlı testler, sonra kaynak arşivi SSH ile sunucuya gider ve
+# deploy/server/deploy.sh çalışır. Yalnızca /opt/evren ve "evren" compose projesine dokunulur.
+# Gerekli gizli değerler ("evren-test" ortamı ya da Settings → Secrets and variables → Actions):
+#   EVREN_SSH_HOST, EVREN_SSH_USER, EVREN_SSH_KEY (özel anahtar), EVREN_SSH_KNOWN_HOSTS (ssh-keyscan çıktısı)
+#   EVREN_ADMIN_INITIAL_PASSWORD (isteğe bağlı: admin_account girdisi için; en az 12 karakter)
+on:
+  workflow_dispatch:
+    inputs:
+      domain:
+        description: "Adres (ör. evren.203-0-113-7.sslip.io). Boş: sunucudaki kayıtlı ayar korunur"
+        type: string
+        default: ""
+      edge:
+        description: "TLS: internal (kendi sertifikası; 443 başka uygulamadaysa) · acme (Let's Encrypt; 443 boş olmalı)"
+        type: choice
+        options: [keep, internal, acme]
+        default: keep
+      edge_port:
+        description: "Dış port (internal için ör. 8443; acme için 443). Boş: kayıtlı ayar"
+        type: string
+        default: ""
+      profile:
+        description: "lite (~2 GB: API, uzlaştırıcı, görev çalışanı) · full (+ Kafka, OpenSearch, alım geçidi; ~8 GB)"
+        type: choice
+        options: [keep, lite, full]
+        default: keep
+      seed_demo:
+        description: "Sentetik demo verisini yükle (yalnızca boş veritabanına)"
+        type: boolean
+        default: false
+      install_docker:
+        description: "Sunucuda Docker yoksa Ubuntu paketlerinden kur (docker.io, docker-compose-v2)"
+        type: boolean
+        default: false
+      admin_account:
+        description: "Yönetici hesabı aç / parolasını yenile (ör. evren.yonetici). Parola EVREN_ADMIN_INITIAL_PASSWORD'den; ilk girişte değişim zorunlu. Boş: dokunulmaz"
+        type: string
+        default: ""
+permissions:
+  contents: read
+concurrency:
+  group: evren-test-deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    environment: evren-test
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - name: Sunucuya dokunmadan önce testler
+        run: |
+          python -m pip install --require-hashes -r requirements/dev.txt
+          (cd packages/evren-core && python -m pytest -q -x)
+          python tools/load_metadata.py --check
+          for f in apps/web/assets/js/*.js apps/web/assets/js/lib/*.js apps/web/assets/js/pages/*.js; do node --check "$f"; done
+          sh -n deploy/server/deploy.sh && sh -n deploy/server/backup.sh && sh -n deploy/server/admin.sh
+          EVREN_SECRETS=/tmp docker compose -f deploy/server/compose.yaml config --quiet
+      - name: Dağıtım sırlarını denetle
+        env:
+          HOST: ${{ secrets.EVREN_SSH_HOST }}
+          USER: ${{ secrets.EVREN_SSH_USER }}
+          KEY: ${{ secrets.EVREN_SSH_KEY }}
+          KNOWN: ${{ secrets.EVREN_SSH_KNOWN_HOSTS }}
+        run: |
+          for v in HOST USER KEY KNOWN; do eval "test -n \"\$$v\"" || { echo "Eksik gizli değer: EVREN_SSH_$v"; exit 1; }; done
+      - name: SSH ile dağıt (yalnızca /opt/evren ve "evren" compose projesi)
+        env:
+          HOST: ${{ secrets.EVREN_SSH_HOST }}
+          USER: ${{ secrets.EVREN_SSH_USER }}
+          KEY: ${{ secrets.EVREN_SSH_KEY }}
+          KNOWN: ${{ secrets.EVREN_SSH_KNOWN_HOSTS }}
+          DOMAIN: ${{ inputs.domain }}
+          EDGE: ${{ inputs.edge }}
+          EDGE_PORT: ${{ inputs.edge_port }}
+          PROFILE: ${{ inputs.profile }}
+          SEED_DEMO: ${{ inputs.seed_demo && '1' || '0' }}
+          INSTALL_DOCKER: ${{ inputs.install_docker && '1' || '0' }}
+        run: |
+          set -eu
+          case "$DOMAIN" in *[!a-z0-9.-]*) echo "Geçersiz adres"; exit 1;; esac
+          case "$EDGE" in keep|internal|acme) ;; *) echo "Geçersiz edge"; exit 1;; esac
+          case "$PROFILE" in keep|lite|full) ;; *) echo "Geçersiz profil"; exit 1;; esac
+          case "$EDGE_PORT" in *[!0-9]*) echo "Geçersiz port"; exit 1;; esac
+          [ "$EDGE" = keep ] && EDGE=""
+          [ "$PROFILE" = keep ] && PROFILE=""
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "$KNOWN" > ~/.ssh/known_hosts
+          echo "Sunucu kimliği (EVREN_SSH_KNOWN_HOSTS):"; ssh-keygen -lf ~/.ssh/known_hosts
+          echo "Dağıtım anahtarı (EVREN_SSH_KEY, açık kısmı):"; ssh-keygen -y -f ~/.ssh/id_deploy | ssh-keygen -lf -
+          grep -q "^$HOST " ~/.ssh/known_hosts || { echo "known_hosts satırı $HOST ile başlamıyor"; exit 1; }
+          git archive --format=tar.gz -o evren.tar.gz HEAD
+          OPTS="-i $HOME/.ssh/id_deploy -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15"
+          scp $OPTS evren.tar.gz "$USER@$HOST:/tmp/evren-$GITHUB_SHA.tar.gz"
+          ssh $OPTS "$USER@$HOST" "set -eu
+            S=''; [ \$(id -u) = 0 ] || S='sudo -n'
+            R=/opt/evren/releases/$GITHUB_SHA
+            \$S mkdir -p \$R && \$S chmod 0700 /opt/evren
+            \$S tar -xzf /tmp/evren-$GITHUB_SHA.tar.gz -C \$R && rm -f /tmp/evren-$GITHUB_SHA.tar.gz
+            \$S ln -sfn \$R /opt/evren/current
+            \$S env EVREN_RELEASE=${GITHUB_SHA::12} EVREN_INSTALL_DOCKER=$INSTALL_DOCKER EVREN_SEED_DEMO=$SEED_DEMO \
+              EVREN_DOMAIN_SET=$DOMAIN EVREN_EDGE_SET=$EDGE EVREN_EDGE_PORT_SET=$EDGE_PORT EVREN_PROFILE_SET=$PROFILE \
+              sh /opt/evren/current/deploy/server/deploy.sh"
+      - name: Yönetici hesabı (parola yalnızca EVREN_ADMIN_INITIAL_PASSWORD'den, standart girdiyle; günlüğe yazılmaz)
+        if: inputs.admin_account != ''
+        env:
+          HOST: ${{ secrets.EVREN_SSH_HOST }}
+          USER: ${{ secrets.EVREN_SSH_USER }}
+          ACCOUNT: ${{ inputs.admin_account }}
+          INITIAL: ${{ secrets.EVREN_ADMIN_INITIAL_PASSWORD }}
+        run: |
+          set -eu
+          case "$ACCOUNT" in ""|*[!a-z0-9._-]*) echo "Geçersiz kullanıcı adı (küçük harf, rakam, . _ -)"; exit 1;; esac
+          [ ${#ACCOUNT} -le 80 ] || { echo "Kullanıcı adı çok uzun"; exit 1; }
+          [ -n "$INITIAL" ] || { echo "EVREN_ADMIN_INITIAL_PASSWORD gizli değeri tanımlı değil"; exit 1; }
+          [ ${#INITIAL} -ge 12 ] || { echo "Başlangıç parolası en az 12 karakter olmalı"; exit 1; }
+          echo "::add-mask::$INITIAL"
+          OPTS="-i $HOME/.ssh/id_deploy -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15"
+          printf '%s\n' "$INITIAL" | ssh $OPTS "$USER@$HOST" "S=''; [ \$(id -u) = 0 ] || S='sudo -n'; \$S sh /opt/evren/current/deploy/server/admin.sh bootstrap $ACCOUNT"
+      - name: Dış HTTPS denetimi (güvenlik başlıkları, anonim erişim reddi)
+        env:
+          HOST: ${{ secrets.EVREN_SSH_HOST }}
+          USER: ${{ secrets.EVREN_SSH_USER }}
+        run: |
+          set -eu
+          OPTS="-i $HOME/.ssh/id_deploy -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15"
+          SETTINGS=$(ssh $OPTS "$USER@$HOST" "S=''; [ \$(id -u) = 0 ] || S='sudo -n'; \$S cat /opt/evren/settings.env")
+          D=$(printf '%s\n' "$SETTINGS" | sed -n 's/^EVREN_DOMAIN=//p'); P=$(printf '%s\n' "$SETTINGS" | sed -n 's/^EVREN_EDGE_PORT=//p')
+          E=$(printf '%s\n' "$SETTINGS" | sed -n 's/^EVREN_EDGE=//p')
+          K=""; [ "$E" = internal ] && K="-k"   # kendi sertifika otoritesi: tarayıcı gibi doğrulanamaz
+          URL="https://$D:$P"
+          echo "== $URL"
+          for i in $(seq 1 24); do
+            if curl $K -fsS -o /dev/null --max-time 10 "$URL/giris.html"; then break; fi
+            echo "Bağlantı bekleniyor ($i/24)"; sleep 10
+          done
+          curl $K -sS -D headers.txt -o /dev/null --max-time 10 "$URL/giris.html"
+          grep -i '^strict-transport-security' headers.txt
+          grep -i '^content-security-policy' headers.txt
+          test "$(curl $K -s -o /dev/null -w '%{http_code}' "$URL/api/v1/me")" = 401
+          echo | openssl s_client -connect "$D:$P" -servername "$D" 2>/dev/null | openssl x509 -noout -issuer -enddate
+      - name: Anahtarı temizle
+        if: always()
+        run: rm -f ~/.ssh/id_deploy

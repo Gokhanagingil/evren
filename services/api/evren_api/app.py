@@ -19,7 +19,7 @@ from evren_core.changeset import load_change_files
 from evren_core.metadata import load_metadata
 from evren_core.opensearch_client import OpenSearch
 from evren_core.ratelimit import TokenBucket
-from evren_core.web import SECURITY_HEADERS, STATIC_TYPES
+from evren_core.web import HSTS, SECURITY_HEADERS, STATIC_TYPES
 
 from .authz import Authorizer
 from .config import REPO_ROOT, Settings
@@ -191,6 +191,8 @@ def create_app(settings: Settings, *, pool: Any | None = None, entra: Entra | No
     app.state.authorizer = Authorizer(md.hierarchy)
     # İstek sınırı (ADR-0064): belirteçli istemciler ve ad/IP çakışma denetimi; kimlik başına, süreç belleğinde
     app.state.limits = {"bearer": TokenBucket(settings.rate_limit_per_minute, settings.rate_limit_burst),
+                        # Yerel giriş (ADR-0083): IP başına dakikada 10 deneme; hesap kilidinin önündeki ilk savunma
+                        "login": TokenBucket(10, 10),
                         "name_check": TokenBucket(settings.name_check_per_minute, settings.name_check_burst)}
     app.state.presenter = Presenter(md)
     app.state.sessions = SessionCodec(settings.session_key, settings.session_hours)
@@ -218,6 +220,9 @@ def create_app(settings: Settings, *, pool: Any | None = None, entra: Entra | No
         response.headers["X-Request-Id"] = request.state.request_id
         for k, v in SECURITY_HEADERS.items():
             response.headers.setdefault(k, v)
+        if settings.cookie_secure:
+            # Yalnız HTTPS kurulumunda (TLS ters vekil arkasında); sertifika hatalı bağlantıda tarayıcı yok sayar
+            response.headers.setdefault("Strict-Transport-Security", HSTS)
         if request.url.path.startswith(("/api/", "/auth/")) or request.url.path in ("/healthz", "/readyz"):
             response.headers["Cache-Control"] = "no-store"
         return response

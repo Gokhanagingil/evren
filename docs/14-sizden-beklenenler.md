@@ -14,17 +14,21 @@ bunları listeler. Bu belge onların gruplanmış ve gerekçeli hâlidir.
 
 ## 1. Şimdi: test sunucusunda canlı yayın (C1.2, F2-17)
 
-Evren, GRC Platformu'nun çalıştığı test sunucusuna onu etkilemeden, ayrı bir compose projesi ve ayrı alan adıyla kurulur.
+Evren, GRC Platformu'nun çalıştığı test sunucusuna onu etkilemeden kurulur: ayrı compose projesi, ayrı klasör
+(`/opt/evren`), ayrı iç ağ. Kurulum paketi, dağıtım iş akışı ve yerel giriş hazır; adım adım rehber:
+`docs/15-test-sunucusu.md`.
 
 | Ne | Nereye | Neden |
 | --- | --- | --- |
-| Sunucu adresi, SSH kullanıcısı, SSH özel anahtarı, sunucunun bilinen anahtarı (`ssh-keyscan -t ed25519 <adres>`) | `Gokhanagingil/evren` deposunun Actions gizli değerleri (adlar dağıtım belgesinde: `docs/15-test-sunucusu.md`) | Dağıtım iş akışı sunucuya bu anahtarla bağlanır; GRC'deki anahtar ayrı depoda olduğu için yeniden eklenmesi gerekir |
-| İlk yönetici parolası (en az 12 karakter) | Aynı yerde, gizli değer | İlk giriş için; ilk girişte değiştirilir, sonra gizli değer silinir |
-| Sunucuda yaklaşık 8 GB boş bellek ve 20 GB disk | — | PostgreSQL, Kafka ve OpenSearch birlikte çalışır |
+| `EVREN_SSH_HOST`, `EVREN_SSH_USER`, `EVREN_SSH_KEY`, `EVREN_SSH_KNOWN_HOSTS` | `Gokhanagingil/evren` deposu → Settings → Environments → `evren-test` (gizli değer) | Dağıtım iş akışı sunucuya bu anahtarla bağlanır. GRC'deki değerler ayrı depoda olduğu için yeniden eklenmeli; aynı anahtar kullanılabilir, ayrı anahtar daha iyidir |
+| `EVREN_ADMIN_INITIAL_PASSWORD` (en az 12 karakter) | Aynı yerde | İlk yönetici girişi; ilk girişte değiştirilir, sonra gizli değer silinebilir |
+| 8443/tcp girişine izin | Hetzner Cloud güvenlik duvarı (varsa) | 443 GRC'de, 80 başka uygulamada olduğundan Evren 8443'te yayınlanır |
+| Yaklaşık 2 GB boş bellek (`lite`) ya da 8 GB (`full`) ve 10 GB disk | — | `lite`: API, uzlaştırıcı, görev çalışanı; `full`: + Kafka, OpenSearch, alım geçidi |
+| Karar (isteğe bağlı): tarayıcı uyarısını kaldırmak | — | Bugün sertifikayı Evren'in kendi sertifika otoritesi üretir ve tarayıcı ilk girişte uyarır. Kaldırmanın iki yolu var: GRC'nin ters vekili Evren'in adresini de karşılar (GRC deposunda küçük değişiklik, onayınızla) ya da Evren'e 443'ü boş bir sunucu/alan adı verilir |
 
-Test sunucusu herkese açık bir adreste olacağı için geliştirme girişi kapalıdır; yerel kullanıcı girişi (parola) açılır.
-Kurumsal giriş (Entra) şirket sunucularına aktarımda gelir. Test sunucusuna **gerçek kurum verisi konmaz**; demo verisiyle
-çalışır.
+Sonra Actions → **Test sunucusuna dağıt (yalıtılmış)** → Run workflow; ilk kurulumun girdileri rehberde. Test
+sunucusunda geliştirme girişi kapalıdır; yerel kullanıcı girişi (parola) açılır. Kurumsal giriş (Entra) şirket
+sunucularına aktarımda gelir. Test sunucusuna **gerçek kurum verisi konmaz**; demo verisiyle çalışır.
 
 ## 2. Şirket sunucularına aktarımda (D1, U10)
 

@@ -1,0 +1,27 @@
+# Evren TLS ters vekili — Let's Encrypt (EVREN_EDGE=acme, ADR-0083). Sertifika TLS-ALPN-01 ile alınır: 443 bu
+# yığına ait olmalı; 80 başka uygulamada olabileceği için HTTP doğrulaması ve yönlendirmesi kapalıdır.
+# Erişim günlüğü yazılmaz (sorgu dizgisi ve çerez günlüğe girmez).
+{
+	admin off
+	auto_https disable_redirects
+	servers {
+		protocols h1 h2
+	}
+}
+
+{$EVREN_SITE} {
+	tls {
+		issuer acme {
+			disable_http_challenge
+		}
+	}
+	request_body {
+		max_size 20MB
+	}
+	# X-Forwarded-For ve -Proto: Caddy istemcinin gönderdiğini yok sayar, kendisi yazar (güvenilir vekil tanımlı değil)
+	reverse_proxy api:8088 {
+		transport http {
+			read_timeout 120s
+		}
+	}
+}

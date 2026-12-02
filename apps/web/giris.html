@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Giriş · Evren CMDB</title>
+  <link rel="icon" href="/assets/evren.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/assets/css/evren.css">
+  <script type="module" src="/assets/js/login.js"></script>
+</head>
+<body class="login-page">
+  <main id="main" class="login-wrap">
+    <section class="login-card" aria-labelledby="loginTitle">
+      <div class="login-brand"><span class="mark" id="loginMark" aria-hidden="true"></span><span>Evren CMDB</span></div>
+      <h1 id="loginTitle">Oturum açın</h1>
+      <p class="muted" id="loginSub">Kurum hesabı (Entra ID) bağlanana kadar Evren'in yerel hesabıyla giriş yapılır.</p>
+      <form id="loginForm" novalidate>
+        <label for="username">Kullanıcı adı</label>
+        <input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="120">
+        <label for="password">Parola</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required maxlength="128">
+        <div id="newPasswordBox" class="login-new" hidden>
+          <p class="notice warn" id="newPasswordHelp">İlk girişte (ya da parolanız sıfırlandıktan sonra) kendi parolanızı belirleyin:
+            en az 12 karakter; adınızı ya da kullanıcı adınızı içermesin. Uzun bir cümle iyi bir paroladır.</p>
+          <label for="newPassword">Yeni parola</label>
+          <input id="newPassword" name="newPassword" type="password" autocomplete="new-password" maxlength="128" aria-describedby="newPasswordHelp">
+          <label for="newPassword2">Yeni parola (tekrar)</label>
+          <input id="newPassword2" name="newPassword2" type="password" autocomplete="new-password" maxlength="128">
+        </div>
+        <p id="loginError" class="notice bad" role="alert" hidden></p>
+        <button class="btn" type="submit" id="loginSubmit">Giriş yap</button>
+      </form>
+      <p class="muted small">Parolanızı unuttuysanız ya da hesabınız kilitlendiyse yetki yöneticinize başvurun: geçici parola verir.
+        Art arda 5 hatalı denemede hesap 15 dakika kilitlenir.</p>
+    </section>
+  </main>
+</body>
+</html>

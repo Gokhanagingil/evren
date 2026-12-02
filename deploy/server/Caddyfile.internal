@@ -1,0 +1,24 @@
+# Evren test sunucusu TLS ters vekili — kendi sertifika otoritesiyle (EVREN_EDGE=internal, ADR-0083).
+# 443 ve 80 bu sunucuda başka uygulamalara ait olduğunda kullanılır: Let's Encrypt doğrulaması yapılamaz; tarayıcı
+# ilk girişte sertifika uyarısı gösterir (kök sertifika: deploy.sh'in yazdırdığı yol). Erişim günlüğü yazılmaz.
+{
+	admin off
+	skip_install_trust
+	auto_https disable_redirects
+	servers {
+		protocols h1 h2
+	}
+}
+
+{$EVREN_SITE} {
+	tls internal
+	request_body {
+		max_size 20MB
+	}
+	# X-Forwarded-For ve -Proto: Caddy istemcinin gönderdiğini yok sayar, kendisi yazar (güvenilir vekil tanımlı değil)
+	reverse_proxy api:8088 {
+		transport http {
+			read_timeout 120s
+		}
+	}
+}

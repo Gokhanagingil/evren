@@ -167,8 +167,8 @@ class Settings:
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> Settings:
         mode = env.get("EVREN_AUTH_MODE", "")
-        if mode not in ("dev", "entra"):
-            raise ConfigError("EVREN_AUTH_MODE zorunlu: dev veya entra")
+        if mode not in ("dev", "entra", "local"):
+            raise ConfigError("EVREN_AUTH_MODE zorunlu: dev, local veya entra")
         host = env.get("EVREN_HOST", "127.0.0.1")
         secure = env.get("EVREN_COOKIE_SECURE") == "1"
         dev_container = env.get("EVREN_DEV_CONTAINER") == "1"
@@ -182,6 +182,19 @@ class Settings:
             if any(k.startswith("EVREN_ENTRA_") and v for k, v in env.items()):
                 raise ConfigError("Entra yapılandırması için EVREN_AUTH_MODE=entra gerekir")
             key = (_read_secret(env, "EVREN_SESSION_KEY") or Fernet.generate_key().decode()).encode()
+            entra = None
+        elif mode == "local":
+            # Yerel kullanıcı girişi (ADR-0083): Entra öncesi kurulumlar. HTTPS çerezi zorunlu; yalnızca geri döngü
+            # adresinde (yerel deneme) düz HTTP'ye izin verilir. Oturum anahtarı dosyadan (yeniden başlatmada oturumlar
+            # düşmesin, birden çok örnek aynı anahtarı paylaşsın).
+            if not secure and not _loopback(host):
+                raise ConfigError("local modu HTTPS çerezi ister: EVREN_COOKIE_SECURE=1 (yalnızca 127.0.0.1'de düz HTTP)")
+            if any(k.startswith("EVREN_ENTRA_") and v for k, v in env.items()):
+                raise ConfigError("Entra yapılandırması için EVREN_AUTH_MODE=entra gerekir")
+            secret_key = _read_secret(env, "EVREN_SESSION_KEY")
+            if not secret_key:
+                raise ConfigError("local modu oturum anahtarı ister: EVREN_SESSION_KEY_FILE")
+            key = secret_key.encode()
             entra = None
         else:
             if not secure:

@@ -6,7 +6,7 @@ import { h, append, clear, dataTable, formatDate, formatDateTime, fromIstanbulIn
 import { closeDetail, closeOverlay, dialog, openDetail, setHeader, toast } from '../lib/shell.js';
 import {
   backend, iamBindGroup, iamCondition, iamConditionPreview, iamConditionSave, iamCreatePerson, iamEvents, iamGrant,
-  iamGroups, iamPeople, iamPerson, iamRevoke, iamRoles, iamUpdatePerson,
+  iamGroups, iamLoginActive, iamLoginIssue, iamPeople, iamPerson, iamRevoke, iamRoles, iamUpdatePerson,
 } from '../lib/data.js';
 
 const SOURCE_TR = { servicenow: 'ServiceNow', entra: 'Entra', evren: 'Evren' };
@@ -131,6 +131,81 @@ function openGrantDialog(meta, target, onDone) {
     ],
     footer: [h('button', { class: 'btn secondary', type: 'button', onclick: closeOverlay }, 'Vazgeç'), send],
     focus: role,
+  });
+}
+
+/** Yerel giriş durumu (ADR-0083): ``login`` alanı yalnız yerel kurulumda gelir (null: hesap yok). */
+function loginPill(r) {
+  if (!r.active) return pill('Pasif', 'neutral');
+  if (r.login === undefined) return r.can_sign_in ? pill('Girebilir', 'good') : pill('Entra kimliği yok', 'warn');
+  if (!r.login) return pill('Giriş hesabı yok', 'warn');
+  if (!r.login.active) return pill('Giriş kapalı', 'neutral');
+  if (r.login.locked) return pill('Kilitli', 'bad');
+  return r.login.must_change ? pill('İlk giriş bekliyor', 'warn') : pill('Girebilir', 'good');
+}
+
+function openLoginIssue(person, onDone) {
+  const reset = !!person.login;
+  const send = h('button', { class: 'btn', type: 'button', id: 'loginIssueSend' }, reset ? 'Parolayı sıfırla' : 'Hesabı aç');
+  const error = h('div', { id: 'loginIssueError' });
+  send.addEventListener('click', async () => {
+    send.disabled = true;
+    try {
+      const res = await iamLoginIssue(person.sys_id);
+      const code = h('p', { class: 'temp-password', id: 'tempPassword' }, res.temporary_password);
+      const copy = h('button', { class: 'btn secondary', type: 'button', id: 'tempCopy', onclick: async () => {
+        try { await navigator.clipboard.writeText(res.temporary_password); toast('Geçici parola kopyalandı.'); } catch { toast('Kopyalanamadı; elle seçin.'); }
+      } }, 'Kopyala');
+      closeOverlay();
+      dialog({
+        title: `Geçici parola: ${person.name}`,
+        body: [h('p', {}, `Kullanıcı adı: `, h('strong', {}, res.username)), code,
+          h('p', { class: 'notice warn' }, 'Bu parola bir daha gösterilmez. Kişiye güvenli bir yoldan iletin (e-postayla göndermeyin); ilk girişte kendi parolasını belirler.')],
+        footer: [copy, h('button', { class: 'btn', type: 'button', id: 'tempDone', onclick: closeOverlay }, 'Tamam')],
+        focus: copy, onClose: onDone,
+      });
+    } catch (err) {
+      send.disabled = false;
+      fieldError(error, err.message);
+    }
+  });
+  dialog({
+    title: reset ? `Parolayı sıfırla: ${person.name}` : `Giriş hesabı aç: ${person.name}`,
+    body: [h('p', {}, reset
+      ? 'Yeni bir geçici parola üretilir; kişinin açık oturumları kapanır, kilit kalkar ve ilk girişte kendi parolasını belirler.'
+      : `${person.user_name} kullanıcı adıyla yerel giriş hesabı açılır ve geçici parola üretilir. Rolleri bu ekrandan verirsiniz.`),
+    error],
+    footer: [h('button', { class: 'btn secondary', type: 'button', onclick: closeOverlay }, 'Vazgeç'), send],
+    focus: send,
+  });
+}
+
+function openLoginActive(meta, person, onDone) {
+  const enable = !person.login.active;
+  const why = h('input', { type: 'text', id: 'loginWhy', maxlength: '500', placeholder: 'Ör. görev değişti, TALEP-5678' });
+  const error = h('div', { id: 'loginActiveError' });
+  const send = h('button', { class: 'btn', type: 'button', id: 'loginActiveSend' }, enable ? 'Girişi aç' : 'Girişi kapat');
+  send.addEventListener('click', async () => {
+    if (!requireText(why, meta.policy.min_text, error, `Gerekçe en az ${meta.policy.min_text} karakter olmalı.`)) return;
+    send.disabled = true;
+    try {
+      const res = await iamLoginActive(person.sys_id, enable, why.value.trim());
+      closeOverlay();
+      toast(res.message);
+      onDone();
+    } catch (err) {
+      send.disabled = false;
+      fieldError(error, err.message);
+    }
+  });
+  enterSubmits([why], send, error);
+  dialog({
+    title: enable ? `Girişi aç: ${person.name}` : `Girişi kapat: ${person.name}`,
+    body: [h('p', {}, enable ? 'Kişi mevcut parolasıyla yeniden girebilir.'
+      : 'Kişinin açık oturumları hemen kapanır; hesap silinmez, rolleri yerinde kalır.'),
+    h('label', { class: 'field', for: 'loginWhy' }, 'Gerekçe'), why, error],
+    footer: [h('button', { class: 'btn secondary', type: 'button', onclick: closeOverlay }, 'Vazgeç'), send],
+    focus: why,
   });
 }
 
@@ -559,8 +634,7 @@ export async function renderUsers(view, param) {
           { key: 'roles', label: 'Roller', sortable: false, render: (r) => r.roles.length
             ? h('div', { class: 'pills' }, r.roles.map(rolePill)) : h('span', { class: 'muted small' }, 'Rol yok') },
           { key: 'source', label: 'Kaynak', render: (r) => SOURCE_TR[r.source] || r.source },
-          { key: 'can_sign_in', label: 'Giriş', render: (r) => (!r.active ? pill('Pasif', 'neutral')
-            : r.can_sign_in ? pill('Girebilir', 'good') : pill('Entra kimliği yok', 'warn')) },
+          { key: 'can_sign_in', label: 'Giriş', render: loginPill },
         ],
         rows: res.items, onOpen: (r, tr) => openPerson(r.sys_id, tr),
       });
@@ -591,9 +665,18 @@ export async function renderUsers(view, param) {
       a.via === 'group' ? h('div', { class: 'muted small' }, 'Grup rolü Gruplar sekmesinden yönetilir.') : null)))
       : h('p', { class: 'muted small', id: 'personRoles' }, 'Rolü yok: Evren\'e girerse hiçbir şey göremez.');
     const footer = [];
+    const local = p.login !== undefined;
     if (admin && !p.is_me) {
-      if (p.active && p.can_sign_in) {
+      if (p.active && (p.can_sign_in || local)) {
         footer.push(h('button', { class: 'btn', type: 'button', id: 'grantOpen', onclick: () => openGrantDialog(meta, target, refresh) }, 'Rol ver'));
+      }
+      if (local && p.active) {
+        footer.push(h('button', { class: 'btn secondary', type: 'button', id: 'loginIssue', onclick: () => openLoginIssue(p, refresh) },
+          p.login ? 'Parolayı sıfırla' : 'Giriş hesabı aç'));
+        if (p.login) {
+          footer.push(h('button', { class: 'btn secondary', type: 'button', id: 'loginToggle', onclick: () => openLoginActive(meta, p, refresh) },
+            p.login.active ? 'Girişi kapat' : 'Girişi aç'));
+        }
       }
       footer.push(h('button', { class: 'btn secondary', type: 'button', id: 'personEdit', onclick: () => openEditDialog(meta, p, refresh) }, 'Düzenle'));
     }
@@ -602,10 +685,13 @@ export async function renderUsers(view, param) {
       onClose: () => { selected = null; history.replaceState(null, '', '#/kullanicilar'); },
       body: [
         p.is_me ? h('p', { class: 'notice' }, 'Bu sizsiniz: kendi rollerinizi değiştiremezsiniz; başka bir yetki yöneticisi yapmalı.') : null,
-        !p.can_sign_in ? h('p', { class: 'notice warn' }, 'Entra nesne kimliği bağlı değil: kişi Evren\'e giremez ve rol alamaz. "Düzenle" ile bağlayın.') : null,
+        local && p.active && !p.login ? h('p', { class: 'notice warn', id: 'loginMissing' }, 'Giriş hesabı yok: kişi Evren\'e giremez. "Giriş hesabı aç" geçici parola üretir.') : null,
+        local && p.login?.locked ? h('p', { class: 'notice bad' }, 'Hesap art arda hatalı denemeler yüzünden geçici olarak kilitli. "Parolayı sıfırla" kilidi kaldırır.') : null,
+        !local && !p.can_sign_in ? h('p', { class: 'notice warn' }, 'Entra nesne kimliği bağlı değil: kişi Evren\'e giremez ve rol alamaz. "Düzenle" ile bağlayın.') : null,
         !p.active ? h('p', { class: 'notice warn' }, 'Pasif kişi: rol verilmez.') : null,
         section('Kişi', kv([['Kullanıcı adı', p.user_name], ['E-posta', p.email || '—'], ['Kaynak', SOURCE_TR[p.source] || p.source],
-          ['Entra nesne kimliği', p.entra_oid ? h('span', { class: 'mono' }, p.entra_oid) : '—'], ['Durum', p.active ? 'Etkin' : 'Pasif']])),
+          ['Entra nesne kimliği', p.entra_oid ? h('span', { class: 'mono' }, p.entra_oid) : '—'], ['Durum', p.active ? 'Etkin' : 'Pasif'],
+          ...(local ? [['Yerel giriş', loginPill(p)], ['Son giriş', p.login?.last_login_at ? formatDateTime(p.login.last_login_at) : '—']] : [])])),
         section('Roller', roles),
         section('Gruplar', p.groups.length ? h('ul', { class: 'mini' }, p.groups.map((g) => h('li', {}, g.name,
           g.entra_group_id ? null : h('span', { class: 'cell-sub' }, ' · Entra grubu bağlı değil')))) : h('p', { class: 'muted small' }, 'Grup üyeliği yok.')),

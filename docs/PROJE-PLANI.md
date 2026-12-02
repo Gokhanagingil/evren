@@ -69,7 +69,7 @@
 | F2-04 | ServiceNow hesap yöneticisiyle abonelik birimi görüşmesi | Planlandı |
 | F2-07 | Kurum MCP uygulamasının Evren bağlantısı için Entra uygulama kaydı ve uygulama rolleri | Devam ediyor |
 | F2-16 | GRC Platformu tarafında gereken değişikliklerin GRC deposunda yapılması (analizde listelenir) | Planlandı |
-| F2-17 | Evren deposuna test sunucusunun SSH gizli değerleri (adres, kullanıcı, özel anahtar, bilinen sunucu anahtarı) ve ilk yönetici parolası; sunucuda yaklaşık 8 GB boş bellek | Planlandı |
+| F2-17 | evren-test ortamına gizli değerler: EVREN_SSH_HOST, EVREN_SSH_USER, EVREN_SSH_KEY, EVREN_SSH_KNOWN_HOSTS, EVREN_ADMIN_INITIAL_PASSWORD; Hetzner güvenlik duvarında 8443/tcp; sunucuda ~2 GB (lite) ya da ~8 GB (full) boş bellek (docs/15-test-sunucusu.md) | Devam ediyor |
 | F3-01 | MID Server veya API ağ geçidi kapasitesi | Planlandı |
 
 ### Açık sorular
@@ -277,9 +277,9 @@ Evren ana kaynak olur. ServiceNow CMDB'yi IRE API üzerinden besler. Task kayıt
 - [ ] **F2-16** GRC Platformu ile sıkı bağ: iki yönlü boşluk analizi (CI envanteri, uygulama ve sahip verisi, kritiklik, kontrol ve kanıt, risk kabulü ve istisna) ve Evren tarafındaki eksiklerin kapatılması — _Planlandı_
   - Not: 02.12.2026: proje sahibinin listesiyle eklendi (izlek C1).
   - Sizden gereken: GRC Platformu tarafında gereken değişikliklerin GRC deposunda yapılması (analizde listelenir)
-- [ ] **F2-17** Test sunucusunda canlı yayın: yerel kullanıcı girişi (Entra öncesi; parola, ilk girişte değişim, deneme sınırı), GRC'deki gibi yalıtılmış dağıtım iş akışı, HTTPS, demo verisi — _Planlandı_
-  - Not: 02.12.2026: proje sahibinin listesiyle eklendi (izlek C1).
-  - Sizden gereken: Evren deposuna test sunucusunun SSH gizli değerleri (adres, kullanıcı, özel anahtar, bilinen sunucu anahtarı) ve ilk yönetici parolası; sunucuda yaklaşık 8 GB boş bellek
+- [ ] **F2-17** Test sunucusunda canlı yayın: yerel kullanıcı girişi (Entra öncesi; parola, ilk girişte değişim, deneme sınırı), GRC'deki gibi yalıtılmış dağıtım iş akışı, HTTPS, demo verisi — _Devam ediyor_
+  - Not: 02.12.2026: proje sahibinin listesiyle eklendi (izlek C1). C1.2 (ADR-0083): yerel giriş (iam.local_account, göç 0080; scrypt, tek genel ret iletisi, kilit, IP başına sınır, ilk girişte değişim, oturum sürümüyle iptal; yetki yöneticisi hesap açar/sıfırlar/kapatır; giriş sayfası, Parolamı değiştir), test sunucusu paketi (deploy/server: yalıtılmış compose projesi lite/full, Caddy internal 8443 ya da acme, deploy.sh, yedek, admin.sh) ve elle başlatılan iş akışı deploy-test.yml. Yerelde Docker ile kuruldu, güncellendi ve tarayıcıyla uçtan uca sınandı. Kalan: gizli değerler eklenince ilk dağıtım (443 GRC'de olduğu için 8443 ve tarayıcı uyarısı; ortak ters vekil GRC deposunda değişiklik ister).
+  - Sizden gereken: evren-test ortamına gizli değerler: EVREN_SSH_HOST, EVREN_SSH_USER, EVREN_SSH_KEY, EVREN_SSH_KNOWN_HOSTS, EVREN_ADMIN_INITIAL_PASSWORD; Hetzner güvenlik duvarında 8443/tcp; sunucuda ~2 GB (lite) ya da ~8 GB (full) boş bellek (docs/15-test-sunucusu.md)
 - [x] **F2-14** Self-service uygulamasının Evren'den okuması: talep formlarında seçim listeleri (uygulama/hizmet, maliyet merkezi, destek grubu, konum), talep edenin sorumlu olduğu CI'lar, değişiklik öncesi etki ve kritiklik, ad ve IP çakışma denetimi; REST veya ServiceNow uyumlu Table API, gerekirse olay aboneliği (F2-06)
   - Not: 01.12.2026 (A1.8, ADR-0064, göç 0062): ayrı self-service API'si açılmadı — seçim listeleri ve talep edenin CI'ları Table API'den, etki ve ad/IP çakışması REST'ten. Kişi adına okuma (Entra on-behalf-of) ve Talep eden rolü: CI okuma koşullu (sahip, yönetici, atanan, destek grubu), seçim listesi izni tabloya özel, kişi listesi yok. /api/v1 taşıyıcı belirteçle yalnız okunur. Çakışma denetimi kimlik motorunun normalleştirmesiyle (kullanımda, ayrılmış, kuyrukta, emekli, boş; görülemeyen CI yalnız sayıyla); Evren'in CI oluşturma penceresinde de çalışır. Etki yanıtında en kritik hizmet ve tek cümle. Kimlik başına istek sınırı (429, Retry-After). Olay aboneliği gerekmedi. Canlı kabul (kurum self-service'i ve Entra on-behalf-of) U10. 28.11.2026: Evren self-service'e veri itmez; self-service ihtiyacı olanı Evren'den okur. Böylece doğru veri talep anında doğar. Bugün ServiceNow CMDB'sini Table API ile okuyorsa yalnızca adres ve kimlik değişir (ADR-0044).
 

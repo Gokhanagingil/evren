@@ -322,7 +322,7 @@ def effective_roles(conn: psycopg.Connection[Any], principal: Principal) -> tupl
     Dönüş: (roller, görevler ayrılığı çatışmaları)."""
     groups = list(principal.groups)
     with conn.cursor() as cur:
-        if principal.mode == "dev":
+        if principal.mode in ("dev", "local"):
             cur.execute("""SELECT g.entra_group_id::text FROM ref.sys_user u
                              JOIN ref.sys_user_grmember m ON m."user" = u.sys_id
                              JOIN ref.sys_user_group g ON g.sys_id = m."group"
@@ -381,6 +381,15 @@ def enforce_limit(request: Request, principal: Principal, bucket: str, cost: int
                    [f"İstek sınırı aşıldı; {wait} saniye sonra yeniden deneyin."], headers={"Retry-After": str(wait)})
 
 
+def ensure_local_session(conn: psycopg.Connection[Any], principal: Principal) -> None:
+    """Yerel hesabın oturumu hâlâ geçerli mi (ADR-0083): hesap kapalıysa, parola değişimi bekliyorsa ya da oturum
+    sürümü tutmuyorsa (parola değişti, sıfırlandı, giriş kapatılıp açıldı) oturum düşer. Her istekte okunur."""
+    row = conn.execute("SELECT active, must_change, session_version FROM iam.local_account WHERE username = %s",
+                       (principal.id,)).fetchone()
+    if row is None or not row[0] or row[1] or row[2] != principal.session_version:
+        raise ApiError(401, "oturum_gerekli", "Oturumunuz sona erdi; yeniden giriş yapın.")
+
+
 def context_for(request: Request, principal: Principal) -> Iterator[Ctx]:
     """Kimliği bilinen istek için bağlam (oturum çerezi veya taşıyıcı belirteç): etkin roller, izinler. Belirteçle
     gelen istemciye istek sınırı uygulanır (ADR-0064)."""
@@ -392,6 +401,8 @@ def context_for(request: Request, principal: Principal) -> Iterator[Ctx]:
         # dönerken temizlenir (db.make_pool, reset).
         conn.execute("SELECT set_config('evren.request_id', %s, false), set_config('evren.client_ip', %s, false)",
                      (rid, ip))
+        if principal.mode == "local":
+            ensure_local_session(conn, principal)
         roles, conflicts = effective_roles(conn, principal)
         if conflicts:
             raise ApiError(403, "gorevler_ayriligi", "Rolleriniz görevler ayrılığı kuralıyla çatışıyor; yetki "

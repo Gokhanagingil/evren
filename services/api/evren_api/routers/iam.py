@@ -24,8 +24,9 @@ import psycopg
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import JSONResponse
 from psycopg.types.json import Jsonb
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
+from evren_core import local_accounts
 from evren_core.abac import OPS, USER_VARS, ConditionError, compile_sql, describe, fields_of, normalize
 from evren_core.encoded_query import QueryError
 from evren_core.metadata import metadata_field_resolver
@@ -47,6 +48,7 @@ ELEVATED_MAX_DAYS = 90
 BREAK_GLASS = {"evren_admin": 1}
 ANY_MAX_DAYS = 730
 MIN_TEXT = 10
+_LOCAL_NAME = re.compile(r"[a-z0-9][a-z0-9._@'-]{1,119}")
 
 OPERATIONS = {
     "read": "Okuma", "create": "Oluşturma", "write": "Düzenleme", "delete": "Silme", "merge": "Birleştirme",
@@ -151,12 +153,24 @@ def _assignments(ctx: Ctx, cur: psycopg.Cursor[Any], people: list[dict[str, Any]
                 "granted_at": at.isoformat(), "expires_at": exp.isoformat() if exp else None,
                 "expired": bool(exp and exp <= now), "justification": why}
         (by_user if ptype == "user" else by_group).setdefault(pid, []).append(item)
+    logins: dict[str, tuple[Any, ...]] = {}
+    if ctx.state.settings.auth_mode == "local":
+        # Yerel giriş (ADR-0083): kişinin giriş hesabı kullanıcı adıyla (küçük harf) eşlenir
+        cur.execute("""SELECT username, active, must_change, locked_until, last_login_at FROM iam.local_account
+                        WHERE username = ANY(%s)""", ([k for k in keys.values() if k],))
+        logins = {r[0]: r for r in cur.fetchall()}
     for p in people:
         direct = [{**a, "via": "direct"} for a in by_user.get(keys[p["sys_id"]] or "", [])]
         via = [{**a, "via": "group", "group": gname} for gname, gid in groups.get(p["sys_id"], [])
                for a in by_group.get(gid, [])]
         p["roles"] = direct + via
         p["can_sign_in"] = ctx.principal.mode != "entra" or bool(p["entra_oid"])
+        if ctx.state.settings.auth_mode == "local":
+            acc = logins.get(keys[p["sys_id"]] or "")
+            p["login"] = None if acc is None else {
+                "active": acc[1], "must_change": acc[2], "locked": bool(acc[3] and acc[3] > now),
+                "last_login_at": acc[4].isoformat() if acc[4] else None}
+            p["can_sign_in"] = bool(acc and acc[1])
         p["principal_key"] = keys[p["sys_id"]]
 
 
@@ -551,7 +565,7 @@ def _is_self(ctx: Ctx, cur: psycopg.Cursor[Any], ptype: str, key: str) -> bool:
         return key == me
     if key in ctx.principal.groups:
         return True
-    if ctx.principal.mode == "dev":
+    if ctx.principal.mode in ("dev", "local"):
         cur.execute("""SELECT 1 FROM ref.sys_user u JOIN ref.sys_user_grmember m ON m."user" = u.sys_id
                          JOIN ref.sys_user_group g ON g.sys_id = m."group"
                         WHERE lower(u.user_name) = %s AND g.entra_group_id::text = %s""", (me, key))
@@ -903,3 +917,61 @@ def update_condition(sys_id: str, body: ConditionBody, ctx: Ctx = Depends(contex
                  200, response)
     ctx.state.authorizer.invalidate()
     return JSONResponse({**response, "replayed": False})
+
+
+# ---------------------------------------------------------------------------------------- yerel giriş (ADR-0083)
+class LoginActive(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    active: bool
+    reason: str = Field(min_length=MIN_TEXT, max_length=500)
+
+
+def _login_target(ctx: Ctx, cur: psycopg.Cursor[Any], sys_id: str) -> tuple[str, str]:
+    """Yerel giriş yönetiminin hedefi: (giriş adı, görünen ad). Kendi hesabınızı buradan yönetemezsiniz."""
+    ctx.require("iam", "iam_admin")
+    if ctx.state.settings.auth_mode != "local":
+        raise ApiError(409, "yerel_giris_kapali", "Yerel giriş bu kurulumda kapalı (kurumsal giriş kullanılıyor).")
+    _sysid(sys_id)
+    cur.execute("SELECT user_name, coalesce(name, user_name), active FROM ref.sys_user WHERE sys_id = %s", (sys_id,))
+    row = cur.fetchone()
+    if row is None:
+        raise ApiError(404, "bulunamadi", "Kişi bulunamadı.")
+    username = local_accounts.local_username(row[0])
+    if not _LOCAL_NAME.fullmatch(username):
+        raise ApiError(422, "kullanici_adi_gecersiz", "Bu kişinin kullanıcı adı yerel giriş için uygun değil (küçük harf, "
+                                                      "rakam ve . _ @ ' - ; 2–120 karakter).")
+    if username == user_principal_id(ctx.principal):
+        raise ApiError(403, "kendi_kaydi", "Kendi giriş hesabınızı buradan yönetemezsiniz; parolanızı Hesabım'dan "
+                                           "değiştirin ya da başka bir yetki yöneticisine başvurun.")
+    if not row[2]:
+        raise ApiError(409, "pasif_kisi", "Pasif kişiye giriş hesabı verilmez.")
+    return username, row[1]
+
+
+@router.post("/people/{sys_id}/login", dependencies=[Depends(require_csrf)])
+def issue_login(sys_id: str, ctx: Ctx = Depends(context)) -> JSONResponse:
+    """Kişiye yerel giriş hesabı açar ya da parolasını sıfırlar. Geçici parola yalnız bu yanıtta görünür; kişi ilk
+    girişte değiştirir. Kilit ve hatalı deneme sayacı temizlenir."""
+    with ctx.conn.transaction(), ctx.conn.cursor() as cur:
+        username, name = _login_target(ctx, cur, sys_id)
+        existed = local_accounts.load_account(cur, username) is not None
+        temp = local_accounts.issue_temporary(cur, username, name, ctx.principal.audit_id)
+        _audit(cur, ctx, "local_account_reset" if existed else "local_account_create", sys_id,
+               {"subject": name, "username": username})
+    return JSONResponse({"username": username, "temporary_password": temp, "reset": existed,
+                         "message": f"{name} için geçici parola oluşturuldu. Kişiye güvenli bir yoldan iletin; ilk "
+                                    "girişte değiştirmesi istenir. Bu parola bir daha gösterilmez."},
+                        headers={"Cache-Control": "no-store"})
+
+
+@router.post("/people/{sys_id}/login/active", dependencies=[Depends(require_csrf)])
+def login_active(sys_id: str, body: LoginActive, ctx: Ctx = Depends(context)) -> dict[str, Any]:
+    """Yerel girişi kapatır ya da yeniden açar (gerekçe zorunlu). Hesap silinmez."""
+    with ctx.conn.transaction(), ctx.conn.cursor() as cur:
+        username, name = _login_target(ctx, cur, sys_id)
+        if not local_accounts.set_active(cur, username, body.active, ctx.principal.audit_id):
+            raise ApiError(404, "giris_hesabi_yok", "Bu kişinin giriş hesabı yok; önce hesap açın.")
+        _audit(cur, ctx, "local_account_enable" if body.active else "local_account_disable", sys_id,
+               {"subject": name, "username": username, "reason": body.reason.strip()})
+    return {"username": username, "active": body.active,
+            "message": f"{name} için giriş {'açıldı' if body.active else 'kapatıldı'}."}

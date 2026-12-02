@@ -23,6 +23,7 @@ import psycopg
 import yaml
 
 from _bootstrap import REPO_ROOT, database_url
+from evren_core.normalize import ascii_fold
 
 sys.path.insert(0, str(REPO_ROOT / "services" / "reconciler"))
 
@@ -116,7 +117,8 @@ def seed_refs(conn: psycopg.Connection[Any], refs: dict[str, str], role: str | N
                     cur.execute("INSERT INTO ref.sys_user_group (sys_id, name, source) VALUES (%s, %s, 'evren') "
                                 "ON CONFLICT DO NOTHING", (sys_id, label))
                 elif kind == "user":
-                    user = label.split(" (")[0].lower().replace(" ", ".")
+                    # Kurum kullanıcı adları ASCII'dir (Entra/AD oturum adı; ör. ayse.demir): Türkçe harfler katlanır
+                    user = ascii_fold(label.split(" (")[0]).replace(" ", ".")
                     cur.execute("INSERT INTO ref.sys_user (sys_id, user_name, name, source) VALUES (%s, %s, %s, 'evren') "
                                 "ON CONFLICT DO NOTHING", (sys_id, user, label))
                 elif kind == "location":

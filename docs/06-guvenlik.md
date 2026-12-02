@@ -582,6 +582,28 @@ Yeni şema `itsm` (göç 0073). Yeni dış arayüz: `/api/v1/records` (E1.2'de `
 | T/D | Kayıt yazan isteğin yarıda kalması (kayıt güncellendi, onay turu ya da iş süresi yazılmadı) ya da aynı onay satırına eşzamanlı iki karar | Kayıt açma, güncelleme, not ve onay kararı tek veritabanı işlemi; kayıt ve onay satırı işlem boyunca kilitli (E1.5'te düzeltildi: önceden autocommit'te parça parça yazılıyordu) | `routers/tasks_itsm.py` |
 | T | Hedef sürenin tek kişi tarafından kısaltılıp uzatılması (ihlalleri gizlemek) | Tanımlar kurum politikası: değişiklik setinde taslak → onay → yayın, hazırlayan onaylayamaz; bağlanmış sürenin süresi bağlandığı anki değerde kalır; doğrulayıcı koşul ifadesi ve bilinmeyen alanı reddeder | `policy_edit` (`sla`), `sla.validate_sla`, ADR-0080 |
 
+### Yerel kullanıcı girişi ve test sunucusu (ADR-0083)
+
+Yeni dış arayüz: `/auth/local/login`, `/auth/local/password`, giriş sayfası `/giris.html`; yetki yöneticisi için
+`/api/v1/iam/people/{sys_id}/login` ve `/login/active`. Yeni tablo `iam.local_account` (göç 0080). Yalnız
+`EVREN_AUTH_MODE=local` iken açıktır (öteki kiplerde 404); Entra ayarıyla birlikte açılmaz, geri döngü dışında HTTPS
+çerezi ister. Test sunucusunda tek dış giriş Caddy ters vekilidir (8443, kendi sertifika otoritesi ya da 443'te Let's
+Encrypt); API, veritabanı ve öteki servisler dışarıya port açmaz.
+
+| Tehdit | Senaryo | Denetim | Nerede |
+| --- | --- | --- | --- |
+| S | Parola tahmini, parola püskürtme | Art arda 5 hatada 15 dakika kilit; IP başına dakikada 10 deneme (aşım bir kez denetim izine); 12+ karakter, kullanıcı adı ve ad parçası yasak, yaygın parola listesi | `routers/auth.local_login`, `evren_core.passwords`, `test_unknown_wrong_locked_and_inactive_get_one_generic_message` |
+| I | Kullanıcı adının var olup olmadığının ileti ya da süreden anlaşılması | Bilinmeyen, yanlış parola, kilitli ve kapalı hesap aynı ileti ve aynı scrypt maliyeti (`DUMMY_HASH`) | `routers/auth.local_login` |
+| I | Parola özetinin sızması ve çevrimdışı kırılması | Tuzlu scrypt (bellek-zor), özet yalnız API rolünde; denetçi özet sütununu göremez; öteki servis rolleri tabloyu hiç göremez; parola günlüğe, hata iletisine, komut satırına yazılmaz (kurulum komutu standart girdiden okur) | göç 0080, `test_least_privilege_boundaries` |
+| D | Bozuk ya da kötü niyetli özet kaydıyla bellek tüketme | Özet ayrıştırıcı N, r, p ve uzunluk üst sınırlarını uygular; uymayan kayıt doğrulanmadan reddedilir; parola en çok 128 karakter | `evren_core.passwords._parse`, `test_broken_or_hostile_hashes_are_rejected_without_work` |
+| S/E | Ele geçirilen oturumun parola değişince ya da hesap kapatılınca sürmesi | Çerez hesabın oturum sürümünü taşır; parola değişimi, sıfırlama, kapatma ve açma sürümü artırır; her istekte denetlenir (saat karşılaştırması yok) | `deps.ensure_local_session`, `test_password_change_ends_other_sessions_and_keeps_this_one` |
+| S | Geçici parolanın sızması (ekran, önbellek, e-posta) | Geçici parola yalnız üreten yanıtta bir kez (`no-store`); ilk girişte değişim zorunlu, değiştirilmeden oturum açılmaz; arayüz e-postayla göndermemeyi söyler | `routers/iam.issue_login`, `test_first_login_requires_new_password_then_session_works` |
+| E | Yetki yöneticisinin kendi hesabını sıfırlayıp kendine yeni oturum açması ya da başkası adına giriş | Kendi hesabı bu uçlardan yönetilemez (403); parola sıfırlama ve kapatma yalnız `iam_admin`; her işlem güvenlik olayı | `routers/iam._login_target`, `test_admin_issues_resets_and_disables_logins_but_not_own` |
+| T/R | Hesabın silinip izinin örtülmesi ya da başka bir kişinin kullanıcı adının devralınması | Hesap silinmez (tetikleyici sahibi de durdurur); kullanıcı adı ve açılış bilgisi değişmez | göç 0080, `test_local_account_cannot_be_deleted_or_renamed_even_by_owner` |
+| S | Ters vekilin arkasında istemci IP'sinin sahte `X-Forwarded-For` ile değiştirilmesi (istek sınırını atlatmak) | Caddy istemcinin gönderdiğini yok sayıp kendisi yazar; API yalnız ters vekilin sabit iç adresine güvenir (`EVREN_TRUSTED_PROXIES`) | `deploy/server/compose.yaml`, `Caddyfile.*` |
+| T | Test sunucusundaki öteki uygulamanın (GRC Platformu) dağıtımla bozulması | Ayrı compose projesi ve ağ; öteki konteynerlerin önce/sonra karşılaştırması; prune ve `down -v` yok; port ve ağ çakışması önceden denetlenir | `deploy/server/deploy.sh` |
+| I | Dağıtım sırlarının (SSH anahtarı, yönetici parolası) iş akışı günlüğüne düşmesi | Değerler GitHub ortam gizli değerinde; günlüğe yalnız parmak izi; parola maskelenir ve SSH standart girdisiyle gider; bilinen sunucu anahtarı zorunlu (`StrictHostKeyChecking=yes`); eylemler SHA ile sabit | `.github/workflows/deploy-test.yml` |
+
 ## Açık işler
 
 - Kurum sır kasası entegrasyonu ve SIEM ürününe özgü teslim (konu sözleşmesi hazır: `evren.audit.v1`; HEC veya Syslog/CEF ürün seçilince) — açık soru.
