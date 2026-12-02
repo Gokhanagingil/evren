@@ -48,8 +48,10 @@ classes:
       - {name: duplicate_of, type: reference, reference: cmdb_ci, label_tr: Mükerrer kaydı, storage: column}
       - {name: correlation_id, type: string, max_length: 512, label_tr: Korelasyon kimliği, storage: column}
       - {name: object_id, type: string, max_length: 512, label_tr: Nesne kimliği, storage: column}
-      - {name: category, type: string, max_length: 100, label_tr: Kategori, storage: column}
-      - {name: subcategory, type: string, max_length: 100, label_tr: Alt kategori, storage: column}
+      # ServiceNow'da metin alanı (değeri oluşturmada sınıfa göre cmdb_categories'ten gelir); Evren'de seçim listesi
+      # (Evren uzantısı, C1.8b, ADR-0090): alt kategori kategoriye bağlı; liste dışı eski değerler eşlenir
+      - {name: category, type: string, max_length: 100, label_tr: Kategori, storage: column, choice: true}
+      - {name: subcategory, type: string, max_length: 100, label_tr: Alt kategori, storage: column, choice: true}
       - {name: install_date, type: glide_date_time, label_tr: Kurulum tarihi, storage: column}
       - {name: warranty_expiration, type: glide_date, label_tr: Garanti bitişi, storage: column}
       # CSDM 5 yaşam döngüsü alanları. ServiceNow'da life_cycle_stage /

@@ -751,6 +751,11 @@ export const integrationStatus = (name) => api(`/api/v1/integrations/${encodeURI
 export function validateChangeSet(changes) {
   return api('/api/v1/schema/change-sets/validate', { method: 'POST', body: JSON.stringify({ changes }) });
 }
+/** Seçim alanının liste dışı ve kullanımdan kaldırılmış değerleri (C1.8b, ADR-0090); demoda yok. */
+export async function choiceUnlisted(table, element) {
+  if (!(await isApi())) return null;
+  return api(`/api/v1/choices/${encodeURIComponent(table)}/${encodeURIComponent(element)}/unlisted`);
+}
 // CMDB sağlığı, kalite kuralları ve bulgular (U8.6, ADR-0037)
 export const healthView = () => api('/api/v1/quality/health');
 export const qualityRules = () => api('/api/v1/quality/rules');

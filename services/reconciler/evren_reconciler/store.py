@@ -45,10 +45,11 @@ from evren_core.identity.model import IdentityKeys
 from evren_core.identity.rules import IdentificationRule
 from evren_core.metadata import CORE_COLUMNS, Metadata
 from evren_core.normalization import company_key, resolve_company
+from evren_core.normalize import ascii_fold
 from evren_core.reconcile import Reconciler, SourceValues
 from evren_core.reference import ROLE_TABLES, ReferenceDataError, coerce_reference, evidence_sys_id, is_reference
 from evren_core.replica import ALWAYS_EXCLUDED, REPLICA_FIELDS_SQL, edited_fields, same_value
-from evren_core.rule_center import reconcile_fingerprints, rekey_scope, rollout_scope
+from evren_core.rule_center import alias_scope, reconcile_fingerprints, rekey_scope, rollout_scope
 from evren_core.staleness import RETIRED_VALUES
 from evren_core.staleness import Observation as Sighting
 from evren_core.staleness import Verdict as StaleVerdict
@@ -219,6 +220,9 @@ class ReconcilerStore:
         self.registry = metadata.sources
         self.hierarchy = metadata.hierarchy
         self.rules = RuleSet.from_metadata(metadata.identification, metadata.hierarchy)
+        # Seçim listesinin eşlenen eski değerleri (C1.8b, ADR-0090): liste dışı kaynak değeri liste değerine çevrilir
+        self.choice_aliases = metadata.choice_aliases()
+        self.choice_listed = {(c["table"], c["element"]): {str(v["value"]) for v in c["values"]} for c in metadata.choices}
         self.reconciler = Reconciler.from_metadata(metadata.hierarchy, metadata.reconciliation, self.registry)
         self.actor = actor
         self.clock = clock or (lambda: datetime.now(UTC))
@@ -1244,6 +1248,17 @@ class ReconcilerStore:
         sid, why = resolve_company(value, self.normalization, self._companies())
         return sid, (why or None)
 
+    def _resolve_choice(self, fdef: Mapping[str, Any] | None, attribute: str, value: Any) -> Any:
+        """Seçim alanında liste dışı değer eşlenen eski değerse liste değerine çevrilir (C1.8b, ADR-0090). Listedeki ya
+        da eşlemesi olmayan değer olduğu gibi kalır (ServiceNow da seçim alanında serbest metni saklar)."""
+        if not fdef or not fdef.get("choice") or not isinstance(value, str):
+            return value
+        key = (fdef.get("_table", "cmdb_ci"), attribute)
+        aliases = self.choice_aliases.get(key)
+        if not aliases or value in self.choice_listed.get(key, ()):
+            return value
+        return aliases.get(ascii_fold(value).strip().lower(), value)
+
     def _reconcile(self, cur: psycopg.Cursor[Any], ci: str, run_id: UUID | None, *,
                    released: str | None = None, reason: str = "reconciliation",
                    force: bool = False, observed: Observation | None = None) -> list[dict[str, Any]]:
@@ -1299,6 +1314,7 @@ class ReconcilerStore:
         dropped: dict[str, Any] = {}
         for name, d in report.decisions.items():
             resolved, why = self._resolve_name(name, d.value)
+            resolved = self._resolve_choice(fields.get(name), name, resolved)
             placed = self._coerce(name, resolved, fields.get(name)) if resolved is not None else None
             if placed is None:
                 dropped[name] = {"value": _jsonable(d.value), "source": d.data_source,
@@ -2023,7 +2039,9 @@ class ReconcilerStore:
             classes, sources = rollout_scope(old, prints)
             # Bağımlı tanımlama kuralı değişti (C1.8, ADR-0089): yerel anahtarlar yeni girdilerle yazılacak
             rekey = rekey_scope(self.md, old, prints)
-            if not old or not (classes or sources or rekey):
+            # Seçim listesinde eşlenen eski değer değişti (C1.8b, ADR-0090): o değeri taşıyan CI'lar yeniden uzlaşır
+            aliases = alias_scope(self.md, old, prints)
+            if not old or not (classes or sources or rekey or aliases):
                 return None
             out: dict[str, Any] = {"classes": classes, "sources": sources, "change_files": new_files, "total": 0,
                                    "rekey_classes": rekey, "rekey_total": 0}
@@ -2043,6 +2061,20 @@ class ReconcilerStore:
                 cur.execute("""INSERT INTO meta.rule_rollout (rekey_classes, change_files, total) VALUES (%s, %s, %s)
                                RETURNING sys_id""", (rekey, new_files, out["rekey_total"]))
                 out["rekey_id"] = cur.fetchone()[0]
+            for match in aliases:
+                col, vals = match["field"], [v.lower() for v in match["values"]]
+                if match["storage"] == "column" and col in CORE_COLUMNS:
+                    cur.execute(sql.SQL("SELECT count(*) FROM cmdb.cmdb_ci WHERE lower(trim({})) = ANY(%s)").format(
+                        sql.Identifier(col)), (vals,))
+                else:
+                    cur.execute("SELECT count(*) FROM cmdb.cmdb_ci WHERE lower(trim(class_attributes->>%s)) = ANY(%s)",
+                                (col, vals))
+                n = cur.fetchone()[0]
+                if n:
+                    cur.execute("""INSERT INTO meta.rule_rollout (value_match, change_files, total) VALUES (%s, %s, %s)
+                                   RETURNING sys_id""", (Jsonb({**match, "values": vals}), new_files, n))
+                    out.setdefault("alias_ids", []).append(cur.fetchone()[0])
+                    out["alias_total"] = out.get("alias_total", 0) + n
         log.info("kural değişikliği dağıtıldı: %d sınıf, %d kaynak, %d CI yeniden uzlaştırılacak; bağımlı kimlik: %d "
                  "sınıf, %d CI'ın anahtarı yazılacak", len(classes), len(sources), out["total"], len(rekey),
                  out["rekey_total"])
@@ -2084,7 +2116,8 @@ class ReconcilerStore:
         out = {"batches": 0, "cis": 0, "changed": 0, "failed": 0, "running": False}
         for _ in range(max_batches):
             with self.conn.transaction(), self.conn.cursor(row_factory=dict_row) as dcur:
-                dcur.execute("""SELECT sys_id, classes, sources, last_ci, dropped_attr, rekey_classes FROM meta.rule_rollout
+                dcur.execute("""SELECT sys_id, classes, sources, last_ci, dropped_attr, rekey_classes, value_match
+                                  FROM meta.rule_rollout
                                  WHERE status = 'running' ORDER BY created_at, sys_id LIMIT 1 FOR UPDATE SKIP LOCKED""")
                 ro = dcur.fetchone()
                 if ro is None:
@@ -2106,7 +2139,16 @@ class ReconcilerStore:
                         out["changed"] += changed
                         out["failed"] += failed
                         continue
-                    if ro["dropped_attr"]:  # normalleştirme (C1.4): yalnız bu alanı düşürülmüş CI'lar
+                    vm = ro["value_match"]
+                    if vm and vm.get("storage") == "column" and vm.get("field") in CORE_COLUMNS:  # eşlenen eski değer
+                        cur.execute(sql.SQL("""SELECT sys_id FROM cmdb.cmdb_ci WHERE sys_id > %s
+                                                  AND lower(trim({})) = ANY(%s) ORDER BY sys_id LIMIT %s""").format(
+                            sql.Identifier(vm["field"])), (ro["last_ci"] or "", vm["values"], batch))
+                    elif vm:
+                        cur.execute("""SELECT sys_id FROM cmdb.cmdb_ci WHERE sys_id > %s
+                                          AND lower(trim(class_attributes->>%s)) = ANY(%s) ORDER BY sys_id LIMIT %s""",
+                                    (ro["last_ci"] or "", vm["field"], vm["values"], batch))
+                    elif ro["dropped_attr"]:  # normalleştirme (C1.4): yalnız bu alanı düşürülmüş CI'lar
                         cur.execute("""SELECT s.ci_sys_id FROM cmdb.ci_reconciliation_state s
                                         WHERE s.ci_sys_id > %s AND s.conflicts -> '_dropped' ? %s
                                         ORDER BY s.ci_sys_id LIMIT %s""", (ro["last_ci"] or "", ro["dropped_attr"], batch))

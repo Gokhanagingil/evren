@@ -107,7 +107,8 @@ def model_view(md: Metadata) -> dict[str, Any]:
                      "verify": bool(ch.get("verify")),
                      "label_tr": (md.fields_of(ch["table"]).get(ch["element"]) or {}).get("label_tr", ch["element"]),
                      "values": [{k: v for k, v in val.items() if k in (
-                         "value", "label", "label_tr", "dependent_value", "legacy")} for val in ch["values"]]}
+                         "value", "label", "label_tr", "dependent_value", "legacy", "inactive", "aliases",
+                         "sequence")} for val in ch["values"]]}
                     for ch in md.choices],
         "relationship_types": [{"name": t["name"], "label_tr": t.get("label_tr"), "verify": bool(t.get("verify")),
                                 "impact": t.get("impact") or "none"} for t in md.relationship_types],

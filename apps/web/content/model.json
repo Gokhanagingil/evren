@@ -1,6 +1,8 @@
 {
  "backlog": {
   "choices": [
+   "cmdb_ci.category",
+   "cmdb_ci.subcategory",
    "cmdb_ci.life_cycle_stage_status",
    "cmdb_ci.attestation_status"
   ],
@@ -282,6 +284,133 @@
     }
    ],
    "verify": false
+  },
+  {
+   "depends_on": null,
+   "element": "category",
+   "label_tr": "Kategori",
+   "table": "cmdb_ci",
+   "values": [
+    {
+     "label": "Hardware",
+     "label_tr": "Donanım",
+     "value": "Hardware"
+    },
+    {
+     "label": "Software",
+     "label_tr": "Yazılım",
+     "value": "Software"
+    },
+    {
+     "label": "Network",
+     "label_tr": "Ağ",
+     "value": "Network"
+    },
+    {
+     "label": "Service",
+     "label_tr": "Hizmet",
+     "value": "Service"
+    },
+    {
+     "label": "Cloud",
+     "label_tr": "Bulut",
+     "value": "Cloud"
+    }
+   ],
+   "verify": true
+  },
+  {
+   "depends_on": "category",
+   "element": "subcategory",
+   "label_tr": "Alt kategori",
+   "table": "cmdb_ci",
+   "values": [
+    {
+     "dependent_value": "Hardware",
+     "label": "Computer",
+     "label_tr": "Bilgisayar",
+     "value": "Computer"
+    },
+    {
+     "dependent_value": "Hardware",
+     "label": "Storage",
+     "label_tr": "Depolama",
+     "value": "Storage"
+    },
+    {
+     "dependent_value": "Hardware",
+     "label": "Printer",
+     "label_tr": "Yazıcı",
+     "value": "Printer"
+    },
+    {
+     "dependent_value": "Software",
+     "label": "Application",
+     "label_tr": "Uygulama",
+     "value": "Application"
+    },
+    {
+     "dependent_value": "Software",
+     "label": "Database",
+     "label_tr": "Veritabanı",
+     "value": "Database"
+    },
+    {
+     "dependent_value": "Software",
+     "label": "Middleware",
+     "label_tr": "Ara katman",
+     "value": "Middleware"
+    },
+    {
+     "dependent_value": "Network",
+     "label": "Switch",
+     "label_tr": "Anahtar",
+     "value": "Switch"
+    },
+    {
+     "dependent_value": "Network",
+     "label": "Router",
+     "label_tr": "Yönlendirici",
+     "value": "Router"
+    },
+    {
+     "dependent_value": "Network",
+     "label": "Firewall",
+     "label_tr": "Güvenlik duvarı",
+     "value": "Firewall"
+    },
+    {
+     "dependent_value": "Network",
+     "label": "Load Balancer",
+     "label_tr": "Yük dengeleyici",
+     "value": "Load Balancer"
+    },
+    {
+     "dependent_value": "Service",
+     "label": "Business Service",
+     "label_tr": "İş hizmeti",
+     "value": "Business Service"
+    },
+    {
+     "dependent_value": "Service",
+     "label": "Technical Service",
+     "label_tr": "Teknik hizmet",
+     "value": "Technical Service"
+    },
+    {
+     "dependent_value": "Cloud",
+     "label": "Virtual Machine",
+     "label_tr": "Sanal makine",
+     "value": "Virtual Machine"
+    },
+    {
+     "dependent_value": "Cloud",
+     "label": "Cloud Service",
+     "label_tr": "Bulut hizmeti",
+     "value": "Cloud Service"
+    }
+   ],
+   "verify": true
   },
   {
    "depends_on": null,
@@ -807,6 +936,7 @@
      "type": "string"
     },
     {
+     "choice": true,
      "label_tr": "Kategori",
      "max_length": 100,
      "name": "category",
@@ -815,6 +945,7 @@
      "type": "string"
     },
     {
+     "choice": true,
      "label_tr": "Alt kategori",
      "max_length": 100,
      "name": "subcategory",
@@ -6156,7 +6287,7 @@
   }
  ],
  "stats": {
-  "choice_lists": 8,
+  "choice_lists": 10,
   "classes": 94,
   "core_columns": 42,
   "fields": 130,
@@ -6164,7 +6295,7 @@
   "reference_tables": 7,
   "relationship_rules": 42,
   "relationship_types": 16,
-  "to_verify": 89
+  "to_verify": 91
  },
  "verification": {
   "checked_on": "2026-11-26",
@@ -8039,6 +8170,28 @@
      "comm_cert_rel"
     ],
     "verdict": "partial"
+   },
+   {
+    "documented": "Metin alanı; değer oluşturmada sınıfa göre cmdb_categories tablosundan (ör. Hardware)",
+    "key": "cmdb_ci.category",
+    "kind": "choices",
+    "note": "C1.8b (02.12.2026). ServiceNow'da seçim listesi değil; Evren seçim listesi olarak yönetir (Evren uzantısı, ADR-0090). Değerler başlangıç önerisi (Hardware, Software, Network, Service, Cloud); kurumun listesi docs/14. Arama özetleri üzerinden.",
+    "sources": [
+     "comm_cmdb_categories",
+     "comm_cmdb_category_string"
+    ],
+    "verdict": "partial"
+   },
+   {
+    "documented": "Metin alanı; Linux sunucuda Computer. Bağımlı değer belgedeki desenle (Dependent Value)",
+    "key": "cmdb_ci.subcategory",
+    "kind": "choices",
+    "note": "C1.8b (02.12.2026). Kategoriye bağlı seçim listesi Evren uzantısı; Hardware → Computer topluluk kaynağıyla doğrulandı, öteki değerler başlangıç önerisi. Liste dışı eski değerler eşlenir (aliases).",
+    "sources": [
+     "comm_cmdb_categories",
+     "sn_dependent_field"
+    ],
+    "verdict": "partial"
    }
   ],
   "sources": {
@@ -8101,6 +8254,16 @@
     "kind": "topluluk",
     "title": "Topluluk: CI sınıf ağacı dökümü",
     "url": "https://www.servicenow.com/community/common-service-data-model-forum/listing-all-ci-classes-instead-of-browsing-through-them/m-p/334532"
+   },
+   "comm_cmdb_categories": {
+    "kind": "topluluk",
+    "title": "Topluluk: CI kategori ve alt kategorisi oluşturmada sınıfa göre cmdb_categories tablosundan gelir (ör. Linux sunucu → Hardware / Computer)",
+    "url": "https://www.servicenow.com/community/developer-forum/oob-category-and-sub-category-driven-logic-on-cmdb-tables/m-p/1444211"
+   },
+   "comm_cmdb_category_string": {
+    "kind": "topluluk",
+    "title": "Topluluk: cmdb_ci category ve subcategory metin alanıdır (seçim değil)",
+    "url": "https://www.servicenow.com/community/developer-forum/category-and-subcategory/m-p/3118810"
    },
    "comm_dynamic_group": {
     "kind": "topluluk",
@@ -8376,6 +8539,11 @@
     "kind": "resmi",
     "title": "Db2 discovery",
     "url": "https://www.servicenow.com/docs/r/Tm19yM2Ui3~uN9XFBacppg/akQ09WsUequnMEW_K8uGwA"
+   },
+   "sn_dependent_field": {
+    "kind": "resmi",
+    "title": "ServiceNow belgesi: bir alanı başka alana bağımlı yapmak (Dependent Value; örnek: Subcategory → Category)",
+    "url": "https://www.servicenow.com/docs/r/platform-administration/t_MakingAFieldDependent.html"
    },
    "sn_disk_fields": {
     "kind": "resmi",

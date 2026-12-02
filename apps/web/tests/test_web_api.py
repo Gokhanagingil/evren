@@ -2973,6 +2973,65 @@ def test_relation_rule_and_impact_change_are_drafted_from_data_model(page, base_
     shot(page, "api_relation_rules")
 
 
+def test_choice_lists_are_managed_from_data_model_with_keyboard(page, base_url, browser):
+    """C1.8b (ADR-0090): Veri modeli → Değerler'den değer eklenir (bağımlı listede üst değerle), değer düzenlenir
+    (etiket, kullanımdan kaldırma) ve kaynaktaki liste dışı yazım bir liste değerine eşlenir; prova olmadan taslak yok.
+    Mobilde taşma yok."""
+    import uuid as _uuid
+
+    import psycopg
+
+    raw = f"Sunucu-{_uuid.uuid4().hex[:6]}"
+    with psycopg.connect(autocommit=True) as conn:
+        ci = conn.execute("""INSERT INTO cmdb.cmdb_ci (sys_class_name, name, category, subcategory)
+                             VALUES ('cmdb_ci_linux_server', %s, 'Hardware', %s) RETURNING sys_id""",
+                          (f"web-{raw}", raw)).fetchone()[0]
+    try:
+        page.goto(base_url + "/#/veri-modeli/degerler")
+        page.wait_for_selector("#choices-cmdb_ci-subcategory")
+        # Değer ekle (bağımlı liste: üst değer zorunlu)
+        page.locator("#chAdd-cmdb_ci-subcategory").focus()
+        page.keyboard.press("Enter")
+        expect(page.locator("#chValue")).to_be_focused()
+        page.fill("#chValue", "Rack")
+        page.fill("#chLabel", "Kabin")
+        page.click("#ruleImpactBtn")
+        expect(page.locator(".dialog [role=alert]")).to_contain_text("seçin")
+        page.select_option("#chParent", "Hardware")
+        page.click("#ruleImpactBtn")
+        expect(page.locator("#rulePreviewNotes")).to_contain_text("Yeni değer")
+        expect(page.locator("#ruleCreate")).to_be_enabled()
+        page.keyboard.press("Escape")
+        # Değeri düzenle: kullanımdan kaldır
+        page.locator("#choices-cmdb_ci-used_for").get_by_role("button", name="Düzenle: Eğitim").click()
+        expect(page.locator("#chLabel")).to_be_focused()
+        page.check("#chInactive")
+        page.click("#ruleImpactBtn")
+        expect(page.locator("#rulePreviewNotes")).to_contain_text("yeni seçimde sunulmaz")
+        page.keyboard.press("Escape")
+        # Liste dışı değerler: kaynaktaki yazım "Bilgisayar"a eşlenir
+        page.click("#chUnlisted-cmdb_ci-subcategory")
+        row = page.locator("#chUnlisted tr", has_text=raw)
+        expect(row).to_contain_text("Donanım")
+        row.locator("select").select_option("Computer")
+        page.click("#ruleImpactBtn")
+        expect(page.locator("#rulePreviewNotes")).to_contain_text('"Computer" olur')
+        page.click("#ruleCreate")
+        expect(page.locator("#ruleDraftDone")).to_contain_text("Taslak oluşturuldu")
+        shot(page, "api_choice_unlisted")
+        page.keyboard.press("Escape")
+        ctx = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True)
+        pg = ctx.new_page()
+        pg.goto(base_url + "/#/veri-modeli/degerler")
+        pg.wait_for_selector("#choices-cmdb_ci-subcategory")
+        pg.wait_for_timeout(200)
+        assert pg.evaluate("document.scrollingElement.scrollWidth - window.innerWidth") <= 1
+        ctx.close()
+    finally:
+        with psycopg.connect(autocommit=True) as conn:
+            conn.execute("UPDATE cmdb.cmdb_ci SET install_status = 7 WHERE sys_id = %s", (ci,))
+
+
 def test_servicenow_manual_edits_on_ci_and_replica_page_with_keyboard(page, base_url):
     """F1-12 (ADR-0051): ServiceNow'da elle yapılan değişiklik CI ayrıntısında (sonuç, kim, Evren değeri) ve SN
     replikası sayfasında özet olarak görünür; özet klavyeyle açılır."""

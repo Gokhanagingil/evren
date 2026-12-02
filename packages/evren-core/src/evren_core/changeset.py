@@ -11,7 +11,9 @@ temel dosyaların yorumları bozulmaz, her ortam aynı sonucu üretir ve geri al
 * ``add_field``            yeni alan (``u_`` önekli, JSONB)
 * ``modify_field``         etiket, hassasiyet, uzunluk (yalnız artırma)
 * ``deprecate_field``      kullanımdan kaldır (alan kalır, düzenlemeden gizlenir)
-* ``add_choice``           seçim listesine değer
+* ``add_choice``           seçim listesine değer (bağımlı listede üst değeriyle; isteğe bağlı sıra)
+* ``modify_choice``        seçim değerinin Türkçe etiketi, sırası, kullanımdan kaldırılması/geri alınması ve eşlenen
+                           eski değerleri (C1.8b, ADR-0090); kod ve üst değer değişmez (anlamı değiştirilemez)
 * ``add_data_source``      aynı rolde yeni ürün — her zaman ``shadow`` başlar (ADR-0009)
 * ``set_source_lifecycle`` yaşam döngüsü ve rol sırası (izinli geçişlerle)
 
@@ -51,12 +53,14 @@ from typing import Any
 
 import yaml
 
+from .normalize import ascii_fold
+
 __all__ = ["OPERATIONS", "POLICY_OPERATIONS", "PRIORITY_RANGE", "PROCESS_OPERATIONS", "RELATION_OPERATIONS", "RULE_OPERATIONS",
            "TRANSITIONS", "Change",
            "ChangeError", "apply_changes", "describe", "inverse_changes", "load_change_files", "parse_changes",
            "render_change_file", "rule_target"]
 
-OPERATIONS = ("add_class", "add_field", "modify_field", "deprecate_field", "add_choice", "add_data_source",
+OPERATIONS = ("add_class", "add_field", "modify_field", "deprecate_field", "add_choice", "modify_choice", "add_data_source",
               "set_source_lifecycle", "set_reconciliation_rule", "set_refresh_rule", "set_staleness_rule",
               "set_identification_rule", "add_relationship_type", "modify_relationship_type", "add_relation_rule",
               "remove_relation_rule", "set_policy", "set_process")
@@ -81,6 +85,7 @@ TRANSITIONS: dict[str, tuple[str, ...]] = {
 LIFECYCLE_TR = {"active": "etkin", "shadow": "gölge", "retiring": "devrediliyor", "retired": "emekli"}
 OP_TR = {"add_class": "Sınıf ekle", "add_field": "Alan ekle", "modify_field": "Alanı değiştir",
          "deprecate_field": "Alanı kullanımdan kaldır", "add_choice": "Seçim değeri ekle",
+         "modify_choice": "Seçim değerini değiştir",
          "add_data_source": "Veri kaynağı ekle (gölge)", "set_source_lifecycle": "Yaşam döngüsünü değiştir",
          "set_reconciliation_rule": "Uzlaştırma kuralı", "set_refresh_rule": "Veri tazeleme kuralı",
          "set_staleness_rule": "Eskime kuralı", "set_identification_rule": "Tanımlama kuralı",
@@ -153,7 +158,26 @@ def describe(c: Change) -> str:
     if c.op == "deprecate_field":
         return f"{c.table}.{c.element} alanı kullanımdan kaldırılır (değerler kalır, düzenlenemez)"
     if c.op == "add_choice":
-        return f"{c.table}.{c.element} seçim listesine \"{p.get('value')}\" ({p.get('label_tr')}) eklenir"
+        under = f", üst değer \"{p['dependent_value']}\"" if p.get("dependent_value") is not None else ""
+        return f"{c.table}.{c.element} seçim listesine \"{p.get('value')}\" ({p.get('label_tr')}{under}) eklenir"
+    if c.op == "modify_choice":
+        parts = []
+        if "label_tr" in p:
+            parts.append(f"Türkçe etiket → \"{p['label_tr']}\"")
+        if "label" in p:
+            parts.append(f"etiket → \"{p['label']}\"")
+        if "sequence" in p:
+            parts.append(f"sıra → {p['sequence']}")
+        if p.get("inactive") is True:
+            parts.append("kullanımdan kaldırılır (değer kayıtlarda kalır, yeni seçimde sunulmaz)")
+        elif p.get("inactive") is False:
+            parts.append("yeniden kullanıma açılır")
+        if "aliases" in p:
+            al = p.get("aliases") or []
+            parts.append("eşlenen eski değerler: " + (", ".join(f"\"{a}\"" for a in al[:5])
+                                                    + (f" ve {len(al) - 5} değer daha" if len(al) > 5 else "")
+                                                    if al else "yok"))
+        return f"{c.table}.{c.element} = \"{p.get('value')}\": " + "; ".join(parts)
     if c.op == "add_data_source":
         return f"{c.element} veri kaynağı {p.get('role')} rolünde gölge modda eklenir"
     if c.op == "set_source_lifecycle":
@@ -316,14 +340,37 @@ def apply_changes(md: Any, changes: Iterable[Change]) -> Any:
                 value, label = p.get("value"), p.get("label_tr")
                 if not (isinstance(value, str | int) and str(value).strip() and isinstance(label, str) and label.strip()):
                     raise ChangeError([f"{where}: değer ve Türkçe etiket zorunlu"])
+                if set(p) - {"value", "label_tr", "label", "dependent_value", "sequence"}:
+                    raise ChangeError([f"{where}: yalnızca değer, etiket, üst değer ve sıra verilir"])
+                if len(str(value).strip()) > 100 or len(label.strip()) > 80:
+                    raise ChangeError([f"{where}: değer en çok 100, etiket en çok 80 karakter"])
                 entry = next((ch for ch in cur.choices if ch["table"] == table and ch["element"] == c.element), None)
                 if entry is None:
                     entry = {"table": table, "element": c.element, "values": []}
                     cur.choices.append(entry)
                 if any(str(v["value"]) == str(value) for v in entry["values"]):
                     raise ChangeError([f"{where}: bu değer listede zaten var"])
-                entry["values"].append({"value": value, "label": p.get("label") or label.strip(),
-                                        "label_tr": label.strip(), "sequence": len(entry["values"]) * 10 + 10})
+                folded = ascii_fold(str(value)).strip().lower()
+                if any(folded in {ascii_fold(a).strip().lower() for a in v.get("aliases") or []} for v in entry["values"]):
+                    raise ChangeError([f"{where}: bu değer başka bir değerin eşlenen eski değeri; önce oradan kaldırın"])
+                item: dict[str, Any] = {"value": value, "label": p.get("label") or label.strip(), "label_tr": label.strip()}
+                dep = entry.get("depends_on")
+                if dep:
+                    parent = cur.choice_list(table, dep) or {"values": []}
+                    pv = p.get("dependent_value")
+                    if str(pv) not in {str(v["value"]) for v in parent["values"]}:
+                        raise ChangeError([f"{where}: bu liste {dep} alanına bağlı; geçerli bir üst değer seçin"])
+                    item["dependent_value"] = str(pv)
+                elif p.get("dependent_value") is not None:
+                    raise ChangeError([f"{where}: bu liste bağımlı değil; üst değer verilmez"])
+                seq = p.get("sequence")
+                if seq is not None and not (isinstance(seq, int) and not isinstance(seq, bool) and 0 <= seq <= 100000):
+                    raise ChangeError([f"{where}: sıra 0–100000 arası tam sayı olmalı"])
+                item["sequence"] = seq if seq is not None else _next_sequence(entry["values"])
+                entry["values"].append(item)
+                _sort_choices(entry)
+            elif c.op == "modify_choice":
+                _apply_modify_choice(cur, c, p, where)
             elif c.op == "add_data_source":
                 if not (c.element and _SOURCE.match(c.element)):
                     raise ChangeError([f"{where}: veri kaynağı adı geçersiz"])
@@ -643,6 +690,81 @@ def _apply_identification(cur: Any, c: Change, p: Mapping[str, Any], where: str,
         rule["entries"] = out
         if isinstance(desc, str):
             rule["description"] = desc.strip()
+
+
+def _seq_of(values: list[dict[str, Any]]) -> list[int]:
+    return [int(v.get("sequence", (i + 1) * 10)) for i, v in enumerate(values)]
+
+
+def _next_sequence(values: list[dict[str, Any]]) -> int:
+    return max(_seq_of(values), default=0) + 10
+
+
+def _sort_choices(entry: dict[str, Any]) -> None:
+    """Liste sırası görüntü sırasıdır: açık sırası olmayan değer bulunduğu yerin sırasını alır (1. değer 10), sonra
+    sıraya göre dizilir (kararlı). Tohum SQL'i ve arayüz aynı sırayı görür."""
+    for v, seq in zip(entry["values"], _seq_of(entry["values"]), strict=True):
+        v["sequence"] = seq
+    entry["values"].sort(key=lambda v: int(v["sequence"]))
+
+
+def _apply_modify_choice(cur: Any, c: Change, p: Mapping[str, Any], where: str) -> None:
+    """Seçim değerinin etiketi, sırası, kullanımdan kaldırılması ve eşlenen eski değerleri (C1.8b, ADR-0090). Kod
+    (ServiceNow'da saklanan değer) ve üst değer değişmez: kayıtlarda, replikada ve kurallarda anlamı aynı kalır."""
+    from .metadata import MAX_CHOICE_ALIASES  # döngüsel içe aktarmayı önler
+
+    fdef = cur.fields_of(c.table).get(str(c.element)) if _find_class(cur, c.table) else None
+    if not fdef or not fdef.get("choice"):
+        raise ChangeError([f"{where}: seçim listeli bir alan değil"])
+    entry = cur.choice_list(fdef["_table"], str(c.element))
+    value = p.get("value")
+    item = next((v for v in (entry or {}).get("values", []) if str(v["value"]) == str(value)), None)
+    if item is None:
+        raise ChangeError([f"{where}: listede böyle bir değer yok"])
+    allowed = {"value", "label_tr", "label", "sequence", "inactive", "aliases"}
+    if set(p) - allowed:
+        raise ChangeError([f"{where}: kod ve üst değer değiştirilemez; yalnızca etiket, sıra, kullanım ve eşlenen eski "
+                           "değerler değişir"])
+    if len(set(p) - {"value"}) == 0:
+        raise ChangeError([f"{where}: değişecek bir şey verilmedi"])
+    for key, limit in (("label_tr", 80), ("label", 80)):
+        if key in p:
+            text = p[key]
+            if not (isinstance(text, str) and 1 <= len(text.strip()) <= limit):
+                raise ChangeError([f"{where}: etiket 1–{limit} karakter olmalı"])
+            item[key] = text.strip()
+    if "sequence" in p:
+        seq = p["sequence"]
+        if not (isinstance(seq, int) and not isinstance(seq, bool) and 0 <= seq <= 100000):
+            raise ChangeError([f"{where}: sıra 0–100000 arası tam sayı olmalı"])
+        item["sequence"] = seq
+    if "inactive" in p:
+        if not isinstance(p["inactive"], bool):
+            raise ChangeError([f"{where}: kullanım durumu true/false olmalı"])
+        if p["inactive"]:
+            item["inactive"] = True
+        else:
+            item.pop("inactive", None)
+    if "aliases" in p:
+        aliases = p["aliases"]
+        if not (isinstance(aliases, list) and len(aliases) <= MAX_CHOICE_ALIASES
+                and all(isinstance(a, str) and 1 <= len(a.strip()) <= 255 for a in aliases)):
+            raise ChangeError([f"{where}: eşlenen eski değerler en çok {MAX_CHOICE_ALIASES} metin (1–255 karakter)"])
+        clean = list(dict.fromkeys(a.strip() for a in aliases))
+        own = {ascii_fold(str(v["value"])).strip().lower(): str(v["value"]) for v in entry["values"]}
+        others = {ascii_fold(a).strip().lower(): str(v["value"]) for v in entry["values"]
+                  if str(v["value"]) != str(value) for a in v.get("aliases") or []}
+        for a in clean:
+            k = ascii_fold(a).strip().lower()
+            if own.get(k, str(value)) != str(value):
+                raise ChangeError([f"{where}: '{a}' listede ayrı bir değer; eski değer olarak eşlenemez"])
+            if k in others:
+                raise ChangeError([f"{where}: '{a}' zaten \"{others[k]}\" değerine eşli"])
+        if clean:
+            item["aliases"] = clean
+        else:
+            item.pop("aliases", None)
+    _sort_choices(entry)
 
 
 def rule_target(c: Change) -> tuple[str, ...] | None:

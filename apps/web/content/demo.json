@@ -4210,6 +4210,18 @@
      "unauthorized": []
     },
     {
+     "attribute": "category",
+     "label": "Kategori",
+     "value": "Network",
+     "display": "Ağ",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
      "attribute": "cost_center",
      "label": "Maliyet merkezi",
      "value": "7f450d6c60d1dc6716d6828429a5a5e9",
@@ -4314,6 +4326,18 @@
      "role": "Network",
      "reason": "Uzlaştırma kuralı: NNMi (Network) önceliği 100",
      "observed_at": "2026-11-24T03:00:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "subcategory",
+     "label": "Alt kategori",
+     "value": "Güvenlik duvarı",
+     "display": "Güvenlik duvarı",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
      "overridden": [],
      "unauthorized": []
     },
@@ -4428,6 +4452,18 @@
      "role": "Virtualization",
      "reason": "Kural yok: en güncel gözlem",
      "observed_at": "2026-11-25T04:50:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "category",
+     "label": "Kategori",
+     "value": "Hardware",
+     "display": "Donanım",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
      "overridden": [],
      "unauthorized": []
     },
@@ -4672,6 +4708,18 @@
      "unauthorized": []
     },
     {
+     "attribute": "subcategory",
+     "label": "Alt kategori",
+     "value": "Server",
+     "display": "Server",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
      "attribute": "support_group",
      "label": "Destek grubu",
      "value": "26f480faa4abcc1c4ed19d558cd34186",
@@ -4809,6 +4857,18 @@
      "role": "Virtualization",
      "reason": "Kural yok: en güncel gözlem",
      "observed_at": "2026-11-25T04:50:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "category",
+     "label": "Kategori",
+     "value": "Hardware",
+     "display": "Donanım",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
      "overridden": [],
      "unauthorized": []
     },
@@ -5053,6 +5113,18 @@
      "unauthorized": []
     },
     {
+     "attribute": "subcategory",
+     "label": "Alt kategori",
+     "value": "Sunucu",
+     "display": "Sunucu",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
      "attribute": "support_group",
      "label": "Destek grubu",
      "value": "26f480faa4abcc1c4ed19d558cd34186",
@@ -5190,6 +5262,18 @@
      "role": "Discovery",
      "reason": "Kural yok: en güncel gözlem",
      "observed_at": "2026-11-24T20:24:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "category",
+     "label": "Kategori",
+     "value": "Hardware",
+     "display": "Donanım",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
      "overridden": [],
      "unauthorized": []
     },
@@ -5434,6 +5518,18 @@
      "unauthorized": []
     },
     {
+     "attribute": "subcategory",
+     "label": "Alt kategori",
+     "value": "Server",
+     "display": "Server",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
      "attribute": "support_group",
      "label": "Destek grubu",
      "value": "bb60154f5c81e491a8fb315d6b1bfc94",
@@ -5564,6 +5660,18 @@
      "role": "Virtualization",
      "reason": "Kural yok: en güncel gözlem",
      "observed_at": "2026-11-25T04:50:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "category",
+     "label": "Kategori",
+     "value": "Hardware",
+     "display": "Donanım",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
      "overridden": [],
      "unauthorized": []
     },
@@ -5808,6 +5916,18 @@
      "unauthorized": []
     },
     {
+     "attribute": "subcategory",
+     "label": "Alt kategori",
+     "value": "Sunucu",
+     "display": "Sunucu",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
      "attribute": "support_group",
      "label": "Destek grubu",
      "value": "95aef5417b8d30cf7796182f4d71befa",
@@ -5945,6 +6065,18 @@
      "role": "Virtualization",
      "reason": "Kural yok: en güncel gözlem",
      "observed_at": "2026-11-25T04:50:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "category",
+     "label": "Kategori",
+     "value": "Hardware",
+     "display": "Donanım",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
      "overridden": [],
      "unauthorized": []
     },
@@ -6189,6 +6321,18 @@
      "unauthorized": []
     },
     {
+     "attribute": "subcategory",
+     "label": "Alt kategori",
+     "value": "Server",
+     "display": "Server",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
      "attribute": "support_group",
      "label": "Destek grubu",
      "value": "bb60154f5c81e491a8fb315d6b1bfc94",
@@ -6327,6 +6471,18 @@
      "role": "Virtualization",
      "reason": "Kural yok: en güncel gözlem",
      "observed_at": "2026-11-25T04:50:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "category",
+     "label": "Kategori",
+     "value": "Hardware",
+     "display": "Donanım",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
      "overridden": [],
      "unauthorized": []
     },
@@ -6586,6 +6742,18 @@
      "unauthorized": []
     },
     {
+     "attribute": "subcategory",
+     "label": "Alt kategori",
+     "value": "Sunucu",
+     "display": "Sunucu",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
      "attribute": "support_group",
      "label": "Destek grubu",
      "value": "26f480faa4abcc1c4ed19d558cd34186",
@@ -6731,6 +6899,18 @@
      "role": "Virtualization",
      "reason": "Kural yok: en güncel gözlem",
      "observed_at": "2026-11-25T04:50:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "category",
+     "label": "Kategori",
+     "value": "Hardware",
+     "display": "Donanım",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
      "overridden": [],
      "unauthorized": []
     },
@@ -6968,6 +7148,18 @@
      "unauthorized": []
     },
     {
+     "attribute": "subcategory",
+     "label": "Alt kategori",
+     "value": "Server",
+     "display": "Server",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
      "attribute": "support_group",
      "label": "Destek grubu",
      "value": "26f480faa4abcc1c4ed19d558cd34186",
@@ -7106,6 +7298,18 @@
      "role": "Virtualization",
      "reason": "Kural yok: en güncel gözlem",
      "observed_at": "2026-11-25T04:50:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "category",
+     "label": "Kategori",
+     "value": "Hardware",
+     "display": "Donanım",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
      "overridden": [],
      "unauthorized": []
     },
@@ -7347,6 +7551,18 @@
      "label": "Kısa açıklama",
      "value": "Raporlama",
      "display": "Raporlama",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "subcategory",
+     "label": "Alt kategori",
+     "value": "Computer",
+     "display": "Bilgisayar",
      "source": "ServiceNow",
      "role": "ITSM",
      "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
@@ -7696,6 +7912,18 @@
      "unauthorized": []
     },
     {
+     "attribute": "category",
+     "label": "Kategori",
+     "value": "Hardware",
+     "display": "Donanım",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
      "attribute": "cost_center",
      "label": "Maliyet merkezi",
      "value": "9d9712faa38787c318b514cae49215c3",
@@ -7941,6 +8169,18 @@
      "unauthorized": []
     },
     {
+     "attribute": "subcategory",
+     "label": "Alt kategori",
+     "value": "Sunucu",
+     "display": "Sunucu",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
      "attribute": "support_group",
      "label": "Destek grubu",
      "value": "26f480faa4abcc1c4ed19d558cd34186",
@@ -8075,6 +8315,18 @@
      "unauthorized": []
     },
     {
+     "attribute": "category",
+     "label": "Kategori",
+     "value": "Hardware",
+     "display": "Donanım",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
      "attribute": "cost_center",
      "label": "Maliyet merkezi",
      "value": "9d9712faa38787c318b514cae49215c3",
@@ -8183,6 +8435,18 @@
      "unauthorized": []
     },
     {
+     "attribute": "subcategory",
+     "label": "Alt kategori",
+     "value": "Sunucu",
+     "display": "Sunucu",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
      "attribute": "support_group",
      "label": "Destek grubu",
      "value": "26f480faa4abcc1c4ed19d558cd34186",
@@ -8277,6 +8541,18 @@
      "role": "Discovery",
      "reason": "Kural yok: en güncel gözlem",
      "observed_at": "2026-11-24T20:24:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "category",
+     "label": "Kategori",
+     "value": "Hardware",
+     "display": "Donanım",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
      "overridden": [],
      "unauthorized": []
     },
@@ -8503,6 +8779,18 @@
      "unauthorized": []
     },
     {
+     "attribute": "subcategory",
+     "label": "Alt kategori",
+     "value": "Computer",
+     "display": "Bilgisayar",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
      "attribute": "support_group",
      "label": "Destek grubu",
      "value": "26f480faa4abcc1c4ed19d558cd34186",
@@ -8634,6 +8922,18 @@
      "role": "Virtualization",
      "reason": "Kural yok: en güncel gözlem",
      "observed_at": "2026-11-25T04:50:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "category",
+     "label": "Kategori",
+     "value": "Hardware",
+     "display": "Donanım",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
      "overridden": [],
      "unauthorized": []
     },
@@ -8883,6 +9183,18 @@
      "unauthorized": []
     },
     {
+     "attribute": "subcategory",
+     "label": "Alt kategori",
+     "value": "Computer",
+     "display": "Bilgisayar",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
      "attribute": "support_group",
      "label": "Destek grubu",
      "value": "26f480faa4abcc1c4ed19d558cd34186",
@@ -9029,6 +9341,18 @@
      "role": "Virtualization",
      "reason": "Kural yok: en güncel gözlem",
      "observed_at": "2026-11-25T04:50:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "category",
+     "label": "Kategori",
+     "value": "Hardware",
+     "display": "Donanım",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
      "overridden": [],
      "unauthorized": []
     },
@@ -9266,6 +9590,18 @@
      "unauthorized": []
     },
     {
+     "attribute": "subcategory",
+     "label": "Alt kategori",
+     "value": "Sunucu",
+     "display": "Sunucu",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
      "attribute": "support_group",
      "label": "Destek grubu",
      "value": "bb60154f5c81e491a8fb315d6b1bfc94",
@@ -9411,6 +9747,18 @@
      "role": "Discovery",
      "reason": "Kural yok: en güncel gözlem",
      "observed_at": "2026-11-24T20:24:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "category",
+     "label": "Kategori",
+     "value": "Hardware",
+     "display": "Donanım",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
      "overridden": [],
      "unauthorized": []
     },
@@ -9649,6 +9997,18 @@
      "unauthorized": []
     },
     {
+     "attribute": "subcategory",
+     "label": "Alt kategori",
+     "value": "Computer",
+     "display": "Bilgisayar",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
      "attribute": "support_group",
      "label": "Destek grubu",
      "value": "bb60154f5c81e491a8fb315d6b1bfc94",
@@ -9780,6 +10140,18 @@
      "role": "Virtualization",
      "reason": "Kural yok: en güncel gözlem",
      "observed_at": "2026-11-25T04:50:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "category",
+     "label": "Kategori",
+     "value": "Hardware",
+     "display": "Donanım",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
      "overridden": [],
      "unauthorized": []
     },
@@ -10029,6 +10401,18 @@
      "unauthorized": []
     },
     {
+     "attribute": "subcategory",
+     "label": "Alt kategori",
+     "value": "Server",
+     "display": "Server",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
      "attribute": "support_group",
      "label": "Destek grubu",
      "value": "bb60154f5c81e491a8fb315d6b1bfc94",
@@ -10174,6 +10558,18 @@
      "role": "Virtualization",
      "reason": "Kural yok: en güncel gözlem",
      "observed_at": "2026-11-25T04:50:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "category",
+     "label": "Kategori",
+     "value": "Hardware",
+     "display": "Donanım",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
      "overridden": [],
      "unauthorized": []
     },
@@ -10403,6 +10799,18 @@
      "label": "Kısa açıklama",
      "value": "Log toplama",
      "display": "Log toplama",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "subcategory",
+     "label": "Alt kategori",
+     "value": "Server",
+     "display": "Server",
      "source": "ServiceNow",
      "role": "ITSM",
      "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
@@ -10842,6 +11250,18 @@
      "unauthorized": []
     },
     {
+     "attribute": "category",
+     "label": "Kategori",
+     "value": "Hardware",
+     "display": "Donanım",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
      "attribute": "cost_center",
      "label": "Maliyet merkezi",
      "value": "2e369b6ba102cf9cf75030499f543dc2",
@@ -11068,6 +11488,18 @@
      "label": "Kısa açıklama",
      "value": "Log toplama",
      "display": "Log toplama",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "subcategory",
+     "label": "Alt kategori",
+     "value": "Server",
+     "display": "Server",
      "source": "ServiceNow",
      "role": "ITSM",
      "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
@@ -11402,6 +11834,18 @@
      "unauthorized": []
     },
     {
+     "attribute": "category",
+     "label": "Kategori",
+     "value": "Hardware",
+     "display": "Donanım",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
      "attribute": "cost_center",
      "label": "Maliyet merkezi",
      "value": "029a151ee2d58e507e26a1732f381f2a",
@@ -11653,6 +12097,18 @@
      "unauthorized": []
     },
     {
+     "attribute": "subcategory",
+     "label": "Alt kategori",
+     "value": "Sunucu",
+     "display": "Sunucu",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
      "attribute": "support_group",
      "label": "Destek grubu",
      "value": "bb60154f5c81e491a8fb315d6b1bfc94",
@@ -11798,6 +12254,18 @@
      "role": "Discovery",
      "reason": "Kural yok: en güncel gözlem",
      "observed_at": "2026-11-24T20:24:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "category",
+     "label": "Kategori",
+     "value": "Hardware",
+     "display": "Donanım",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
      "overridden": [],
      "unauthorized": []
     },
@@ -12036,6 +12504,18 @@
      "unauthorized": []
     },
     {
+     "attribute": "subcategory",
+     "label": "Alt kategori",
+     "value": "Computer",
+     "display": "Bilgisayar",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
      "attribute": "support_group",
      "label": "Destek grubu",
      "value": "bb60154f5c81e491a8fb315d6b1bfc94",
@@ -12167,6 +12647,18 @@
      "role": "Virtualization",
      "reason": "Kural yok: en güncel gözlem",
      "observed_at": "2026-11-25T04:50:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "category",
+     "label": "Kategori",
+     "value": "Hardware",
+     "display": "Donanım",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
      "overridden": [],
      "unauthorized": []
     },
@@ -12416,6 +12908,18 @@
      "unauthorized": []
     },
     {
+     "attribute": "subcategory",
+     "label": "Alt kategori",
+     "value": "Sunucu",
+     "display": "Sunucu",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
      "attribute": "support_group",
      "label": "Destek grubu",
      "value": "bb60154f5c81e491a8fb315d6b1bfc94",
@@ -12558,6 +13062,18 @@
      "unauthorized": []
     },
     {
+     "attribute": "category",
+     "label": "Kategori",
+     "value": "Network",
+     "display": "Ağ",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
      "attribute": "cost_center",
      "label": "Maliyet merkezi",
      "value": "7f450d6c60d1dc6716d6828429a5a5e9",
@@ -12666,6 +13182,18 @@
      "unauthorized": []
     },
     {
+     "attribute": "subcategory",
+     "label": "Alt kategori",
+     "value": "Router",
+     "display": "Yönlendirici",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
      "attribute": "support_group",
      "label": "Destek grubu",
      "value": "2cadd176b5d71661d688806d1c122fb0",
@@ -12769,6 +13297,18 @@
        "display": "ank-dr-core-sw01"
       }
      ],
+     "unauthorized": []
+    },
+    {
+     "attribute": "category",
+     "label": "Kategori",
+     "value": "Network",
+     "display": "Ağ",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
+     "overridden": [],
      "unauthorized": []
     },
     {
@@ -12880,6 +13420,18 @@
      "unauthorized": []
     },
     {
+     "attribute": "subcategory",
+     "label": "Alt kategori",
+     "value": "Switch",
+     "display": "Anahtar",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
      "attribute": "support_group",
      "label": "Destek grubu",
      "value": "2cadd176b5d71661d688806d1c122fb0",
@@ -12975,6 +13527,18 @@
        "display": "ist-dc1-acc-sw11"
       }
      ],
+     "unauthorized": []
+    },
+    {
+     "attribute": "category",
+     "label": "Kategori",
+     "value": "Network",
+     "display": "Ağ",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
+     "overridden": [],
      "unauthorized": []
     },
     {
@@ -13086,6 +13650,18 @@
      "unauthorized": []
     },
     {
+     "attribute": "subcategory",
+     "label": "Alt kategori",
+     "value": "Switch",
+     "display": "Anahtar",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
      "attribute": "support_group",
      "label": "Destek grubu",
      "value": "2cadd176b5d71661d688806d1c122fb0",
@@ -13182,6 +13758,18 @@
        "display": "ist-dc1-acc-sw12"
       }
      ],
+     "unauthorized": []
+    },
+    {
+     "attribute": "category",
+     "label": "Kategori",
+     "value": "Network",
+     "display": "Ağ",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
+     "overridden": [],
      "unauthorized": []
     },
     {
@@ -13293,6 +13881,18 @@
      "unauthorized": []
     },
     {
+     "attribute": "subcategory",
+     "label": "Alt kategori",
+     "value": "Switch",
+     "display": "Anahtar",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
      "attribute": "support_group",
      "label": "Destek grubu",
      "value": "2cadd176b5d71661d688806d1c122fb0",
@@ -13397,6 +13997,18 @@
        "display": "ist-dc1-core-sw01"
       }
      ],
+     "unauthorized": []
+    },
+    {
+     "attribute": "category",
+     "label": "Kategori",
+     "value": "Network",
+     "display": "Ağ",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
+     "overridden": [],
      "unauthorized": []
     },
     {
@@ -13508,6 +14120,18 @@
      "unauthorized": []
     },
     {
+     "attribute": "subcategory",
+     "label": "Alt kategori",
+     "value": "Switch",
+     "display": "Anahtar",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
      "attribute": "support_group",
      "label": "Destek grubu",
      "value": "2cadd176b5d71661d688806d1c122fb0",
@@ -13615,6 +14239,18 @@
      "unauthorized": []
     },
     {
+     "attribute": "category",
+     "label": "Kategori",
+     "value": "Network",
+     "display": "Ağ",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
      "attribute": "cost_center",
      "label": "Maliyet merkezi",
      "value": "7f450d6c60d1dc6716d6828429a5a5e9",
@@ -13719,6 +14355,18 @@
      "role": "Network",
      "reason": "Uzlaştırma kuralı: NNMi (Network) önceliği 100",
      "observed_at": "2026-11-24T03:00:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "subcategory",
+     "label": "Alt kategori",
+     "value": "Switch",
+     "display": "Anahtar",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
      "overridden": [],
      "unauthorized": []
     },
@@ -19792,6 +20440,18 @@
      "unauthorized": []
     },
     {
+     "attribute": "category",
+     "label": "Kategori",
+     "value": "Hardware",
+     "display": "Donanım",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
      "attribute": "cost_center",
      "label": "Maliyet merkezi",
      "value": "029a151ee2d58e507e26a1732f381f2a",
@@ -20037,6 +20697,18 @@
      "unauthorized": []
     },
     {
+     "attribute": "subcategory",
+     "label": "Alt kategori",
+     "value": "Computer",
+     "display": "Bilgisayar",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
      "attribute": "support_group",
      "label": "Destek grubu",
      "value": "bb60154f5c81e491a8fb315d6b1bfc94",
@@ -20204,6 +20876,18 @@
      "role": "Virtualization",
      "reason": "Kural yok: en güncel gözlem",
      "observed_at": "2026-11-25T04:50:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "category",
+     "label": "Kategori",
+     "value": "Hardware",
+     "display": "Donanım",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
      "overridden": [],
      "unauthorized": []
     },
@@ -20453,6 +21137,18 @@
      "unauthorized": []
     },
     {
+     "attribute": "subcategory",
+     "label": "Alt kategori",
+     "value": "Server",
+     "display": "Server",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
      "attribute": "support_group",
      "label": "Destek grubu",
      "value": "95aef5417b8d30cf7796182f4d71befa",
@@ -20614,6 +21310,18 @@
      "role": "Discovery",
      "reason": "Kural yok: en güncel gözlem",
      "observed_at": "2026-11-24T20:24:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "category",
+     "label": "Kategori",
+     "value": "Hardware",
+     "display": "Donanım",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
      "overridden": [],
      "unauthorized": []
     },
@@ -20852,6 +21560,18 @@
      "unauthorized": []
     },
     {
+     "attribute": "subcategory",
+     "label": "Alt kategori",
+     "value": "Sunucu",
+     "display": "Sunucu",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
      "attribute": "support_group",
      "label": "Destek grubu",
      "value": "95aef5417b8d30cf7796182f4d71befa",
@@ -21004,6 +21724,18 @@
      "role": "Virtualization",
      "reason": "Kural yok: en güncel gözlem",
      "observed_at": "2026-11-25T04:50:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "category",
+     "label": "Kategori",
+     "value": "Hardware",
+     "display": "Donanım",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
      "overridden": [],
      "unauthorized": []
     },
@@ -21253,6 +21985,18 @@
      "unauthorized": []
     },
     {
+     "attribute": "subcategory",
+     "label": "Alt kategori",
+     "value": "Sunucu",
+     "display": "Sunucu",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
      "attribute": "support_group",
      "label": "Destek grubu",
      "value": "bb60154f5c81e491a8fb315d6b1bfc94",
@@ -21414,6 +22158,18 @@
      "role": "Virtualization",
      "reason": "Kural yok: en güncel gözlem",
      "observed_at": "2026-11-25T04:50:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "category",
+     "label": "Kategori",
+     "value": "Hardware",
+     "display": "Donanım",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
      "overridden": [],
      "unauthorized": []
     },
@@ -21658,6 +22414,18 @@
      "unauthorized": []
     },
     {
+     "attribute": "subcategory",
+     "label": "Alt kategori",
+     "value": "Computer",
+     "display": "Bilgisayar",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
      "attribute": "support_group",
      "label": "Destek grubu",
      "value": "bb60154f5c81e491a8fb315d6b1bfc94",
@@ -21817,6 +22585,18 @@
      "role": "Virtualization",
      "reason": "Kural yok: en güncel gözlem",
      "observed_at": "2026-11-25T04:50:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "category",
+     "label": "Kategori",
+     "value": "Hardware",
+     "display": "Donanım",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
      "overridden": [],
      "unauthorized": []
     },
@@ -22066,6 +22846,18 @@
      "unauthorized": []
     },
     {
+     "attribute": "subcategory",
+     "label": "Alt kategori",
+     "value": "Server",
+     "display": "Server",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
      "attribute": "support_group",
      "label": "Destek grubu",
      "value": "bb60154f5c81e491a8fb315d6b1bfc94",
@@ -22269,6 +23061,18 @@
      "role": "Virtualization",
      "reason": "Kural yok: en güncel gözlem",
      "observed_at": "2026-11-25T04:50:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "category",
+     "label": "Kategori",
+     "value": "Hardware",
+     "display": "Donanım",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
      "overridden": [],
      "unauthorized": []
     },
@@ -22524,6 +23328,18 @@
      "unauthorized": []
     },
     {
+     "attribute": "subcategory",
+     "label": "Alt kategori",
+     "value": "Server",
+     "display": "Server",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
      "attribute": "support_group",
      "label": "Destek grubu",
      "value": "95aef5417b8d30cf7796182f4d71befa",
@@ -22691,6 +23507,18 @@
      "role": "Virtualization",
      "reason": "Kural yok: en güncel gözlem",
      "observed_at": "2026-11-25T04:50:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "category",
+     "label": "Kategori",
+     "value": "Hardware",
+     "display": "Donanım",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
      "overridden": [],
      "unauthorized": []
     },
@@ -22940,6 +23768,18 @@
      "unauthorized": []
     },
     {
+     "attribute": "subcategory",
+     "label": "Alt kategori",
+     "value": "Sunucu",
+     "display": "Sunucu",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
      "attribute": "support_group",
      "label": "Destek grubu",
      "value": "95aef5417b8d30cf7796182f4d71befa",
@@ -23163,6 +24003,18 @@
      "role": "Virtualization",
      "reason": "Kural yok: en güncel gözlem",
      "observed_at": "2026-11-25T04:50:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "category",
+     "label": "Kategori",
+     "value": "Hardware",
+     "display": "Donanım",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
      "overridden": [],
      "unauthorized": []
     },
@@ -23407,6 +24259,18 @@
      "unauthorized": []
     },
     {
+     "attribute": "subcategory",
+     "label": "Alt kategori",
+     "value": "Computer",
+     "display": "Bilgisayar",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
      "attribute": "support_group",
      "label": "Destek grubu",
      "value": "95aef5417b8d30cf7796182f4d71befa",
@@ -23560,6 +24424,18 @@
      "role": "Virtualization",
      "reason": "Kural yok: en güncel gözlem",
      "observed_at": "2026-11-25T04:50:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "category",
+     "label": "Kategori",
+     "value": "Hardware",
+     "display": "Donanım",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
      "overridden": [],
      "unauthorized": []
     },
@@ -23797,6 +24673,18 @@
      "unauthorized": []
     },
     {
+     "attribute": "subcategory",
+     "label": "Alt kategori",
+     "value": "Computer",
+     "display": "Bilgisayar",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
      "attribute": "support_group",
      "label": "Destek grubu",
      "value": "95aef5417b8d30cf7796182f4d71befa",
@@ -23956,6 +24844,18 @@
      "role": "Virtualization",
      "reason": "Kural yok: en güncel gözlem",
      "observed_at": "2026-11-25T04:50:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "category",
+     "label": "Kategori",
+     "value": "Hardware",
+     "display": "Donanım",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
      "overridden": [],
      "unauthorized": []
     },
@@ -24197,6 +25097,18 @@
      "label": "Kısa açıklama",
      "value": "Dosya sunucusu",
      "display": "Dosya sunucusu",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "subcategory",
+     "label": "Alt kategori",
+     "value": "Sunucu",
+     "display": "Sunucu",
      "source": "ServiceNow",
      "role": "ITSM",
      "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
@@ -24682,6 +25594,18 @@
      "unauthorized": []
     },
     {
+     "attribute": "category",
+     "label": "Kategori",
+     "value": "Hardware",
+     "display": "Donanım",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
      "attribute": "cost_center",
      "label": "Maliyet merkezi",
      "value": "029a151ee2d58e507e26a1732f381f2a",
@@ -24927,6 +25851,18 @@
      "unauthorized": []
     },
     {
+     "attribute": "subcategory",
+     "label": "Alt kategori",
+     "value": "Computer",
+     "display": "Bilgisayar",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
      "attribute": "support_group",
      "label": "Destek grubu",
      "value": "bb60154f5c81e491a8fb315d6b1bfc94",
@@ -25105,6 +26041,18 @@
      "role": "Virtualization",
      "reason": "Kural yok: en güncel gözlem",
      "observed_at": "2026-11-25T04:50:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "category",
+     "label": "Kategori",
+     "value": "Hardware",
+     "display": "Donanım",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
      "overridden": [],
      "unauthorized": []
     },
@@ -25354,6 +26302,18 @@
      "unauthorized": []
     },
     {
+     "attribute": "subcategory",
+     "label": "Alt kategori",
+     "value": "Sunucu",
+     "display": "Sunucu",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
      "attribute": "support_group",
      "label": "Destek grubu",
      "value": "bb60154f5c81e491a8fb315d6b1bfc94",
@@ -25510,6 +26470,18 @@
      "role": "Discovery",
      "reason": "Kural yok: en güncel gözlem",
      "observed_at": "2026-11-16T06:00:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "category",
+     "label": "Kategori",
+     "value": "Hardware",
+     "display": "Donanım",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
      "overridden": [],
      "unauthorized": []
     },
@@ -25758,6 +26730,18 @@
      "unauthorized": []
     },
     {
+     "attribute": "subcategory",
+     "label": "Alt kategori",
+     "value": "Server",
+     "display": "Server",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
      "attribute": "support_group",
      "label": "Destek grubu",
      "value": "bb60154f5c81e491a8fb315d6b1bfc94",
@@ -25894,6 +26878,18 @@
      "role": "Virtualization",
      "reason": "Kural yok: en güncel gözlem",
      "observed_at": "2026-11-25T04:50:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "category",
+     "label": "Kategori",
+     "value": "Hardware",
+     "display": "Donanım",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
      "overridden": [],
      "unauthorized": []
     },
@@ -26074,6 +27070,18 @@
      "label": "Kısa açıklama",
      "value": "Etki alanı denetleyicisi",
      "display": "Etki alanı denetleyicisi",
+     "source": "ServiceNow",
+     "role": "ITSM",
+     "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",
+     "observed_at": "2026-11-25T05:40:00Z",
+     "overridden": [],
+     "unauthorized": []
+    },
+    {
+     "attribute": "subcategory",
+     "label": "Alt kategori",
+     "value": "Server",
+     "display": "Server",
      "source": "ServiceNow",
      "role": "ITSM",
      "reason": "Uzlaştırma kuralı: ServiceNow (ITSM) önceliği 50",

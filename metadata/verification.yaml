@@ -280,6 +280,18 @@ sources:
     title: 'Topluluk: attested alanı güncellenmiyor'
     url: https://www.servicenow.com/community/cmdb-forum/attestation-ci-attested-field-is-not-updating-to-true-and/m-p/2839686
     kind: topluluk
+  comm_cmdb_categories:
+    title: 'Topluluk: CI kategori ve alt kategorisi oluşturmada sınıfa göre cmdb_categories tablosundan gelir (ör. Linux sunucu → Hardware / Computer)'
+    url: https://www.servicenow.com/community/developer-forum/oob-category-and-sub-category-driven-logic-on-cmdb-tables/m-p/1444211
+    kind: topluluk
+  comm_cmdb_category_string:
+    title: 'Topluluk: cmdb_ci category ve subcategory metin alanıdır (seçim değil)'
+    url: https://www.servicenow.com/community/developer-forum/category-and-subcategory/m-p/3118810
+    kind: topluluk
+  sn_dependent_field:
+    title: 'ServiceNow belgesi: bir alanı başka alana bağımlı yapmak (Dependent Value; örnek: Subcategory → Category)'
+    url: https://www.servicenow.com/docs/r/platform-administration/t_MakingAFieldDependent.html
+    kind: resmi
   comm_ba_criticality_choices:
     title: 'Topluluk: Business criticality seçimleri iş uygulaması ile hizmette farklı (cmdb_ci_business_app.business_criticality)'
     url: https://www.servicenow.com/community/developer-forum/why-business-criticality-drop-down-option-different-for/m-p/3237303
@@ -1731,3 +1743,21 @@ items:
     belgede yön görülmedi. Kurum örneğinin cmdb_rel_ci kayıtlarıyla karşılaştırılacak
   sources:
   - comm_cert_rel
+- kind: choices
+  key: cmdb_ci.category
+  verdict: partial
+  documented: 'Metin alanı; değer oluşturmada sınıfa göre cmdb_categories tablosundan (ör. Hardware)'
+  note: 'C1.8b (02.12.2026). ServiceNow''da seçim listesi değil; Evren seçim listesi olarak yönetir (Evren uzantısı, ADR-0090).
+    Değerler başlangıç önerisi (Hardware, Software, Network, Service, Cloud); kurumun listesi docs/14. Arama özetleri üzerinden.'
+  sources:
+  - comm_cmdb_categories
+  - comm_cmdb_category_string
+- kind: choices
+  key: cmdb_ci.subcategory
+  verdict: partial
+  documented: 'Metin alanı; Linux sunucuda Computer. Bağımlı değer belgedeki desenle (Dependent Value)'
+  note: 'C1.8b (02.12.2026). Kategoriye bağlı seçim listesi Evren uzantısı; Hardware → Computer topluluk kaynağıyla doğrulandı,
+    öteki değerler başlangıç önerisi. Liste dışı eski değerler eşlenir (aliases).'
+  sources:
+  - comm_cmdb_categories
+  - sn_dependent_field

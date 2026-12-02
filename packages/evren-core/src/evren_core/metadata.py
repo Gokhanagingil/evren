@@ -31,6 +31,7 @@ from .identity.rules import ATTRIBUTE_KEY_TYPES
 from .licensing import LicensingPolicy, load_licensing, validate_licensing
 from .lifecycle import LifecyclePolicy, load_lifecycle, validate_lifecycle
 from .normalization import Normalization, load_normalization, validate_normalization
+from .normalize import ascii_fold
 from .ops import validate_alerts
 from .priority import PriorityPolicy, validate_priority
 from .relations import ENFORCEMENT_MODES, RelationRules
@@ -75,6 +76,8 @@ CORE_COLUMNS: tuple[str, ...] = (
     "cost", "cost_cc",
 )
 SYSTEM_COLUMNS = ("sys_created_on", "sys_created_by", "sys_updated_on", "sys_updated_by", "sys_mod_count")
+#: Bir seçim değerine eşlenebilecek en çok eski değer (C1.8b, ADR-0090)
+MAX_CHOICE_ALIASES = 100
 FIELD_FORMATS = frozenset({"currency"})  # metin biçimi: ISO 4217 para birimi kodu (Z1.4b)
 VALID_TYPES = {"string", "integer", "decimal", "boolean", "glide_date_time", "glide_date", "reference"}
 VALID_SENSITIVITY = {"public", "internal", "confidential", "restricted"}
@@ -267,6 +270,16 @@ class Metadata:
                 return ch
         return None
 
+    def choice_aliases(self) -> dict[tuple[str, str], dict[str, str]]:
+        """Eşlenen eski değerler (C1.8b, ADR-0090): (tablo, alan) → katlanmış eski değer → liste değeri. Liste dışı bir
+        kaynak değeri burada varsa uzlaştırıcı liste değerine çevirir; listedeki değer kendisiyle eşlenir."""
+        out: dict[tuple[str, str], dict[str, str]] = {}
+        for ch in self.choices:
+            m = {ascii_fold(a).strip().lower(): str(v["value"]) for v in ch["values"] for a in v.get("aliases") or []}
+            if m:
+                out[(ch["table"], ch["element"])] = m
+        return out
+
     @property
     def class_map(self) -> dict[str, dict[str, Any]]:
         return {c["name"]: c for c in self.classes}
@@ -456,6 +469,29 @@ def validate(md: Metadata) -> ValidationReport:
                                     f"{v.get('dependent_value')}")
         elif any("dependent_value" in v for v in ch["values"]):
             r.errors.append(f"{key}: dependent_value kullanılıyor ama depends_on tanımsız")
+        # Kullanımdan kaldırma ve eşlenen eski değerler (C1.8b, ADR-0090): kod değişmez; eski değer bir liste değerine
+        # eşlenir, iki değere eşlenemez ve bir liste değeriyle aynı olamaz (karşılaştırma ASCII'ye katlanmış küçük harf)
+        seen_alias: dict[str, str] = {}
+        own = {ascii_fold(str(v["value"])).strip().lower(): str(v["value"]) for v in ch["values"]}
+        for v in ch["values"]:
+            if "inactive" in v and not isinstance(v["inactive"], bool):
+                r.errors.append(f"{key}={v['value']}: inactive true/false olmalı")
+            if "sequence" in v and not (isinstance(v["sequence"], int) and not isinstance(v["sequence"], bool)
+                                        and 0 <= v["sequence"] <= 100000):
+                r.errors.append(f"{key}={v['value']}: sequence 0–100000 arası tam sayı olmalı")
+            aliases = v.get("aliases")
+            if aliases is None:
+                continue
+            if not (isinstance(aliases, list) and len(aliases) <= MAX_CHOICE_ALIASES
+                    and all(isinstance(a, str) and 1 <= len(a.strip()) <= 255 for a in aliases)):
+                r.errors.append(f"{key}={v['value']}: aliases en çok {MAX_CHOICE_ALIASES} metin (1–255 karakter) olmalı")
+                continue
+            for a in aliases:
+                k = ascii_fold(a).strip().lower()
+                if own.get(k, str(v["value"])) != str(v["value"]):
+                    r.errors.append(f"{key}={v['value']}: eski değer '{a}' listedeki başka bir değerle aynı")
+                elif seen_alias.setdefault(k, str(v["value"])) != str(v["value"]):
+                    r.errors.append(f"{key}: eski değer '{a}' iki ayrı değere eşlenmiş")
         for v in ch["values"]:
             for element, legacy in (v.get("legacy") or {}).items():
                 target = md.choice_list(ch["table"], element)
@@ -886,12 +922,14 @@ def generate_seed_sql(md: Metadata) -> str:
         for seq, v in enumerate(ch["values"]):
             dep = v.get("dependent_value")
             out.append(
-                "INSERT INTO meta.sys_choice (sys_id, name, element, value, label, label_tr, sequence, dependent_value) "
+                "INSERT INTO meta.sys_choice (sys_id, name, element, value, label, label_tr, sequence, dependent_value, "
+                "inactive) "
                 f"VALUES ({_q(sys_id_for('sys_choice', ch['table'], ch['element'], str(v['value'])))}, "
                 f"{_q(ch['table'])}, {_q(ch['element'])}, {_q(str(v['value']))}, {_q(v['label'])}, "
-                f"{_q(v['label_tr'])}, {seq * 10}, {_q(None if dep is None else str(dep))}) "
+                f"{_q(v['label_tr'])}, {int(v.get('sequence', (seq + 1) * 10))}, {_q(None if dep is None else str(dep))}, "
+                f"{_q(bool(v.get('inactive')))}) "
                 "ON CONFLICT (name, element, value) DO UPDATE SET label = EXCLUDED.label, label_tr = EXCLUDED.label_tr, "
-                "sequence = EXCLUDED.sequence, dependent_value = EXCLUDED.dependent_value;"
+                "sequence = EXCLUDED.sequence, dependent_value = EXCLUDED.dependent_value, inactive = EXCLUDED.inactive;"
             )
 
     out.append("\n-- İlişki tipleri")

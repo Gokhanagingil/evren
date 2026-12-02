@@ -113,7 +113,7 @@ def test_validator_rejects_bad_dependent_and_legacy_values(metadata):
 def test_seed_writes_dependent_values(metadata):
     sql = generate_seed_sql(metadata)
     line = next(x for x in sql.splitlines() if "'life_cycle_stage_status', 'In Use'" in x)
-    assert "'Operational')" in line
+    assert "'Operational', false)" in line  # inactive sütunu (C1.8b)
     assert "dependent_value = EXCLUDED.dependent_value" in line
 
 

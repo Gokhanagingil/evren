@@ -41,6 +41,8 @@ attributes:
   owned_by: {from: owned_by}
   managed_by: {from: managed_by}
   used_for: {from: used_for}
+  category: {from: category, transform: strip}
+  subcategory: {from: subcategory, transform: strip}
   location: {from: location}
   company: {from: company}
   cost_center: {from: cost_center}

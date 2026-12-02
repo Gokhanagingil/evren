@@ -29,9 +29,12 @@ export function control(f, initial, onRefSearch) {
   const id = `edit-${f.attribute}`;
   const common = { id, name: f.attribute, 'aria-describedby': hintText(f) ? `${id}-hint` : null };
   if (f.choices || f.type === 'boolean') {
-    const opts = f.choices || [{ value: 'true', label: 'Evet' }, { value: 'false', label: 'Hayır' }];
+    const opts = (f.choices || [{ value: 'true', label: 'Evet' }, { value: 'false', label: 'Hayır' }])
+      // Kullanımdan kaldırılan değer (C1.8b): yalnız kayıtta zaten varsa görünür, yeni seçimde sunulmaz
+      .filter((o) => !o.inactive || String(o.value) === String(initial));
     const sel = h('select', common, h('option', { value: NONE }, '— elle değer yok —'),
-      opts.map((o) => h('option', { value: String(o.value) }, o.label)));
+      opts.map((o) => h('option', { value: String(o.value), disabled: !!o.inactive },
+        o.inactive ? `${o.label} (kullanımdan kaldırıldı)` : o.label)));
     sel.value = initial === null || initial === undefined ? NONE : String(initial);
     if (sel.selectedIndex < 0) sel.value = NONE; // listede olmayan değer (ör. kaynakta serbest metin)
     return sel;

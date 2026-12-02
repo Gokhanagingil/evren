@@ -632,6 +632,9 @@ label.check input { width: 16px; height: 16px; min-height: 16px; accent-color: v
 #adminReadiness { margin-bottom: 18px; }
 .ready-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
 .ready-list[hidden] { display: none; }
+/* Seçim listesi yönetimi (C1.8b) */
+.choice-tools { margin: 6px 0 8px; }
+tr.muted-row td { color: var(--muted); }
 .ready-row { border: 1px solid var(--stroke); border-radius: 10px; padding: 10px 12px; display: grid; gap: 4px; min-width: 0; }
 .ready-row p { margin: 0; overflow-wrap: anywhere; }
 .ready-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }

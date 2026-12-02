@@ -47,6 +47,7 @@ __all__ = [
     "OUTCOME_LABELS",
     "REFRESH_REASON",
     "affected_classes",
+    "alias_scope",
     "dependent_dry_run",
     "dependent_rule_classes",
     "dry_run_notes",
@@ -665,6 +666,12 @@ def reconcile_fingerprints(md: Metadata) -> dict[str, str]:
     for ds in md.data_sources:
         doc = json.dumps([ds.get("role"), ds.get("role_rank", 1), ds.get("lifecycle", "active")], default=str)
         out[f"source:{ds['name']}"] = hashlib.sha256(doc.encode()).hexdigest()[:32]
+    # Seçim listesinin eşlenen eski değerleri (C1.8b, ADR-0090): eşleme değişince o eski değeri taşıyan CI'lar yeniden
+    # uzlaştırılır (alias_scope). Her liste izlenir; eşlemesi olmayan listeye ilk eşleme de değişiklik sayılır.
+    for ch in md.choices:
+        aliases = sorted((str(v["value"]), sorted(v.get("aliases") or [])) for v in ch["values"] if v.get("aliases"))
+        doc = json.dumps(aliases, ensure_ascii=False)
+        out[f"norm:choice.{ch['table']}.{ch['element']}"] = hashlib.sha256(doc.encode()).hexdigest()[:32]
     # Bağımlı tanımlama kuralları (C1.8, ADR-0089): yerel anahtarı belirleyen girdiler, kapsam ve üst bağlam. İz
     # değişince uzlaştırıcı var olan bağımlı CI'ların anahtarlarını yeni girdilerle yeniden yazar (rekey_scope).
     for r in md.identification:
@@ -682,6 +689,23 @@ def rekey_scope(md: Metadata, old: Mapping[str, str], new: Mapping[str, str]) ->
     bağımlı kuralın henüz anahtarı yoktur (iz yalnız kaydedilir)."""
     changed = [k.split(":", 1)[1] for k, v in new.items() if k.startswith("ident:") and k in old and old[k] != v]
     return dependent_rule_classes(md, changed)
+
+
+def alias_scope(md: Metadata, old: Mapping[str, str], new: Mapping[str, str]) -> list[dict[str, Any]]:
+    """İzi değişen seçim listelerinin eşlenen eski değerleri: ``[{"table", "field", "storage", "values"}]``. Yeniden
+    uzlaştırılacak CI'lar o alanda bu eski değerlerden birini taşıyanlardır (golden record'daki ham değer)."""
+    out = []
+    for key, fp in new.items():
+        if not key.startswith("norm:choice.") or key not in old or old[key] == fp:
+            continue
+        table, field = key.removeprefix("norm:choice.").rsplit(".", 1)
+        ch = md.choice_list(table, field)
+        values = sorted({a for v in (ch or {}).get("values", []) for a in v.get("aliases") or []})
+        if not values:
+            continue  # eşleme kaldırıldı: liste değerine çevrilmiş CI geri çevrilmez (kaynak yeniden gönderince düzelir)
+        fdef = md.fields_of(table).get(field) or {}
+        out.append({"table": table, "field": field, "storage": fdef.get("storage", "jsonb"), "values": values})
+    return out
 
 
 def rollout_scope(old: Mapping[str, str], new: Mapping[str, str]) -> tuple[list[str], list[str]]:

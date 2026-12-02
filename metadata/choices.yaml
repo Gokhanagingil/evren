@@ -43,6 +43,38 @@ choices:
       - {value: 2 - somewhat critical, label: 2 - somewhat critical, label_tr: 2 - Kritik}
       - {value: 3 - less critical, label: 3 - less critical, label_tr: 3 - Az kritik}
       - {value: 4 - not critical, label: 4 - not critical, label_tr: 4 - Kritik değil}
+  # Kategori ve alt kategori (C1.8b, ADR-0090). ServiceNow'da metin alanıdır; değer oluşturmada sınıfa göre
+  # cmdb_categories tablosundan gelir (ör. Linux sunucu → Hardware / Computer; topluluk kaynağı). Evren seçim listesi
+  # olarak yönetir: alt kategori kategoriye bağlı. Değerler başlangıç önerisidir; kurumun listesi gelince panelden
+  # (Veri modeli → Değerler) değiştirilir (docs/14). Liste dışı eski değerler "eşlenen eski değer" olarak tanımlanır.
+  - table: cmdb_ci
+    element: category
+    verify: true
+    values:
+      - {value: Hardware, label: Hardware, label_tr: Donanım}
+      - {value: Software, label: Software, label_tr: Yazılım}
+      - {value: Network, label: Network, label_tr: Ağ}
+      - {value: Service, label: Service, label_tr: Hizmet}
+      - {value: Cloud, label: Cloud, label_tr: Bulut}
+  - table: cmdb_ci
+    element: subcategory
+    depends_on: category
+    verify: true
+    values:
+      - {value: Computer, label: Computer, label_tr: Bilgisayar, dependent_value: Hardware}
+      - {value: Storage, label: Storage, label_tr: Depolama, dependent_value: Hardware}
+      - {value: Printer, label: Printer, label_tr: Yazıcı, dependent_value: Hardware}
+      - {value: Application, label: Application, label_tr: Uygulama, dependent_value: Software}
+      - {value: Database, label: Database, label_tr: Veritabanı, dependent_value: Software}
+      - {value: Middleware, label: Middleware, label_tr: Ara katman, dependent_value: Software}
+      - {value: Switch, label: Switch, label_tr: Anahtar, dependent_value: Network}
+      - {value: Router, label: Router, label_tr: Yönlendirici, dependent_value: Network}
+      - {value: Firewall, label: Firewall, label_tr: Güvenlik duvarı, dependent_value: Network}
+      - {value: Load Balancer, label: Load Balancer, label_tr: Yük dengeleyici, dependent_value: Network}
+      - {value: Business Service, label: Business Service, label_tr: İş hizmeti, dependent_value: Service}
+      - {value: Technical Service, label: Technical Service, label_tr: Teknik hizmet, dependent_value: Service}
+      - {value: Virtual Machine, label: Virtual Machine, label_tr: Sanal makine, dependent_value: Cloud}
+      - {value: Cloud Service, label: Cloud Service, label_tr: Bulut hizmeti, dependent_value: Cloud}
   - table: cmdb_ci
     element: discovery_source
     values:

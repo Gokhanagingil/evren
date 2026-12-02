@@ -161,7 +161,7 @@ def _impact(ctx: Ctx, cur: Any, changes: list[Change]) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for c in changes:
         item: dict[str, Any] = {"change": describe(c), "notes": []}
-        if c.op in ("add_field", "modify_field", "deprecate_field", "add_choice") and c.table in md.class_map:
+        if c.op in ("add_field", "modify_field", "deprecate_field") and c.table in md.class_map:
             classes = [n for n in md.class_map if c.table in md.hierarchy.ancestors(n)]
             cur.execute("SELECT count(*) FROM cmdb.cmdb_ci WHERE sys_class_name = ANY(%s)", (classes,))
             item["ci_count"] = cur.fetchone()[0]
@@ -192,6 +192,8 @@ def _impact(ctx: Ctx, cur: Any, changes: list[Change]) -> list[dict[str, Any]]:
                                          "emeklilikte başka kaynak vermiyorsa sahipsiz kalır (önce tatbikat/önizleme).")
         if c.op in RELATION_OPERATIONS:
             item.update(_relation_impact(ctx, cur, c))
+        if c.op in ("add_choice", "modify_choice"):
+            item.update(_choice_impact(ctx, cur, c))
         out.append(item)
     if any(c.op in POLICY_OPERATIONS for c in changes):
         # Politika değişikliği (Z1.3): yaklaşan değişikliklerin risk düzeyi ve onay durumu eski/yeni politikayla
@@ -218,6 +220,84 @@ def _impact(ctx: Ctx, cur: Any, changes: list[Change]) -> list[dict[str, Any]]:
 
 #: İlişki işleminde yüksek etki eşiği: bu kadar var olan ilişkinin izin durumu veya etki yönü değişirse onay gerekçe ister
 RELATION_HIGH = 50
+#: Seçim değerinde yüksek etki: kullanımdan kaldırılan ya da eşlenen değeri bu kadar CI taşıyorsa onay gerekçe ister
+CHOICE_HIGH = 100
+
+
+def _value_sql(md: Any, table: str, element: str) -> tuple[Any, list[str]]:
+    """Seçim alanının CI'daki değeri (sütun ya da JSONB) ve alanı taşıyan sınıflar. Alan adı sözlükten gelir."""
+    from psycopg import sql as psql
+
+    from evren_core.metadata import CORE_COLUMNS
+
+    fdef = md.fields_of(table).get(element) or {}
+    classes = [n for n in md.class_map if table in md.hierarchy.ancestors(n)]
+    if fdef.get("storage") == "column" and element in CORE_COLUMNS:
+        return psql.SQL("c.{}").format(psql.Identifier(element)), classes
+    return psql.SQL("c.class_attributes->>{}").format(psql.Literal(element)), classes
+
+
+def _choice_impact(ctx: Ctx, cur: Any, c: Change) -> dict[str, Any]:
+    """Seçim değeri işleminin etkisi (C1.8b, ADR-0090): değeri taşıyan CI, bağlı alt değerler, eşlenecek eski değerleri
+    taşıyan CI, kayıtlı liste görünümleri. Yalnız sayı."""
+    from psycopg import sql as psql
+
+    from evren_core.normalize import ascii_fold
+
+    md = ctx.state.metadata
+    p = c.payload
+    element = str(c.element or "")
+    fdef = md.fields_of(c.table).get(element) if c.table in md.class_map else None
+    if not fdef or not fdef.get("choice"):
+        return {}
+    table = fdef.get("_table", c.table)
+    value = str(p.get("value"))
+    expr, classes = _value_sql(md, table, element)
+    out: dict[str, Any] = {"notes": [], "high": False}
+    cur.execute(psql.SQL("SELECT count(*) FROM cmdb.cmdb_ci c WHERE c.sys_class_name = ANY(%s) AND {} = %s").format(expr),
+                (classes, value))
+    using = out["ci_count"] = cur.fetchone()[0]
+    if c.op == "add_choice":
+        out["notes"].append(f"{using} CI'da bu değer zaten var (kaynakta serbest metin olarak gelmiş); artık liste değeri."
+                            if using else "Yeni değer: hiçbir CI'da yok; elle girişte ve kaynak eşlemesinde seçilebilir.")
+        return out
+    if "label_tr" in p or "label" in p:
+        out["notes"].append("Etiket değişir; kod (ServiceNow'da saklanan değer) aynı kalır: kayıtlar, replika ve kurallar "
+                            "etkilenmez.")
+    if "sequence" in p:
+        out["notes"].append("Yalnız listedeki sıra değişir.")
+    if p.get("inactive") is True:
+        out["notes"].append(f"{using} CI'da bu değer var; değer kayıtlarda kalır, yeni seçimde sunulmaz. Kaynak göndermeye "
+                            "devam ederse yine yazılır.")
+        kids = [ch for ch in md.choices if ch["table"] == table and ch.get("depends_on") == element]
+        n = sum(1 for ch in kids for v in ch["values"] if str(v.get("dependent_value")) == value and not v.get("inactive"))
+        if n:
+            out["notes"].append(f"Bu değere bağlı {n} alt değer var; üst değer seçilemeyince onlar da seçilemez.")
+        cur.execute("SELECT count(*) FROM ui.list_view WHERE definition::text LIKE %s",
+                    (f"%{element}={value}%",))
+        views = cur.fetchone()[0]
+        if views:
+            out["notes"].append(f"{views} kayıtlı liste görünümü bu değerle süzüyor; görünümler çalışmaya devam eder.")
+        out["high"] = using >= CHOICE_HIGH
+    elif p.get("inactive") is False:
+        out["notes"].append("Değer yeniden seçilebilir olur.")
+    if "aliases" in p:
+        aliases = [a for a in (p.get("aliases") or []) if isinstance(a, str)]
+        ch = md.choice_list(table, element) or {"values": []}
+        before = next((v.get("aliases") or [] for v in ch["values"] if str(v["value"]) == value), [])
+        added = [a for a in aliases if ascii_fold(a).strip().lower() not in {ascii_fold(b).strip().lower() for b in before}]
+        if added:
+            cur.execute(psql.SQL("SELECT count(*) FROM cmdb.cmdb_ci c WHERE c.sys_class_name = ANY(%s) "
+                                 "AND lower(trim({})) = ANY(%s)").format(expr), (classes, [a.strip().lower() for a in added]))
+            mapped = out["mapped_ci_count"] = cur.fetchone()[0]
+            out["notes"].append(f"{mapped} CI'daki eski değer ({', '.join(added[:5])}) dağıtımdan sonra \"{value}\" olur; "
+                                "uzlaştırıcı bu CI'ları yeniden uzlaştırır, kaynak aynı eski değeri gönderdikçe çevrilir.")
+            out["high"] = out["high"] or mapped >= CHOICE_HIGH
+        removed = [b for b in before if ascii_fold(b).strip().lower() not in {ascii_fold(a).strip().lower() for a in aliases}]
+        if removed:
+            out["notes"].append(f"Eşlemesi kalkan eski değerler ({', '.join(removed[:5])}) bundan sonra liste dışı kalır; "
+                                "daha önce çevrilmiş CI'lar kaynak yeniden gönderince eski değere döner.")
+    return out
 
 
 def _relation_impact(ctx: Ctx, cur: Any, c: Change) -> dict[str, Any]:
@@ -412,7 +492,8 @@ def catalog(ctx: Ctx = Depends(context)) -> dict[str, Any]:
         # Kural işlemleri Kural merkezi'nden (etki provasıyla), ilişki işlemleri Veri modeli → İlişki kuralları'ndan,
         # süreç işlemi Süreç tanımı'ndan hazırlanır; gelişmiş formda yer almaz (K1.2, F1-22, E1.4b)
         "operations": [{"op": op, "label": OP_TR[op]} for op in OPERATIONS
-                       if op not in (*RULE_OPERATIONS, *RELATION_OPERATIONS, *POLICY_OPERATIONS, *PROCESS_OPERATIONS)],
+                       if op not in (*RULE_OPERATIONS, *RELATION_OPERATIONS, *POLICY_OPERATIONS, *PROCESS_OPERATIONS,
+                                     "modify_choice")],  # seçim değeri Veri modeli → Değerler'den (C1.8b)
         "field_types": list(FIELD_TYPES), "sensitivities": list(SENSITIVITIES),
         "can_draft": ctx.grant("schema", "schema_draft").allowed,
         "can_approve": ctx.grant("schema", "schema_approve").allowed,

@@ -6,6 +6,7 @@ import { closeDetail, openDetail, setHeader } from '../lib/shell.js';
 import { dataModel } from '../lib/data.js';
 import { openFieldWizard } from './schema-wizard.js';
 import { IMPACT_TR, addRelationRule, addRelationType, editRelationType, removeRelationRule } from './relation-edit.js';
+import { addChoice, editChoice, mapUnlisted } from './choice-edit.js';
 
 const TYPE_TR = { string: 'Metin', integer: 'Tam sayı', decimal: 'Ondalık', boolean: 'Evet/hayır', reference: 'Referans',
   glide_date: 'Tarih', glide_date_time: 'Tarih-saat' };
@@ -224,17 +225,32 @@ export async function renderModel(view, param) {
       const pLabel = (v) => parent?.values.find((x) => x.value === v)?.label_tr || v;
       const legacyLabel = (el, v) => m.choices.find((x) => x.table === ch.table && x.element === el)?.values.find((x) => x.value === v)?.label_tr || v;
       const hasLegacy = ch.values.some((v) => v.legacy);
+      const hasAliases = ch.values.some((v) => v.aliases?.length);
+      const edit = !!m.can_draft;
+      const key = `${ch.table}-${ch.element}`;
+      // Yönetim (C1.8b, ADR-0090): değer ekle, düzenle, liste dışı değerleri eşle (değişiklik setiyle)
+      const tools = edit ? h('div', { class: 'toolbar choice-tools' },
+        h('button', { class: 'btn small secondary', type: 'button', id: `chAdd-${key}`,
+          onclick: (ev) => addChoice({ list: ch, parent, opener: ev.currentTarget }) }, 'Değer ekle…'),
+        h('button', { class: 'btn small ghost', type: 'button', id: `chUnlisted-${key}`,
+          onclick: (ev) => mapUnlisted({ list: ch, parent, opener: ev.currentTarget }) }, 'Liste dışı değerler…')) : null;
       return section(`${ch.label_tr}`,
         h('p', { class: 'muted small' }, h('span', { class: 'mono' }, `${ch.table}.${ch.element}`),
           parent ? ` · ${parent.label_tr} değerine bağımlı` : '', ch.verify ? ' ' : '', verifyPill(ch.verify)),
-        h('div', { class: 'tablewrap' }, h('table', { 'aria-label': ch.label_tr },
+        tools,
+        h('div', { class: 'tablewrap' }, h('table', { 'aria-label': ch.label_tr, id: `choices-${key}` },
           h('thead', {}, h('tr', {}, h('th', {}, 'Değer'), h('th', {}, 'Etiket'), parent ? h('th', {}, parent.label_tr) : null,
-            hasLegacy ? h('th', {}, 'Eski durum alanları') : null)),
-          h('tbody', {}, ch.values.map((v) => h('tr', {},
-            h('td', { class: 'mono' }, v.value), h('td', {}, v.label_tr, v.label !== v.label_tr ? h('span', { class: 'cell-sub' }, v.label) : null),
+            hasLegacy ? h('th', {}, 'Eski durum alanları') : null, hasAliases ? h('th', {}, 'Eşlenen eski değerler') : null,
+            edit ? h('th', {}, h('span', { class: 'sr-only' }, 'Eylem')) : null)),
+          h('tbody', {}, ch.values.map((v) => h('tr', { class: v.inactive ? 'muted-row' : null },
+            h('td', { class: 'mono' }, v.value), h('td', {}, v.label_tr, v.label !== v.label_tr ? h('span', { class: 'cell-sub' }, v.label) : null,
+              v.inactive ? [' ', pill('Kullanımdan kaldırıldı', 'neutral')] : null),
             parent ? h('td', {}, pLabel(v.dependent_value)) : null,
             hasLegacy ? h('td', {}, Object.entries(v.legacy || {}).map(([el, val]) => h('span', { class: 'cell-sub' },
-              `${el === 'operational_status' ? 'Operasyonel' : el === 'install_status' ? 'Kurulum' : el}: ${legacyLabel(el, val)}`))) : null))))));
+              `${el === 'operational_status' ? 'Operasyonel' : el === 'install_status' ? 'Kurulum' : el}: ${legacyLabel(el, val)}`))) : null,
+            hasAliases ? h('td', { class: 'small' }, (v.aliases || []).join(', ') || '—') : null,
+            edit ? h('td', {}, h('button', { class: 'btn small ghost', type: 'button', 'aria-label': `Düzenle: ${v.label_tr}`,
+              onclick: (ev) => editChoice({ list: ch, value: v, opener: ev.currentTarget }) }, 'Düzenle…')) : null))))));
     });
   }
 

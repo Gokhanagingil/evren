@@ -55,10 +55,12 @@ class EditableField:
     authority: tuple[str, ...]  # öncelik sırasıyla yetkili roller (boş: kural yok, en güncel gözlem kazanır)
     minimum: float | None = None  # sayı alanında en küçük değer (metadata ``min``)
     format: str | None = None     # metin biçimi (metadata ``format``: ``currency`` → ISO 4217 kodu)
+    inactive: frozenset[str] = frozenset()  # kullanımdan kaldırılan seçim değerleri (C1.8b)
 
     def as_json(self) -> dict[str, Any]:
         return {"attribute": self.name, "label": self.label, "type": self.type, "max_length": self.max_length,
-                "choices": [{"value": v, "label": lbl} for v, lbl in self.choices.items()] if self.choices else None,
+                "choices": [{"value": v, "label": lbl, **({"inactive": True} if v in self.inactive else {})}
+                            for v, lbl in self.choices.items()] if self.choices else None,
                 "reference": self.reference, "governed": self.governed, "authority": list(self.authority)}
 
 
@@ -68,6 +70,9 @@ class EditPolicy:
         self.reconciler = Reconciler.from_metadata(md.hierarchy, md.reconciliation, md.sources)
         self.choices = {(c["table"], c["element"]): {str(v["value"]): v["label_tr"] for v in c["values"]}
                         for c in md.choices}
+        # Kullanımdan kaldırılan değerler (C1.8b, ADR-0090): kayıtta görünür, yeni seçimde sunulmaz ve yazılamaz
+        self.inactive = {(c["table"], c["element"]): frozenset(str(v["value"]) for v in c["values"] if v.get("inactive"))
+                         for c in md.choices}
         self._cache: dict[str, dict[str, EditableField]] = {}
 
     def _all(self, cls: str) -> dict[str, EditableField]:
@@ -86,9 +91,12 @@ class EditPolicy:
             order = tuple(sorted(auth, key=lambda r: (auth[r], r))) if auth else ()
             choices = self.choices.get((f.get("_table", "cmdb_ci"), name)) or self.choices.get(("cmdb_ci", name)) \
                 if f.get("choice") else None
+            inactive = (self.inactive.get((f.get("_table", "cmdb_ci"), name)) or self.inactive.get(("cmdb_ci", name))
+                        or frozenset()) if choices else frozenset()
             out[name] = EditableField(
                 name=name, label=f.get("label_tr", name), type=ftype, max_length=int(f.get("max_length") or 255),
-                sensitivity=f.get("sensitivity", "internal"), choices=choices, reference=f.get("reference"),
+                sensitivity=f.get("sensitivity", "internal"), choices=choices, inactive=inactive,
+                reference=f.get("reference"),
                 governed=bool(order) and order[0] == "Manual", authority=order,
                 minimum=float(f["min"]) if f.get("min") is not None else None, format=f.get("format"))
         self._cache[cls] = out
@@ -137,6 +145,8 @@ class EditPolicy:
             key = str(value)
             if key not in spec.choices:
                 raise ValueError("Seçim listesinde olmayan değer")
+            if key in spec.inactive:
+                raise ValueError("Kullanımdan kaldırılmış değer; yeni değer olarak seçilemez")
             return int(key) if spec.type == "integer" else key
         if spec.type == "string":
             if not isinstance(value, str):

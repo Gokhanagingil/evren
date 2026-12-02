@@ -22,6 +22,7 @@ import json
 import random
 import sys
 import uuid
+import zlib
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
@@ -209,6 +210,8 @@ def sn_server(g: Gen, h: Host, refs: dict[str, str], sys_id: str | None = None, 
         "cost_center": ref_id(refs, "cost_center", COST_CENTERS[h.group]),
         "operational_status": "1", "install_status": "1", "short_description": h.role_tr,
         "mac_address": h.mac,
+        # ServiceNow'da kategori serbest metin (C1.8b): kimi kayıtta liste değeri, kimide eski yazım ("Server", "Sunucu")
+        "category": "Hardware", "subcategory": ("Computer", "Server", "Sunucu")[zlib.crc32(h.name.encode()) % 3],
     }
 
 
@@ -442,7 +445,9 @@ def feed(sink: Sink) -> tuple[dict[str, str], list[Host]]:
                "owned_by": refs[f"user:{USERS[1]}"], "used_for": "Production",
                "location": refs[f"location:{LOCATIONS['ist' if name.startswith('IST') else 'ank']}"],
                "cost_center": refs[f"cost_center:{COST_CENTERS['Ağ Operasyon']}"],
-               "operational_status": "1", "install_status": "1"}
+               "operational_status": "1", "install_status": "1", "category": "Network",
+               "subcategory": {"switchrouter": "Switch", "switch": "Switch", "router": "Router",
+                               "firewall": "Güvenlik duvarı"}[cat]}
         sink.ingest("servicenow_cmdb/server.mapping.yaml", raw, sn_seen, import_sys_id=sid)
 
     # 2) vCenter: VM örneği + misafir sunucu
