@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ipaddress
+import re
 from collections.abc import Iterable
 from typing import Any
 
@@ -41,10 +42,14 @@ def _values(record: SourceRecord, fields: Iterable[str], lookup_name: str | None
 
 
 def _class_key_value(attr: str, raw: Any) -> str | None:
-    """Sınıf anahtarı normalizasyonu: alt ağ CIDR'ye (``10.1.2.5/24`` → ``10.1.2.0/24``), diğerleri küçük harf."""
+    """Sınıf anahtarı normalizasyonu: alt ağ CIDR'ye (``10.1.2.5/24`` → ``10.1.2.0/24``), parmak izi yalnız onaltılık
+    rakamlara (``AB:CD:…`` = ``abcd…``; araçlar iki nokta ya da boşlukla yazar), diğerleri küçük harf."""
     text = str(raw).strip()
     if not text or len(text) > 255:
         return None
+    if attr == "fingerprint":
+        hexed = re.sub(r"[\s:-]", "", text).lower()
+        return hexed if len(hexed) >= 32 and re.fullmatch(r"[0-9a-f]+", hexed) else None
     if attr == "subnet":
         try:
             return ipaddress.ip_network(text, strict=False).with_prefixlen

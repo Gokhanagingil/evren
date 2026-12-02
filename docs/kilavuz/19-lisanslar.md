@@ -41,6 +41,10 @@ Aşım ve süresi yaklaşan hak için politikadaki gruba görev açılır. Hak y
 
 Ürünün CMDB'de nasıl tanınacağı ve ölçütü [lisans kataloğundadır](#/politikalar/licensing). Evren gerçek çekirdeği sayar; bazı yayıncıların sunucu başına asgari çekirdek kuralı varsa gerçek ihtiyaç daha yüksek olabilir.
 
+## Hakkı sunucuya atamak
+
+Hakkı belirli sunuculara atayabilirsiniz; atamasız kullanan ve kullanmayan atamalar sayılır. Ayrıntı: [Ağ, sertifika ve lisans ataması](kilavuz:ag-sertifika).
+
 ## Teknik ayrıntı
 
 - [Lisans yönetimi (karar kaydı)](belge:adr/0071-lisans-yonetimi)

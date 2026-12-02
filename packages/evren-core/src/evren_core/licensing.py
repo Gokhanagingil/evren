@@ -26,6 +26,9 @@ from datetime import date
 from typing import Any
 
 __all__ = [
+    "ALLOCATED_SQL",
+    "ALLOC_KEYS",
+    "DEVICE_COLUMN",
     "ENT_KEYS",
     "LICENSE_TYPES",
     "MEASURABLE",
@@ -35,6 +38,10 @@ __all__ = [
     "LicensingPolicy",
     "Product",
     "Usage",
+    "allocation_scope_sql",
+    "allocation_status",
+    "allocation_text",
+    "allocations",
     "compliance",
     "entitlements",
     "grc_notes",
@@ -278,9 +285,7 @@ def entitlements(conn: Any) -> list[dict[str, Any]]:
     return [dict(zip(ENT_KEYS, r, strict=True)) for r in rows]
 
 
-def usage_rows(conn: Any, md: Any, product: Product) -> list[tuple[Any, ...]]:
-    """Ürünü kullanan canlı CI'lar: (ci, taşıyan bilgisayar, çekirdeği, host, host çekirdeği). Yazılımın bilgisayarı
-    "Runs on" ile, misafirin hostu "Virtualized by" ile bulunur; ilişki yoksa CI'ın kendisi."""
+def _usage_sql(md: Any, product: Product) -> tuple[str, list[Any]]:
     from .governance import NOT_RETIRED_SQL
     from .metadata import metadata_field_resolver
 
@@ -297,7 +302,96 @@ SELECT c.sys_id, comp.sys_id, {cores['comp']}, hostc.sys_id, {cores['hostc']}
                       ORDER BY r.child LIMIT 1) vh ON true
   JOIN cmdb.cmdb_ci hostc ON hostc.sys_id = coalesce(vh.child, comp.sys_id)
  WHERE {match} AND {NOT_RETIRED_SQL}"""  # noqa: S608  # nosec B608 - alanlar sözlükten, değerler parametre
+    return q, params
+
+
+def usage_rows(conn: Any, md: Any, product: Product) -> list[tuple[Any, ...]]:
+    """Ürünü kullanan canlı CI'lar: (ci, taşıyan bilgisayar, çekirdeği, host, host çekirdeği). Yazılımın bilgisayarı
+    "Runs on" ile, misafirin hostu "Virtualized by" ile bulunur; ilişki yoksa CI'ın kendisi."""
+    q, params = _usage_sql(md, product)
     return conn.execute(q, params).fetchall()
+
+
+#: Etkin hakka yapılmış etkin atamanın cihazları (``%s``: ürün). Tarih ``entitlement_active`` ile aynı anlam.
+ALLOCATED_SQL = ("SELECT a.allocated_to FROM sam.alm_entitlement_asset a JOIN sam.alm_license l ON l.sys_id = a.licensed_by "
+                 "WHERE a.state = 'active' AND l.state = 'active' AND l.product = %s "
+                 "AND (l.start_date IS NULL OR l.start_date <= current_date) "
+                 "AND (l.end_date IS NULL OR l.end_date >= current_date)")
+
+
+def allocation_scope_sql(md: Any, product: Product, which: str, alias: str = "ci") -> tuple[str, list[Any]]:
+    """CI listesine iniş (C1.5b): ``atanmis`` (hakkı atanmış cihaz), ``atamasiz`` (ürünü kullanıp ataması olmayan
+    cihaz), ``kullanmayan`` (hakkı atanmış ama ürünü kullanmayan cihaz). Kullanım ``usage_rows`` ile aynı tanım."""
+    q, params = _usage_sql(md, product)
+    col = "comp.sys_id" if DEVICE_COLUMN.get(product.metric, 1) == 1 else "hostc.sys_id"
+    devices = "SELECT " + col + q[q.index("\n  FROM"):]
+    if which == "atanmis":
+        return f"{alias}.sys_id IN ({ALLOCATED_SQL})", [product.id]
+    if which == "atamasiz":
+        return f"{alias}.sys_id IN ({devices}) AND {alias}.sys_id NOT IN ({ALLOCATED_SQL})", [*params, product.id]
+    if which == "kullanmayan":
+        return f"{alias}.sys_id IN ({ALLOCATED_SQL}) AND {alias}.sys_id NOT IN ({devices})", [product.id, *params]
+    raise ValueError(which)
+
+
+#: Hakkın atandığı cihaz (C1.5b, ADR-0086): kurulum ve çekirdek ölçütünde yazılımın çalıştığı bilgisayar, host
+#: ölçütlerinde sanallaştırma sunucusu. ``usage_rows`` satırındaki sütun.
+DEVICE_COLUMN = {"installation": 1, "core": 1, "host": 3, "host_core": 3}
+DEVICE_TR = {"installation": "bilgisayar", "core": "bilgisayar", "host": "sanallaştırma sunucusu",
+             "host_core": "sanallaştırma sunucusu"}
+ALLOC_KEYS = ("sys_id", "licensed_by", "number", "product", "license_metric", "purchased_rights", "allocated_to",
+              "ci_name", "ci_class", "ci_retired", "quantity", "note", "created_by", "created_at")
+
+
+def allocations(conn: Any) -> list[dict[str, Any]]:
+    """Etkin atamalar (``sam.alm_entitlement_asset``), hak ve CI bilgisiyle."""
+    from .governance import NOT_RETIRED_SQL
+
+    rows = conn.execute(
+        "SELECT a.sys_id, a.licensed_by, l.number, l.product, l.license_metric, l.purchased_rights, a.allocated_to, "  # noqa: S608
+        f"c.name, c.sys_class_name, NOT {NOT_RETIRED_SQL}, a.quantity, a.note, a.created_by, a.created_at "  # nosec B608
+        "FROM sam.alm_entitlement_asset a JOIN sam.alm_license l ON l.sys_id = a.licensed_by "
+        "JOIN cmdb.cmdb_ci c ON c.sys_id = a.allocated_to WHERE a.state = 'active' ORDER BY l.number, c.name").fetchall()
+    return [dict(zip(ALLOC_KEYS, r, strict=True)) for r in rows]
+
+
+def allocation_status(product: Product, active: Iterable[Mapping[str, Any]], allocs: Iterable[Mapping[str, Any]],
+                      devices_in_use: Iterable[str]) -> dict[str, Any]:
+    """Ürünün atama durumu (saf işlev). Atama yapılmamış ürün izlenmez (``tracked`` yanlış): kurum bu ürünü cihaza
+    atamıyor olabilir. İzleniyorsa: kullanıp ataması olmayan cihaz, ataması olup ürünü kullanmayan cihaz (geri alınabilir
+    hak), etkin olmayan hakka yapılmış atama ve hakkı aşan atama."""
+    active = {e["sys_id"]: e for e in active}
+    mine = [a for a in allocs if a["product"] == product.id]
+    live = [a for a in mine if a["licensed_by"] in active and not a["ci_retired"]]
+    stale = [a for a in mine if a["licensed_by"] not in active or a["ci_retired"]]
+    allocated = {a["allocated_to"] for a in live}
+    using = set(devices_in_use)
+    over = []
+    for sid, e in active.items():
+        total = sum(a["quantity"] for a in live if a["licensed_by"] == sid)
+        if total > e["purchased_rights"]:
+            over.append({"number": e["number"], "allocated": total, "rights": e["purchased_rights"]})
+    tracked = bool(mine)
+    return {"tracked": tracked, "allocated": sum(a["quantity"] for a in live), "devices": len(allocated),
+            "unallocated": len(using - allocated) if tracked and product.measurable else 0,
+            "not_using": len(allocated - using) if product.measurable else 0, "stale": len(stale), "over": over,
+            "device_tr": DEVICE_TR.get(product.metric, "cihaz")}
+
+
+def allocation_text(a: Mapping[str, Any]) -> list[str]:
+    """Atama durumunun Türkçe maddeleri (ürün ayrıntısı ve görev)."""
+    if not a["tracked"]:
+        return []
+    out = []
+    if a["unallocated"]:
+        out.append(f"{a['unallocated']} {a['device_tr']} ürünü kullanıyor ama hak ataması yok.")
+    if a["not_using"]:
+        out.append(f"{a['not_using']} {a['device_tr']} hakkı atanmış ama ürünü kullanmıyor: hak geri alınabilir.")
+    if a["stale"]:
+        out.append(f"{a['stale']} atama süresi dolan, emekli hakta ya da emekli CI'da; kaldırılmalı.")
+    for o in a["over"]:
+        out.append(f"{o['number']}: atanan {o['allocated']}, hak {o['rights']}.")
+    return out
 
 
 def collection_complete(md: Any, metric: str, states: Mapping[str, str]) -> bool:
@@ -318,13 +412,16 @@ def product_compliance(conn: Any, md: Any, ents: list[dict[str, Any]], today: da
     for e in ents:
         by_product.setdefault(e["product"], []).append(e)
     warn_until = today + timedelta(days=pol.expiry_warn_days)
+    allocs = allocations(conn)
     products = []
     for p in pol.products:
         active = [e for e in by_product.get(p.id, [])
                   if entitlement_active(e["start_date"], e["end_date"], e["state"], today)]
         rights = sum(e["purchased_rights"] for e in active if e["license_metric"] == p.metric)
         mismatched = sum(1 for e in active if e["license_metric"] != p.metric)
-        use = usage(usage_rows(conn, md, p), p.metric) if p.measurable else usage([], p.metric)
+        rows = usage_rows(conn, md, p) if p.measurable else []
+        use = usage(rows, p.metric)
+        alloc = allocation_status(p, active, allocs, (r[DEVICE_COLUMN[p.metric]] for r in rows) if rows else ())
         c = compliance(p, rights, use, collection_complete=collection_complete(md, p.metric, states))
         reasons = list(c.reasons)
         if mismatched:
@@ -337,6 +434,7 @@ def product_compliance(conn: Any, md: Any, ents: list[dict[str, Any]], today: da
             "metric": p.metric, "metric_tr": METRICS[p.metric], "measurable": p.measurable, "rights": c.rights,
             "used": c.used, "delta": c.delta, "status": c.status, "status_tr": c.status_tr, "reasons": reasons,
             "cis": use.cis, "hosts": use.hosts, "unknown": use.unknown, "entitlements": len(active),
+            "allocation": {**alloc, "text": allocation_text(alloc)},
             "expiring": expiring, "scope": f"lisans.{p.id}"})
     products.sort(key=lambda x: (STATUS_ORDER[x["status"]], x["delta"], x["label"].casefold()))
     return products

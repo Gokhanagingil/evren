@@ -74,6 +74,47 @@ function osLine(o) {
     o.conflict ? h('span', { class: 'cell-sub' }, ` · sürüm alanı ${o.conflict.label} gösteriyor; kaynaklar çelişiyor`) : null);
 }
 
+/** CI ayrıntısında ağ satırı (C1.5, ADR-0086): VLAN üyeliği ve IP adresini içeren en dar ağ, kullanım amacıyla. */
+function networkLine(nets, usedFor) {
+  if (!nets?.length) return null;
+  const part = (n) => {
+    const facts = [n.vlan_id ? `VLAN ${n.vlan_id}` : null, n.subnet, n.used_for_label || 'kullanım amacı girilmemiş'].filter(Boolean).join(' · ');
+    const odd = n.used_for && usedFor && n.used_for !== usedFor;
+    return [h('a', { href: `#/ci/${n.sys_id}` }, n.name), ` (${facts})`,
+      h('span', { class: 'muted' }, n.how === 'relation' ? ' · VLAN üyeliği' : ' · IP adresi bu alt ağda',
+        odd ? ' · CI\'ın kullanım amacından farklı' : '')];
+  };
+  return h('p', { class: 'small', id: 'ciNetwork' }, h('strong', {}, nets.length > 1 ? 'Ağlar: ' : 'Ağ: '),
+    nets.flatMap((n, i) => (i ? ['; ', ...part(n)] : part(n))));
+}
+
+const CERT_TONE = { expired: 'bad', expiring: 'warn', valid: 'good', unknown: 'neutral' };
+const certDays = (c) => (c.days_left == null ? '' : c.days_left < 0 ? ` · ${-c.days_left} gün önce` : ` · ${c.days_left} gün kaldı`);
+
+/** Sertifika (C1.5): sertifika CI'ında geçerlilik; başka CI'da kullandığı sertifikalar (önce süresi dolan ve dolacaklar). */
+function certificateLine(cert) {
+  if (!cert) return null;
+  if (cert.self) {
+    const c = cert.self;
+    return h('div', { class: `notice ${c.state === 'expired' ? 'bad' : c.state === 'expiring' ? 'warn' : ''}`.trim(), id: 'ciCertificate', role: 'note' },
+      h('strong', {}, 'Sertifika. '), c.cn ? `${c.cn} · ` : '', c.issuer ? `yayımlayan ${c.issuer} · ` : '',
+      c.valid_to ? `bitiş ${formatDate(String(c.valid_to).slice(0, 10))}${certDays(c)}` : 'bitiş tarihi bilinmiyor', ' · ', c.state_tr.toLocaleLowerCase('tr'),
+      `. Kullanan ${c.users} CI (ilişkiler aşağıda).`);
+  }
+  return h('div', { id: 'ciCertificates' }, h('p', { class: 'small' }, h('strong', {}, 'Kullandığı sertifikalar: ')),
+    h('ul', { class: 'mini' }, cert.used.map((c) => h('li', {},
+      h('a', { href: `#/ci/${c.sys_id}` }, c.cn || c.name), ' ', pill(c.state_tr, CERT_TONE[c.state]),
+      c.valid_to ? h('span', { class: 'muted' }, ` ${formatDate(String(c.valid_to).slice(0, 10))}${certDays(c)}`) : null))));
+}
+
+/** Bu cihaza atanmış lisans hakları (C1.5b): yalnız lisans okuma yetkisi olana gelir. */
+function licenseLine(items) {
+  if (!items?.length) return null;
+  return h('p', { class: 'small', id: 'ciLicenses' }, h('strong', {}, 'Lisans atamaları: '),
+    items.flatMap((x, i) => [i ? '; ' : '', h('a', { href: '#/lisanslar' }, x.number), ` ${x.product_label} · ${x.quantity} ${x.metric_tr.toLocaleLowerCase('tr')}`,
+      x.active ? '' : h('span', { class: 'muted' }, ' (hak etkin değil)')]));
+}
+
 /** CI ayrıntısında yaşam sonu satırı (Z1.4): yalnız risk varsa; destekteki ve kataloğa eşlenmeyen CI'da gösterilmez. */
 function lifecycleLine(l) {
   if (!l || !LIFE_TONE[l.state]) return null;
@@ -735,6 +776,9 @@ export async function renderCis(view, param) {
         h('div', { class: 'pills' }, pill(c.class_label, 'neutral'), c.used_for ? pill(c.used_for_label || c.used_for, c.used_for === 'Production' ? 'good' : 'neutral') : null,
           c.operational_status ? pill(c.operational_status, 'info') : null),
         osLine(c.os_catalog),
+        networkLine(c.networks, c.used_for),
+        certificateLine(c.certificates),
+        licenseLine(c.licenses),
         lifecycleLine(c.lifecycle),
         // API modunda kapsam dosyası (P1.5) tazelikle değerlendirir; şerit yalnız bağ olup olmadığına baktığı için
         // ("Var" ama 10 gündür görmüyor) yalnız demo modunda kalır

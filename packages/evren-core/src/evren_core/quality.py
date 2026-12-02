@@ -20,10 +20,12 @@ from .change_control import fmt_local
 from .governance import campaign_scope
 
 __all__ = [
+    "CERTIFICATE_CLASS",
     "CHECK_KINDS",
     "CLOSURE_TR",
     "DIMENSION_TR",
     "INTERVALS",
+    "NETWORK_CLASSES",
     "PROVISIONING_CHECKS",
     "SEVERITY_TR",
     "TEMPLATES",
@@ -79,6 +81,19 @@ CHECK_KINDS: dict[str, dict[str, str]] = {
                 "bitmek üzereyse bulgu olur; bulgu ürünü ve destek bitişini yazar. Katalog Politikalar → Yaşam sonu "
                 "kataloğundadır; kurum ek destek sözleşmesi aldıysa bitiş tarihi orada güncellenir ve bulgu kendiliğinden "
                 "kapanır.",
+    },
+    "network_mismatch": {
+        "label": "Ağ ile kullanım amacı uyuşmuyor",
+        "help": "CI'ın kullanım amacı (ör. Üretim) ile içinde bulunduğu ağın (VLAN veya IP ağı) kullanım amacı (ör. Test) "
+                "seçilen ikiliye uyuyorsa bulgu olur. CI'ın ağı IP adresinin ağın alt ağında olmasından ya da VLAN "
+                "üyeliği ilişkisinden bulunur; kullanım amacı boş IP ağı, onu içeren VLAN'ınkini alır. Bulgu ağı, "
+                "numarasını, alt ağını ve nasıl bulunduğunu yazar.",
+    },
+    "certificate_expiry": {
+        "label": "Süresi dolan sertifika",
+        "help": "Sertifikanın geçerlilik bitişi geçtiyse ya da seçilen gün içinde geliyorsa bulgu olur. Bulgu kalan "
+                "günü ve sertifikayı kullanan sunucu, uygulama ve hizmetleri yazar. Sertifikanın sahibi boşsa görev onu "
+                "kullanan CI'ın sahibine açılır.",
     },
     "relation_not_allowed": {
         "label": "İzinli olmayan ilişki",
@@ -184,6 +199,36 @@ TEMPLATES: list[dict[str, Any]] = [
      "task_instructions": "Bulgu ürünü ve destek bitişini yazar. Yükseltmeyi planlayıp değişiklik kaydı açın. Kurum "
                           "ek destek sözleşmesi aldıysa Politika yöneticisi yaşam sonu kataloğuna bitiş tarihini "
                           "girsin; bulgu kendiliğinden kapanır. Bileşen kullanılmıyorsa emekliye ayırın."},
+    {"id": "test-aginda-uretim", "name": "Test ağındaki üretim sunucusu",
+     "description": "Üretim için kullanılan sunucu test, geliştirme veya kalite güvence ağında (VLAN ya da IP ağı): ağ "
+                    "ayrımı bozulur, üretim verisi ve erişimi test ortamına açılır. Ağ, sunucunun IP adresinin ağın alt "
+                    "ağında olmasından ya da VLAN üyeliği ilişkisinden bulunur.",
+     "check_kind": "network_mismatch", "scope_class": "cmdb_ci_server", "scope_query": "",
+     "params": {"network_used_for": ["Test", "Development", "QA"], "ci_used_for": ["Production"]},
+     "dimension": "compliance", "severity": "high",
+     "task_title": "Üretim sunucusunu üretim ağına taşıyın",
+     "task_instructions": "Bulgu sunucunun hangi ağda olduğunu ve bunun nasıl bulunduğunu (IP adresi ya da VLAN "
+                          "üyeliği) yazar. Sunucuyu üretim ağına taşıyın. Sunucunun ya da ağın kullanım amacı yanlış "
+                          "girildiyse ilgili CI'da düzeltin; bulgu bir sonraki değerlendirmede kendiliğinden kapanır."},
+    {"id": "uretim-aginda-test", "name": "Üretim ağındaki test sunucusu",
+     "description": "Test, geliştirme veya kalite güvence sunucusu üretim ağında: test yazılımı ve geniş erişim hakları "
+                    "üretim ağına girer.",
+     "check_kind": "network_mismatch", "scope_class": "cmdb_ci_server", "scope_query": "",
+     "params": {"network_used_for": ["Production"], "ci_used_for": ["Test", "Development", "QA"]},
+     "dimension": "compliance", "severity": "medium",
+     "task_title": "Test sunucusunu üretim ağından çıkarın",
+     "task_instructions": "Sunucuyu test ağına taşıyın ya da üretim için kullanılıyorsa CI'ın kullanım amacını "
+                          "düzeltin."},
+    {"id": "sertifika-bitiyor", "name": "Süresi dolan veya 30 gün içinde dolacak sertifika",
+     "description": "Sertifikanın süresi doldu ya da 30 gün içinde doluyor: kullanan web sitesi, API veya yük "
+                    "dengeleyici bağlantıyı reddeder, hizmet kesilir. Bulgu kalan günü ve sertifikayı kullananları yazar.",
+     "check_kind": "certificate_expiry", "scope_class": "cmdb_ci_certificate", "scope_query": "",
+     "params": {"days": 30}, "dimension": "compliance", "severity": "high",
+     "task_title": "Sertifikayı yenileyin",
+     "task_instructions": "Sertifikayı yenileyip bulguda yazan sistemlere kurun. Yeni sertifika keşfedilince (yeni "
+                          "parmak izi) yeni bir CI olur; eskisi artık görülmeyince eskime kuralıyla emekliye ayrılır, "
+                          "isterseniz hemen elle emekliye ayırın. Sertifikanın sahibi boşsa görev onu kullanan sistemin "
+                          "sahibine açılır; sertifikaya sahip girin."},
     {"id": "izinsiz-iliski", "name": "İzinli olmayan ilişki",
      "description": "CI'ın bir ilişkisi izinli ilişki kurallarına uymuyor (tip izinsiz veya yön ters).",
      "check_kind": "relation_not_allowed", "scope_class": "cmdb_ci", "scope_query": "", "params": {},
@@ -270,7 +315,8 @@ def compile_rule(md: Any, scope_class: str, scope_query: str, check_kind: str, p
                "not_seen_by_role": {"role"}, "matches_condition": {"condition"}, "relation_not_allowed": set(),
                "coverage_gap": {"roles", "fresh_days", "observed_by", "observed_within_hours"},
                "provisioning_gap": {"check", "after_days", "observed_by", "fresh_days", "since", "tolerance_pct"},
-               "lifecycle_risk": {"states", "kinds"}}
+               "lifecycle_risk": {"states", "kinds"}, "network_mismatch": {"network_used_for", "ci_used_for"},
+               "certificate_expiry": {"days"}}
     unknown = set(params) - allowed[check_kind]
     if unknown:
         raise ValueError(f"Bu kural türünde olmayan parametre: {', '.join(sorted(unknown))}")
@@ -338,6 +384,12 @@ def compile_rule(md: Any, scope_class: str, scope_query: str, check_kind: str, p
 
     if check_kind == "lifecycle_risk":
         return _lifecycle_plan(md, scope_sql, scope_params, params)
+
+    if check_kind == "network_mismatch":
+        return _network_plan(md, scope_sql, scope_params, params)
+
+    if check_kind == "certificate_expiry":
+        return _certificate_plan(md, scope_class, scope_sql, scope_params, params)
 
     if check_kind == "matches_condition":
         cond = params.get("condition")
@@ -459,6 +511,117 @@ def _lifecycle_plan(md: Any, scope_sql: str, scope_params: list[Any], params: Ma
     scope = "" if set(kinds) == set(KINDS) else f" ({', '.join(_tr_lower(KIND_TR[k]) for k in kinds)})"
     return RulePlan(scope_sql, scope_params, f"{cls_sql} = ANY(%s)", [*cls_params, risky], detail, dparams,
                     summary=f"Yaşam sonu: {what}{scope}")
+
+
+#: Ağ sınıfları (C1.5, ADR-0086). VLAN Evren uzantısıdır (ServiceNow temel modelinde yok); IP ağı ServiceNow'da var.
+VLAN_CLASS = "cmdb_ci_vlan"
+NETWORK_CLASSES = (VLAN_CLASS, "cmdb_ci_ip_network")
+MEMBER_TYPE = "Members::Member of"
+CONTAINS_TYPE = "Contains::Contained by"
+#: Kullanılabilir ağlar: emekli olmayan, kullanım amacı bilinen VLAN ve IP ağları; alt ağı (inet) ve amacı. Amacı boş
+#: IP ağı onu içeren VLAN'ınkini alır. Ağ sayısı küçüktür (yüzlerce); CI başına değil, sorguda bir kez hesaplanır.
+_NETS = ("(SELECT * FROM (SELECT n.sys_id, n.name, n.sys_class_name, n.class_attributes->>'vlan_id' AS vlan_id, "
+         "n.class_attributes->>'subnet' AS subnet, meta.try_inet(n.class_attributes->>'subnet') AS net, "
+         "coalesce(nullif(n.used_for, ''), (SELECT v.used_for FROM cmdb.cmdb_rel_ci r JOIN cmdb.cmdb_ci v "
+         "ON v.sys_id = r.parent WHERE r.child = n.sys_id AND v.sys_class_name = ANY(%s) AND coalesce(v.used_for, '') <> '' "
+         "AND r.type IN (SELECT sys_id FROM cmdb.cmdb_rel_type WHERE name = %s) ORDER BY v.name LIMIT 1)) AS purpose "
+         "FROM cmdb.cmdb_ci n WHERE n.sys_class_name = ANY(%s) "
+         "AND coalesce(n.life_cycle_stage, '') <> 'End of Life' AND coalesce(n.install_status, 0) <> 7) n0 "
+         "WHERE n0.purpose IS NOT NULL)")
+_IS_MEMBER = ("EXISTS (SELECT 1 FROM cmdb.cmdb_rel_ci m WHERE m.parent = n.sys_id AND m.child = c.sys_id "
+              "AND m.type IN (SELECT sys_id FROM cmdb.cmdb_rel_type WHERE name = %s))")
+#: Alt ağdan ağ: IP adresini içeren en dar alt ağ (eşit genişlikte VLAN önce). Geniş üretim bloğunun içindeki test
+#: alt ağı test ağıdır; blok ayrıca sayılmaz.
+_NARROWEST = "ORDER BY masklen(n.net) DESC, (n.sys_class_name = ANY(%s)) DESC, n.name"
+
+
+def _choice_labels(md: Any, table: str, element: str) -> dict[str, str]:
+    for ch in md.choices:
+        if ch["table"] == table and ch["element"] == element:
+            return {str(v["value"]): str(v.get("label_tr") or v.get("label") or v["value"]) for v in ch["values"]}
+    return {}
+
+
+def _network_plan(md: Any, scope_sql: str, scope_params: list[Any], params: Mapping[str, Any]) -> RulePlan:
+    """Ağ ile kullanım amacı (C1.5, ADR-0086): CI'ın amacı ``ci_used_for``'da, içinde bulunduğu ağın amacı
+    ``network_used_for``'da ise bulgu. CI'ın ağı: IP adresini içeren en dar alt ağ (amacı bilinen ağlar arasında) ya da
+    VLAN → CI üyelik ilişkisi (açık bildirim; alt ağdan bağımsız sayılır). Eşleşme sorgusu ilişkisizdir (CI başına alt
+    sorgu yok): adayların IP'si ve ağlar bir kez çevrilir."""
+    labels = _choice_labels(md, "cmdb_ci", "used_for")
+    nets_for = _str_list(params.get("network_used_for") or ["Test", "Development", "QA"], "Ağın kullanım amacı")
+    ci_for = _str_list(params.get("ci_used_for") or ["Production"], "CI'ın kullanım amacı")
+    for v in (*nets_for, *ci_for):
+        if v not in labels:
+            raise ValueError(f"Bilinmeyen kullanım amacı: {v}")
+    if set(nets_for) & set(ci_for):
+        raise ValueError("Aynı kullanım amacı iki tarafta birden seçilemez.")
+    if VLAN_CLASS not in md.hierarchy:
+        raise ValueError("Sözlükte VLAN sınıfı yok.")
+    net_classes = _classes(md, [n for n in NETWORK_CLASSES if n in md.hierarchy])
+    vlans = _classes(md, [VLAN_CLASS])
+    nets = [vlans, CONTAINS_TYPE, net_classes]
+    match = ("c.used_for = ANY(%s) AND c.sys_id IN ("  # noqa: S608 - sabit parçalar
+             "SELECT b.sys_id FROM (SELECT DISTINCT ON (x.sys_id) x.sys_id, n.purpose FROM (SELECT ci.sys_id, "
+             "meta.try_inet(ci.ip_address) AS ip FROM cmdb.cmdb_ci ci WHERE ci.used_for = ANY(%s) "
+             f"AND coalesce(ci.ip_address, '') <> '') x JOIN {_NETS} n ON x.ip <<= n.net "
+             "ORDER BY x.sys_id, masklen(n.net) DESC, (n.sys_class_name = ANY(%s)) DESC, n.name) b "
+             "WHERE b.purpose = ANY(%s) "
+             f"UNION SELECT m.child FROM cmdb.cmdb_rel_ci m JOIN {_NETS} n ON n.sys_id = m.parent "
+             "WHERE n.purpose = ANY(%s) AND m.type IN (SELECT sys_id FROM cmdb.cmdb_rel_type WHERE name = %s))")
+    mparams = [ci_for, ci_for, *nets, vlans, nets_for, *nets, nets_for, MEMBER_TYPE]
+    lbl = json.dumps(labels, ensure_ascii=False)
+    cols = "n.sys_id, n.name, n.sys_class_name, n.vlan_id, n.subnet, n.purpose"
+    detail = ("(SELECT jsonb_build_object('network', d.name, 'network_sys_id', d.sys_id, 'network_class', "  # noqa: S608
+              "d.sys_class_name, 'vlan_id', d.vlan_id, 'subnet', d.subnet, 'network_used_for', d.purpose, "
+              "'network_used_for_tr', (%s::jsonb)->>d.purpose, 'ci_used_for', c.used_for, "
+              "'ci_used_for_tr', (%s::jsonb)->>c.used_for, 'ip', c.ip_address, "
+              "'how', CASE WHEN d.rel THEN 'relation' ELSE 'subnet' END) FROM ("
+              f"SELECT {cols}, true AS rel FROM {_NETS} n WHERE n.purpose = ANY(%s) AND {_IS_MEMBER} "
+              f"UNION ALL SELECT * FROM (SELECT {cols}, false AS rel FROM {_NETS} n "
+              f"WHERE meta.try_inet(c.ip_address) <<= n.net {_NARROWEST} LIMIT 1) t WHERE t.purpose = ANY(%s)) d "
+              "ORDER BY d.rel DESC, d.name LIMIT 1)")
+    dparams = [lbl, lbl, *nets, nets_for, MEMBER_TYPE, *nets, vlans, nets_for]
+    net_txt = _join_or([_tr_lower(labels[v]) for v in nets_for])
+    ci_txt = _join_or([_tr_lower(labels[v]) for v in ci_for])
+    return RulePlan(scope_sql, scope_params, match, mparams, detail, dparams,
+                    summary=_tr_capital(f"{net_txt} ağında {ci_txt} CI'ı"))
+
+
+CERTIFICATE_CLASS = "cmdb_ci_certificate"
+MAX_CERT_USERS = 5
+
+
+def _certificate_plan(md: Any, scope_class: str, scope_sql: str, scope_params: list[Any],
+                      params: Mapping[str, Any]) -> RulePlan:
+    """Süresi dolan sertifika (C1.5, ADR-0086): geçerlilik bitişi geçti ya da ``days`` gün içinde. Ayrıntı: ortak ad,
+    bitiş, kalan gün, kullanan CI'lar (ilişkinin iki yönü; keşif tipi ters yazabilir) ve sahibi olan ilk kullanan
+    (``steward``): sertifikanın sahibi boşsa görev ona açılır."""
+    from .metadata import metadata_field_resolver
+
+    if CERTIFICATE_CLASS not in md.hierarchy or scope_class not in (md.hierarchy.descendants(CERTIFICATE_CLASS)
+                                                                    | {CERTIFICATE_CLASS}):
+        raise ValueError(f"Bu kural türünde kapsam sınıfı {_label(md, CERTIFICATE_CLASS)} (ya da alt sınıfı) olmalı.")
+    days = _int_param(params.get("days", 30), "Gün", 0, 365)
+    resolve = metadata_field_resolver(md, scope_class, "c")
+    vt = resolve("valid_to").sql
+    cn = resolve("subject_common_name").sql
+    match = f"{vt} IS NOT NULL AND {vt} < now() + make_interval(days => %s)"
+    users = ("FROM cmdb.cmdb_rel_ci r JOIN cmdb.cmdb_ci u ON u.sys_id = CASE WHEN r.parent = c.sys_id THEN r.child "
+             "ELSE r.parent END WHERE (r.parent = c.sys_id OR r.child = c.sys_id) AND u.sys_id <> c.sys_id "
+             "AND coalesce(u.install_status, 0) <> 7")
+    detail = ("jsonb_build_object('cn', coalesce(" + cn + ", c.name), 'valid_to', " + vt + ", "  # noqa: S608 - sözlükten
+              "'days_left', floor(extract(epoch FROM (" + vt + " - now())) / 86400)::int, 'window', %s::int, "
+              "'used_by', (SELECT coalesce(jsonb_agg(jsonb_build_object('sys_id', s.sys_id, 'name', s.name, "
+              "'class', s.sys_class_name)), '[]'::jsonb) FROM (SELECT DISTINCT u.sys_id, u.name, u.sys_class_name "
+              + users + " ORDER BY u.name LIMIT %s) s), "
+              "'used_by_total', (SELECT count(DISTINCT u.sys_id) " + users + "), "
+              "'steward', (SELECT jsonb_build_object('ci', u.sys_id, 'ci_name', u.name, 'owned_by', u.owned_by, "
+              "'managed_by', u.managed_by, 'support_group', u.support_group) " + users
+              + " AND (u.owned_by IS NOT NULL OR u.managed_by IS NOT NULL OR u.support_group IS NOT NULL) "
+              "ORDER BY u.name LIMIT 1))")
+    when = "süresi dolan" if days == 0 else f"süresi dolan veya {days} gün içinde dolacak"
+    return RulePlan(scope_sql, scope_params, match, [days], detail, [days, MAX_CERT_USERS],
+                    summary=_tr_capital(f"{when} sertifika"))
 
 
 #: Talep ile keşif karşılaştırması (S1.5b, ADR-0053): denetim → Türkçe ad
@@ -778,6 +941,10 @@ def describe_details(check_kind: str, details: Mapping[str, Any], field_labels: 
         if details.get("vendor_end") and details.get("vendor_end") != details.get("end"):
             text += " · kurumun ek sözleşmesiyle"
         return f"{details['label']}: {text}"
+    if check_kind == "network_mismatch" and details.get("network"):
+        return _describe_network(details)
+    if check_kind == "certificate_expiry" and details.get("valid_to"):
+        return _describe_certificate(details, now=now)
     if check_kind == "missing_fields":
         names = [str((field_labels or {}).get(f, f)) for f in details.get("empty", [])]
         return "Boş alan: " + ", ".join(names) if names else "Alanlar boş."
@@ -788,6 +955,43 @@ def describe_details(check_kind: str, details: Mapping[str, Any], field_labels: 
         more = f" ve {len(rels) - 3} ilişki daha" if len(rels) > 3 else ""
         return "İzinli olmayan ilişki: " + "; ".join(parts) + more if parts else "İzinli olmayan ilişki."
     return str(details.get("summary") or "")
+
+
+def _describe_network(d: Mapping[str, Any]) -> str:
+    """Ağ uyuşmazlığının Türkçe cümlesi: "Üretim CI'ı Test ağında: ANK-VLAN10-TEST (VLAN 10, 10.10.0.0/24); IP adresi
+    10.10.0.15 bu alt ağda." """
+    where = "VLAN'da" if d.get("network_class") == VLAN_CLASS else "IP ağında"
+    facts = [f"VLAN {d['vlan_id']}" if d.get("vlan_id") else "", str(d.get("subnet") or "")]
+    inner = ", ".join(f for f in facts if f)
+    how = ("VLAN üyeliği ilişkisiyle bağlı" if d.get("how") == "relation"
+           else f"IP adresi {d['ip']} bu alt ağda" if d.get("ip") else "IP adresi bu alt ağda")
+    ci_for = d.get("ci_used_for_tr") or d.get("ci_used_for") or "?"
+    net_for = _tr_lower(str(d.get("network_used_for_tr") or d.get("network_used_for") or "?"))
+    return f"{ci_for} CI'ı {net_for} amaçlı {where}: {d['network']}" + (f" ({inner})" if inner else "") + f"; {how}."
+
+
+def _describe_certificate(d: Mapping[str, Any], *, now: datetime | None = None) -> str:
+    """Sertifika bulgusunun Türkçe cümlesi: kalan gün (değerlendirme anına göre değil, okunduğu ana göre) ve kullananlar."""
+    end = _as_time(d.get("valid_to"))
+    if end is None:
+        return str(d.get("summary") or "")
+    now = now or datetime.now(UTC)
+    left = (end - now).total_seconds() / 86400
+    when = fmt_local(end)[:10]
+    cn = d.get("cn") or "Sertifika"
+    if left < 0:
+        days = int(-left) or 1
+        head = f"{cn}: süresi {days} gün önce doldu ({when})"
+    elif left < 1:
+        head = f"{cn}: süresi bugün doluyor ({when})"
+    else:
+        head = f"{cn}: süresi {int(left)} gün sonra doluyor ({when})"
+    users = [str(u.get("name") or u.get("sys_id")) for u in d.get("used_by") or []]
+    total = int(d.get("used_by_total") or len(users))
+    if users:
+        more = f" ve {total - len(users)} CI daha" if total > len(users) else ""
+        return f"{head}; kullanan: {', '.join(users)}{more}."
+    return f"{head}; kullanan CI kayıtlı değil (ilişki yok)."
 
 
 def _describe_provisioning(d: Mapping[str, Any]) -> str:

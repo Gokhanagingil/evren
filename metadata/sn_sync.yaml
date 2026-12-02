@@ -28,6 +28,7 @@ classes:
   - {name: cmdb_ci_appl, enabled: true, notes: "Uygulamalar"}
   - {name: cmdb_ci_service, enabled: true, notes: "İş hizmetleri ve teknik hizmetler"}
   - {name: cmdb_ci_business_app, enabled: true, notes: "İş uygulamaları"}
+  - {name: cmdb_ci_certificate, enabled: false, notes: "Sertifikalar; ServiceNow'da Certificate Inventory uygulaması doluyorsa açmayın (iki yazan olur)"}
 
 # Hiçbir sınıfta gönderilmeyen alanlar:
 # * discovery_source, first_discovered, last_discovered: ServiceNow IRE bunları veri kaynağından kendisi tutar.

@@ -569,6 +569,14 @@ export function updateEntitlement(id, body) {
 export function retireEntitlement(id, reason) {
   return api(`/api/v1/licenses/entitlements/${encodeURIComponent(id)}/retire`, { method: 'POST', body: JSON.stringify({ reason }) });
 }
+/** Hakkı cihaza ata (C1.5b, ADR-0086); çekirdek ölçütünde adet boşsa cihazın çekirdek sayısı. */
+export function allocateEntitlement(id, { ci, quantity, note }) {
+  return api(`/api/v1/licenses/entitlements/${encodeURIComponent(id)}/allocations`, {
+    method: 'POST', body: JSON.stringify({ ci, quantity: quantity || null, note: note || null, idempotency_key: `ui-${crypto.randomUUID()}` }) });
+}
+export function removeAllocation(id, reason) {
+  return api(`/api/v1/licenses/allocations/${encodeURIComponent(id)}/remove`, { method: 'POST', body: JSON.stringify({ reason }) });
+}
 export function previewEntitlementImport({ csv, fileName }) {
   return api('/api/v1/licenses/entitlements/import/preview', { method: 'POST', body: JSON.stringify({ csv, file_name: fileName || null }) });
 }

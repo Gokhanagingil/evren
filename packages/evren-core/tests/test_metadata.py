@@ -36,7 +36,8 @@ def test_validator_catches_common_mistakes(metadata):
     md.classes.append({"name": "cmdb_ci_bad", "label": "Bad", "label_tr": "Hatalı", "extends": "cmdb_ci_server",
                        "fields": [{"name": "ram", "type": "integer", "label_tr": "RAM"},
                                   {"name": "foo", "type": "money", "label_tr": "x"},
-                                  {"name": "bar", "type": "string", "label_tr": "y", "storage": "column"}]})
+                                  {"name": "bar", "type": "string", "label_tr": "y", "storage": "column"},
+                                  {"name": "until", "type": "glide_date_time", "label_tr": "z", "indexed": True}]})
     md.reconciliation = copy.deepcopy(md.reconciliation)
     md.reconciliation["rules"].append({"applies_to": "cmdb_ci_server", "attributes": "*", "priorities": {"Nope": 1}})
     md.__post_init__()
@@ -46,6 +47,7 @@ def test_validator_catches_common_mistakes(metadata):
     assert "fiziksel kolon yalnızca cmdb_ci" in errors
     assert "gölgeler" in errors
     assert "kaynak rolü tanımsız Nope" in errors
+    assert "tarih alanı ifade dizinine konamaz" in errors
 
 
 def test_json_schemas_are_in_sync_with_models(repo_root):

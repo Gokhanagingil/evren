@@ -154,6 +154,8 @@ def list_rules(ctx: Ctx = Depends(context)) -> dict[str, Any]:
         "intervals": [{"id": k, "label": v} for k, v in INTERVALS.items()],
         "roles": [{"id": r.name, "label": r.label_tr, "kind": r.kind} for r in md.sources.roles.values()],
         "relationship_types": sorted(t["name"] for t in md.relationship_types),
+        "used_for": [{"id": v["value"], "label": v.get("label_tr") or v["value"]} for ch in md.choices
+                     if ch["table"] == "cmdb_ci" and ch["element"] == "used_for" for v in ch["values"]],
         "templates": TEMPLATES, "classes": _class_tree(md),
     }
 
@@ -261,7 +263,8 @@ class RuleIn(BaseModel):
     name: str = Field(min_length=3, max_length=120)
     description: str = Field(default="", max_length=2000)
     check_kind: Literal["no_relation", "missing_fields", "not_seen_by_role", "matches_condition", "relation_not_allowed",
-                        "coverage_gap", "provisioning_gap", "lifecycle_risk"]
+                        "coverage_gap", "provisioning_gap", "lifecycle_risk", "network_mismatch",
+                        "certificate_expiry"]
     params: dict[str, Any] = Field(default_factory=dict)
     scope_class: str = Field(pattern=r"^[a-z][a-z0-9_]{1,79}$")
     scope_query: str = Field(default="", max_length=2000)

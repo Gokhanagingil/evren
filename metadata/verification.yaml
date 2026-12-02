@@ -188,6 +188,26 @@ sources:
     title: Data collected for IP networks (Washington DC)
     url: https://docs.servicenow.com/bundle/washingtondc-it-operations-management/page/product/discovery/reference/r_DataCollDiscoIPNetworks.html
     kind: resmi
+  sn_tls_models:
+    title: CMDB CI sınıf modelleri — TLS sertifikası
+    url: https://docs.servicenow.com/bundle/paris-servicenow-platform/page/product/configuration-management/concept/cmdb-ci-class-models-tls.html
+    kind: resmi
+  sn_cert_inventory:
+    title: Certificate Inventory and Management — sertifika tabloları
+    url: https://www.servicenow.com/docs/r/guxhDnVk8OUAJKLm7WZsYA/tLMStF9jmUy7wnXk0neLOQ
+    kind: resmi
+  kb_cert_subject:
+    title: 'KB1702553: Sertifika CI''ında konu ortak adı'
+    url: https://support.servicenow.com/kb?id=kb_article_view&sysparm_article=KB1702553
+    kind: resmi
+  kb_cert_fields:
+    title: 'KB2640214: Sertifika alanları, parmak izi ve geçerlilik tarihleri'
+    url: https://support.servicenow.com/kb?id=kb_article_view&sysparm_article=KB2640214
+    kind: resmi
+  comm_cert_rel:
+    title: 'Topluluk: Certificate Inventory and Management uygulaması (ilişkiler)'
+    url: https://www.servicenow.com/community/itom-articles/implementing-certificate-inventory-management-cim-in-servicenow/ta-p/3435517
+    kind: topluluk
   sn_unix_cluster:
     title: Unix cluster alanları
     url: https://www.servicenow.com/docs/r/Tm19yM2Ui3~uN9XFBacppg/Bn2nfXodntEaNSti6ql1eg
@@ -1584,3 +1604,105 @@ items:
   key: cmdb_ci_business_process
   verdict: not_found
   note: Arama özetlerinde görülmedi
+- kind: classes
+  key: cmdb_ci_certificate
+  verdict: confirmed
+  documented: cmdb_ci_certificate
+  note: 'Eklendi (C1.5): ServiceNow''da Certificate Inventory and Management uygulaması doldurur; listede "New" düğmesi yok'
+  sources:
+  - sn_tls_models
+  - sn_cert_inventory
+- kind: fields
+  key: cmdb_ci_certificate.subject_common_name
+  verdict: confirmed
+  documented: subject_common_name
+  note: ServiceNow'da zorunlu
+  sources:
+  - kb_cert_subject
+- kind: fields
+  key: cmdb_ci_certificate.subject_alternative_name
+  verdict: confirmed
+  documented: subject_alternative_name
+  note: ServiceNow'da tekil yazım (alternative_name)
+  sources:
+  - kb_cert_fields
+- kind: fields
+  key: cmdb_ci_certificate.issuer_common_name
+  verdict: confirmed
+  documented: issuer_common_name
+  sources:
+  - kb_cert_fields
+- kind: fields
+  key: cmdb_ci_certificate.fingerprint
+  verdict: confirmed
+  documented: fingerprint
+  note: Sertifika başına tekil; kimlik için zorunlu
+  sources:
+  - kb_cert_fields
+- kind: fields
+  key: cmdb_ci_certificate.valid_from
+  verdict: confirmed
+  documented: valid_from
+  note: IRE yükünde milisaniye epoch; Evren tarih-saat olarak saklar
+  sources:
+  - kb_cert_fields
+- kind: fields
+  key: cmdb_ci_certificate.valid_to
+  verdict: confirmed
+  documented: valid_to
+  note: valid_from'dan küçük olamaz; süresi dolan sertifikanın durumu Issued kalır
+  sources:
+  - kb_cert_fields
+- kind: fields
+  key: cmdb_ci_certificate.signature_algorithm
+  verdict: confirmed
+  documented: signature_algorithm
+  sources:
+  - kb_cert_fields
+- kind: fields
+  key: cmdb_ci_certificate.key_size
+  verdict: confirmed
+  documented: key_size
+  sources:
+  - kb_cert_fields
+- kind: fields
+  key: cmdb_ci_vlan.subnet
+  verdict: evren
+  note: 'Evren uzantısı (C1.5): VLAN''ın alt ağı; IP adresinden VLAN üyeliği. ServiceNow''un cmdb_vlan_configuration
+    tablosu da isteğe bağlı alt ağ tutar'
+- kind: identification
+  key: cmdb_ci_vlan
+  verdict: evren
+  note: Korelasyon kimliği, sonra ad; VLAN numarası yerleşke başına tekrar ettiği için tek başına kimlik değil
+- kind: identification
+  key: cmdb_ci_certificate
+  verdict: confirmed
+  documented: fingerprint
+  note: Parmak izi sertifika başına tekil ve kimlik için zorunlu
+  sources:
+  - kb_cert_fields
+- kind: relationship_rules
+  key: cmdb_ci_vlan --Members::Member of--> cmdb_ci_hardware
+  verdict: evren
+  note: VLAN üyeliğinin elle bağı (C1.5); IP adresi VLAN alt ağındaysa ilişki gerekmez
+- kind: relationship_rules
+  key: cmdb_ci_hardware --Uses::Used by--> cmdb_ci_certificate
+  verdict: partial
+  note: Keşif sertifikayı kullanan CI'a bağlıyor; topluluk yazısında tip "Used by::Uses" (yön sertifikadan), resmi
+    belgede yön görülmedi. Kurum örneğinin cmdb_rel_ci kayıtlarıyla karşılaştırılacak
+  sources:
+  - comm_cert_rel
+- kind: relationship_rules
+  key: cmdb_ci_appl --Uses::Used by--> cmdb_ci_certificate
+  verdict: partial
+  note: Keşif sertifikayı kullanan CI'a bağlıyor; topluluk yazısında tip "Used by::Uses" (yön sertifikadan), resmi
+    belgede yön görülmedi. Kurum örneğinin cmdb_rel_ci kayıtlarıyla karşılaştırılacak
+  sources:
+  - comm_cert_rel
+- kind: relationship_rules
+  key: cmdb_ci_service --Uses::Used by--> cmdb_ci_certificate
+  verdict: partial
+  note: Keşif sertifikayı kullanan CI'a bağlıyor; topluluk yazısında tip "Used by::Uses" (yön sertifikadan), resmi
+    belgede yön görülmedi. Kurum örneğinin cmdb_rel_ci kayıtlarıyla karşılaştırılacak
+  sources:
+  - comm_cert_rel

@@ -10,6 +10,8 @@ import pytest
 from evren_core.changeset import Change, ChangeError, apply_changes
 from evren_core.licensing import (
     Usage,
+    allocation_status,
+    allocation_text,
     compliance,
     entitlement_active,
     load_licensing,
@@ -167,3 +169,24 @@ def test_grc_client_reads_suppliers_and_contracts_with_codes():
     assert by["SOZ-0034"]["supplier"] == "TED-0012" and by["SOZ-0034"]["end_date"] == "2027-12-31"
     assert by["SOZ-0078"] == {"code": "SOZ-0078", "supplier": None, "title": "Tedarikçisi bilinmeyen",
                               "start_date": None, "end_date": None, "notice_days": None, "status": None}
+
+
+def test_allocation_status_counts_gaps_only_when_the_product_is_allocated():
+    """C1.5b (ADR-0086): atama yapılmamış ürün izlenmez; yapılmışsa atamasız kullanan, kullanmayan atama, etkin olmayan
+    hakka ya da emekli CI'a atama ve hakkı aşan atama ayrı sayılır."""
+    pol = load_licensing({"products": [{"id": "sqlx", "label": "SQL X", "kind": "software",
+                                        "classes": ["cmdb_ci_appl"], "contains": ["sqlx"], "metric": "core"}]})
+    p = pol.products[0]
+    ents = [{"sys_id": "e1", "number": "LIS1", "purchased_rights": 10}]
+    assert allocation_status(p, ents, [], ["s1", "s2"])["tracked"] is False
+    assert allocation_text(allocation_status(p, ents, [], ["s1"])) == []
+
+    def a(ci, qty, lic="e1", retired=False):
+        return {"product": "sqlx", "licensed_by": lic, "allocated_to": ci, "quantity": qty, "ci_retired": retired}
+    st = allocation_status(p, ents, [a("s1", 8), a("s9", 4), a("s7", 2, lic="eski"), a("s8", 1, retired=True)],
+                           ["s1", "s2", "s2"])
+    assert (st["allocated"], st["devices"], st["unallocated"], st["not_using"], st["stale"]) == (12, 2, 1, 1, 2)
+    assert st["over"] == [{"number": "LIS1", "allocated": 12, "rights": 10}]
+    text = allocation_text(st)
+    assert text[0] == "1 bilgisayar ürünü kullanıyor ama hak ataması yok."
+    assert "geri alınabilir" in text[1] and "LIS1: atanan 12, hak 10." in text

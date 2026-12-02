@@ -50,6 +50,14 @@ rules:
   - {parent: cmdb_ci_netgear, type: "IP Connection::IP Connection", child: cmdb_ci_netgear}
   - {parent: cmdb_ci_vlan, type: "Contains::Contained by", child: cmdb_ci_ip_network, verify: true}
   - {parent: cmdb_ci_ip_network, type: "Contains::Contained by", child: cmdb_ci_ip_address, verify: true}
+  - {parent: cmdb_ci_vlan, type: "Members::Member of", child: cmdb_ci_hardware,
+     description: "VLAN üyeliği IP'den çıkarılamadığında elle bağ (C1.5, Evren tanımı)"}
+  - {parent: cmdb_ci_hardware, type: "Uses::Used by", child: cmdb_ci_certificate, verify: true,
+     description: "Sunucu, yük dengeleyici veya ağ cihazı sertifikayı kullanır (C1.5)"}
+  - {parent: cmdb_ci_appl, type: "Uses::Used by", child: cmdb_ci_certificate, verify: true,
+     description: "Web sunucusu, uygulama sunucusu sertifikayı kullanır (C1.5)"}
+  - {parent: cmdb_ci_service, type: "Uses::Used by", child: cmdb_ci_certificate, verify: true,
+     description: "Hizmetin dışa açık adı sertifikayı kullanır (C1.5)"}
   - {parent: cmdb_ci_computer, type: "Uses::Used by", child: cmdb_ci_storage_volume, verify: true,
      description: "Sunucu SAN/NAS birimini kullanır"}
   - {parent: cmdb_ci_db_instance, type: "Contains::Contained by", child: cmdb_ci_database,

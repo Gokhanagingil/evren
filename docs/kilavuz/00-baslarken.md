@@ -19,6 +19,7 @@ Evren, kurumun altyapısını tek ve güvenilir bir kayıtta toplar. Keşif, san
 - [Güvenlik bakımı önceliklerini görmek (maruziyet)](kilavuz:maruziyet)
 - [Lisans hakkını ve kullanımı karşılaştırmak (lisanslar)](kilavuz:lisanslar)
 - [Hangi işletim sisteminde kaç makine var, desteği bitenler](kilavuz:isletim-sistemleri)
+- [VLAN, sertifika ve lisans ataması; test ağındaki üretim sunucusu](kilavuz:ag-sertifika)
 - [Kimin ne yaptığını izlemek (denetim izi)](kilavuz:denetim-izi)
 
 Yönetim işlerinin hepsi tek yerden başlar: [Yönetim Paneli](#/yonetim) ([nasıl kullanılır?](kilavuz:yonetim-paneli)).

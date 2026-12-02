@@ -31,12 +31,14 @@ from evren_core.trust import summarize
 from ..deps import Ctx, context, require_csrf
 from ..errors import ApiError
 from ..idempotency import remember, replay, request_hash
+from ..network_view import ci_certificates, ci_network
 from ..present import COVERAGE_ROLES
 from ..trust_view import assess_cis
 from .attestation import ci_attestation
 from .cost import SCOPES as COST_SCOPES
 from .cost import scope_sql as cost_scope
 from .insight import ANOMALY_STATUS
+from .licenses import ci_allocations
 from .licenses import scope_sql as license_scope
 from .lifecycle import SCOPES as LIFECYCLE_SCOPES
 from .lifecycle import ci_lifecycle
@@ -192,7 +194,8 @@ def _list_filters(ctx: Ctx, cls: str | None, source: str | None, scope: str | No
             raise ApiError(400, "gecersiz_kapsam", "Kapsam filtresi tanımsız.",
                            [{"izinli": sorted([*SCOPES, *HEALTH_SCOPES, *LIFECYCLE_SCOPES, *COST_SCOPES, *OS_SCOPES,
                                                "yasam-sonu.<ürün>", "maliyet-eksik.<hizmet>",
-                                               "lisans.<ürün>", "isletim-sistemi.<katalog satırı>"])}])
+                                               "lisans.<ürün>", "lisans.<ürün>.atanmis|atamasiz|kullanmayan",
+                                               "isletim-sistemi.<katalog satırı>"])}])
         else:
             where.append(SCOPES[scope])
     if query:
@@ -686,6 +689,9 @@ def get_ci(sys_id: str, ctx: Ctx = Depends(context)) -> dict[str, Any]:
         "sources": sorted(roles), "attributes": attrs, "trust_summary": trust_summary, "rejected": rejected,
         "lifecycle": ci_lifecycle(ctx, sys_id, cls),
         "os_catalog": ci_os(ctx, doc),
+        "networks": ci_network(ctx, sys_id, doc),  # VLAN üyeliği ve IP'nin en dar ağı (C1.5)
+        "certificates": ci_certificates(ctx, sys_id, cls, doc),
+        "licenses": ci_allocations(ctx, sys_id),  # bu cihaza atanmış lisans hakları (C1.5b)
         "relations": relations,
         "pending_relations": pending_relations, "can_relate": ctx.grant("cmdb_rel_ci", "create").allowed,
         "can_unrelate": ctx.grant("cmdb_rel_ci", "delete").allowed,

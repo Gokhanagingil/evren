@@ -270,3 +270,63 @@ def test_table_api_serves_alm_license_with_license_permission(world):
         assert r.get("/api/now/table/alm_license").status_code == 403
     with make_client(("evren_auditor",), "lt-tablo-denetci") as a:
         assert a.get("/api/now/table/alm_license", params={"sysparm_limit": 1}).status_code == 200
+
+
+def test_allocation_to_devices_counts_gaps_and_guards_rights(world):
+    """C1.5b (ADR-0086): hak cihaza atanır (yazılımda çalıştığı bilgisayar, host ölçütünde sanallaştırma sunucusu);
+    çekirdek ölçütünde adet cihazın çekirdeğinden; toplam hakkı aşamaz; aynı cihaza iki kez atanmaz; ürün ayrıntısı
+    kullanmayan atamayı ve atamasız kullanımı sayar, CI listesine iner; adet atanandan aşağı inemez; kaldırma gerekçeli
+    ve geçmişte; CI ayrıntısında yalnız lisans okuyana görünür."""
+    t = world["tag"]
+    with psycopg.connect(autocommit=True) as o:
+        s1 = o.execute("SELECT sys_id FROM cmdb.cmdb_ci WHERE name = %s", (f"lt-std1-{t}",)).fetchone()[0]
+
+    def alloc(c, ent, ci, **kw):
+        return c.post(f"/api/v1/licenses/entitlements/{ent}/allocations",
+                      json={"ci": ci, "idempotency_key": f"al-{uuid.uuid4().hex[:12]}", **kw}, headers=CSRF)
+
+    with make_client(LM, "lt-atama") as c:
+        ent = _ent(c, world["sqlp"], "core", 16)["sys_id"]
+        assert alloc(c, ent, world["sql"]).json()["error"]["code"] == "cihaz_turu"     # yazılım CI'ına değil
+        ok = alloc(c, ent, s1)
+        assert ok.status_code == 201, ok.text
+        assert "8/16" in ok.json()["message"]                                           # çekirdek cihazdan
+        assert alloc(c, ent, world["g1"], quantity=4, note="Yedek sunucu").status_code == 201
+        assert alloc(c, ent, s1).json()["error"]["code"] == "zaten_atanmis"
+        over = alloc(c, ent, world["p1"], quantity=10)
+        assert over.status_code == 409 and "12 kadarı atanmış" in over.json()["error"]["message"]
+        sqlp = _product(c.get("/api/v1/licenses").json(), world["sqlp"])
+        a = sqlp["allocation"]
+        assert (a["tracked"], a["allocated"], a["devices"], a["unallocated"], a["not_using"]) == (True, 12, 2, 0, 1)
+        assert any("geri alınabilir" in x for x in a["text"])
+        ids = lambda scope: {i["sys_id"] for i in c.get("/api/v1/ci", params={"scope": scope}).json()["items"]}  # noqa: E731
+        assert ids(f"lisans.{world['sqlp']}.kullanmayan") == {world["g1"]}
+        assert ids(f"lisans.{world['sqlp']}.atanmis") == {s1, world["g1"]}
+        assert ids(f"lisans.{world['sqlp']}.atamasiz") == set()
+        d = c.get(f"/api/v1/licenses/entitlements/{ent}").json()
+        assert d["allocated"] == 12 and d["allocatable"] and len(d["allocations"]) == 2
+        assert [h["action"] for h in d["history"]] == ["create", "allocate", "allocate"]
+        low = c.patch(f"/api/v1/licenses/entitlements/{ent}", json={"purchased_rights": 10, "change_note": "Hak azaldı deneme"},
+                      headers=CSRF)
+        assert low.status_code == 422 and "12 atanmış" in json.dumps(low.json(), ensure_ascii=False)
+        mine = c.get(f"/api/v1/ci/{s1}").json()["licenses"]
+        assert [x["quantity"] for x in mine] == [8] and mine[0]["active"]
+        g1_alloc = next(x for x in d["allocations"] if x["ci"] == world["g1"])
+        rm = c.post(f"/api/v1/licenses/allocations/{g1_alloc['sys_id']}/remove", json={"reason": "Yazılım kurulmadı"},
+                    headers=CSRF)
+        assert rm.status_code == 200, rm.text
+        again = c.post(f"/api/v1/licenses/allocations/{g1_alloc['sys_id']}/remove", json={"reason": "Yazılım kurulmadı"},
+                       headers=CSRF)
+        assert again.status_code == 409
+        a2 = _product(c.get("/api/v1/licenses").json(), world["sqlp"])["allocation"]
+        assert (a2["allocated"], a2["not_using"]) == (8, 0)
+        # Host ölçütü: misafir sunucuya değil, sanallaştırma sunucusuna; adet host çekirdeği
+        dc = _ent(c, world["dc"], "host_core", 64)["sys_id"]
+        assert alloc(c, dc, world["g1"]).json()["error"]["code"] == "cihaz_turu"
+        assert "32/64" in alloc(c, dc, world["esx"]).json()["message"]
+    with make_client(("evren_reader",), "lt-atama-okur") as r:
+        assert r.get(f"/api/v1/ci/{s1}").json()["licenses"] is None
+        assert alloc(r, ent, world["p1"]).status_code == 403
+    with psycopg.connect(autocommit=True) as o:  # kaldırılmış atama değişmez (tetikleyici)
+        with pytest.raises(psycopg.errors.CheckViolation):
+            o.execute("UPDATE sam.alm_entitlement_asset SET quantity = 2 WHERE sys_id = %s", (g1_alloc["sys_id"],))

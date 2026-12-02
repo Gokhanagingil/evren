@@ -407,6 +407,24 @@ export async function openRuleDialog(meta, onDone, existing = null) {
           '; kurum ek destek sözleşmesi aldıysa tarih orada güncellenir ve bulgu kendiliğinden kapanır.'));
       for (const el of [st, kd]) el.addEventListener('change', reset);
       readParams = () => ({ states: picked(st), kinds: picked(kd) });
+    } else if (k === 'network_mismatch') {
+      // Ağ ile kullanım amacı (C1.5, ADR-0086): iki taraf da kullanım amacı seçim listesinden
+      const opts = (meta.used_for || []).map((x) => ({ name: x.id, label: x.label }));
+      const ci = multiSelect('ruleNetCi', opts, params.ci_used_for || ['Production'], 'CI\'ın kullanım amacı');
+      const net = multiSelect('ruleNetNet', opts, params.network_used_for || ['Test', 'Development', 'QA'], 'Ağın kullanım amacı');
+      paramBox.append(h('label', { class: 'field', for: 'ruleNetCi' }, 'CI\'ın kullanım amacı'), ci,
+        h('label', { class: 'field', for: 'ruleNetNet' }, 'Bulunmaması gereken ağların kullanım amacı'), net,
+        h('p', { class: 'muted small' }, 'CI\'ın ağı, IP adresinin VLAN ya da IP ağının alt ağında olmasından veya VLAN üyeliği ilişkisinden bulunur. '
+          + 'Ağların kullanım amacı VLAN ve IP ağı CI\'larında girilir; amacı boş IP ağı onu içeren VLAN\'ınkini alır.'));
+      for (const el of [ci, net]) el.addEventListener('change', reset);
+      readParams = () => ({ ci_used_for: picked(ci), network_used_for: picked(net) });
+    } else if (k === 'certificate_expiry') {
+      const days = h('input', { type: 'number', id: 'ruleCertDays', min: '0', max: '365', value: String(params.days ?? 30) });
+      days.addEventListener('input', reset);
+      paramBox.append(h('label', { class: 'field', for: 'ruleCertDays' }, 'Kaç gün kala bulgu olsun?'), days,
+        h('p', { class: 'muted small' }, 'Kapsam sınıfı Sertifika olmalı. 0 yalnız süresi dolanları bulur. Bulgu kalan günü ve sertifikayı kullanan CI\'ları yazar; '
+          + 'sertifikanın sahibi boşsa görev onu kullanan CI\'ın sahibine açılır.'));
+      readParams = () => ({ days: Number(days.value) });
     } else if (k === 'matches_condition') {
       const cond = h('input', { type: 'text', id: 'ruleCondition', class: 'mono', maxlength: '2000', value: params.condition || '',
         placeholder: 'Ör. install_status=7^operational_status=1' });
@@ -603,11 +621,14 @@ async function rulesTab(body, { onRoute }) {
     const p = x.params || {};
     const label = (n) => meta.classes.find((c) => c.name === n)?.label || n;
     const roleLabel = (n) => meta.roles.find((r2) => r2.id === n)?.label || n;
+    const usedFor = (n) => (meta.used_for || []).find((u) => u.id === n)?.label || n;
     const paramText = x.check_kind === 'no_relation' ? `İlişkili olmalı: ${(p.related_classes || []).map(label).join(', ') || 'herhangi bir CI'}${p.exclude_classes?.length ? ` · sayılmaz: ${p.exclude_classes.map(label).join(', ')}` : ''}`
       : x.check_kind === 'missing_fields' ? `Boş olmamalı: ${(p.fields || []).join(', ')}`
         : x.check_kind === 'not_seen_by_role' ? `Görmesi gereken rol: ${meta.roles.find((r2) => r2.id === p.role)?.label || p.role}`
           : x.check_kind === 'coverage_gap' ? `Görmesi gereken roller: ${(p.roles || []).map(roleLabel).join(', ')} (son ${p.fresh_days ?? 7} gün)${p.observed_by?.length ? ` · çalıştığını gösteren: ${p.observed_by.map(roleLabel).join(', ')} (son ${p.observed_within_hours ?? 48} saat)` : ''}`
           : x.check_kind === 'provisioning_gap' ? provisioningText(p, roleLabel)
+          : x.check_kind === 'network_mismatch' ? `${(p.ci_used_for || ['Production']).map(usedFor).join(', ')} CI · ${(p.network_used_for || ['Test', 'Development', 'QA']).map(usedFor).join(', ')} ağında`
+          : x.check_kind === 'certificate_expiry' ? (p.days ? `Süresi dolan veya ${p.days} gün içinde dolacak` : 'Süresi dolan')
           : x.check_kind === 'lifecycle_risk' ? `Yaşam sonu: ${(p.states || ['ended', 'ending']).map((v) => LIFE_STATES.find(([k2]) => k2 === v)?.[1] || v).join(', ')} · ${(p.kinds || LIFE_KINDS.map(([v]) => v)).map((v) => LIFE_KINDS.find(([k2]) => k2 === v)?.[1] || v).join(', ')}`
           : x.check_kind === 'matches_condition' ? `Koşul: ${p.condition}` : 'İzinli ilişki kuralları';
     const lastBad = x.runs[0] && ['failed', 'inconclusive'].includes(x.runs[0].status) ? x.runs[0] : null;

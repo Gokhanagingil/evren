@@ -299,3 +299,48 @@ def test_provisioning_detail_texts():
              "observed": {"cpu_count": 4, "ram": 32768}}
     assert describe_details("provisioning_gap", drift) == "SS-1: bellek istenen 16 GB, gözlenen 32 GB."
     assert "talebi yok" in describe_details("provisioning_gap", {"check": "no_request"})
+
+
+def test_network_rule_validation_and_one_parameter_per_placeholder(md):
+    """C1.5 (ADR-0086): kullanım amaçları seçim listesinden; aynı amaç iki tarafta olamaz; plan parametreli."""
+    plan = compile_rule(md, "cmdb_ci_server", "", "network_mismatch",
+                        {"network_used_for": ["Test", "Development"], "ci_used_for": ["Production"]})
+    assert plan.match_sql.count("%s") == len(plan.match_params)
+    assert plan.detail_sql.count("%s") == len(plan.detail_params)
+    assert plan.summary == "Test veya geliştirme ağında üretim CI'ı"
+    assert "Production" not in plan.match_sql and "Test" not in plan.match_sql  # değerler parametre
+    for params, needle in (({"network_used_for": ["Production"], "ci_used_for": ["Production"]}, "iki tarafta"),
+                           ({"network_used_for": ["Uretim"]}, "Bilinmeyen kullanım amacı"),
+                           ({"network_used_for": "Test"}, "ad listesi")):
+        with pytest.raises(ValueError, match=needle):
+            compile_rule(md, "cmdb_ci_server", "", "network_mismatch", params)
+
+
+def test_certificate_rule_needs_certificate_scope_and_bounded_days(md):
+    plan = compile_rule(md, "cmdb_ci_certificate", "", "certificate_expiry", {"days": 0})
+    assert plan.summary == "Süresi dolan sertifika" and plan.detail_sql.count("%s") == len(plan.detail_params)
+    with pytest.raises(ValueError, match="kapsam sınıfı Sertifika"):
+        compile_rule(md, "cmdb_ci_server", "", "certificate_expiry", {"days": 30})
+    with pytest.raises(ValueError, match="0 ile 365"):
+        compile_rule(md, "cmdb_ci_certificate", "", "certificate_expiry", {"days": 400})
+
+
+def test_network_and_certificate_texts():
+    from datetime import UTC, datetime
+
+    net = {"network": "ANK-VLAN10-TEST", "network_class": "cmdb_ci_vlan", "vlan_id": "10", "subnet": "10.10.0.0/24",
+           "network_used_for_tr": "Test", "ci_used_for_tr": "Üretim", "ip": "10.10.0.15", "how": "subnet"}
+    assert describe_details("network_mismatch", net) == ("Üretim CI'ı test amaçlı VLAN'da: ANK-VLAN10-TEST (VLAN 10, "
+                                                         "10.10.0.0/24); IP adresi 10.10.0.15 bu alt ağda.")
+    rel = {**net, "network_class": "cmdb_ci_ip_network", "vlan_id": None, "how": "relation"}
+    assert describe_details("network_mismatch", rel).endswith("IP ağında: ANK-VLAN10-TEST (10.10.0.0/24); VLAN üyeliği "
+                                                              "ilişkisiyle bağlı.")
+    now = datetime(2026, 12, 2, 9, tzinfo=UTC)
+    cert = {"cn": "portal.kurum.com.tr", "valid_to": "2026-12-14T09:00:00+00:00", "used_by_total": 7,
+            "used_by": [{"name": n} for n in ("lb-ank-01", "web01", "web02", "web03", "web04")]}
+    assert describe_details("certificate_expiry", cert, now=now) == (
+        "portal.kurum.com.tr: süresi 12 gün sonra doluyor (14.12.2026); kullanan: lb-ank-01, web01, web02, web03, web04 "
+        "ve 2 CI daha.")
+    gone = {"cn": "eski", "valid_to": "2026-11-30T08:00:00+00:00", "used_by": [], "used_by_total": 0}
+    assert describe_details("certificate_expiry", gone, now=now) == ("eski: süresi 2 gün önce doldu (30.11.2026); "
+                                                                     "kullanan CI kayıtlı değil (ilişki yok).")

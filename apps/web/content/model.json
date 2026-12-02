@@ -86,6 +86,9 @@
    "cmdb_ci_netgear --Connects to::Connected by--> cmdb_ci_hardware",
    "cmdb_ci_vlan --Contains::Contained by--> cmdb_ci_ip_network",
    "cmdb_ci_ip_network --Contains::Contained by--> cmdb_ci_ip_address",
+   "cmdb_ci_hardware --Uses::Used by--> cmdb_ci_certificate",
+   "cmdb_ci_appl --Uses::Used by--> cmdb_ci_certificate",
+   "cmdb_ci_service --Uses::Used by--> cmdb_ci_certificate",
    "cmdb_ci_computer --Uses::Used by--> cmdb_ci_storage_volume",
    "cmdb_ci_kubernetes_namespace --Contains::Contained by--> cmdb_ci_kubernetes_component",
    "cmdb_ci_kubernetes_cluster --Hosted on::Hosts--> cmdb_ci_logical_datacenter",
@@ -539,6 +542,7 @@
     "cmdb_ci_cluster_node",
     "cmdb_ci_logical_datacenter",
     "cmdb_ci_vm_object",
+    "cmdb_ci_certificate",
     "cmdb_ci_service",
     "cmdb_ci_appl",
     "cmdb_ci_database",
@@ -4278,6 +4282,102 @@
    "verify": false
   },
   {
+   "children": [],
+   "depth": 1,
+   "family": "cmdb_ci_certificate",
+   "field_count": 50,
+   "fields": [
+    {
+     "indexed": true,
+     "label_tr": "Konu ortak adı (CN)",
+     "max_length": 255,
+     "name": "subject_common_name",
+     "sensitivity": "internal",
+     "storage": "jsonb",
+     "type": "string"
+    },
+    {
+     "label_tr": "Konu alternatif adları (SAN)",
+     "max_length": 4000,
+     "name": "subject_alternative_name",
+     "sensitivity": "internal",
+     "storage": "jsonb",
+     "type": "string"
+    },
+    {
+     "label_tr": "Yayımlayan (CN)",
+     "max_length": 255,
+     "name": "issuer_common_name",
+     "sensitivity": "internal",
+     "storage": "jsonb",
+     "type": "string"
+    },
+    {
+     "indexed": true,
+     "label_tr": "Parmak izi",
+     "max_length": 255,
+     "name": "fingerprint",
+     "sensitivity": "internal",
+     "storage": "jsonb",
+     "type": "string"
+    },
+    {
+     "label_tr": "Geçerlilik başlangıcı",
+     "name": "valid_from",
+     "sensitivity": "internal",
+     "storage": "jsonb",
+     "type": "glide_date_time"
+    },
+    {
+     "label_tr": "Geçerlilik bitişi",
+     "name": "valid_to",
+     "sensitivity": "internal",
+     "storage": "jsonb",
+     "type": "glide_date_time"
+    },
+    {
+     "label_tr": "İmza algoritması",
+     "max_length": 100,
+     "name": "signature_algorithm",
+     "sensitivity": "internal",
+     "storage": "jsonb",
+     "type": "string"
+    },
+    {
+     "label_tr": "Anahtar uzunluğu (bit)",
+     "name": "key_size",
+     "sensitivity": "internal",
+     "storage": "jsonb",
+     "type": "integer"
+    }
+   ],
+   "identification": {
+    "applies_to": "cmdb_ci_certificate",
+    "class_scoped": false,
+    "context": null,
+    "description": "Sertifika — parmak izi (ServiceNow Certificate Inventory; sertifika başına tekil)",
+    "entries": [
+     {
+      "attributes": [
+       "fingerprint"
+      ],
+      "evren_extension": false,
+      "priority": 100,
+      "search_table": null
+     }
+    ],
+    "independent": true,
+    "inherited": false,
+    "verify": false
+   },
+   "label": "Certificate",
+   "label_tr": "Sertifika",
+   "name": "cmdb_ci_certificate",
+   "parent": "cmdb_ci",
+   "sn_view": "sn.cmdb_ci_certificate",
+   "verify": false
+  },
+  {
    "children": [
     "cmdb_ci_service_business",
     "cmdb_ci_service_auto",
@@ -5533,7 +5633,7 @@
    "children": [],
    "depth": 1,
    "family": "cmdb_ci_vlan",
-   "field_count": 43,
+   "field_count": 44,
    "fields": [
     {
      "label_tr": "VLAN numarası",
@@ -5543,9 +5643,43 @@
      "storage": "jsonb",
      "type": "string",
      "verify": true
+    },
+    {
+     "label_tr": "Alt ağ (CIDR)",
+     "max_length": 100,
+     "name": "subnet",
+     "sensitivity": "internal",
+     "storage": "jsonb",
+     "type": "string"
     }
    ],
-   "identification": null,
+   "identification": {
+    "applies_to": "cmdb_ci_vlan",
+    "class_scoped": false,
+    "context": null,
+    "description": "VLAN — korelasyon kimliği, sonra ad (numara yerleşke başına tekrar eder; Evren tanımı)",
+    "entries": [
+     {
+      "attributes": [
+       "correlation_id"
+      ],
+      "evren_extension": true,
+      "priority": 100,
+      "search_table": null
+     },
+     {
+      "attributes": [
+       "name"
+      ],
+      "evren_extension": true,
+      "priority": 200,
+      "search_table": null
+     }
+    ],
+    "independent": true,
+    "inherited": false,
+    "verify": false
+   },
    "label": "VLAN",
    "label_tr": "VLAN",
    "name": "cmdb_ci_vlan",
@@ -5739,6 +5873,34 @@
     "description": null,
     "parent": "cmdb_ci_ip_network",
     "type": "Contains::Contained by",
+    "verify": true
+   },
+   {
+    "child": "cmdb_ci_hardware",
+    "description": "VLAN üyeliği IP'den çıkarılamadığında elle bağ (C1.5, Evren tanımı)",
+    "parent": "cmdb_ci_vlan",
+    "type": "Members::Member of",
+    "verify": false
+   },
+   {
+    "child": "cmdb_ci_certificate",
+    "description": "Sunucu, yük dengeleyici veya ağ cihazı sertifikayı kullanır (C1.5)",
+    "parent": "cmdb_ci_hardware",
+    "type": "Uses::Used by",
+    "verify": true
+   },
+   {
+    "child": "cmdb_ci_certificate",
+    "description": "Web sunucusu, uygulama sunucusu sertifikayı kullanır (C1.5)",
+    "parent": "cmdb_ci_appl",
+    "type": "Uses::Used by",
+    "verify": true
+   },
+   {
+    "child": "cmdb_ci_certificate",
+    "description": "Hizmetin dışa açık adı sertifikayı kullanır (C1.5)",
+    "parent": "cmdb_ci_service",
+    "type": "Uses::Used by",
     "verify": true
    },
    {
@@ -5955,14 +6117,14 @@
  ],
  "stats": {
   "choice_lists": 7,
-  "classes": 93,
+  "classes": 94,
   "core_columns": 42,
-  "fields": 120,
-  "identification_rules": 23,
+  "fields": 129,
+  "identification_rules": 25,
   "reference_tables": 7,
-  "relationship_rules": 38,
+  "relationship_rules": 42,
   "relationship_types": 16,
-  "to_verify": 85
+  "to_verify": 88
  },
  "verification": {
   "checked_on": "2026-11-26",
@@ -7681,6 +7843,149 @@
     "kind": "identification",
     "note": "Arama özetlerinde görülmedi",
     "verdict": "not_found"
+   },
+   {
+    "documented": "cmdb_ci_certificate",
+    "key": "cmdb_ci_certificate",
+    "kind": "classes",
+    "note": "Eklendi (C1.5): ServiceNow'da Certificate Inventory and Management uygulaması doldurur; listede \"New\" düğmesi yok",
+    "sources": [
+     "sn_tls_models",
+     "sn_cert_inventory"
+    ],
+    "verdict": "confirmed"
+   },
+   {
+    "documented": "subject_common_name",
+    "key": "cmdb_ci_certificate.subject_common_name",
+    "kind": "fields",
+    "note": "ServiceNow'da zorunlu",
+    "sources": [
+     "kb_cert_subject"
+    ],
+    "verdict": "confirmed"
+   },
+   {
+    "documented": "subject_alternative_name",
+    "key": "cmdb_ci_certificate.subject_alternative_name",
+    "kind": "fields",
+    "note": "ServiceNow'da tekil yazım (alternative_name)",
+    "sources": [
+     "kb_cert_fields"
+    ],
+    "verdict": "confirmed"
+   },
+   {
+    "documented": "issuer_common_name",
+    "key": "cmdb_ci_certificate.issuer_common_name",
+    "kind": "fields",
+    "sources": [
+     "kb_cert_fields"
+    ],
+    "verdict": "confirmed"
+   },
+   {
+    "documented": "fingerprint",
+    "key": "cmdb_ci_certificate.fingerprint",
+    "kind": "fields",
+    "note": "Sertifika başına tekil; kimlik için zorunlu",
+    "sources": [
+     "kb_cert_fields"
+    ],
+    "verdict": "confirmed"
+   },
+   {
+    "documented": "valid_from",
+    "key": "cmdb_ci_certificate.valid_from",
+    "kind": "fields",
+    "note": "IRE yükünde milisaniye epoch; Evren tarih-saat olarak saklar",
+    "sources": [
+     "kb_cert_fields"
+    ],
+    "verdict": "confirmed"
+   },
+   {
+    "documented": "valid_to",
+    "key": "cmdb_ci_certificate.valid_to",
+    "kind": "fields",
+    "note": "valid_from'dan küçük olamaz; süresi dolan sertifikanın durumu Issued kalır",
+    "sources": [
+     "kb_cert_fields"
+    ],
+    "verdict": "confirmed"
+   },
+   {
+    "documented": "signature_algorithm",
+    "key": "cmdb_ci_certificate.signature_algorithm",
+    "kind": "fields",
+    "sources": [
+     "kb_cert_fields"
+    ],
+    "verdict": "confirmed"
+   },
+   {
+    "documented": "key_size",
+    "key": "cmdb_ci_certificate.key_size",
+    "kind": "fields",
+    "sources": [
+     "kb_cert_fields"
+    ],
+    "verdict": "confirmed"
+   },
+   {
+    "key": "cmdb_ci_vlan.subnet",
+    "kind": "fields",
+    "note": "Evren uzantısı (C1.5): VLAN'ın alt ağı; IP adresinden VLAN üyeliği. ServiceNow'un cmdb_vlan_configuration tablosu da isteğe bağlı alt ağ tutar",
+    "verdict": "evren"
+   },
+   {
+    "key": "cmdb_ci_vlan",
+    "kind": "identification",
+    "note": "Korelasyon kimliği, sonra ad; VLAN numarası yerleşke başına tekrar ettiği için tek başına kimlik değil",
+    "verdict": "evren"
+   },
+   {
+    "documented": "fingerprint",
+    "key": "cmdb_ci_certificate",
+    "kind": "identification",
+    "note": "Parmak izi sertifika başına tekil ve kimlik için zorunlu",
+    "sources": [
+     "kb_cert_fields"
+    ],
+    "verdict": "confirmed"
+   },
+   {
+    "key": "cmdb_ci_vlan --Members::Member of--> cmdb_ci_hardware",
+    "kind": "relationship_rules",
+    "note": "VLAN üyeliğinin elle bağı (C1.5); IP adresi VLAN alt ağındaysa ilişki gerekmez",
+    "verdict": "evren"
+   },
+   {
+    "key": "cmdb_ci_hardware --Uses::Used by--> cmdb_ci_certificate",
+    "kind": "relationship_rules",
+    "note": "Keşif sertifikayı kullanan CI'a bağlıyor; topluluk yazısında tip \"Used by::Uses\" (yön sertifikadan), resmi belgede yön görülmedi. Kurum örneğinin cmdb_rel_ci kayıtlarıyla karşılaştırılacak",
+    "sources": [
+     "comm_cert_rel"
+    ],
+    "verdict": "partial"
+   },
+   {
+    "key": "cmdb_ci_appl --Uses::Used by--> cmdb_ci_certificate",
+    "kind": "relationship_rules",
+    "note": "Keşif sertifikayı kullanan CI'a bağlıyor; topluluk yazısında tip \"Used by::Uses\" (yön sertifikadan), resmi belgede yön görülmedi. Kurum örneğinin cmdb_rel_ci kayıtlarıyla karşılaştırılacak",
+    "sources": [
+     "comm_cert_rel"
+    ],
+    "verdict": "partial"
+   },
+   {
+    "key": "cmdb_ci_service --Uses::Used by--> cmdb_ci_certificate",
+    "kind": "relationship_rules",
+    "note": "Keşif sertifikayı kullanan CI'a bağlıyor; topluluk yazısında tip \"Used by::Uses\" (yön sertifikadan), resmi belgede yön görülmedi. Kurum örneğinin cmdb_rel_ci kayıtlarıyla karşılaştırılacak",
+    "sources": [
+     "comm_cert_rel"
+    ],
+    "verdict": "partial"
    }
   ],
   "sources": {
@@ -7723,6 +8028,11 @@
     "kind": "topluluk",
     "title": "Topluluk: Business capability ilişkisi",
     "url": "https://www.servicenow.com/community/common-service-data-model-forum/relationship-for-business-capability/m-p/2592492"
+   },
+   "comm_cert_rel": {
+    "kind": "topluluk",
+    "title": "Topluluk: Certificate Inventory and Management uygulaması (ilişkiler)",
+    "url": "https://www.servicenow.com/community/itom-articles/implementing-certificate-inventory-management-cim-in-servicenow/ta-p/3435517"
    },
    "comm_class_tree": {
     "kind": "topluluk",
@@ -7884,6 +8194,16 @@
     "title": "HashiCorp: Service Graph Azure kapsamı",
     "url": "https://developer.hashicorp.com/terraform/cloud-docs/integrations/service-now/service-graph/resource-coverage/azure"
    },
+   "kb_cert_fields": {
+    "kind": "resmi",
+    "title": "KB2640214: Sertifika alanları, parmak izi ve geçerlilik tarihleri",
+    "url": "https://support.servicenow.com/kb?id=kb_article_view&sysparm_article=KB2640214"
+   },
+   "kb_cert_subject": {
+    "kind": "resmi",
+    "title": "KB1702553: Sertifika CI'ında konu ortak adı",
+    "url": "https://support.servicenow.com/kb?id=kb_article_view&sysparm_article=KB1702553"
+   },
    "kb_cloud_dc": {
     "kind": "resmi",
     "title": "KB2203635 Bulut veri merkezi bağımlı CI",
@@ -7938,6 +8258,11 @@
     "kind": "resmi",
     "title": "CSDM Foundation: Business Process",
     "url": "https://www.servicenow.com/docs/r/4AA65edJ2a~o5pASflQppQ/9HN8yRmsn2lT9egJsLwDNw"
+   },
+   "sn_cert_inventory": {
+    "kind": "resmi",
+    "title": "Certificate Inventory and Management — sertifika tabloları",
+    "url": "https://www.servicenow.com/docs/r/guxhDnVk8OUAJKLm7WZsYA/tLMStF9jmUy7wnXk0neLOQ"
    },
    "sn_cloud_account": {
     "kind": "resmi",
@@ -8098,6 +8423,11 @@
     "kind": "resmi",
     "title": "Tag-Based Application Service",
     "url": "https://www.servicenow.com/docs/r/guxhDnVk8OUAJKLm7WZsYA/SSIknIrJtQivv~ZyMHm6GA"
+   },
+   "sn_tls_models": {
+    "kind": "resmi",
+    "title": "CMDB CI sınıf modelleri — TLS sertifikası",
+    "url": "https://docs.servicenow.com/bundle/paris-servicenow-platform/page/product/configuration-management/concept/cmdb-ci-class-models-tls.html"
    },
    "sn_tms_label": {
     "kind": "resmi",

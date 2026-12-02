@@ -145,3 +145,16 @@ def test_validator_rejects_bad_identification_rules(metadata):
     assert "bağımlı kural üst bağlam ister" in errors
     assert "parent_reference 'size_bytes' bu sınıfta referans alanı değil" in errors
     assert "üst sınıf tanımsız cmdb_ci_yok" in errors
+
+
+def test_certificate_fingerprint_is_one_key_whatever_the_spelling():
+    """C1.5 (ADR-0086): araçlar parmak izini iki nokta, boşluk ya da düz yazar; aynı sertifika tek anahtardır. Kısa veya
+    onaltılık olmayan değer anahtar olmaz (yanlış birleştirme yerine kuyruk)."""
+    fp = "AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01"
+    a = extract_keys(rec("Kesif", "1", "cmdb_ci_certificate", name="portal", fingerprint=fp))
+    b = extract_keys(rec("Tarayici", "2", "cmdb_ci_certificate", name="portal",
+                         fingerprint=fp.replace(":", " ").lower()))
+    assert a.class_keys == b.class_keys == frozenset({"fingerprint=abcdef0123456789abcdef0123456789abcdef01"})
+    assert score(a, b).probability > 0.999
+    for bad in ("AB:CD", "zz" * 20):
+        assert extract_keys(rec("K", "3", "cmdb_ci_certificate", fingerprint=bad)).class_keys == frozenset()

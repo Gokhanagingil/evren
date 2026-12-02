@@ -6,12 +6,12 @@
 import { h, append, clear, dataTable, formatDate, formatDateTime, kv, metric, pill, section } from '../lib/dom.js';
 import { closeDetail, closeOverlay, dialog, openDetail, setHeader, toast } from '../lib/shell.js';
 import {
-  backend, commitEntitlementImport, createEntitlement, licenseEntitlement, licenseView, previewEntitlementImport,
-  retireEntitlement, updateEntitlement,
+  allocateEntitlement, backend, commitEntitlementImport, createEntitlement, globalSearch, licenseEntitlement, licenseView,
+  previewEntitlementImport, removeAllocation, retireEntitlement, updateEntitlement,
 } from '../lib/data.js';
 
 const TONE = { over: 'bad', unlicensed: 'bad', inconclusive: 'warn', ok: 'good', not_measurable: 'neutral', unused: 'neutral' };
-const ACTION_TR = { create: 'Oluşturuldu', update: 'Değiştirildi', retire: 'Emekliye ayrıldı' };
+const ACTION_TR = { create: 'Oluşturuldu', update: 'Değiştirildi', retire: 'Emekliye ayrıldı', allocate: 'Atandı', deallocate: 'Atama kaldırıldı' };
 const FIELD_TR = {
   display_name: 'Ad', product: 'Ürün', license_metric: 'Ölçüt', license_type: 'Tür', purchased_rights: 'Adet',
   start_date: 'Başlangıç', end_date: 'Bitiş', supplier: 'Tedarikçi', contract: 'Sözleşme', po_number: 'Sipariş no',
@@ -179,6 +179,109 @@ function openRetireDialog(ent, onDone) {
   });
 }
 
+/** Hakkı cihaza atama (C1.5b): CI adıyla ara, seç, adet (çekirdek ölçütünde boşsa cihazın çekirdek sayısı). */
+function openAllocateDialog(ent, onDone) {
+  const q = h('input', { type: 'search', id: 'allocQuery', maxlength: '120', placeholder: 'Ör. app01', 'aria-describedby': 'allocQueryHelp' });
+  const find = h('button', { class: 'btn secondary', type: 'button', id: 'allocFind' }, 'Ara');
+  const results = h('div', { id: 'allocResults', role: 'radiogroup', 'aria-label': 'Bulunan CI\'lar' });
+  const qty = h('input', { type: 'number', id: 'allocQty', min: '1', max: '1000000', placeholder: ent.license_metric === 'core' || ent.license_metric === 'host_core' ? 'Boşsa cihazın çekirdek sayısı' : '1' });
+  const note = h('input', { type: 'text', id: 'allocNote', maxlength: '500', placeholder: 'İsteğe bağlı' });
+  const out = h('div', { 'aria-live': 'polite' });
+  const go = h('button', { class: 'btn', type: 'button', id: 'allocGo', disabled: true }, 'Ata');
+  let picked = null;
+  async function search() {
+    clear(results);
+    if (q.value.trim().length < 2) { results.append(h('p', { class: 'muted small' }, 'En az iki harf yazın.')); return; }
+    const res = await globalSearch(q.value.trim(), 10).catch((err) => ({ items: [], error: err }));
+    if (!res.items.length) { results.append(h('p', { class: 'muted small' }, 'CI bulunamadı.')); return; }
+    results.append(h('ul', { class: 'mini' }, res.items.map((x) => {
+      const id = `alloc-${x.sys_id}`;
+      const radio = h('input', { type: 'radio', name: 'allocCi', id, value: x.sys_id });
+      radio.addEventListener('change', () => { picked = x; go.disabled = false; });
+      return h('li', {}, radio, ' ', h('label', { for: id }, x.name, h('span', { class: 'cell-sub' }, ` ${x.class_label || x.sys_class_name || ''}`)));
+    })));
+  }
+  find.addEventListener('click', search);
+  q.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); search(); } });
+  go.addEventListener('click', async () => {
+    clear(out);
+    go.disabled = true;
+    try {
+      const res = await allocateEntitlement(ent.sys_id, { ci: picked.sys_id, quantity: Number(qty.value) || null, note: note.value.trim() });
+      toast(res.message);
+      closeOverlay();
+      await onDone(ent.sys_id);
+    } catch (err) {
+      go.disabled = false;
+      out.append(errorBox(err));
+    }
+  });
+  dialog({
+    title: `CI'a ata · ${ent.number}`,
+    body: [h('p', {}, `${ent.display_name}: ${num(ent.allocated)} / ${num(ent.purchased_rights)} atanmış. Hak ${ent.device_tr}a atanır.`),
+      ...field('allocQuery', 'CI adı', h('div', { class: 'filters' }, q, find), 'Adın bir kısmını yazıp Enter\'a basın.'), results,
+      ...field('allocQty', 'Adet', qty), ...field('allocNote', 'Not', note), out],
+    footer: [h('button', { class: 'btn secondary', type: 'button', onclick: closeOverlay }, 'Vazgeç'), go],
+    focus: q,
+  });
+}
+
+function openRemoveAllocationDialog(a, ent, onDone) {
+  const reason = h('textarea', { id: 'allocRemoveReason', rows: '3', maxlength: '1000' });
+  const out = h('div', { 'aria-live': 'polite' });
+  const go = h('button', { class: 'btn danger', type: 'button', id: 'allocRemoveGo' }, 'Atamayı kaldır');
+  go.addEventListener('click', async () => {
+    clear(out);
+    if (reason.value.trim().length < 10) {
+      out.append(h('div', { class: 'notice bad', role: 'alert' }, 'Gerekçe en az 10 karakter olmalı.'));
+      reason.focus();
+      return;
+    }
+    go.disabled = true;
+    try {
+      const res = await removeAllocation(a.sys_id, reason.value.trim());
+      toast(res.message);
+      closeOverlay();
+      await onDone(ent.sys_id);
+    } catch (err) {
+      go.disabled = false;
+      out.append(errorBox(err));
+    }
+  });
+  dialog({
+    title: `Atamayı kaldır · ${a.ci_name}`,
+    body: [h('p', {}, `${ent.number} hakkından ${num(a.quantity)} adet geri alınır. Atama silinmez; geçmişte kalır.`),
+      h('label', { class: 'field', for: 'allocRemoveReason' }, 'Gerekçe'), reason,
+      h('p', { class: 'muted small' }, 'Ör. sunucu kapatıldı, yazılım kaldırıldı.'), out],
+    footer: [h('button', { class: 'btn secondary', type: 'button', onclick: closeOverlay }, 'Vazgeç'), go],
+    focus: reason,
+  });
+}
+
+/** Ürünün atama durumu (C1.5b): atama yapılmamışsa söylenmez; yapılmışsa eksik ve geri alınabilir atamalar iniş bağıyla. */
+function allocationBlock(p) {
+  const a = p.allocation;
+  if (!a?.tracked) return null;
+  const link = (which, text, n) => (n ? h('li', {}, h('a', { href: `#/ci/kapsam=${p.scope}.${which}`, id: `licAlloc-${which}` }, text)) : null);
+  return section('Atamalar', h('p', { class: 'small', id: 'licAllocSummary' }, `${num(a.allocated)} ${p.metric_tr.toLocaleLowerCase('tr')} ${num(a.devices)} ${a.device_tr}a atanmış.`),
+    h('ul', { class: 'mini' },
+      link('atamasiz', `${num(a.unallocated)} ${a.device_tr} ürünü kullanıyor ama ataması yok →`, a.unallocated),
+      link('kullanmayan', `${num(a.not_using)} ${a.device_tr} hakkı atanmış ama ürünü kullanmıyor (geri alınabilir) →`, a.not_using),
+      link('atanmis', `Hakkı atanmış ${num(a.devices)} cihazı listele →`, a.devices),
+      a.stale ? h('li', {}, `${num(a.stale)} atama süresi dolan, emekli hakta ya da emekli CI'da; kaldırılmalı.`) : null,
+      ...a.over.map((o) => h('li', {}, `${o.number}: atanan ${num(o.allocated)}, hak ${num(o.rights)}.`))));
+}
+
+function allocationList(detail, can, onRemove) {
+  if (!detail.allocations.length) {
+    return h('p', { class: 'muted small', id: 'entAllocations' }, detail.allocatable ? 'Henüz atama yok. Kurum bu ürünü cihaza atıyorsa "CI\'a ata…" ile başlayın.' : 'Bu ölçütteki hak cihaza atanmaz.');
+  }
+  return h('ul', { class: 'mini', id: 'entAllocations' }, detail.allocations.map((a) => h('li', {},
+    a.hidden ? h('span', { class: 'muted' }, a.ci_name) : h('a', { href: `#/ci/${a.ci}` }, a.ci_name),
+    h('span', { class: 'muted small' }, ` · ${a.class_label} · ${num(a.quantity)} adet · ${formatDateTime(a.created_at)}${a.note ? ` · ${a.note}` : ''}`),
+    can ? [' ', h('button', { class: 'btn ghost small', type: 'button', dataset: { allocation: a.sys_id }, onclick: () => onRemove(a) }, 'Kaldır')] : null)));
+}
+
 function openImportDialog(onDone) {
   const file = h('input', { type: 'file', id: 'licFile', accept: '.csv,text/csv,text/plain', 'aria-describedby': 'licFileHelp' });
   const out = h('div', { id: 'licImportResult', 'aria-live': 'polite' });
@@ -286,6 +389,8 @@ function historyList(items) {
   return h('ol', { class: 'mini', id: 'entHistory' }, items.map((x) => h('li', {},
     h('strong', {}, ACTION_TR[x.action] || x.action), ` · ${formatDateTime(x.at)} · ${x.by}`,
     x.action === 'update' ? h('div', { class: 'small' }, Object.keys(x.after).map((k) => `${FIELD_TR[k] || k}: ${x.before?.[k] ?? '—'} → ${x.after[k] ?? '—'}`).join(' · ')) : null,
+    x.action === 'allocate' ? h('div', { class: 'small' }, `${x.after.ci_name}: ${num(x.after.quantity)} adet`) : null,
+    x.action === 'deallocate' ? h('div', { class: 'small' }, `${x.before?.ci_name}: ${num(x.before?.quantity ?? 0)} adet geri alındı`) : null,
     x.note ? h('div', { class: 'muted small' }, x.note) : null)));
 }
 
@@ -320,6 +425,7 @@ export async function renderLicenses(view) {
         p.measurable && p.cis ? h('p', {}, h('a', { href: `#/ci/kapsam=${p.scope}`, id: 'licProductCis' }, `Kullanan ${p.cis} CI'ı listele →`)) : null,
         p.task ? h('p', {}, 'Açık görev: ', h('a', { href: `#/gorevler/${p.task.sys_id}`, id: 'licProductTask' }, p.task.number),
           ` · son tarih ${formatDate(p.task.due_at)}`, p.task.assigned ? '' : ' · atanmamış') : null,
+        allocationBlock(p),
         section('Haklar', ents.length ? h('ul', { class: 'mini' }, ents.map((e) => {
           const [st, tone] = entState(e, d.today);
           return h('li', {}, pill(st, tone), ' ', h('strong', {}, e.number), ` ${e.display_name}: ${num(e.purchased_rights)} ${e.metric_tr.toLocaleLowerCase('tr')}`,
@@ -356,10 +462,13 @@ export async function renderLicenses(view) {
         e.grc_notes?.length ? h('div', { class: 'notice warn', role: 'note', id: 'entGrcNotes' }, h('strong', {}, 'GRC Platformu ile uyuşmuyor: '),
           h('ul', { class: 'mini' }, e.grc_notes.map((n) => h('li', {}, n)))) : null,
         e.task ? h('p', {}, 'Yenileme görevi: ', h('a', { href: `#/gorevler/${e.task.sys_id}`, id: 'entTask' }, e.task.number), ` · son tarih ${formatDate(e.task.due_at)}`) : null,
+        section(`Atamalar (${num(detail.allocated)} / ${num(detail.purchased_rights)})`,
+          allocationList(detail, d.can.write && detail.state === 'active', (a) => openRemoveAllocationDialog(a, detail, reload))),
         section('Geçmiş', historyList(detail.history)),
       ],
       footer: d.can.write && detail.state === 'active' ? [
         h('button', { class: 'btn', type: 'button', id: 'entEdit', onclick: () => openEntitlementDialog(d, { ...detail, metric_tr: e.metric_tr }, reload) }, 'Düzenle…'),
+        detail.allocatable ? h('button', { class: 'btn secondary', type: 'button', id: 'entAllocate', onclick: () => openAllocateDialog(detail, reload) }, 'CI\'a ata…') : null,
         h('button', { class: 'btn secondary', type: 'button', id: 'entRetire', onclick: () => openRetireDialog({ ...detail, metric_tr: e.metric_tr }, reload) }, 'Emekliye ayır…'),
       ] : [],
     });

@@ -458,6 +458,26 @@ classes:
     verify: true
     fields:
       - {name: vlan_id, type: string, max_length: 40, label_tr: VLAN numarası, verify: true}
+      # Evren uzantısı (C1.5, ADR-0086): VLAN'ın alt ağı. Ayrı IP ağı CI'ı açmadan "bu sunucu hangi VLAN'da?"
+      # sorusu IP adresinden yanıtlanır; birden çok alt ağ varsa VLAN → IP ağı (Contains) ilişkisi kullanılır.
+      - {name: subnet, type: string, max_length: 100, label_tr: Alt ağ (CIDR)}
+
+  # --- Sertifika (C1.5, ADR-0086) -------------------------------------------
+  # ServiceNow Certificate Inventory and Management deseni: sertifika bir CI'dır, onu kullanan sunucu, uygulama
+  # veya yük dengeleyiciye cmdb_rel_ci ile bağlanır. Kimlik parmak izidir (sertifika başına tekil).
+  - name: cmdb_ci_certificate
+    label: Certificate
+    label_tr: Sertifika
+    extends: cmdb_ci
+    fields:
+      - {name: subject_common_name, type: string, max_length: 255, label_tr: Konu ortak adı (CN), indexed: true}
+      - {name: subject_alternative_name, type: string, max_length: 4000, label_tr: Konu alternatif adları (SAN)}
+      - {name: issuer_common_name, type: string, max_length: 255, label_tr: Yayımlayan (CN)}
+      - {name: fingerprint, type: string, max_length: 255, label_tr: Parmak izi, indexed: true}
+      - {name: valid_from, type: glide_date_time, label_tr: Geçerlilik başlangıcı}
+      - {name: valid_to, type: glide_date_time, label_tr: Geçerlilik bitişi}
+      - {name: signature_algorithm, type: string, max_length: 100, label_tr: İmza algoritması}
+      - {name: key_size, type: integer, label_tr: Anahtar uzunluğu (bit)}
 
   - name: cmdb_ci_dns_name
     label: DNS Name

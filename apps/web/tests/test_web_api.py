@@ -3889,6 +3889,74 @@ def test_licenses_page_entitlement_lifecycle_by_keyboard(browser, license_manage
     mobile.close()
 
 
+def test_license_allocation_and_ci_network_by_keyboard(browser, license_manager_url):
+    """C1.5 (F1-36, ADR-0086): hak klavyeyle CI'a atanır (adla ara, seç, ata), atama ve geçmiş görünür; CI ayrıntısında
+    ağ satırı (test VLAN'ı, IP alt ağda) ve lisans ataması; atama gerekçeyle kaldırılır."""
+    import uuid as _uuid
+
+    import psycopg
+    from psycopg.types.json import Jsonb
+
+    tag = _uuid.uuid4().hex[:6]
+    n = int(tag[:2], 16)
+    with psycopg.connect(autocommit=True) as conn:
+        conn.execute("INSERT INTO cmdb.cmdb_ci (sys_class_name, name, used_for, class_attributes) VALUES "
+                     "('cmdb_ci_vlan', %s, 'Test', %s)", (f"VLAN-TEST-{tag}", Jsonb({"vlan_id": "77", "subnet": f"10.{n}.77.0/24"})))
+        srv = conn.execute("INSERT INTO cmdb.cmdb_ci (sys_class_name, name, used_for, ip_address, class_attributes) "
+                           "VALUES ('cmdb_ci_linux_server', %s, 'Production', %s, %s) RETURNING sys_id",
+                           (f"web-atama-{tag}", f"10.{n}.77.5", Jsonb({"os": "Red Hat Enterprise Linux 9.4"}))).fetchone()[0]
+        ent = conn.execute("INSERT INTO sam.alm_license (display_name, product, license_metric, purchased_rights, created_by) "
+                           "VALUES (%s, 'rhel', 'installation', 3, 'web-test') RETURNING sys_id, number",
+                           (f"RHEL atama {tag}",)).fetchone()
+    context = browser.new_context(viewport={"width": 1440, "height": 900}, locale="tr-TR")
+    pg = context.new_page()
+    problems: list[str] = []
+    pg.on("console", lambda m: problems.append(m.text) if m.type in ("error", "warning") else None)
+    pg.on("pageerror", lambda e: problems.append(str(e)))
+    try:
+        pg.goto(license_manager_url + "/#/lisanslar")
+        row = pg.locator(f'tr[data-id="e:{ent[0]}"]')
+        row.focus()
+        pg.keyboard.press("Enter")
+        expect(pg.locator("#entAllocations")).to_contain_text("Henüz atama yok")
+        pg.locator("#entAllocate").focus()
+        pg.keyboard.press("Enter")
+        expect(pg.locator("#allocQuery")).to_be_focused()
+        pg.keyboard.type(f"web-atama-{tag}")
+        pg.keyboard.press("Enter")
+        pg.locator(f"#alloc-{srv}").check()
+        pg.locator("#allocNote").fill("Üretim sunucusu")
+        pg.locator("#allocGo").focus()
+        pg.keyboard.press("Enter")
+        expect(pg.locator("#entAllocations")).to_contain_text(f"web-atama-{tag}")
+        expect(pg.locator("#entHistory")).to_contain_text("Atandı")
+        expect(pg.locator("#detailContent")).to_contain_text("Atamalar (1 / 3)")
+        shot(pg, "web_api_license_allocation")
+        # CI ayrıntısı: ağ ve lisans
+        pg.goto(license_manager_url + f"/#/ci/{srv}")
+        expect(pg.locator("#ciNetwork")).to_contain_text(f"VLAN-TEST-{tag}")
+        expect(pg.locator("#ciNetwork")).to_contain_text("VLAN 77")
+        expect(pg.locator("#ciNetwork")).to_contain_text("CI'ın kullanım amacından farklı")
+        expect(pg.locator("#ciLicenses")).to_contain_text(ent[1])
+        shot(pg, "web_api_ci_network")
+        # Atamayı kaldır (gerekçe zorunlu)
+        pg.goto(license_manager_url + "/#/lisanslar")
+        pg.locator(f'tr[data-id="e:{ent[0]}"]').click()
+        pg.locator("#entAllocations button[data-allocation]").click()
+        pg.locator("#allocRemoveGo").click()
+        expect(pg.locator(".dialog")).to_contain_text("Gerekçe en az 10 karakter")
+        pg.locator("#allocRemoveReason").fill("Sunucu kapatıldı, hak geri alındı")
+        pg.locator("#allocRemoveGo").click()
+        expect(pg.locator("#entAllocations")).to_contain_text("Henüz atama yok")
+        expect(pg.locator("#entHistory")).to_contain_text("Atama kaldırıldı")
+        assert not problems, problems
+    finally:
+        context.close()
+        with psycopg.connect(autocommit=True) as conn:
+            conn.execute("""UPDATE sam.alm_license SET state = 'retired', retired_by = 'web-test', retired_at = now(),
+                                   retire_reason = 'Arayüz testi sonu temizliği' WHERE sys_id = %s""", (ent[0],))
+
+
 def test_license_codes_are_suggested_and_checked_against_grc(browser, license_manager_url):
     """Z1.6b (ADR-0071): GRC yansıması varken sayfa denetlendiğini söyler; hak penceresi tedarikçi ve seçilen tedarikçinin
     sözleşmelerini önerir; GRC'de olmayan kod kaydedilmez ve hata pencerede görünür."""

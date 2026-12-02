@@ -21,10 +21,12 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from evren_core.controls import breaker_states
 from evren_core.licensing import (
+    DEVICE_TR,
     LICENSE_TYPES,
     METRICS,
     STATUS_ORDER,
     STATUS_TR,
+    allocation_scope_sql,
     entitlement_active,
     entitlements,
     grc_notes,
@@ -155,19 +157,40 @@ def licenses(ctx: Ctx = Depends(context)) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------------------------- CI listesine iniş
-def scope_sql(ctx: Ctx, scope: str, alias: str = "ci") -> tuple[str, list[Any]] | None:
-    """``lisans.<ürün>``: ürünü kullanan CI'lar (katalog eşlemesi)."""
+#: Atama kapsamları (C1.5b, ADR-0086): ``lisans.<ürün>.<tür>``
+ALLOC_SCOPES = {"atanmis": "hakkı atanmış", "atamasiz": "kullanıyor, ataması yok", "kullanmayan": "atanmış, kullanmıyor"}
+
+
+def _split_scope(ctx: Ctx, scope: str) -> tuple[Any, str | None] | None:
     if not scope.startswith("lisans."):
         return None
-    p = ctx.policy_md.licensing_policy.product(scope[7:])
-    if p is None:
+    rest = scope[7:]
+    which = None
+    head, _, tail = rest.rpartition(".")
+    if head and tail in ALLOC_SCOPES:
+        rest, which = head, tail
+    p = ctx.policy_md.licensing_policy.product(rest)
+    return (p, which) if p else None
+
+
+def scope_sql(ctx: Ctx, scope: str, alias: str = "ci") -> tuple[str, list[Any]] | None:
+    """``lisans.<ürün>``: ürünü kullanan CI'lar (katalog eşlemesi); ``lisans.<ürün>.atanmis|atamasiz|kullanmayan``:
+    hakkı atanmış, ürünü kullanıp ataması olmayan, hakkı atanıp ürünü kullanmayan cihazlar."""
+    found = _split_scope(ctx, scope)
+    if found is None:
         return None
-    return match_sql(ctx.policy_md, p, alias)
+    p, which = found
+    if which is None:
+        return match_sql(ctx.policy_md, p, alias)
+    return allocation_scope_sql(ctx.policy_md, p, which, alias)
 
 
 def scope_label(ctx: Ctx, scope: str) -> str | None:
-    p = ctx.policy_md.licensing_policy.product(scope[7:]) if scope.startswith("lisans.") else None
-    return f"Lisans: {p.label}" if p else None
+    found = _split_scope(ctx, scope)
+    if found is None:
+        return None
+    p, which = found
+    return f"Lisans: {p.label}" + (f" · {ALLOC_SCOPES[which]}" if which else "")
 
 
 # ---------------------------------------------------------------------------------------------- hak girişi
@@ -287,7 +310,22 @@ def entitlement_detail(sys_id: str, ctx: Ctx = Depends(context)) -> dict[str, An
     history = [{"at": a, "by": b, "action": c, "before": d, "after": e, "note": n} for a, b, c, d, e, n in
                ctx.conn.execute("""SELECT at, by, action, before, after, note FROM sam.alm_license_history
                                     WHERE license = %s ORDER BY at, id""", (sys_id,)).fetchall()]
-    return {**row, "history": history}
+    allocs = []
+    rows = ctx.conn.execute(
+        """SELECT a.sys_id, a.allocated_to, c.name, c.sys_class_name, a.quantity, a.note, a.created_by, a.created_at
+             FROM sam.alm_entitlement_asset a JOIN cmdb.cmdb_ci c ON c.sys_id = a.allocated_to
+            WHERE a.licensed_by = %s AND a.state = 'active' ORDER BY lower(c.name)""", (sys_id,)).fetchall()
+    shown = ctx.readable_cis([r[1] for r in rows])
+    pres = ctx.state.presenter
+    for aid, ci, name, cls, qty, note, by, at in rows:
+        allocs.append({"sys_id": aid, "ci": ci, "ci_name": (name or "(adsız)") if ci in shown else "(görme yetkiniz olmayan CI)",
+                       "hidden": ci not in shown, "class_label": pres.class_label(cls), "quantity": qty, "note": note,
+                       "created_by": by, "created_at": at.isoformat()})
+    total = sum(a["quantity"] for a in allocs)
+    metric = row["license_metric"]
+    return {**row, "history": history, "allocations": allocs, "allocated": total,
+            "allocatable": row["state"] == "active" and metric in DEVICE_COLUMN_METRICS,
+            "device_tr": DEVICE_TR.get(metric, "cihaz")}
 
 
 @router.patch("/licenses/entitlements/{sys_id}", dependencies=[Depends(require_csrf)])
@@ -301,6 +339,10 @@ def update_entitlement(sys_id: str, body: EntitlementPatch, ctx: Ctx = Depends(c
         raise ApiError(422, "degisiklik_yok", "Değişen alan yok.")
     after = {k: before[k] for k in COLUMNS} | changes
     errs = _check(ctx, after)
+    if "purchased_rights" in changes:
+        used = _allocated(ctx, sys_id)
+        if changes["purchased_rights"] < used:
+            errs.append(f"Bu haktan {used} atanmış; adet bundan az olamaz. Önce atamaları kaldırın.")
     if errs:
         raise ApiError(422, "gecersiz_hak", "Lisans hakkı kaydedilemedi.", [{"hata": e} for e in errs])
     p = ctx.principal
@@ -335,6 +377,130 @@ def retire_entitlement(sys_id: str, body: RetireIn, ctx: Ctx = Depends(context))
                     "VALUES (%s, 'license_retire', %s, 'allow', %s)",
                     (p.audit_id, f"alm_license:{sys_id}", Jsonb({"number": before["number"]})))
     return {"sys_id": sys_id, "message": f"Lisans hakkı emekliye ayrıldı ({before['number']}); geçmişi saklanır."}
+
+
+# ---------------------------------------------------------------------------------------------- atama (C1.5b)
+#: Cihaza atanabilen ölçütler: kullanıcı ve abonelik ölçütü cihaza bağlanmaz
+DEVICE_COLUMN_METRICS = ("installation", "core", "host", "host_core")
+_HOSTS = ("cmdb_ci_esx_server",)
+
+
+class AllocationIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ci: str = Field(pattern=r"^[0-9a-f]{32}$")
+    quantity: int | None = Field(default=None, ge=1, le=1_000_000)
+    note: str | None = Field(default=None, max_length=500)
+    idempotency_key: str = Field(pattern=_KEY)
+
+
+def _allocated(ctx: Ctx, license_id: str) -> int:
+    row = ctx.conn.execute("SELECT coalesce(sum(quantity), 0) FROM sam.alm_entitlement_asset "
+                           "WHERE licensed_by = %s AND state = 'active'", (license_id,)).fetchone()
+    return int(row[0]) if row else 0
+
+
+@router.post("/licenses/entitlements/{sys_id}/allocations", dependencies=[Depends(require_csrf)], status_code=201)
+def allocate(sys_id: str, body: AllocationIn, ctx: Ctx = Depends(context)) -> JSONResponse:
+    """Hakkı bir cihaza ata (ServiceNow Device Allocation deseni). Kurulum ve çekirdek ölçütünde bilgisayar, host
+    ölçütlerinde sanallaştırma sunucusu; çekirdek ölçütünde adet verilmezse cihazın çekirdek sayısı alınır. Toplam atama
+    hakkı aşamaz (hak satırı kilitlenir: eşzamanlı iki atama birlikte aşamaz)."""
+    _require(ctx, "write")
+    digest = request_hash("license_allocate", sys_id, body.model_dump(exclude={"idempotency_key"}))
+    md = ctx.state.metadata
+    p = ctx.principal
+    with ctx.conn.transaction(), ctx.conn.cursor() as cur:
+        if (prior := replay(cur, p.audit_id, body.idempotency_key, digest)) is not None:
+            return prior
+        lic = cur.execute("SELECT number, display_name, license_metric, purchased_rights, state, start_date, end_date "
+                          "FROM sam.alm_license WHERE sys_id = %s FOR UPDATE", (sys_id,)).fetchone()
+        if lic is None:
+            raise ApiError(404, "bulunamadi", "Lisans hakkı bulunamadı.")
+        number, _name, metric, rights, state, start, end = lic
+        if not entitlement_active(start, end, state, today()):
+            raise ApiError(409, "hak_etkin_degil", "Etkin olmayan (emekli, başlamamış ya da süresi dolmuş) hak atanamaz.")
+        if metric not in DEVICE_COLUMN_METRICS:
+            raise ApiError(422, "atanamaz", f"{METRICS[metric]} ölçütündeki hak cihaza atanmaz.")
+        ci = cur.execute("SELECT name, sys_class_name, coalesce(install_status, 0), "
+                         "class_attributes->>'cpu_core_count' FROM cmdb.cmdb_ci WHERE sys_id = %s", (body.ci,)).fetchone()
+        if ci is None or body.ci not in ctx.readable_cis([body.ci]):
+            raise ApiError(404, "ci_yok", "CI bulunamadı.")
+        ci_name, cls, status, cores = ci
+        if status == 7:
+            raise ApiError(409, "ci_emekli", "Emekli CI'a hak atanamaz.")
+        family = {*md.hierarchy.ancestors(cls), cls} if cls in md.hierarchy else {cls}
+        if metric in ("host", "host_core"):
+            if not family & set(_HOSTS):
+                raise ApiError(422, "cihaz_turu", "Host ölçütündeki hak sanallaştırma sunucusuna atanır.")
+        elif "cmdb_ci_computer" not in family:
+            raise ApiError(422, "cihaz_turu", "Hak bilgisayara (sunucu, iş istasyonu) atanır; yazılım CI'ına değil.")
+        if cur.execute("SELECT 1 FROM sam.alm_entitlement_asset WHERE licensed_by = %s AND allocated_to = %s "
+                       "AND state = 'active'", (sys_id, body.ci)).fetchone():
+            raise ApiError(409, "zaten_atanmis", f"{ci_name} bu hakka zaten atanmış.")
+        qty = body.quantity
+        if qty is None:
+            qty = int(cores) if metric in ("core", "host_core") and str(cores or "").isdigit() and int(cores) > 0 else 1
+            if metric in ("core", "host_core") and not str(cores or "").isdigit():
+                raise ApiError(422, "adet_gerekli", "Cihazın çekirdek sayısı bilinmiyor; atanacak çekirdek adedini girin.")
+        used = _allocated(ctx, sys_id)
+        if used + qty > rights:
+            raise ApiError(409, "hak_yetersiz", f"Hak yetmiyor: {rights} hakkın {used} kadarı atanmış, {qty} daha istendi.")
+        aid = cur.execute("""INSERT INTO sam.alm_entitlement_asset (licensed_by, allocated_to, quantity, note, created_by)
+                             VALUES (%s, %s, %s, %s, %s) RETURNING sys_id""",
+                          (sys_id, body.ci, qty, body.note, p.audit_id)).fetchone()[0]
+        cur.execute("""INSERT INTO sam.alm_license_history (license, by, action, after, note)
+                       VALUES (%s, %s, 'allocate', %s, %s)""",
+                    (sys_id, p.audit_id, Jsonb({"ci": body.ci, "ci_name": ci_name, "quantity": qty}), body.note))
+        cur.execute("INSERT INTO audit.security_event (principal, action, resource, decision, detail) "
+                    "VALUES (%s, 'license_allocate', %s, 'allow', %s)",
+                    (p.audit_id, f"alm_license:{sys_id}", Jsonb({"number": number, "ci": body.ci, "quantity": qty})))
+        out = {"sys_id": aid, "message": f"{number} hakkından {qty} {METRICS[metric].lower()} {ci_name} CI'ına atandı "
+                                         f"({used + qty}/{rights})."}
+        remember(cur, p.audit_id, body.idempotency_key, f"/api/v1/licenses/entitlements/{sys_id}/allocations", digest,
+                 201, out)
+    return JSONResponse(out, status_code=201)
+
+
+@router.post("/licenses/allocations/{sys_id}/remove", dependencies=[Depends(require_csrf)])
+def remove_allocation(sys_id: str, body: RetireIn, ctx: Ctx = Depends(context)) -> dict[str, Any]:
+    """Atamayı kaldır (silinmez; gerekçe ve kim, ne zaman saklanır)."""
+    _require(ctx, "write")
+    p = ctx.principal
+    with ctx.conn.transaction(), ctx.conn.cursor() as cur:
+        row = cur.execute("""SELECT a.licensed_by, l.number, a.allocated_to, c.name, a.quantity, a.state
+                               FROM sam.alm_entitlement_asset a JOIN sam.alm_license l ON l.sys_id = a.licensed_by
+                               JOIN cmdb.cmdb_ci c ON c.sys_id = a.allocated_to WHERE a.sys_id = %s FOR UPDATE OF a""",
+                          (sys_id,)).fetchone()
+        if row is None:
+            raise ApiError(404, "bulunamadi", "Atama bulunamadı.")
+        lic, number, ci, ci_name, qty, state = row
+        if state != "active":
+            raise ApiError(409, "kaldirilmis", "Atama zaten kaldırılmış.")
+        cur.execute("""UPDATE sam.alm_entitlement_asset SET state = 'removed', removed_by = %s, removed_at = now(),
+                              remove_reason = %s WHERE sys_id = %s""", (p.audit_id, body.reason.strip(), sys_id))
+        cur.execute("""INSERT INTO sam.alm_license_history (license, by, action, before, after, note)
+                       VALUES (%s, %s, 'deallocate', %s, %s, %s)""",
+                    (lic, p.audit_id, Jsonb({"ci": ci, "ci_name": ci_name, "quantity": qty}), Jsonb({"state": "removed"}),
+                     body.reason.strip()))
+        cur.execute("INSERT INTO audit.security_event (principal, action, resource, decision, detail) "
+                    "VALUES (%s, 'license_deallocate', %s, 'allow', %s)",
+                    (p.audit_id, f"alm_license:{lic}", Jsonb({"number": number, "ci": ci})))
+    return {"sys_id": sys_id, "license": lic, "message": f"{ci_name} CI'ının {number} ataması kaldırıldı; geçmişi saklanır."}
+
+
+def ci_allocations(ctx: Ctx, sys_id: str) -> list[dict[str, Any]] | None:
+    """CI ayrıntısında bu cihaza atanmış haklar (lisans okuma yetkisi varsa; yoksa ``None``)."""
+    if not ctx.grant("license", "read").allowed:
+        return None
+    pol = ctx.policy_md.licensing_policy
+    rows = ctx.conn.execute(
+        """SELECT l.sys_id, l.number, l.display_name, l.product, l.license_metric, a.quantity, l.state, l.start_date,
+                  l.end_date FROM sam.alm_entitlement_asset a JOIN sam.alm_license l ON l.sys_id = a.licensed_by
+            WHERE a.allocated_to = %s AND a.state = 'active' ORDER BY l.number""", (sys_id,)).fetchall()
+    now = today()
+    return [{"license": lid, "number": num, "display_name": dn,
+             "product_label": next((x.label for x in pol.products if x.id == prod), prod), "metric_tr": METRICS[m],
+             "quantity": q, "active": entitlement_active(start, end, st, now)}
+            for lid, num, dn, prod, m, q, st, start, end in rows]
 
 
 # ---------------------------------------------------------------------------------------------- CSV ile yükleme

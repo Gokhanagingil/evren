@@ -83,6 +83,22 @@ rules:
     entries:
       - {priority: 100, attributes: [subnet], evren_extension: true}
 
+  # C1.5 (ADR-0086). VLAN numarası yerleşke başına tekrar eder (her binada VLAN 10 olabilir): numara tek başına
+  # kimlik değildir. Kaynak korelasyon kimliği verir ya da ad kurumun adlandırmasıyla yerleşkeyi taşır
+  # ("ANK-VLAN10-TEST"); ad eşleşmesinde de çelişki denetimi çalışır (kural 7).
+  - applies_to: cmdb_ci_vlan
+    independent: true
+    description: VLAN — korelasyon kimliği, sonra ad (numara yerleşke başına tekrar eder; Evren tanımı)
+    entries:
+      - {priority: 100, attributes: [correlation_id], evren_extension: true}
+      - {priority: 200, attributes: [name], evren_extension: true}
+
+  - applies_to: cmdb_ci_certificate
+    independent: true
+    description: Sertifika — parmak izi (ServiceNow Certificate Inventory; sertifika başına tekil)
+    entries:
+      - {priority: 100, attributes: [fingerprint]}
+
   - applies_to: cmdb_ci_oslv_container
     independent: true
     description: Konteyner — çalışma zamanının verdiği konteyner kimliği

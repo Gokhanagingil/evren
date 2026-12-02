@@ -2744,6 +2744,178 @@
     ]
    },
    {
+    "applies_to": "cmdb_ci_vlan",
+    "class_label": "VLAN",
+    "description": "VLAN — korelasyon kimliği, sonra ad (numara yerleşke başına tekrar eder; Evren tanımı)",
+    "independent": true,
+    "entries": [
+     {
+      "priority": 100,
+      "attributes": [
+       "correlation_id"
+      ],
+      "label": "öncelik 100: correlation_id",
+      "evren_extension": true,
+      "sentence": "Korelasyon kimliği aynıysa aynı CI sayılır."
+     },
+     {
+      "priority": 200,
+      "attributes": [
+       "name"
+      ],
+      "label": "öncelik 200: name",
+      "evren_extension": true,
+      "sentence": "Ad aynıysa aynı CI sayılır."
+     }
+    ],
+    "attribute_options": [
+     {
+      "name": "serial_number",
+      "label": "Seri numarası",
+      "key": true
+     },
+     {
+      "name": "serial_number_type",
+      "label": "seri tipi",
+      "key": false
+     },
+     {
+      "name": "name",
+      "label": "Ad",
+      "key": true
+     },
+     {
+      "name": "fqdn",
+      "label": "FQDN",
+      "key": true
+     },
+     {
+      "name": "mac_address",
+      "label": "MAC adresi",
+      "key": true
+     },
+     {
+      "name": "ip_address",
+      "label": "IP adresi",
+      "key": true
+     },
+     {
+      "name": "bios_uuid",
+      "label": "BIOS UUID",
+      "key": true
+     },
+     {
+      "name": "correlation_id",
+      "label": "Korelasyon kimliği",
+      "key": true
+     },
+     {
+      "name": "vcenter_uuid",
+      "label": "vCenter UUID",
+      "key": true
+     },
+     {
+      "name": "object_id",
+      "label": "Nesne kimliği",
+      "key": true
+     },
+     {
+      "name": "external_id",
+      "label": "dış kimlik",
+      "key": true
+     },
+     {
+      "name": "subnet",
+      "label": "Alt ağ (CIDR)",
+      "key": true
+     },
+     {
+      "name": "vlan_id",
+      "label": "VLAN numarası",
+      "key": true
+     }
+    ]
+   },
+   {
+    "applies_to": "cmdb_ci_certificate",
+    "class_label": "Sertifika",
+    "description": "Sertifika — parmak izi (ServiceNow Certificate Inventory; sertifika başına tekil)",
+    "independent": true,
+    "entries": [
+     {
+      "priority": 100,
+      "attributes": [
+       "fingerprint"
+      ],
+      "label": "öncelik 100: fingerprint",
+      "evren_extension": false,
+      "sentence": "Parmak izi aynıysa aynı CI sayılır."
+     }
+    ],
+    "attribute_options": [
+     {
+      "name": "serial_number",
+      "label": "Seri numarası",
+      "key": true
+     },
+     {
+      "name": "serial_number_type",
+      "label": "seri tipi",
+      "key": false
+     },
+     {
+      "name": "name",
+      "label": "Ad",
+      "key": true
+     },
+     {
+      "name": "fqdn",
+      "label": "FQDN",
+      "key": true
+     },
+     {
+      "name": "mac_address",
+      "label": "MAC adresi",
+      "key": true
+     },
+     {
+      "name": "ip_address",
+      "label": "IP adresi",
+      "key": true
+     },
+     {
+      "name": "bios_uuid",
+      "label": "BIOS UUID",
+      "key": true
+     },
+     {
+      "name": "correlation_id",
+      "label": "Korelasyon kimliği",
+      "key": true
+     },
+     {
+      "name": "vcenter_uuid",
+      "label": "vCenter UUID",
+      "key": true
+     },
+     {
+      "name": "object_id",
+      "label": "Nesne kimliği",
+      "key": true
+     },
+     {
+      "name": "external_id",
+      "label": "dış kimlik",
+      "key": true
+     },
+     {
+      "name": "fingerprint",
+      "label": "Parmak izi",
+      "key": true
+     }
+    ]
+   },
+   {
     "applies_to": "cmdb_ci_oslv_container",
     "class_label": "Konteyner",
     "description": "Konteyner — çalışma zamanının verdiği konteyner kimliği",
@@ -3334,7 +3506,7 @@
    }
   ],
   "relations": {
-   "rules": 38,
+   "rules": 42,
    "enforcement": "warn"
   },
   "governance_attributes": [

@@ -360,6 +360,12 @@ class RuleEvaluator:
         for fid, ci, ci_name, owned, managed, group, triage, details, rejected in rows:
             text = (details or {}).get("text") or ""
             prio = (details or {}).get("priority")
+            # CI'ın sorumlusu yoksa bulgunun gösterdiği ilişkili CI'ın sorumlusu (ör. sertifikayı kullanan sunucu; C1.5)
+            steward = (details or {}).get("steward") if not (owned or managed or group) else None
+            if isinstance(steward, dict):
+                owned, managed, group = steward.get("owned_by"), steward.get("managed_by"), steward.get("support_group")
+                text += (f" Bu CI'ın sorumlusu boş; görev onu kullanan {steward.get('ci_name')} CI'ının sorumlusuna "
+                         "açıldı.")
             items.append({"ci": ci, "owned_by": owned, "managed_by": managed, "support_group": group,
                           "source_ref": fid, "dedup_key": f"rule:{rid}:{ci}", "title": f"{title} — {ci_name}",
                           "priority": prio,

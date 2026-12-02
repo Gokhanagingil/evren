@@ -401,6 +401,10 @@ def validate(md: Metadata) -> ValidationReport:
                 r.errors.append(f"{where}: geçersiz hassasiyet {f.get('sensitivity')}")
             if f.get("type") not in VALID_TYPES:
                 r.errors.append(f"{where}: geçersiz tip {f.get('type')}")
+            if f.get("indexed") and f.get("type") in ("glide_date_time", "glide_date") \
+                    and f.get("storage", "jsonb") == "jsonb":
+                r.errors.append(f"{where}: tarih alanı ifade dizinine konamaz (metinden tarihe dönüşüm PostgreSQL'de "
+                                "IMMUTABLE değil); kapsam sınıfla daraltılır")
             if f.get("type") == "reference" and f.get("reference") not in known | ref_names:
                 r.errors.append(f"{where}: referans hedefi tanımsız: {f.get('reference')}")
             if not f.get("label_tr"):

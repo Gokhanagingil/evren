@@ -556,6 +556,14 @@ def test_segregation_of_duties_enforced():
         ("evren_readonly", "SELECT count(*) FROM sam.grc_supplier"),
         ("evren_app_connector", "SELECT count(*) FROM sam.alm_license"),
         ("evren_auditor_ro", "UPDATE sam.alm_license SET purchased_rights = 1 WHERE false"),
+        # 0084 (ADR-0086): atama silinmez, hakkı ve CI'ı değişmez; görev çalışanı ve denetçi yazamaz, okuyucu göremez
+        ("evren_app_api", "DELETE FROM sam.alm_entitlement_asset WHERE false"),
+        ("evren_app_api", "UPDATE sam.alm_entitlement_asset SET allocated_to = allocated_to WHERE false"),
+        ("evren_app_governance", "UPDATE sam.alm_entitlement_asset SET state = 'removed' WHERE false"),
+        ("evren_auditor_ro", "INSERT INTO sam.alm_entitlement_asset (licensed_by, allocated_to, created_by) "
+                             "VALUES (repeat('a', 32), repeat('b', 32), 'x')"),
+        ("evren_readonly", "SELECT count(*) FROM sam.alm_entitlement_asset"),
+        ("evren_app_connector", "SELECT count(*) FROM sam.alm_entitlement_asset"),
         # ADR-0023: kısıtlı duruşu yalnızca uzlaştırıcı yazar; API yalnızca okur (hassasiyet denetimi API'de)
         ("evren_app_api", "UPDATE cmdb.ci_security_posture SET risk_score = 'High' WHERE false"),
         ("evren_app_api", "DELETE FROM cmdb.ci_security_posture WHERE false"),
@@ -825,6 +833,11 @@ def test_least_privilege_boundaries(role, statement):
         ("evren_app_api", "UPDATE sam.alm_license SET purchased_rights = 2, updated_by = 'y', updated_at = now() WHERE false"),
         ("evren_auditor_ro", "SELECT number, purchased_rights, supplier, contract FROM sam.alm_license"),
         ("evren_auditor_ro", "SELECT action, before, after FROM sam.alm_license_history"),
+        # 0084 (ADR-0086): API atar ve kaldırır; görev çalışanı (uyum, LIS-01) ve denetçi okur
+        ("evren_app_api", "UPDATE sam.alm_entitlement_asset SET state = 'removed', removed_by = 'x', removed_at = now(), "
+                          "remove_reason = 'yetki sınaması' WHERE false"),
+        ("evren_app_governance", "SELECT licensed_by, allocated_to, quantity FROM sam.alm_entitlement_asset"),
+        ("evren_auditor_ro", "SELECT licensed_by, allocated_to, quantity, state FROM sam.alm_entitlement_asset"),
         # 0070 (Z1.6b): görev çalışanı hakları okur (uyum, LIS-01, görevler) ve GRC yansımasını yazar
         ("evren_app_governance", "SELECT product, license_metric, purchased_rights, end_date FROM sam.alm_license"),
         ("evren_app_governance", "BEGIN; DELETE FROM sam.grc_contract; INSERT INTO sam.grc_supplier (code, name) "

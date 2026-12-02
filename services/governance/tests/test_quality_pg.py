@@ -884,3 +884,110 @@ def test_lifecycle_rule_names_product_and_resolves_after_upgrade(worker):
     cycle(worker)
     states = {f["ci_name"]: f["state"] for f in findings(rid)}
     assert states[f"{tag}-eski"] == "resolved" and states[f"{tag}-vt"] != "resolved"
+
+
+def net_ci(name: str, cls: str, *, used_for: str | None, attrs: dict, ip: str | None = None,
+           owned_by: str | None = None) -> str:
+    with owner() as c:
+        return c.execute("""INSERT INTO cmdb.cmdb_ci (sys_class_name, name, used_for, ip_address, owned_by, class_attributes)
+                            VALUES (%s, %s, %s, %s, %s, %s) RETURNING sys_id""",
+                         (cls, name, used_for, ip, owned_by, Jsonb(attrs))).fetchone()[0]
+
+
+def test_production_server_in_test_vlan_is_found_by_subnet_or_membership(worker):
+    """C1.5 (ADR-0086): test VLAN'ının alt ağındaki üretim sunucusu bulgu olur (ağ, numara, alt ağ, nasıl bulunduğu);
+    alt ağdan bulunamayan sunucu VLAN üyeliği ilişkisiyle bulunur; amacı boş IP ağı içeren VLAN'ın amacını alır; en dar
+    alt ağ seçilir; test sunucusu ve üretim ağındaki üretim sunucusu bulgu olmaz; sunucu üretim ağına taşınınca kapanır."""
+    tag = f"ag{uuid.uuid4().hex[:6]}"
+    sahip = person()
+    oct2 = int(tag[2:4], 16)
+    net_ci(f"{tag}-VLAN10-TEST", "cmdb_ci_vlan", used_for="Test", attrs={"vlan_id": "10", "subnet": f"10.{oct2}.10.0/24"})
+    net_ci(f"{tag}-VLAN20-PROD", "cmdb_ci_vlan", used_for="Production", attrs={"vlan_id": "20", "subnet": f"10.{oct2}.20.0/24"})
+    test_vlan2 = net_ci(f"{tag}-VLAN30-DEV", "cmdb_ci_vlan", used_for="Development", attrs={"vlan_id": "30"})
+    ipnet = net_ci(f"{tag}-net30", "cmdb_ci_ip_network", used_for=None, attrs={"subnet": f"10.{oct2}.30.0/24"})
+    relate(test_vlan2, ipnet, "Contains::Contained by")
+    # Geniş üretim bloğu: dar test alt ağı onun içinde; en dar ağ kazanmalı
+    net_ci(f"{tag}-blok", "cmdb_ci_ip_network", used_for="Production", attrs={"subnet": f"10.{oct2}.0.0/16"})
+    moved = net_ci(f"{tag}-app01", "cmdb_ci_linux_server", used_for="Production", attrs={}, ip=f"10.{oct2}.10.15",
+                   owned_by=sahip)
+    net_ci(f"{tag}-app02", "cmdb_ci_linux_server", used_for="Production", attrs={}, ip=f"10.{oct2}.30.7", owned_by=sahip)
+    member = net_ci(f"{tag}-app03", "cmdb_ci_win_server", used_for="Production", attrs={}, ip=None, owned_by=sahip)
+    vlan10 = owner().execute("SELECT sys_id FROM cmdb.cmdb_ci WHERE name = %s", (f"{tag}-VLAN10-TEST",)).fetchone()[0]
+    relate(vlan10, member, "Members::Member of")
+    net_ci(f"{tag}-test01", "cmdb_ci_linux_server", used_for="Test", attrs={}, ip=f"10.{oct2}.10.16", owned_by=sahip)
+    net_ci(f"{tag}-prod01", "cmdb_ci_linux_server", used_for="Production", attrs={}, ip=f"10.{oct2}.20.9", owned_by=sahip)
+    rid = rule(tag, "network_mismatch", {"network_used_for": ["Test", "Development", "QA"], "ci_used_for": ["Production"]},
+               scope_class="cmdb_ci_server", dimension="compliance")
+    cycle(worker)
+    found = {f["ci_name"]: f for f in findings(rid)}
+    assert set(found) == {f"{tag}-app01", f"{tag}-app02", f"{tag}-app03"}, last_run(rid)
+    d1 = found[f"{tag}-app01"]["details"]
+    assert d1["network"] == f"{tag}-VLAN10-TEST" and d1["vlan_id"] == "10" and d1["how"] == "subnet"
+    assert d1["text"] == (f"Üretim CI'ı test amaçlı VLAN'da: {tag}-VLAN10-TEST (VLAN 10, 10.{oct2}.10.0/24); "
+                          f"IP adresi 10.{oct2}.10.15 bu alt ağda.")
+    d2 = found[f"{tag}-app02"]["details"]
+    assert d2["network"] == f"{tag}-net30" and d2["network_used_for"] == "Development"
+    assert "geliştirme amaçlı IP ağında" in d2["text"]
+    assert found[f"{tag}-app03"]["details"]["how"] == "relation"
+    assert "VLAN üyeliği ilişkisiyle bağlı" in found[f"{tag}-app03"]["details"]["text"]
+    assert tasks(found[f"{tag}-app01"]["sys_id"])[0]["assignee_user"] == sahip
+    # Ters kural: üretim ağındaki test sunucusu. test01 geniş üretim bloğunun içinde ama en dar ağı test VLAN'ı → bulgu yok
+    rev = rule(f"{tag}r", "network_mismatch", {"network_used_for": ["Production"], "ci_used_for": ["Test"]},
+               scope_class="cmdb_ci_server", query=f"nameSTARTSWITH{tag}", dimension="compliance")
+    lost = net_ci(f"{tag}-test02", "cmdb_ci_linux_server", used_for="Test", attrs={}, ip=f"10.{oct2}.20.30")
+    cycle(worker)
+    assert [f["ci_name"] for f in findings(rev)] == [f"{tag}-test02"], last_run(rev)
+    assert lost
+    # Taşındı: üretim VLAN'ına geçti → bulgu kapanır
+    with owner() as c:
+        c.execute("UPDATE cmdb.cmdb_ci SET ip_address = %s WHERE sys_id = %s", (f"10.{oct2}.20.15", moved))
+    request_run(rid)
+    cycle(worker)
+    states = {f["ci_name"]: f["state"] for f in findings(rid)}
+    assert states[f"{tag}-app01"] == "resolved" and states[f"{tag}-app02"] != "resolved"
+
+
+def test_certificate_expiry_names_users_and_routes_task_to_user_owner(worker):
+    """C1.5 (ADR-0086): süresi dolan ve 30 gün içinde dolacak sertifika bulgu olur, uzak bitişli olmaz; bulgu kalan günü
+    ve kullananları yazar; sahibi boş sertifikanın görevi onu kullanan sunucunun sahibine açılır (ilişkinin iki yönü de
+    sayılır); yenilenince (bitiş ileri) kapanır."""
+    tag = f"srt{uuid.uuid4().hex[:6]}"
+    sahip = person()
+    with owner() as c:
+        def cert(name: str, days: int) -> str:
+            return c.execute(
+                """INSERT INTO cmdb.cmdb_ci (sys_class_name, name, class_attributes)
+                   VALUES ('cmdb_ci_certificate', %s, jsonb_build_object('subject_common_name', %s::text,
+                           'valid_to', to_char((now() + make_interval(days => %s)) AT TIME ZONE 'UTC',
+                                               'YYYY-MM-DD"T"HH24:MI:SS"+00:00"'),
+                           'fingerprint', md5(%s))) RETURNING sys_id""",
+                (name, f"{name}.kurum.test", days, name)).fetchone()[0]
+        soon = cert(f"{tag}-portal", 12)
+        expired = cert(f"{tag}-eski", -3)
+        cert(f"{tag}-uzak", 200)
+    lb = ci(f"{tag}-lb01", "cmdb_ci_lb", owned_by=sahip)
+    web = ci(f"{tag}-web01", "cmdb_ci_linux_server")
+    relate(lb, soon, "Uses::Used by")
+    relate(soon, web, "Uses::Used by")  # keşif tipi ters yazabilir: iki yön de kullanan sayılır
+    rid = rule(tag, "certificate_expiry", {"days": 30}, scope_class="cmdb_ci_certificate", dimension="compliance")
+    cycle(worker)
+    found = {f["ci_name"]: f for f in findings(rid)}
+    assert set(found) == {f"{tag}-portal", f"{tag}-eski"}, last_run(rid)
+    text = found[f"{tag}-portal"]["details"]["text"]
+    assert text.startswith(f"{tag}-portal.kurum.test: süresi 11 gün sonra doluyor") or \
+        text.startswith(f"{tag}-portal.kurum.test: süresi 12 gün sonra doluyor"), text
+    assert text.endswith(f"kullanan: {tag}-lb01, {tag}-web01.")
+    assert "gün önce doldu" in found[f"{tag}-eski"]["details"]["text"]
+    assert "kullanan CI kayıtlı değil" in found[f"{tag}-eski"]["details"]["text"]
+    t = tasks(found[f"{tag}-portal"]["sys_id"])
+    assert len(t) == 1 and t[0]["assignee_user"] == sahip and f"{tag}-lb01 CI'ının sorumlusuna" in t[0]["description"]
+    assert tasks(found[f"{tag}-eski"]["sys_id"])[0]["assignee_user"] is None  # sahipsiz, kullananı yok: kanal varsayılanı
+    with owner() as c:
+        c.execute("""UPDATE cmdb.cmdb_ci SET class_attributes = class_attributes || jsonb_build_object('valid_to',
+                       to_char((now() + interval '400 days') AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"+00:00"'))
+                     WHERE sys_id = %s""", (soon,))
+    request_run(rid)
+    cycle(worker)
+    states = {f["ci_name"]: f["state"] for f in findings(rid)}
+    assert states[f"{tag}-portal"] == "resolved" and states[f"{tag}-eski"] != "resolved"
+    assert expired
