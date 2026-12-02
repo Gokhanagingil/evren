@@ -14,10 +14,12 @@ from evren_core.connectors.runtime import ConnectorRunner, load_mappings
 from evren_core.connectors.safe_xml import MAX_DEPTH, UnsafeXml, parse
 from evren_core.connectors.sources.nnmi import (
     IFACE_PATH,
+    IPADDR_PATH,
     PATH,
     NNMiClient,
     NNMiSimulator,
     get_interfaces_envelope,
+    get_ip_addresses_envelope,
     get_nodes_envelope,
 )
 
@@ -68,9 +70,10 @@ def test_pages_by_id_until_empty_page():
     rows = list(client(sim).fetch())
     assert [r["id"] for r in rows if r["_type"] == "Node"] == ["1001", "1004", "1007", "1010"]
     assert [r["_type"] for r in rows][:4] == ["Node"] * 4  # arayüzler düğümlerden sonra (ADR-0029)
-    assert sim.calls == [(0, 2), (1004, 2), (1010, 2),  # düğümler, sonra arayüzler (aynı anahtar sırası)
-                         (0, 2), (3002, 2), (3004, 2), (3101, 2), (3201, 2), (3301, 2)]
-    assert sim.paths == [PATH] * 3 + [IFACE_PATH] * 6
+    assert sim.calls == [(0, 2), (1004, 2), (1010, 2),  # düğümler, arayüzler, IP adresleri (aynı anahtar sırası)
+                         (0, 2), (3002, 2), (3004, 2), (3101, 2), (3201, 2), (3301, 2),
+                         (0, 2), (4002, 2), (4004, 2), (4006, 2), (4008, 2), (4010, 2)]
+    assert sim.paths == [PATH] * 3 + [IFACE_PATH] * 6 + [IPADDR_PATH] * 6
 
 
 UUID = {"1001": "3c6d2a1e-9b7f-4a50-8c21-6e0f1d2b3a40", "1004": "4d7e3b2f-0c80-4b61-9d32-7f102e3c4b51",
@@ -99,6 +102,28 @@ def test_interface_of_unknown_node_is_ignored_and_envelope_is_integer_only():
     assert "getInterfaces" in env and "<value>3002</value>" in env
     with pytest.raises(ValueError):
         get_interfaces_envelope("1; DROP", 2)  # type: ignore[arg-type]
+
+
+def test_interface_ip_addresses_go_to_the_adapter():
+    """C1.9e: arayüzün adresleri adaptöre; birincil önce IPv4, sonra küçük adres; maske IPv4'te noktalı, IPv6'da önek.
+    Bağlantı yerel adres, arayüzsüz adres ve MAC'siz arayüzün adresi adaptöre gitmez."""
+    ads = {r["id"]: r for r in client(page_size=4).fetch() if r["_type"] == "Interface"}
+    assert (ads["3004"]["_ip_address"], ads["3004"]["_netmask"]) == ("10.2.0.1", "255.255.255.0")
+    assert ads["3003"]["_ip_addresses"] == ["10.20.40.1", "10.20.41.1"] and ads["3003"]["_ip_address"] == "10.20.40.1"
+    gi0 = ads["3101"]
+    assert gi0["_ip_addresses"] == ["198.51.100.2", "2001:db8:20::1"] and gi0["_netmask"] == "255.255.255.252"
+    assert (ads["3001"]["_ip_address"], ads["3001"]["_netmask"], ads["3001"]["_ip_addresses"]) == ("", "", [])
+    assert "3005" not in ads and "10.20.10.1" not in json.dumps(ads)  # VLAN arayüzü adaptör değil
+    doc = json.loads((SAMPLES / "nodes.json").read_text(encoding="utf-8"))
+    odd = [{"id": "4101", "ipValue": "2001:db8:9::5", "inInterfaceId": "3102", "prefixLength": "64"},
+           {"id": "4102", "ipValue": "bozuk", "inInterfaceId": "3102", "prefixLength": "24"},
+           {"id": "4103", "ipValue": "127.0.0.1", "inInterfaceId": "3102", "prefixLength": "8"},
+           {"id": "4104", "ipValue": "10.9.9.9", "inInterfaceId": "3102", "prefixLength": "99"}]
+    sim = NNMiSimulator(doc["nodes"], interfaces=doc["interfaces"], ip_addresses=odd)
+    gi1 = next(r for r in client(sim).fetch() if r.get("_type") == "Interface" and r["id"] == "3102")
+    assert gi1["_ip_addresses"] == ["10.9.9.9", "2001:db8:9::5"] and gi1["_netmask"] == ""  # geçersiz önek: maske yok
+    env = get_ip_addresses_envelope(4002, 2).decode()
+    assert "getIPAddresses" in env and "<value>4002</value>" in env
 
 
 def test_unordered_pages_stop_the_run_instead_of_skipping():
@@ -142,6 +167,9 @@ def test_mapping_keeps_network_devices_only(tmp_path):
     assert gi1["parent"] == {"source_key": UUID["1001"], "data_source": None}
     assert gi1["attributes"]["mac_address"] == "70:6D:15:AA:00:01" and gi1["source_key"] == f"{UUID['1001']}/if/3001"
     assert not gi1["lookup"]["mac_addresses"] and all(r["parent"] for r in adapters)
+    mgmt = next(r for r in adapters if r["attributes"]["name"] == "mgmt0")
+    assert (mgmt["attributes"]["ip_address"], mgmt["attributes"]["netmask"]) == ("10.2.0.1", "255.255.255.0")
+    assert not mgmt["lookup"].get("ip_addresses")  # adaptörün IP'si kimlik anahtarı değildir
     recs = {r["attributes"]["name"]: r for r in lines if r["class_hint"] != "cmdb_ci_network_adapter"}
     sw = recs["IST-DC2-CORE-SW01"]
     assert sw["attributes"]["serial_number"] == "FDO2213X0AB" and sw["external_ids"]["nnmi_uuid"].startswith("3c6d")
@@ -159,7 +187,7 @@ def test_record_and_replay_xml(tmp_path):
     http = HttpClient("https://nnmi.test", transport=rec, retries=0, auth_header=HttpClient.basic("u", PW))
     recorded = list(NNMiClient(http, page_size=2).fetch())
     rec.save()
-    assert sorted(f.suffix for f in tmp_path.iterdir() if f.name != "replay.json") == [".xml"] * 9
+    assert sorted(f.suffix for f in tmp_path.iterdir() if f.name != "replay.json") == [".xml"] * 15
     assert PW not in "".join(f.read_text(encoding="utf-8") for f in tmp_path.iterdir())
     replay = HttpClient("https://nnmi.test", transport=ReplayTransport.from_dir(tmp_path), retries=0)
     assert list(NNMiClient(replay, page_size=2).fetch()) == recorded

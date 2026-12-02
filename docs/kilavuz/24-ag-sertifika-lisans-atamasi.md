@@ -10,7 +10,7 @@ VLAN, IP ağı ve SSL sertifikası CMDB'de birer CI'dır. Onları kullanan sunuc
 - **VLAN numarası** ve **Alt ağ (CIDR):** ör. 10 ve 10.10.10.0/24.
 - **Kullanım amacı:** Üretim, Test, Geliştirme… Kural bu alana bakar; boş ağ kuralda sayılmaz.
 
-Sunucunun hangi ağda olduğu çoğu zaman IP adresinden kendiliğinden çıkar: IP'yi içeren en dar alt ağ. IP'den çıkmıyorsa VLAN'ın sayfasında **İlişki ekle → Members::Member of → sunucu** ile bağlayın.
+Sunucunun hangi ağda olduğu çoğu zaman IP adresinden kendiliğinden çıkar: IP'yi içeren en dar alt ağ. Sunucunun başka kartları (ağ adaptörü) varsa onların adresleri de sayılır; satır "ağ adaptörü eth1 (…) bu alt ağda" der. Kural switch, router ve güvenlik duvarının arayüzlerini saymaz: ağlar arasında yönlendirmek onların işidir. IP'den çıkmıyorsa VLAN'ın sayfasında **İlişki ekle → Members::Member of → sunucu** ile bağlayın.
 
 CI panelinde **Ağ** satırı ağı, numarasını, alt ağını ve kullanım amacını gösterir. Amaç CI'ınkinden farklıysa söyler.
 

@@ -74,14 +74,16 @@ function osLine(o) {
     o.conflict ? h('span', { class: 'cell-sub' }, ` · sürüm alanı ${o.conflict.label} gösteriyor; kaynaklar çelişiyor`) : null);
 }
 
-/** CI ayrıntısında ağ satırı (C1.5, ADR-0086): VLAN üyeliği ve IP adresini içeren en dar ağ, kullanım amacıyla. */
+/** CI ayrıntısında ağ satırı (C1.5, ADR-0086): VLAN üyeliği, IP adresini ve ağ adaptörlerinin adreslerini içeren en dar
+ * ağlar (C1.9e), kullanım amacıyla. */
 function networkLine(nets, usedFor) {
   if (!nets?.length) return null;
   const part = (n) => {
     const facts = [n.vlan_id ? `VLAN ${n.vlan_id}` : null, n.subnet, n.used_for_label || 'kullanım amacı girilmemiş'].filter(Boolean).join(' · ');
     const odd = n.used_for && usedFor && n.used_for !== usedFor;
     return [h('a', { href: `#/ci/${n.sys_id}` }, n.name), ` (${facts})`,
-      h('span', { class: 'muted' }, n.how === 'relation' ? ' · VLAN üyeliği' : ' · IP adresi bu alt ağda',
+      h('span', { class: 'muted' }, n.how === 'relation' ? ' · VLAN üyeliği'
+        : n.how === 'adapter' ? ` · ağ adaptörü ${n.adapter} (${n.ip}) bu alt ağda` : ' · IP adresi bu alt ağda',
         odd ? ' · CI\'ın kullanım amacından farklı' : '')];
   };
   return h('p', { class: 'small', id: 'ciNetwork' }, h('strong', {}, nets.length > 1 ? 'Ağlar: ' : 'Ağ: '),

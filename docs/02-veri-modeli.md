@@ -140,7 +140,7 @@ değer (`dependent_value`) taşır. Panelden (Veri modeli → Değerler) değiş
 
 - **Switch portu:** başlangıçta CI değil, ağ cihazına bağlı ilişkili kayıt. Bağlantı haritası NNMi L2 verisinden `Connects to::Connected by` ilişkisiyle kurulur.
 - **Yazılım kurulumu:** CI değil (`cmdb_sam_sw_install`).
-- **Sunucu ağ adaptörü:** CI (`cmdb_ci_network_adapter`), ServiceNow'daki gibi.
+- **Sunucu ağ adaptörü:** CI (`cmdb_ci_network_adapter`), ServiceNow'daki gibi. Bağımlı CI'dır (`cmdb_ci` alanı bağlı olduğu CI); birincil adresini ve maskesini taşır. CI'ın ağı ve ad/IP çakışma denetimi adaptör adreslerini de sayar (C1.9e, ADR-0091).
 - **IP adresi:** CI (`cmdb_ci_ip_address`), ServiceNow'daki gibi.
 
 ## Süreç kayıtları: task deseni (E1, ADR-0077)

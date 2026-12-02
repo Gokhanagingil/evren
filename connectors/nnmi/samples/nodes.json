@@ -1,5 +1,5 @@
 {
- "_aciklama": "SENTETİK örnek veri — NNMi NodeBeanService getNodes ve InterfaceBeanService getInterfaces (WS-I SOAP) alanları biçiminde; simülatör SOAP yanıtına çevirir. Gerçek kurum verisi değildir. Alan adları kurumdaki NNMi sürümüyle doğrulanmalıdır (F1-03).",
+ "_aciklama": "SENTETİK örnek veri — NNMi NodeBeanService getNodes, InterfaceBeanService getInterfaces ve IPAddressBeanService getIPAddresses (WS-I SOAP) alanları biçiminde; simülatör SOAP yanıtına çevirir. Gerçek kurum verisi değildir. Alan adları kurumdaki NNMi sürümüyle doğrulanmalıdır (F1-03; IP adresinin inInterfaceId ve prefixLength alanları C1.9e).",
  "nodes": [
   {"id": "1001", "uuid": "3c6d2a1e-9b7f-4a50-8c21-6e0f1d2b3a40", "name": "ist-dc2-core-sw01", "systemName": "IST-DC2-CORE-SW01",
    "longName": "ist-dc2-core-sw01.net.ornek.local", "systemObjectId": ".1.3.6.1.4.1.9.1.2494", "systemDescription": "Cisco NX-OS(tm) nxos.9.3.12",
@@ -24,5 +24,17 @@
   {"id": "3102", "name": "Gi0/1", "ifName": "Gi0/1", "ifIndex": "2", "hostedOnId": "1004", "physicalAddress": "58:97:BD:10:00:02", "connectionId": ""},
   {"id": "3201", "name": "port1", "ifName": "port1", "ifIndex": "1", "hostedOnId": "1007", "physicalAddress": "E8:1C:BA:20:00:01", "connectionId": "2002"},
   {"id": "3301", "name": "eth0", "ifName": "eth0", "ifIndex": "2", "hostedOnId": "1010", "physicalAddress": "00:50:56:9A:01:02", "connectionId": "2003"}
+ ],
+ "ip_addresses": [
+  {"id": "4001", "ipValue": "10.2.0.1", "inInterfaceId": "3004", "hostedOnId": "1001", "prefixLength": "24"},
+  {"id": "4002", "ipValue": "10.20.41.1", "inInterfaceId": "3003", "hostedOnId": "1001", "prefixLength": "24"},
+  {"id": "4003", "ipValue": "10.20.40.1", "inInterfaceId": "3003", "hostedOnId": "1001", "prefixLength": "24"},
+  {"id": "4004", "ipValue": "10.20.10.1", "inInterfaceId": "3005", "hostedOnId": "1001", "prefixLength": "24"},
+  {"id": "4005", "ipValue": "2001:db8:20::1", "inInterfaceId": "3101", "hostedOnId": "1004", "prefixLength": "64"},
+  {"id": "4006", "ipValue": "fe80::5a97:bdff:fe10:1", "inInterfaceId": "3101", "hostedOnId": "1004", "prefixLength": "64"},
+  {"id": "4007", "ipValue": "198.51.100.2", "inInterfaceId": "3101", "hostedOnId": "1004", "prefixLength": "30"},
+  {"id": "4008", "ipValue": "10.2.0.254", "inInterfaceId": "", "hostedOnId": "1004", "prefixLength": "24"},
+  {"id": "4009", "ipValue": "10.2.0.250", "inInterfaceId": "3201", "hostedOnId": "1007", "prefixLength": "24"},
+  {"id": "4010", "ipValue": "10.20.30.52", "inInterfaceId": "3301", "hostedOnId": "1010", "prefixLength": "24"}
  ]
 }

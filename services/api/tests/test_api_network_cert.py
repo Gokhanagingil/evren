@@ -1,6 +1,7 @@
 """Ağ ve sertifika (C1.5, F1-36, ADR-0086): CI ayrıntısında VLAN üyeliği ve IP'yi içeren en dar ağ, sertifika
-geçerliliği ve kullandığı sertifikalar; kural meta verisinde kullanım amaçları ve şablonlar; kural önizlemesi.
-Veriler sentetiktir."""
+geçerliliği ve kullandığı sertifikalar; kural meta verisinde kullanım amaçları ve şablonlar; kural önizlemesi. Ağ
+adaptörlerinin adresleri (C1.9e, ADR-0091): CI'ın ağlarında görünür, kuralda sayılır (ağ cihazınınki ve emekli adaptör
+hariç). Veriler sentetiktir."""
 from __future__ import annotations
 
 import uuid
@@ -39,6 +40,13 @@ def _world() -> dict[str, str]:
                    "valid_to": "2020-01-01T00:00:00+00:00", "fingerprint": uuid.uuid4().hex}),
                "cert2": _ci(o, "cmdb_ci_certificate", f"{tag}-api", attrs={
                    "subject_common_name": f"api.{tag}.kurum.test", "valid_to": "2099-01-01T00:00:00+00:00"})}
+        ids["srv3"] = _ci(o, "cmdb_ci_linux_server", f"{tag}-app03", used_for="Production", ip=f"10.{n}.99.3")
+        ids["sw"] = _ci(o, "cmdb_ci_ip_switch", f"{tag}-sw01", used_for="Production", ip=f"10.{n}.99.2")
+        for parent, name, ip, status in (("srv3", "eth1", f"10.{n}.10.77", 1), ("sw", "Vlan10", f"10.{n}.10.1", 1),
+                                         ("srv2", "eth9", f"10.{n}.10.99", 7), ("srv3", "eth2", f"10.{n}.99.3", 1)):
+            o.execute("""INSERT INTO cmdb.cmdb_ci (sys_id, sys_class_name, name, ip_address, install_status,
+                                                   class_attributes) VALUES (%s, 'cmdb_ci_network_adapter', %s, %s, %s, %s)""",
+                      (uuid.uuid4().hex, name, ip, status, Jsonb({"cmdb_ci": ids[parent]})))
         _rel(o, ids["vlan"], ids["srv2"], "Members::Member of")
         _rel(o, ids["srv"], ids["cert"], "Uses::Used by")
         _rel(o, ids["cert2"], ids["srv"], "Uses::Used by")  # ters yön: yine kullanılan sertifika sayılır
@@ -62,6 +70,14 @@ def test_ci_detail_shows_network_and_certificates(client):
     assert c["certificates"]["self"]["state"] == "expired" and c["certificates"]["self"]["users"] == 1
     assert c["certificates"]["self"]["issuer"] == "Kurum İç CA" and c["networks"] == []
     assert client.get(f"/api/v1/ci/{ids['vlan']}").json()["networks"] == []  # ağın kendisinde ağ satırı yok
+    # C1.9e: adaptör adresi de ağ verir; CI'ın kendi adresiyle aynı adres (eth2) ikinci kez yazılmaz; emekli adaptör yok
+    d3 = client.get(f"/api/v1/ci/{ids['srv3']}").json()["networks"]
+    assert [(x["sys_id"], x["how"], x["adapter"]) for x in d3] == [(ids["blok"], "subnet", None),
+                                                                    (ids["vlan"], "adapter", "eth1")]
+    assert d3[1]["ip"].startswith("10.") and d3[1]["ip"].endswith(".10.77")
+    assert [x["how"] for x in d2["networks"]] == ["relation", "subnet"]  # srv2'nin emekli adaptörü sayılmadı
+    sw = client.get(f"/api/v1/ci/{ids['sw']}").json()["networks"]
+    assert [(x["sys_id"], x["how"]) for x in sw] == [(ids["blok"], "subnet"), (ids["vlan"], "adapter")]
 
 
 def test_rule_meta_and_preview_for_network_and_certificate_rules():
@@ -84,9 +100,16 @@ def _meta_and_preview(client, ids: dict[str, str], name: str) -> None:
     p = r.json()
     assert p["valid"] and p["summary"] == "Test ağında üretim CI'ı"
     why = {s["sys_id"]: s["why"] for s in p["sample"]}
-    assert set(why) == {ids["srv"], ids["srv2"]} and p["matched"] == 2  # IP ile ve üyelikle
+    assert set(why) == {ids["srv"], ids["srv2"], ids["srv3"]} and p["matched"] == 3  # IP, üyelik ve adaptörle
     assert "test amaçlı VLAN'da" in why[ids["srv"]] and "IP adresi" in why[ids["srv"]]
     assert "VLAN üyeliği ilişkisiyle bağlı" in why[ids["srv2"]]
+    assert "ağ adaptörü eth1" in why[ids["srv3"]] and ".10.77)" in why[ids["srv3"]]
+    # Ağ cihazının adaptörleri sayılmaz: switch test VLAN'ında arayüzüyle bulunur, ama ağlar arasında yönlendirmek işi
+    r = client.post("/api/v1/quality/rules/preview", json={
+        "check_kind": "network_mismatch", "params": {"network_used_for": ["Test"], "ci_used_for": ["Production"]},
+        "scope_class": "cmdb_ci", "scope_query": f"nameSTARTSWITH{name[:6]}"}, headers=CSRF)
+    assert r.status_code == 200, r.text
+    assert {s["sys_id"] for s in r.json()["sample"]} == {ids["srv"], ids["srv2"], ids["srv3"]}
     bad = client.post("/api/v1/quality/rules/preview", json={
         "check_kind": "certificate_expiry", "params": {"days": 30}, "scope_class": "cmdb_ci_server", "scope_query": ""},
         headers=CSRF)

@@ -3,6 +3,8 @@
 * **Ağ:** CI'ın VLAN üyeliği (VLAN → CI ``Members::Member of`` ilişkisi) ve IP adresini içeren en dar alt ağ (VLAN'ın
   ``subnet`` alanı ya da IP ağı). Ağın kullanım amacı yoksa onu içeren VLAN'ınki alınır; o da yoksa "girilmemiş" denir.
   Kalite kuralı (``network_mismatch``) aynı tanımı kullanır, ama yalnız amacı bilinen ağlar arasından seçer.
+* **Ağ adaptörleri (C1.9e, ADR-0091):** CI'ın emekli olmayan ağ adaptörlerinin (``cmdb_ci`` alanı bu CI) IP adresleri
+  de sayılır; her adres için en dar ağ. Önce üyelik, sonra CI'ın kendi adresi, sonra adaptörler (adaptör adıyla).
 * **Sertifika:** sertifika CI'ında geçerlilik ve kalan gün; başka CI'da onun kullandığı sertifikalar (ilişkinin iki
   yönü: keşif tipi ters yazabilir). "Bitiyor" eşiği etkin sertifika kuralının gün sayısıdır (yoksa 30).
 * Görülemeyen ağ ve sertifika adı gösterilmez (ADR-0054).
@@ -12,12 +14,14 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
-from evren_core.quality import CERTIFICATE_CLASS, CONTAINS_TYPE, MEMBER_TYPE, NETWORK_CLASSES, VLAN_CLASS
+from evren_core.quality import ADAPTER_CLASS, CERTIFICATE_CLASS, CONTAINS_TYPE, MEMBER_TYPE, NETWORK_CLASSES, VLAN_CLASS
 
 from .deps import Ctx
 
 DEFAULT_WARN_DAYS = 30
 MAX_CERTS = 20
+MAX_NETWORKS = 8
+MAX_ADAPTERS = 64
 
 _NETS = """WITH nets AS (
   SELECT n.sys_id, n.name, n.sys_class_name, n.class_attributes->>'vlan_id' AS vlan_id,
@@ -28,16 +32,27 @@ _NETS = """WITH nets AS (
                      ORDER BY v.name LIMIT 1)) AS purpose
     FROM cmdb.cmdb_ci n
    WHERE n.sys_class_name = ANY(%(nets)s) AND coalesce(n.life_cycle_stage, '') <> 'End of Life'
-     AND coalesce(n.install_status, 0) <> 7)
+     AND coalesce(n.install_status, 0) <> 7),
+ips AS (
+  SELECT meta.try_inet(%(ip)s::text) AS ip, %(ip)s::text AS ip_text, NULL::text AS adapter, 0 AS ord
+  UNION ALL
+  (SELECT meta.try_inet(a.ip_address), a.ip_address::text, coalesce(nullif(a.name, ''), a.mac_address)::text, 1
+     FROM cmdb.cmdb_ci a
+    WHERE a.class_attributes ? 'cmdb_ci' AND (a.class_attributes->>'cmdb_ci') = %(ci)s
+      AND a.sys_class_name = ANY(%(adapters)s) AND coalesce(a.install_status, 0) <> 7
+      AND coalesce(a.ip_address, '') <> ''
+    ORDER BY a.name LIMIT %(max_adapters)s))
 SELECT * FROM (
-  SELECT n.sys_id, n.name, n.sys_class_name, n.vlan_id, n.subnet, n.purpose, true AS rel FROM nets n
+  SELECT n.sys_id, n.name, n.sys_class_name, n.vlan_id, n.subnet, n.purpose, true AS rel, 0 AS ord,
+         NULL::text AS ip, NULL::text AS adapter FROM nets n
    WHERE EXISTS (SELECT 1 FROM cmdb.cmdb_rel_ci m WHERE m.parent = n.sys_id AND m.child = %(ci)s
                     AND m.type IN (SELECT sys_id FROM cmdb.cmdb_rel_type WHERE name = %(member)s))
   UNION ALL
-  (SELECT n.sys_id, n.name, n.sys_class_name, n.vlan_id, n.subnet, n.purpose, false AS rel FROM nets n
-    WHERE meta.try_inet(%(ip)s) <<= n.net
-    ORDER BY masklen(n.net) DESC, (n.sys_class_name = ANY(%(vlans)s)) DESC, n.name LIMIT 1)) x
-ORDER BY x.rel DESC, x.name LIMIT 5"""
+  (SELECT DISTINCT ON (i.ip) n.sys_id, n.name, n.sys_class_name, n.vlan_id, n.subnet, n.purpose, false AS rel,
+          i.ord, i.ip_text, i.adapter
+     FROM ips i JOIN nets n ON i.ip <<= n.net
+    ORDER BY i.ip, masklen(n.net) DESC, (n.sys_class_name = ANY(%(vlans)s)) DESC, n.name, i.ord)) x
+ORDER BY x.rel DESC, x.ord, x.adapter NULLS FIRST, x.name LIMIT %(limit)s"""
 
 
 def _classes(md: Any, roots: tuple[str, ...]) -> list[str]:
@@ -45,27 +60,31 @@ def _classes(md: Any, roots: tuple[str, ...]) -> list[str]:
 
 
 def ci_network(ctx: Ctx, sys_id: str, doc: dict[str, Any]) -> list[dict[str, Any]]:
-    """CI'ın ağları: önce VLAN üyelikleri, sonra IP adresini içeren en dar ağ. Ağ sınıfındaki CI için boş."""
+    """CI'ın ağları: önce VLAN üyelikleri, sonra IP adresini içeren en dar ağ, sonra ağ adaptörlerinin adreslerini
+    içeren en dar ağlar (aynı ağ bir kez; ilk bulunuş yolu yazılır). Ağ sınıfındaki CI için boş."""
     md = ctx.state.metadata
     nets = _classes(md, NETWORK_CLASSES)
     if not nets or doc.get("sys_class_name") in nets:
         return []
     rows = ctx.conn.execute(_NETS, {"vlans": _classes(md, (VLAN_CLASS,)), "contains": CONTAINS_TYPE, "nets": nets,
-                                    "ci": sys_id, "member": MEMBER_TYPE, "ip": doc.get("ip_address") or ""}).fetchall()
+                                    "ci": sys_id, "member": MEMBER_TYPE, "ip": doc.get("ip_address") or "",
+                                    "adapters": _classes(md, (ADAPTER_CLASS,)) or [ADAPTER_CLASS],
+                                    "max_adapters": MAX_ADAPTERS, "limit": MAX_NETWORKS * 2}).fetchall()
     if not rows:
         return []
     shown = ctx.readable_cis([r[0] for r in rows])
     pres = ctx.state.presenter
     out, seen = [], set()
-    for sid, name, cls, vlan_id, subnet, purpose, rel in rows:
+    for sid, name, cls, vlan_id, subnet, purpose, rel, _ord, ip, adapter in rows:
         if sid in seen or sid not in shown:
             continue
         seen.add(sid)
         out.append({"sys_id": sid, "name": name or "(adsız)", "class": cls, "class_label": pres.class_label(cls),
                     "vlan_id": vlan_id, "subnet": subnet, "used_for": purpose,
                     "used_for_label": pres.choice("used_for", purpose) if purpose else None,
-                    "how": "relation" if rel else "subnet"})
-    return out
+                    "how": "relation" if rel else "adapter" if adapter else "subnet",
+                    "ip": ip if not rel else None, "adapter": adapter})
+    return out[:MAX_NETWORKS]
 
 
 def _warn_days(ctx: Ctx) -> int:

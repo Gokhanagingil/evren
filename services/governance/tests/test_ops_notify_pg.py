@@ -333,16 +333,24 @@ def test_retirement_candidates_notify_steward_daily_and_owner_once(tx):
              for ci, stage, unseen, ago in ((cis[0], "candidate", 95, 0), (cis[1], "candidate", 120, 5),
                                             (cis[2], "stale", 40, 0))]
     as_worker(tx)
+    assert notifier().candidate_counts(tx)[:2] == (1, 2)    # eskiyen ve eski aday "yeni" sayılmaz
+    day = notifier().candidate_counts(tx)[2]
+    # Bildirim silinemez; aynı veritabanında önceki bir sınama bugünün özetini kalıcı yazmış olabilir (gün başına bir)
+    earlier = tx.execute("SELECT count(*) FROM notify.notification WHERE dedup_key = %s",
+                         (f"staleness:digest:{day}",)).fetchone()[0]
     made = notifier().from_staleness(tx)
     rows = tx.execute("""SELECT kind, audience_kind, audience, title, link FROM notify.notification
-                          WHERE dedup_key LIKE 'staleness%%' ORDER BY kind""").fetchall()
+                          WHERE dedup_key LIKE 'staleness%%' AND created_at = now() ORDER BY kind""").fetchall()
     digest = [r for r in rows if r[0] == "retirement_candidates"]
-    assert len(digest) == 1 and digest[0][1:3] == ("role", "evren_data_steward") and digest[0][4] == "#/eskime"
-    assert digest[0][3] == "1 CI emekliye ayırma adayı oldu (açık aday 2)"
+    if earlier:
+        assert digest == [] and made == 1                    # bugünün özeti zaten var: ikincisi yazılmaz
+    else:
+        assert len(digest) == 1 and digest[0][1:3] == ("role", "evren_data_steward") and digest[0][4] == "#/eskime"
+        assert digest[0][3] == "1 CI emekliye ayırma adayı oldu (açık aday 2)" and made == 2
     own = [r for r in rows if r[0] == "retirement_candidate_owner"]
     assert own == [("retirement_candidate_owner", "user", owner, f"Sahibi olduğunuz CI 95 gündür görülmüyor: eski-{tag}-0",
                     f"#/ci/{cis[0]}")]
-    assert made == 2 and notifier().from_staleness(tx) == 0  # aynı gün ve aynı öneri için ikinci bildirim yok
+    assert notifier().from_staleness(tx) == 0  # aynı gün ve aynı öneri için ikinci bildirim yok
     with pytest.raises(psycopg.errors.InsufficientPrivilege), tx.transaction():
         tx.execute("UPDATE insight.staleness_case SET status = 'retired' WHERE sys_id = %s", (cases[0],))
     with pytest.raises(psycopg.errors.InsufficientPrivilege), tx.transaction():

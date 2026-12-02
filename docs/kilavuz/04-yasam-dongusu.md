@@ -17,6 +17,8 @@ Keşif, sanallaştırma, ağ, izleme ve güvenlik araçlarının hiçbiri bir CI
 1. [Eskime](#/eskime) sayfasında adaylara bakın.
 2. **Emekliye ayır…** ya da bilerek kapalıysa **Koru…** seçin; gerekçe zorunludur.
 
+Yeni aday çıkınca Veri sorumlusu günde bir özet bildirimi alır. CI'ın sahibine de bir kez haber gider: kaynaklar kaydı görmüyor; hâlâ kullanılıyorsa Veri sorumlusuna söylesin. Bildirim kaydı değiştirmez.
+
 Emekliye ayrılan CI silinmez. Yeniden görülürse işaretlenir ve geri alınabilir.
 
 ## Teknik ayrıntı

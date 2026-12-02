@@ -65,7 +65,7 @@
       "kind_label": "Kaynak sistem",
       "chapter": "sources",
       "phase": "F0",
-      "text": "VMware vCenter'dan VM örnekleri, ESXi hostlar, kümeler ve datastore'lar çekilir. Her VM iki kayıt üretir. Birincisi VM örneğidir (cmdb_ci_vmware_instance). İkincisi misafir işletim sistemi sunucusudur (cmdb_ci_server, virtual=true). İkisi \"Instantiates::Instantiated by\" ilişkisiyle, misafir sunucu ESXi host'a \"Virtualized by::Virtualizes\" ile bağlanır; bu ServiceNow modeliyle aynıdır.",
+      "text": "VMware vCenter'dan VM örnekleri, ESXi hostlar, kümeler ve datastore'lar çekilir. Her VM iki kayıt üretir. Birincisi VM örneğidir (cmdb_ci_vmware_instance). İkincisi misafir işletim sistemi sunucusudur (cmdb_ci_server, virtual=true). İkisi \"Instantiates::Instantiated by\" ilişkisiyle, misafir sunucu ESXi host'a \"Virtualized by::Virtualizes\" ile bağlanır; bu ServiceNow modeliyle aynıdır. Veri merkezi \"Contains\" küme ve datastore; ESX kümenin üyesidir (Members::Member of). ESX ve VM'den datastore'a \"Uses::Used by\" Evren uzantısıdır, replikaya gitmez (ADR-0091).",
       "tech": [
         "VI/JSON API (vSphere 8.0 U1+, PropertyCollector)",
         "connectors/vcenter/*.mapping.yaml",
@@ -106,9 +106,9 @@
       "kind_label": "Kaynak sistem",
       "chapter": "sources",
       "phase": "F1",
-      "text": "Ağ cihazları, arayüzler ve L2 bağlantıları. Ağ cihazı sınıflarında ad, IP ve seri numarası için yetkili kaynaktır. L3 switch'ler ServiceNow'daki gibi switch sınıfında kalır.",
+      "text": "Ağ cihazları, arayüzler, arayüz IP adresleri ve L2 bağlantıları. Arayüz ağ adaptörü CI'ıdır; adresi kimlik anahtarı değildir ama CI'ın ağını ve ağ kuralını besler (ADR-0091). Ağ cihazı sınıflarında ad, IP ve seri numarası için yetkili kaynaktır. L3 switch'ler ServiceNow'daki gibi switch sınıfında kalır.",
       "tech": [
-        "WS-I SOAP NodeBeanService.getNodes + InterfaceBeanService.getInterfaces",
+        "WS-I SOAP NodeBeanService.getNodes + InterfaceBeanService.getInterfaces + IPAddressBeanService.getIPAddresses",
         "güvenli XML (expat, DTD/varlık reddi)",
         "connectors/nnmi/mapping.yaml",
         "connectors/sources/nnmi.py",
@@ -176,7 +176,8 @@
         "sys_updated_on ile artımlı çekme",
         "connectors/sources/servicenow.py",
         "sys_id korunur (sys_id_key, sync.sn_ci_map)",
-        "Referans verileri ref.* (grup, kişi, konum, şirket, departman, maliyet merkezi, model; ADR-0022)"
+        "Referans verileri ref.* (grup, kişi, konum, şirket, departman, maliyet merkezi, model; ADR-0022)",
+        "Grup üyeliği sys_user_grmember (rol vermez); tam listede görülmeyen referans pasifleşir (ADR-0091)"
       ],
       "security": [
         "Ayrı entegrasyon kullanıcısı",
@@ -269,11 +270,11 @@
       "kind_label": "Veri deposu",
       "chapter": "sources",
       "phase": "F1",
-      "text": "Bağlayıcının çektiği ham nesneler çalıştırıcı tarafında şifreli parça dosyalarına yazılır; kayıtlar raw_ref ile arşive bağlanır. Eşleme düzeltilince kaynağa gitmeden arşivden yeniden işlenir (yeni çalışma, geçit ve uzlaştırıcıdan geçer). Saklama süresi dolanlar günde bir kez silinir.",
+      "text": "Bağlayıcının çektiği ham nesneler çalıştırıcı tarafında şifreli parça dosyalarına yazılır; kayıtlar raw_ref ile arşive bağlanır. Eşleme düzeltilince kaynağa gitmeden arşivden yeniden işlenir (yeni çalışma, geçit ve uzlaştırıcıdan geçer); panelden yalnız çalışma kimliğiyle istenir, API arşivi okumaz (ADR-0091). Saklama süresi dolanlar günde bir kez silinir.",
       "tech": [
         "evren_core.connectors.archive (ADR-0024)",
         "Fernet (cryptography; yeni bağımlılık yok)",
-        "connector_run.py --from-archive · evren connector-archive",
+        "connector_run.py --from-archive · evren connector-archive · panel: Arşivden yeniden işle…",
         "Dosya sistemi (kurum şifreli birimi); S3 yazıcısı sonra"
       ],
       "security": [

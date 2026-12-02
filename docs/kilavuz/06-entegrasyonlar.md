@@ -6,12 +6,13 @@ Evren'e veri bağlayıcılarla gelir. Her kaynak bir **rolü** doldurur (keşif,
 
 > Taslak. Ayrıntılar en sonda tamamlanacak (F1-27).
 
-[Yönetim Paneli](#/yonetim)'nde **Yeni entegrasyon kur** sihirbazı adım adım ilerler: kaynak türü, bağlantı, zamanlama, geçit kimliği, kurulum paketi ve doğrulama. Sır (parola, belirteç) hiçbir adımda yazılmaz; yalnızca kurum sır kasasındaki değerin çalıştırıcıya bağlanacağı dosya yolu verilir. Sihirbazın ürettiği blok çalıştırıcının örnek dosyasına eklenir; çalıştırıcı örneği bildirince deneme çalışmasıyla doğrulanır.
+[Yönetim Paneli](#/yonetim)'nde **Yeni entegrasyon kur** sihirbazı adım adım ilerler: kaynak türü, bağlantı, zamanlama, geçit kimliği, kurulum paketi ve doğrulama. Sır (parola, belirteç) hiçbir adımda yazılmaz; yalnızca sır kasasındaki değerin dosya yolu verilir. Üretilen blok çalıştırıcının örnek dosyasına eklenir ve deneme çalışmasıyla doğrulanır.
 
 ## Bir kaynağı çalıştırmak
 
 1. [Veri Kaynakları](#/kaynaklar) sayfasında kaynağı seçin.
 2. **Şimdi çalıştır** ile tam liste veya yalnızca değişenler için çalışma başlatın.
+3. Eşleme düzeltildiyse eski çalışmayı kaynağa bağlanmadan **Arşivden yeniden işle…** ile yeniden işletin.
 
 ## Bağlayıcıya kimlik vermek
 
@@ -54,7 +55,7 @@ Gerekçe yazın ve en çok 365 günlük süre verin. İstisnayı başka bir Veri
 
 ## ServiceNow replikası
 
-Evren ana kaynaktır; ServiceNow CMDB'si Evren'in kopyasıdır. [ServiceNow Replikası](#/replika) sayfasında replika önce **gölge** modda çalışır: ServiceNow'a yazılmaz, kayıtların nasıl tanınacağı denenir. Çelişki yoksa **etkin** moda geçilir. ServiceNow bir kaydı beklenenden başka bir kayıtla eşleştirirse yazılmaz; **Karar bekleyenler** listesinde kabul edin, dışarıda tutun veya yeniden deneyin. Çok sayıda değişiklik birden gidecekse Evren onayınızı bekler.
+ServiceNow CMDB'si Evren'in kopyasıdır. [ServiceNow Replikası](#/replika) önce **gölge** modda çalışır: ServiceNow'a yazılmaz, eşleşme denenir. Çelişki yoksa **etkin** moda geçilir. ServiceNow bir kaydı beklenenden başka bir kayıtla eşleştirirse yazılmaz; **Karar bekleyenler** listesinde kabul edin, dışarıda tutun veya yeniden deneyin. Çok sayıda değişiklik birden gidecekse Evren onayınızı bekler.
 
 Geçiş döneminde ServiceNow'da elle yapılan değişiklikleri Evren çeker. Alanı ServiceNow yönetiyorsa (ör. destek grubu) değer Evren'e alınır. Alanı başka bir kaynak yönetiyorsa (ör. keşfin bildirdiği işletim sistemi) Evren'in değeri ServiceNow'a yeniden yazılır. İkisi de CI ayrıntısında **ServiceNow'da elle değişiklikler** bölümünde ve replika sayfasında görünür. Evren, henüz çekmediği bir değişikliğin üzerine yazmaz.
 

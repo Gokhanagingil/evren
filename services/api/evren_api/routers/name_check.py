@@ -2,7 +2,9 @@
 
 Self-service talep formu ve Evren'in CI oluşturma formu çağırır. Karşılaştırma kimlik motorunun normalleştirmesiyle
 kimlik dizininde (``ingest.identity_key``) yapılır; eşleştirme kuyruğunda bekleyen kaynak kayıtları da aranır (keşfin
-gördüğü ama CMDB'de henüz kaydı olmayan makine). Mantık ``evren_core.name_check``'tedir.
+gördüğü ama CMDB'de henüz kaydı olmayan makine). IP, CI'ın ağ adaptörlerinde de aranır (C1.9e, ADR-0091): adaptör
+bağımlı CI'dır, adresi kimlik dizinine girmez; eşleşme adaptörün bağlı olduğu CI olarak döner (emekli adaptör
+sayılmaz). Mantık ``evren_core.name_check``'tedir.
 
 Sezdirme yok: çağıranın okuyamadığı (sınıf izni, koşullu okumada koşul, ad alanının hassasiyeti) CI'ın adı, sınıfı ve
 kimliği yanıtta yoktur; yalnız durumu belirler ve sayısı söylenir. Uç nokta ağ haritası çıkarmak için de
@@ -18,6 +20,7 @@ from fastapi import APIRouter, Depends, Query
 from evren_core.name_check import Hit, NameCheckError, Sighting, ci_state, evaluate, lookup_keys, parse
 from evren_core.name_check import sighting_matches as matches_record
 from evren_core.name_check import sighting_patterns as patterns_for
+from evren_core.quality import ADAPTER_CLASS
 
 from ..authz import SENSITIVITY_RANK
 from ..deps import Ctx, context, enforce_limit
@@ -71,13 +74,24 @@ def name_check(ctx: Ctx = Depends(context),
     # Sınır istek değil denetlenen değer sayar: tek istekte beş IP sormak beş jeton harcar (tarama yavaşlar)
     enforce_limit(ctx.request, ctx.principal, "name_check", cost=len(probes))
     types, values = lookup_keys(probes)
+    md = ctx.state.metadata
+    adapters = sorted(md.hierarchy.descendants(ADAPTER_CLASS) | {ADAPTER_CLASS}) if ADAPTER_CLASS in md.hierarchy \
+        else [ADAPTER_CLASS]
     rows = ctx.conn.execute(
-        """SELECT k.key_type, k.value, c.sys_id, c.sys_class_name, c.name, c.install_status, c.life_cycle_stage
-             FROM unnest(%s::text[], %s::text[]) AS q(key_type, value)
-             JOIN ingest.identity_key k ON k.key_type = q.key_type AND k.value = q.value
-             JOIN cmdb.cmdb_ci c ON c.sys_id = k.ci_sys_id
-            ORDER BY k.key_type, c.sys_id
-            LIMIT %s""", (types, values, MAX_HITS)).fetchall()
+        """SELECT * FROM (
+             SELECT k.key_type, k.value, c.sys_id, c.sys_class_name, c.name, c.install_status, c.life_cycle_stage
+               FROM unnest(%(types)s::text[], %(values)s::text[]) AS q(key_type, value)
+               JOIN ingest.identity_key k ON k.key_type = q.key_type AND k.value = q.value
+               JOIN cmdb.cmdb_ci c ON c.sys_id = k.ci_sys_id
+             UNION
+             SELECT q.key_type, q.value, c.sys_id, c.sys_class_name, c.name, c.install_status, c.life_cycle_stage
+               FROM unnest(%(types)s::text[], %(values)s::text[]) AS q(key_type, value)
+               JOIN cmdb.cmdb_ci a ON q.key_type = 'ip' AND a.ip_address = q.value
+               JOIN cmdb.cmdb_ci c ON c.sys_id = (a.class_attributes->>'cmdb_ci')::bpchar
+              WHERE a.sys_class_name = ANY(%(adapters)s) AND a.class_attributes ? 'cmdb_ci'
+                AND coalesce(a.install_status, 0) <> 7) u
+            ORDER BY 1, 3
+            LIMIT %(limit)s""", {"types": types, "values": values, "adapters": adapters, "limit": MAX_HITS}).fetchall()
     visible = _visible_ids(ctx, rows)
     hits: list[Hit] = []
     for probe in probes:

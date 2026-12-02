@@ -164,6 +164,23 @@ def test_name_check_states_follow_identity_normalization_without_leaking(world):
     assert res["hidden"] == 0 and res["matches"][0]["sys_id"] == world["other"]
 
 
+def test_name_check_finds_ips_on_network_adapters(world):
+    """C1.9e: adaptör bağımlı CI'dır, adresi kimlik dizinine girmez; IP adaptörde de aranır ve bağlı olduğu CI olarak
+    döner. Emekli adaptörün adresi boştur; başkasının CI'ındaki adaptör yalnız sayıyla."""
+    net = world["net"]
+    with owner() as o:
+        for key, ip, status in (("own", f"{net}.40", 1), ("own", f"{net}.41", 7), ("other", f"{net}.42", 1)):
+            o.execute("""INSERT INTO cmdb.cmdb_ci (sys_id, sys_class_name, name, ip_address, install_status,
+                                                   class_attributes) VALUES (%s, 'cmdb_ci_network_adapter', 'eth1',
+                                                   %s, %s, %s)""",
+                      (uuid.uuid4().hex, ip, status, json.dumps({"cmdb_ci": world[key]})))
+    with requester(world) as c:
+        res = check(c, ips=[f"{net}.40", f"{net}.41", f"{net}.42"]).json()["results"]
+    assert [x["status"] for x in res] == ["in_use", "free", "in_use"]
+    assert [m["sys_id"] for m in res[0]["matches"]] == [world["own"]] and res[0]["matches"][0]["match"] == "ip"
+    assert res[2]["matches"] == [] and res[2]["hidden"] == 1
+
+
 @pytest.mark.parametrize(("names", "ips"), [((), ()), (("localhost",), ()), ((), ("127.0.0.1",)),
                                             (tuple(f"x{i}" for i in range(6)), ())])
 def test_name_check_rejects_bad_input_without_echoing_it(world, names, ips):

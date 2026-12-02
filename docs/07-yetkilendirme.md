@@ -43,7 +43,7 @@ Onaylayıcı (`evren_approver`, E1.3, ADR-0079):
 - Okuyucu rolünü kapsar ve süreç kayıtlarını okur.
 - Onay satırlarında karar verir (`approval/write`); kaydı değiştiremez.
 - Grup satırında yalnız grubun üyesi karar verir. Üyelik ServiceNow grup üyeliğinden ya da Entra grubunun eşlendiği
-  gruptan gelir.
+  gruptan gelir (iş yönlendirmesi; ServiceNow üyeliği rol vermez, ADR-0091).
 - Kaydı açan, onaya gönderen ve kayda atanan kişi onaylayamaz (dört göz).
 
 İş süreleri (E1.4, ADR-0080; `itsm.task_sla`) süreç kaydının parçasıdır ve aynı `task` izniyle okunur. Yazanlar:
@@ -73,7 +73,8 @@ Koşullu izin kaynağın geneline değil, koşulu sağlayan kayda verilir. Dil `
 - **İşlemler:** `eq` (eşittir), `ne` (eşit değildir), `in` (şunlardan biridir), `not_in` (şunlardan biri değildir), `empty` (boştur), `not_empty` (doludur).
 - **Değer:** sabit (metin, sayı, mantıksal), en çok 50 sabitlik liste veya kişinin niteliği: `$user.sys_id` (kişinin kendisi), `$user.groups` (grupları; yalnızca `in`/`not_in` ile), `$user.department` (departmanı).
 - **Birleşim:** `{"all": [...]}` (hepsi) ve `{"any": [...]}` (en az biri); en çok 3 düzey ve 10 karşılaştırma.
-- **Kişinin grupları:** ServiceNow grup üyelikleri (`ref.sys_user_grmember`, etkin gruplar) ile oturumdaki Entra gruplarının eşlendiği gruplar (`ref.sys_user_group.entra_group_id`).
+- **Kişinin grupları:** ServiceNow grup üyelikleri (`ref.sys_user_grmember`, etkin gruplar; C1.9d'den beri alımla gelir) ile oturumdaki Entra gruplarının eşlendiği gruplar (`ref.sys_user_group.entra_group_id`).
+- **Grup üyeliği ve rol (ADR-0091):** ServiceNow'dan alınan üyelik koşullu izinde (`$user.groups`), iş yönlendirmesinde ("grubumun görevleri", onay satırı, bildirim) sayılır; **rol vermez**. Gruba bağlı rol yalnız Evren'de girilen ya da kimlik sağlayıcıdan (Entra; F1-42) gelen üyelikle kazanılır. Böylece ServiceNow'daki bir grup değişikliği Evren'de yetki yükseltemez.
 - **Güvenli varsayılan:** kişinin Evren'de kaydı yoksa veya nitelik bilinmiyorsa karşılaştırma sağlanmaz. Bozuk koşul izin vermez. Boş alan "eşittir" ile eşleşmez; "eşit değildir" ve "şunlardan biri değildir" boş alanda sağlanır.
 
 Uygulama:
@@ -151,7 +152,8 @@ Platform yöneticisi rolü yalnızca acil durumda, süreli ve gerekçeli atanır
 ## Yerel giriş (Entra öncesi; ADR-0083)
 
 - `EVREN_AUTH_MODE=local` kurulumlarında (test sunucusu, ilk kurulum) kişi kullanıcı adı ve parolayla girer. Rol eşlemesi
-  geliştirme kipindeki gibi kullanıcı adıyladır (küçük harf); gruplar `ref.sys_user_grmember` üyeliğinden gelir.
+  geliştirme kipindeki gibi kullanıcı adıyladır (küçük harf); gruplar `ref.sys_user_grmember` üyeliğinden gelir (rol
+  veren üyelik yalnız Evren'de girilen üyeliktir; ServiceNow'dan alınan üyelik rol vermez, ADR-0091).
 - Giriş hesabını Yetki yöneticisi açar, parolasını sıfırlar, girişi kapatır (Kullanıcılar → kişi paneli). Kimse kendi
   hesabını bu yoldan yönetemez. Parola değişince, sıfırlanınca ya da giriş kapanınca kişinin açık oturumları düşer.
 - İlk yönetici kurulum komutuyla açılır (`evren local-account bootstrap`): yükseltilmiş olmayan geniş bir rol kümesi ve

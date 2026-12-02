@@ -408,6 +408,12 @@ def test_nnmi_l2_connections_become_relations_between_network_devices(as_reconci
     assert {m.lower() for _, m in adapters} >= {"70:6d:15:aa:00:01", "70:6d:15:aa:00:ff"}
     assert fetch(as_reconciler, """SELECT count(*) FROM cmdb.cmdb_ci WHERE sys_class_name = 'cmdb_ci_network_adapter'
                                       AND class_attributes->>'cmdb_ci' = %s""", SWITCH)[0][0] == 4
+    # C1.9e: arayüzün birincil adresi ve maskesi adaptörde; adaptörün adresi kimlik anahtarı değildir
+    ips = dict(fetch(as_reconciler, """SELECT name, ip_address || ' ' || coalesce(class_attributes->>'netmask', '')
+                                         FROM cmdb.cmdb_ci WHERE sys_class_name = 'cmdb_ci_network_adapter'
+                                          AND class_attributes->>'cmdb_ci' = %s AND ip_address IS NOT NULL""", SWITCH))
+    assert ips == {"mgmt0": "10.2.0.1 255.255.255.0", "Eth1/10": "10.20.40.1 255.255.255.0"}
+    assert not fetch(as_reconciler, """SELECT 1 FROM ingest.identity_key WHERE key_type = 'ip' AND value = '10.20.40.1'""")
     again = run(store, "nnmi")[1]
     assert {r.outcome for r in again} == {"unchanged"}
     assert len(fetch(as_reconciler, "SELECT 1 FROM cmdb.cmdb_rel_ci WHERE discovery_source = 'NNMi'")) == 2

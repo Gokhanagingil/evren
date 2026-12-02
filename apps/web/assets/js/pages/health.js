@@ -414,7 +414,8 @@ export async function openRuleDialog(meta, onDone, existing = null) {
       const net = multiSelect('ruleNetNet', opts, params.network_used_for || ['Test', 'Development', 'QA'], 'Ağın kullanım amacı');
       paramBox.append(h('label', { class: 'field', for: 'ruleNetCi' }, 'CI\'ın kullanım amacı'), ci,
         h('label', { class: 'field', for: 'ruleNetNet' }, 'Bulunmaması gereken ağların kullanım amacı'), net,
-        h('p', { class: 'muted small' }, 'CI\'ın ağı, IP adresinin VLAN ya da IP ağının alt ağında olmasından veya VLAN üyeliği ilişkisinden bulunur. '
+        h('p', { class: 'muted small' }, 'CI\'ın ağı, IP adresinin ya da ağ adaptörlerinden birinin adresinin VLAN veya IP ağının alt ağında olmasından ya da VLAN üyeliği ilişkisinden bulunur. '
+          + 'Ağ cihazlarının (switch, router, güvenlik duvarı) adaptörleri sayılmaz: ağlar arasında yönlendirmek işleridir. '
           + 'Ağların kullanım amacı VLAN ve IP ağı CI\'larında girilir; amacı boş IP ağı onu içeren VLAN\'ınkini alır.'));
       for (const el of [ci, net]) el.addEventListener('change', reset);
       readParams = () => ({ ci_used_for: picked(ci), network_used_for: picked(net) });

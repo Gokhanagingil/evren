@@ -109,10 +109,7 @@ class Notifier:
         """Emekliye ayırma adayları (C1.9b): son bir günde aday olanlar varsa Veri sorumlusu rolüne günlük özet; adayın
         etkin sahibi varsa sahibine bir kez bilgi. Aday aşamasına geçiş ``updated_at``'tadır (aşama yalnız değişince
         güncellenir). Görev çalışanı öneriyi yalnız okur; karar Eskime sayfasındadır."""
-        new, open_total, day = conn.execute(
-            """SELECT count(*) FILTER (WHERE updated_at >= now() - interval '1 day'), count(*),
-                      to_char(now() AT TIME ZONE 'Europe/Istanbul', 'YYYY-MM-DD')
-                 FROM insight.staleness_case WHERE status = 'open' AND stage = 'candidate'""").fetchone()
+        new, open_total, day = self.candidate_counts(conn)
         made = insert_drafts(conn, retirement_digest_drafts(day, new, open_total))
         rows = conn.execute(
             """SELECT s.sys_id, c.sys_id, coalesce(c.name, '(adsız)'), coalesce(d.label_tr, c.sys_class_name),
@@ -128,6 +125,15 @@ class Notifier:
         for case_id, ci, name, label, days, owner in rows:
             made += insert_drafts(conn, retirement_owner_drafts(StaleCandidate(case_id, ci, name, label, days, owner)))
         return made
+
+    @staticmethod
+    def candidate_counts(conn: psycopg.Connection[Any]) -> tuple[int, int, str]:
+        """Açık emekliye ayırma adayları: son bir günde aday olan, toplam ve özetin günü (İstanbul saatiyle)."""
+        new, open_total, day = conn.execute(
+            """SELECT count(*) FILTER (WHERE updated_at >= now() - interval '1 day'), count(*),
+                      to_char(now() AT TIME ZONE 'Europe/Istanbul', 'YYYY-MM-DD')
+                 FROM insight.staleness_case WHERE status = 'open' AND stage = 'candidate'""").fetchone()
+        return int(new), int(open_total), str(day)
 
     def from_alerts(self, conn: psycopg.Connection[Any], transitions: Iterable[Transition]) -> int:
         made = 0

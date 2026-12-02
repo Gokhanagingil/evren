@@ -164,7 +164,7 @@ chapters:
 details:
   src_vcenter:
     phase: F0
-    text: VMware vCenter'dan VM örnekleri, ESXi hostlar, kümeler ve datastore'lar çekilir. Her VM iki kayıt üretir. Birincisi VM örneğidir (cmdb_ci_vmware_instance). İkincisi misafir işletim sistemi sunucusudur (cmdb_ci_server, virtual=true). İkisi "Instantiates::Instantiated by" ilişkisiyle, misafir sunucu ESXi host'a "Virtualized by::Virtualizes" ile bağlanır; bu ServiceNow modeliyle aynıdır.
+    text: VMware vCenter'dan VM örnekleri, ESXi hostlar, kümeler ve datastore'lar çekilir. Her VM iki kayıt üretir. Birincisi VM örneğidir (cmdb_ci_vmware_instance). İkincisi misafir işletim sistemi sunucusudur (cmdb_ci_server, virtual=true). İkisi "Instantiates::Instantiated by" ilişkisiyle, misafir sunucu ESXi host'a "Virtualized by::Virtualizes" ile bağlanır; bu ServiceNow modeliyle aynıdır. Veri merkezi "Contains" küme ve datastore; ESX kümenin üyesidir (Members::Member of). ESX ve VM'den datastore'a "Uses::Used by" Evren uzantısıdır, replikaya gitmez (ADR-0091).
     tech: ["VI/JSON API (vSphere 8.0 U1+, PropertyCollector)", "connectors/vcenter/*.mapping.yaml", "connectors/sources/vcenter.py"]
     security: [Salt okunur servis hesabı, Kimlik bilgisi sır kasasında]
   src_bmc:
@@ -174,8 +174,8 @@ details:
     security: [Salt okunur erişim]
   src_nnmi:
     phase: F1
-    text: Ağ cihazları, arayüzler ve L2 bağlantıları. Ağ cihazı sınıflarında ad, IP ve seri numarası için yetkili kaynaktır. L3 switch'ler ServiceNow'daki gibi switch sınıfında kalır.
-    tech: ["WS-I SOAP NodeBeanService.getNodes + InterfaceBeanService.getInterfaces", "güvenli XML (expat, DTD/varlık reddi)", "connectors/nnmi/mapping.yaml", "connectors/sources/nnmi.py", "L2 komşuluğu → Connects to::Connected by"]
+    text: Ağ cihazları, arayüzler, arayüz IP adresleri ve L2 bağlantıları. Arayüz ağ adaptörü CI'ıdır; adresi kimlik anahtarı değildir ama CI'ın ağını ve ağ kuralını besler (ADR-0091). Ağ cihazı sınıflarında ad, IP ve seri numarası için yetkili kaynaktır. L3 switch'ler ServiceNow'daki gibi switch sınıfında kalır.
+    tech: ["WS-I SOAP NodeBeanService.getNodes + InterfaceBeanService.getInterfaces + IPAddressBeanService.getIPAddresses", "güvenli XML (expat, DTD/varlık reddi)", "connectors/nnmi/mapping.yaml", "connectors/sources/nnmi.py", "L2 komşuluğu → Connects to::Connected by"]
     security: [Salt okunur erişim]
   src_zabbix:
     phase: F0
@@ -195,7 +195,7 @@ details:
   src_servicenow:
     phase: F0
     text: Geçişin başında ServiceNow CMDB ve referans verileri (grup, kişi, konum, maliyet merkezi) aynı sys_id'lerle Evren'e yüklenir. Change kayıtları (change_request, task_ci) ayrı bağlayıcı ve ayrı veri kaynağıyla (Değişiklik kayıtları rolü) çekilir; durum kodları Evren'in değişiklik sözlüğüne çevrilir ve yetkisiz değişiklik tespiti için onaylı değişiklik penceresini sağlar (ADR-0025). Hizmet katmanı (iş uygulaması, hizmet, hizmet sunumu) ve bağımlılık tipindeki cmdb_rel_ci ilişkileri de aynı sys_id'lerle gelir; keşfin altyapısıyla birleşerek etki analizini besler (ADR-0030).
-    tech: ["Table API (anahtar sıralı sayfalama: sys_id>SON^ORDERBYsys_id)", sys_updated_on ile artımlı çekme, "connectors/sources/servicenow.py", "sys_id korunur (sys_id_key, sync.sn_ci_map)", "Referans verileri ref.* (grup, kişi, konum, şirket, departman, maliyet merkezi, model; ADR-0022)"]
+    tech: ["Table API (anahtar sıralı sayfalama: sys_id>SON^ORDERBYsys_id)", sys_updated_on ile artımlı çekme, "connectors/sources/servicenow.py", "sys_id korunur (sys_id_key, sync.sn_ci_map)", "Referans verileri ref.* (grup, kişi, konum, şirket, departman, maliyet merkezi, model; ADR-0022)", "Grup üyeliği sys_user_grmember (rol vermez); tam listede görülmeyen referans pasifleşir (ADR-0091)"]
     security: [Ayrı entegrasyon kullanıcısı, IP kısıtı, "Kişisel veri en az: yalnızca izinli sütunlar (evren_core.reference)", "Referans yolu CMDB'ye yazamaz; sütun düzeyi yetki"]
   connectors:
     phase: F0
@@ -219,8 +219,8 @@ details:
     security: [Golden record'a API değil uzlaştırıcı yazar, "create/write izni, alan hassasiyeti", Zorlama gerekçeli ve denetim izinde]
   raw_archive:
     phase: F1
-    text: Bağlayıcının çektiği ham nesneler çalıştırıcı tarafında şifreli parça dosyalarına yazılır; kayıtlar raw_ref ile arşive bağlanır. Eşleme düzeltilince kaynağa gitmeden arşivden yeniden işlenir (yeni çalışma, geçit ve uzlaştırıcıdan geçer). Saklama süresi dolanlar günde bir kez silinir.
-    tech: ["evren_core.connectors.archive (ADR-0024)", "Fernet (cryptography; yeni bağımlılık yok)", "connector_run.py --from-archive · evren connector-archive", "Dosya sistemi (kurum şifreli birimi); S3 yazıcısı sonra"]
+    text: Bağlayıcının çektiği ham nesneler çalıştırıcı tarafında şifreli parça dosyalarına yazılır; kayıtlar raw_ref ile arşive bağlanır. Eşleme düzeltilince kaynağa gitmeden arşivden yeniden işlenir (yeni çalışma, geçit ve uzlaştırıcıdan geçer); panelden yalnız çalışma kimliğiyle istenir, API arşivi okumaz (ADR-0091). Saklama süresi dolanlar günde bir kez silinir.
+    tech: ["evren_core.connectors.archive (ADR-0024)", "Fernet (cryptography; yeni bağımlılık yok)", "connector_run.py --from-archive · evren connector-archive · panel: Arşivden yeniden işle…", "Dosya sistemi (kurum şifreli birimi); S3 yazıcısı sonra"]
     security: ["Şifreleme zorunlu, anahtar dosyadan, anahtar döndürme", "Parça özeti manifestte; kurcalama açık hata", "Kısıtlı veri sınıfı: API ve arayüzde gösterilmez", "Saklama süresi (EVREN_ARCHIVE_RETENTION_DAYS)"]
   change_filter:
     phase: F0

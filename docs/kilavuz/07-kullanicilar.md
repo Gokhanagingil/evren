@@ -20,6 +20,8 @@ Evren'e kurum hesabınızla (Entra ID) girersiniz. Entra bağlanmadan önceki ku
 
 Yetki yöneticisi **Yönetim → Kullanıcılar ve Roller** ekranında kişiye veya Entra grubuna rol verir. Gerekçe zorunludur; yetkili roller süreli verilir. Rol hemen geçerli olur, geri alınan rol bir sonraki işlemde düşer.
 
+ServiceNow'dan gelen grup üyelikleri kişi panelinde "ServiceNow üyeliği: iş yönlendirmesi için, rol vermez" diye görünür. Görev atamasında ve koşullu izinlerde kullanılır, ama rol vermez. Rol veren üyeliği burada ya da Entra'da verin. ServiceNow'da silinen grup ve kişi Evren'de pasifleşir.
+
 ## Parola ile giriş (Entra öncesi)
 
 - **İlk giriş:** yetki yöneticisinin verdiği geçici parolayla girin; Evren sizden yeni parola ister. En az 12 karakter;

@@ -4098,7 +4098,8 @@ def test_licenses_page_entitlement_lifecycle_by_keyboard(browser, license_manage
 
 def test_license_allocation_and_ci_network_by_keyboard(browser, license_manager_url):
     """C1.5 (F1-36, ADR-0086): hak klavyeyle CI'a atanır (adla ara, seç, ata), atama ve geçmiş görünür; CI ayrıntısında
-    ağ satırı (test VLAN'ı, IP alt ağda) ve lisans ataması; atama gerekçeyle kaldırılır."""
+    ağ satırı (test VLAN'ı, IP alt ağda; C1.9e: geliştirme VLAN'ı ağ adaptörünün adresiyle) ve lisans ataması; atama
+    gerekçeyle kaldırılır."""
     import uuid as _uuid
 
     import psycopg
@@ -4112,6 +4113,10 @@ def test_license_allocation_and_ci_network_by_keyboard(browser, license_manager_
         srv = conn.execute("INSERT INTO cmdb.cmdb_ci (sys_class_name, name, used_for, ip_address, class_attributes) "
                            "VALUES ('cmdb_ci_linux_server', %s, 'Production', %s, %s) RETURNING sys_id",
                            (f"web-atama-{tag}", f"10.{n}.77.5", Jsonb({"os": "Red Hat Enterprise Linux 9.4"}))).fetchone()[0]
+        conn.execute("INSERT INTO cmdb.cmdb_ci (sys_class_name, name, used_for, class_attributes) VALUES "
+                     "('cmdb_ci_vlan', %s, 'Development', %s)", (f"VLAN-GEL-{tag}", Jsonb({"vlan_id": "78", "subnet": f"10.{n}.78.0/24"})))
+        conn.execute("INSERT INTO cmdb.cmdb_ci (sys_class_name, name, ip_address, class_attributes) VALUES "
+                     "('cmdb_ci_network_adapter', 'eth1', %s, %s)", (f"10.{n}.78.9", Jsonb({"cmdb_ci": srv})))
         ent = conn.execute("INSERT INTO sam.alm_license (display_name, product, license_metric, purchased_rights, created_by) "
                            "VALUES (%s, 'rhel', 'installation', 3, 'web-test') RETURNING sys_id, number",
                            (f"RHEL atama {tag}",)).fetchone()
@@ -4152,6 +4157,8 @@ def test_license_allocation_and_ci_network_by_keyboard(browser, license_manager_
         expect(pg.locator("#ciNetwork")).to_contain_text(f"VLAN-TEST-{tag}")
         expect(pg.locator("#ciNetwork")).to_contain_text("VLAN 77")
         expect(pg.locator("#ciNetwork")).to_contain_text("CI'ın kullanım amacından farklı")
+        expect(pg.locator("#ciNetwork")).to_contain_text(f"VLAN-GEL-{tag}")
+        expect(pg.locator("#ciNetwork")).to_contain_text(f"ağ adaptörü eth1 (10.{n}.78.9) bu alt ağda")
         expect(pg.locator("#ciLicenses")).to_contain_text(ent[1])
         shot(pg, "web_api_ci_network")
         # Atamayı kaldır (gerekçe zorunlu)

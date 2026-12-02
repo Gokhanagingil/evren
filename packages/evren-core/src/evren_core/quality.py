@@ -85,9 +85,10 @@ CHECK_KINDS: dict[str, dict[str, str]] = {
     "network_mismatch": {
         "label": "Ağ ile kullanım amacı uyuşmuyor",
         "help": "CI'ın kullanım amacı (ör. Üretim) ile içinde bulunduğu ağın (VLAN veya IP ağı) kullanım amacı (ör. Test) "
-                "seçilen ikiliye uyuyorsa bulgu olur. CI'ın ağı IP adresinin ağın alt ağında olmasından ya da VLAN "
-                "üyeliği ilişkisinden bulunur; kullanım amacı boş IP ağı, onu içeren VLAN'ınkini alır. Bulgu ağı, "
-                "numarasını, alt ağını ve nasıl bulunduğunu yazar.",
+                "seçilen ikiliye uyuyorsa bulgu olur. CI'ın ağı IP adresinin ya da ağ adaptörlerinden birinin adresinin "
+                "ağın alt ağında olmasından veya VLAN üyeliği ilişkisinden bulunur; kullanım amacı boş IP ağı, onu "
+                "içeren VLAN'ınkini alır. Ağ cihazlarının (switch, router, güvenlik duvarı) adaptörleri sayılmaz: ağlar "
+                "arasında yönlendirmek işleridir. Bulgu ağı, numarasını, alt ağını ve nasıl bulunduğunu yazar.",
     },
     "certificate_expiry": {
         "label": "Süresi dolan sertifika",
@@ -517,6 +518,10 @@ def _lifecycle_plan(md: Any, scope_sql: str, scope_params: list[Any], params: Ma
 VLAN_CLASS = "cmdb_ci_vlan"
 NETWORK_CLASSES = (VLAN_CLASS, "cmdb_ci_ip_network")
 MEMBER_TYPE = "Members::Member of"
+#: Ağ adaptörü (bağımlı CI; ``cmdb_ci`` alanı bağlı olduğu CI). CI'ın ağı adaptör adresleriyle de bulunur (C1.9e,
+#: ADR-0091); ağ cihazının adaptörleri uyuşmazlık kuralında sayılmaz (ağlar arasında yönlendirmek işidir).
+ADAPTER_CLASS = "cmdb_ci_network_adapter"
+ROUTING_CLASS = "cmdb_ci_netgear"
 CONTAINS_TYPE = "Contains::Contained by"
 #: Kullanılabilir ağlar: emekli olmayan, kullanım amacı bilinen VLAN ve IP ağları; alt ağı (inet) ve amacı. Amacı boş
 #: IP ağı onu içeren VLAN'ınkini alır. Ağ sayısı küçüktür (yüzlerce); CI başına değil, sorguda bir kez hesaplanır.
@@ -530,6 +535,13 @@ _NETS = ("(SELECT * FROM (SELECT n.sys_id, n.name, n.sys_class_name, n.class_att
          "WHERE n0.purpose IS NOT NULL)")
 _IS_MEMBER = ("EXISTS (SELECT 1 FROM cmdb.cmdb_rel_ci m WHERE m.parent = n.sys_id AND m.child = c.sys_id "
               "AND m.type IN (SELECT sys_id FROM cmdb.cmdb_rel_type WHERE name = %s))")
+#: CI'ın ağ adaptörlerinin adresleri (ağ cihazı hariç): (CI, adres). Parametreler: adaptör sınıfları, CI'ın kullanım
+#: amaçları, ağ cihazı sınıfları.
+_ADAPTER_IPS = ("SELECT ci.sys_id, meta.try_inet(a.ip_address) AS ip FROM cmdb.cmdb_ci a "
+                "JOIN cmdb.cmdb_ci ci ON ci.sys_id = (a.class_attributes->>'cmdb_ci')::bpchar "
+                "WHERE a.class_attributes ? 'cmdb_ci' AND a.sys_class_name = ANY(%s) "
+                "AND coalesce(a.install_status, 0) <> 7 AND coalesce(a.ip_address, '') <> '' "
+                "AND ci.used_for = ANY(%s) AND NOT ci.sys_class_name = ANY(%s)")
 #: Alt ağdan ağ: IP adresini içeren en dar alt ağ (eşit genişlikte VLAN önce). Geniş üretim bloğunun içindeki test
 #: alt ağı test ağıdır; blok ayrıca sayılmaz.
 _NARROWEST = "ORDER BY masklen(n.net) DESC, (n.sys_class_name = ANY(%s)) DESC, n.name"
@@ -545,8 +557,9 @@ def _choice_labels(md: Any, table: str, element: str) -> dict[str, str]:
 def _network_plan(md: Any, scope_sql: str, scope_params: list[Any], params: Mapping[str, Any]) -> RulePlan:
     """Ağ ile kullanım amacı (C1.5, ADR-0086): CI'ın amacı ``ci_used_for``'da, içinde bulunduğu ağın amacı
     ``network_used_for``'da ise bulgu. CI'ın ağı: IP adresini içeren en dar alt ağ (amacı bilinen ağlar arasında) ya da
-    VLAN → CI üyelik ilişkisi (açık bildirim; alt ağdan bağımsız sayılır). Eşleşme sorgusu ilişkisizdir (CI başına alt
-    sorgu yok): adayların IP'si ve ağlar bir kez çevrilir."""
+    VLAN → CI üyelik ilişkisi (açık bildirim; alt ağdan bağımsız sayılır). Ağ adaptörlerinin adresleri de sayılır
+    (C1.9e): her adres için en dar ağ; ağ cihazının adaptörleri hariç. Eşleşme sorgusu ilişkisizdir (CI başına alt
+    sorgu yok): adayların adresleri ve ağlar bir kez çevrilir."""
     labels = _choice_labels(md, "cmdb_ci", "used_for")
     nets_for = _str_list(params.get("network_used_for") or ["Test", "Development", "QA"], "Ağın kullanım amacı")
     ci_for = _str_list(params.get("ci_used_for") or ["Production"], "CI'ın kullanım amacı")
@@ -559,28 +572,41 @@ def _network_plan(md: Any, scope_sql: str, scope_params: list[Any], params: Mapp
         raise ValueError("Sözlükte VLAN sınıfı yok.")
     net_classes = _classes(md, [n for n in NETWORK_CLASSES if n in md.hierarchy])
     vlans = _classes(md, [VLAN_CLASS])
+    adapters = _classes(md, [ADAPTER_CLASS] if ADAPTER_CLASS in md.hierarchy else []) or [ADAPTER_CLASS]
+    routers = _classes(md, [ROUTING_CLASS] if ROUTING_CLASS in md.hierarchy else []) or [ROUTING_CLASS]
     nets = [vlans, CONTAINS_TYPE, net_classes]
     match = ("c.used_for = ANY(%s) AND c.sys_id IN ("  # noqa: S608 - sabit parçalar
-             "SELECT b.sys_id FROM (SELECT DISTINCT ON (x.sys_id) x.sys_id, n.purpose FROM (SELECT ci.sys_id, "
+             "SELECT b.sys_id FROM (SELECT DISTINCT ON (x.sys_id, x.ip) x.sys_id, n.purpose FROM (SELECT ci.sys_id, "
              "meta.try_inet(ci.ip_address) AS ip FROM cmdb.cmdb_ci ci WHERE ci.used_for = ANY(%s) "
-             f"AND coalesce(ci.ip_address, '') <> '') x JOIN {_NETS} n ON x.ip <<= n.net "
-             "ORDER BY x.sys_id, masklen(n.net) DESC, (n.sys_class_name = ANY(%s)) DESC, n.name) b "
+             f"AND coalesce(ci.ip_address, '') <> '' UNION {_ADAPTER_IPS}) x JOIN {_NETS} n ON x.ip <<= n.net "
+             "ORDER BY x.sys_id, x.ip, masklen(n.net) DESC, (n.sys_class_name = ANY(%s)) DESC, n.name) b "
              "WHERE b.purpose = ANY(%s) "
              f"UNION SELECT m.child FROM cmdb.cmdb_rel_ci m JOIN {_NETS} n ON n.sys_id = m.parent "
              "WHERE n.purpose = ANY(%s) AND m.type IN (SELECT sys_id FROM cmdb.cmdb_rel_type WHERE name = %s))")
-    mparams = [ci_for, ci_for, *nets, vlans, nets_for, *nets, nets_for, MEMBER_TYPE]
+    mparams = [ci_for, ci_for, adapters, ci_for, routers, *nets, vlans, nets_for, *nets, nets_for, MEMBER_TYPE]
     lbl = json.dumps(labels, ensure_ascii=False)
     cols = "n.sys_id, n.name, n.sys_class_name, n.vlan_id, n.subnet, n.purpose"
     detail = ("(SELECT jsonb_build_object('network', d.name, 'network_sys_id', d.sys_id, 'network_class', "  # noqa: S608
               "d.sys_class_name, 'vlan_id', d.vlan_id, 'subnet', d.subnet, 'network_used_for', d.purpose, "
               "'network_used_for_tr', (%s::jsonb)->>d.purpose, 'ci_used_for', c.used_for, "
-              "'ci_used_for_tr', (%s::jsonb)->>c.used_for, 'ip', c.ip_address, "
-              "'how', CASE WHEN d.rel THEN 'relation' ELSE 'subnet' END) FROM ("
-              f"SELECT {cols}, true AS rel FROM {_NETS} n WHERE n.purpose = ANY(%s) AND {_IS_MEMBER} "
-              f"UNION ALL SELECT * FROM (SELECT {cols}, false AS rel FROM {_NETS} n "
-              f"WHERE meta.try_inet(c.ip_address) <<= n.net {_NARROWEST} LIMIT 1) t WHERE t.purpose = ANY(%s)) d "
-              "ORDER BY d.rel DESC, d.name LIMIT 1)")
-    dparams = [lbl, lbl, *nets, nets_for, MEMBER_TYPE, *nets, vlans, nets_for]
+              "'ci_used_for_tr', (%s::jsonb)->>c.used_for, 'ip', coalesce(d.ip, c.ip_address), 'adapter', d.adapter, "
+              "'how', CASE WHEN d.rel THEN 'relation' WHEN d.adapter IS NOT NULL THEN 'adapter' ELSE 'subnet' END) "
+              f"FROM (SELECT {cols}, true AS rel, 0 AS ord, NULL::text AS ip, NULL::text AS adapter FROM {_NETS} n "
+              f"WHERE n.purpose = ANY(%s) AND {_IS_MEMBER} "
+              f"UNION ALL SELECT * FROM (SELECT {cols}, false AS rel, 1 AS ord, c.ip_address::text AS ip, "
+              f"NULL::text AS adapter FROM {_NETS} n "
+              f"WHERE meta.try_inet(c.ip_address) <<= n.net {_NARROWEST} LIMIT 1) t WHERE t.purpose = ANY(%s) "
+              f"UNION ALL SELECT * FROM (SELECT DISTINCT ON (a.ip_address) {cols}, false AS rel, 2 AS ord, "
+              "a.ip_address::text AS ip, coalesce(nullif(a.name, ''), a.mac_address)::text AS adapter "
+              f"FROM cmdb.cmdb_ci a JOIN {_NETS} n ON meta.try_inet(a.ip_address) <<= n.net "
+              "WHERE a.class_attributes ? 'cmdb_ci' AND (a.class_attributes->>'cmdb_ci') = c.sys_id::text "
+              "AND a.sys_class_name = ANY(%s) AND coalesce(a.install_status, 0) <> 7 "
+              "AND NOT c.sys_class_name = ANY(%s) "
+              "ORDER BY a.ip_address, masklen(n.net) DESC, (n.sys_class_name = ANY(%s)) DESC, n.name) t2 "
+              "WHERE t2.purpose = ANY(%s)) d "
+              "ORDER BY d.rel DESC, d.ord, d.adapter NULLS FIRST, d.name LIMIT 1)")
+    dparams = [lbl, lbl, *nets, nets_for, MEMBER_TYPE, *nets, vlans, nets_for, *nets, adapters, routers, vlans,
+               nets_for]
     net_txt = _join_or([_tr_lower(labels[v]) for v in nets_for])
     ci_txt = _join_or([_tr_lower(labels[v]) for v in ci_for])
     return RulePlan(scope_sql, scope_params, match, mparams, detail, dparams,
@@ -964,6 +990,7 @@ def _describe_network(d: Mapping[str, Any]) -> str:
     facts = [f"VLAN {d['vlan_id']}" if d.get("vlan_id") else "", str(d.get("subnet") or "")]
     inner = ", ".join(f for f in facts if f)
     how = ("VLAN üyeliği ilişkisiyle bağlı" if d.get("how") == "relation"
+           else f"ağ adaptörü {d.get('adapter')} ({d.get('ip')}) bu alt ağda" if d.get("how") == "adapter"
            else f"IP adresi {d['ip']} bu alt ağda" if d.get("ip") else "IP adresi bu alt ağda")
     ci_for = d.get("ci_used_for_tr") or d.get("ci_used_for") or "?"
     net_for = _tr_lower(str(d.get("network_used_for_tr") or d.get("network_used_for") or "?"))

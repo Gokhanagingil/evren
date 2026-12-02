@@ -86,7 +86,7 @@ Hepsi aynı yetki modelinden (docs/07) ve aynı golden record'dan geçer.
 - `GET /api/v1/ci?query=<encoded query>`: CI listesinde alan koşulları; Table API'nin derleyicisi ve görünürlüğüyle.
 - `GET /api/v1/operating-systems` (C1.4, F1-35, ADR-0085): işletim sistemi kataloğunun özeti — `counts` (`total`, `matched`, `unmatched`, `empty`, `family_only`, `conflicts`; emekli CI'lar sayılmaz), `support` (destek durumuna göre makine; yaşam sonu kataloğundan), `families` (aile → sürüm: `count`, `editions`, `spellings`, `support`, `scope`), `unmatched` (kataloğa eşlenmeyen yazımlar, ilk 30), `manufacturers` (çözülen şirket kayıtları; çözülemeyen adlar, gerekçe ve en yakın kayıt önerisi). Koşullu okumada yalnız görülebilen makineler sayılır. CI listesinde ayrıntıya iniş: `scope=isletim-sistemi.<satır>`, `isletim-sistemi-eslenmemis`, `isletim-sistemi-celiskili`, `isletim-sistemi-bos`, `uretici-cozulemedi`; CI ayrıntısında `os_catalog` (katalog satırı, sürüm türü, destek, çelişki).
 - Ağ, sertifika ve lisans ataması (C1.5, F1-36, ADR-0086):
-  - CI ayrıntısında `networks`: VLAN üyeliği (`how: relation`) ve IP adresini içeren en dar ağ (`how: subnet`); ad, VLAN numarası, alt ağ, kullanım amacı (amacı boş IP ağı içeren VLAN'ınkini alır).
+  - CI ayrıntısında `networks`: VLAN üyeliği (`how: relation`), IP adresini içeren en dar ağ (`how: subnet`) ve ağ adaptörlerinin adreslerini içeren en dar ağlar (`how: adapter`, `adapter` adaptör adı, `ip`; C1.9e); ad, VLAN numarası, alt ağ, kullanım amacı (amacı boş IP ağı içeren VLAN'ınkini alır). Aynı ağ bir kez, en çok 8.
   - CI ayrıntısında `certificates`: sertifika CI'ında `self` (CN, yayımlayan, geçerlilik, kalan gün, durum, kullanan sayısı); başka CI'da `used` (kullandığı sertifikalar, önce süresi dolanlar). "Bitiyor" eşiği etkin sertifika kuralının gün sayısı (yoksa 30).
   - Kalite kuralı türleri `network_mismatch` (`network_used_for`, `ci_used_for`) ve `certificate_expiry` (`days`, kapsam sınıfı Sertifika); `GET /api/v1/quality/rules` `used_for` seçeneklerini ve şablonları döner.
   - `POST /api/v1/licenses/entitlements/{sys_id}/allocations` (`ci`, isteğe bağlı `quantity`, `note`, `idempotency_key`; Lisans yöneticisi): hakkı cihaza atar. Kurulum ve çekirdek ölçütünde bilgisayar, host ölçütlerinde sanallaştırma sunucusu; çekirdek ölçütünde adet boşsa cihazın çekirdeği. Hatalar: `cihaz_turu`, `zaten_atanmis`, `hak_yetersiz` (409), `hak_etkin_degil`, `adet_gerekli`.
@@ -251,6 +251,13 @@ ADR-0015. `GET /api/v1/schema/catalog` (sınıflar ve kendi alanları, referans 
 - `GET /api/v1/integrations/{name}` (`connector_admin`): `steps` (`data_source`, `credential`, `instance` — bildirildi mi, çalıştırıcı canlı mı —, `run`), `complete`, `started`.
 - `POST /api/v1/schema/change-sets/validate` (`schema_draft`): `{changes}` → `{ok, errors, changes (açıklamalar), impact}`; kaydetmez.
 
+### Bağlayıcı çalıştırma (ADR-0021, ADR-0091)
+
+- `POST /api/v1/sources/{ad}/run-requests` (`connector_admin`): `{instance, mode: snapshot|delta, since?, note?, from_archive_run?, idempotency_key}` → 202 `{id, status: pending, …}`. Örnek başına tek etkin istek (409 `etkin_istek`); örnek yoksa, devre dışıysa ya da çalıştırıcısı görülmüyorsa 422.
+- **Arşivden yeniden işleme (C1.9c):** `from_archive_run` aynı kaynağın, ham yük arşivi yazılmış çalışmasının kimliğidir; yalnız `snapshot` ile. Arşiv yoksa 422 `arsiv_yok`. Kaynağa bağlanılmaz; çalıştırıcı arşivi kendi kökünde bulur ve bugünkü eşlemeyle işler. API dosya yolu kabul etmez, arşivi okumaz.
+- `GET /api/v1/sources` her kaynağın istek geçmişinde arşivin içeriksiz özetini (`summary.archive`: `records`, `segments`, `completed`) ve isteğin `from_archive_run` alanını verir.
+- `POST /api/v1/run-requests/{id}/cancel`: bekleyen isteği iptal eder.
+
 ### Seçim listeleri ve referans verileri (ADR-0090)
 
 - Seçim değeri değişiklik setiyle değişir: `add_choice` `{value, label_tr, label?, dependent_value?, sequence?}`,
@@ -378,7 +385,7 @@ Okuma: Yetki yöneticisi (`iam_admin`) veya Denetçi (`audit_read`); yazma yaln�
 
 - `GET /api/v1/iam/roles`: rol–yetki matrisi. Her rol için `elevated`, `machine`, kalıtılan roller (`contains`), kalıtılanlar dahil izinler (`permissions`: `resource`, `operation`, Türkçe adları, `from`), birleşemediği roller (`sod`), atama sayıları (`holders`); `policy` (süre sınırları, en kısa gerekçe, kişi kimliği türü).
 - `GET /api/v1/iam/people?q=&role=&status=active|inactive|all&expiring=true&limit=&offset=`: kişiler ve rolleri (doğrudan ve grup yoluyla; süre, veren, gerekçe), `can_sign_in` (Entra kimliği var mı).
-- `GET /api/v1/iam/people/{sys_id}`: kişi, grupları, yetki geçmişi; `is_me`.
+- `GET /api/v1/iam/people/{sys_id}`: kişi, grupları (her grupta `source` ve `grants_roles`: ServiceNow üyeliği rol vermez, ADR-0091), yetki geçmişi; `is_me`.
 - `POST /api/v1/iam/people` (`idempotency_key`): `{user_name, name, email?, entra_oid?}` → 201. Kişi Evren kaynaklı açılır; aynı kullanıcı adı veya Entra kimliği 409.
 - `PATCH /api/v1/iam/people/{sys_id}`: `{name?, email?, entra_oid?, clear_entra_oid?, active?, reason?}`. ServiceNow/Entra kaynaklı kişide yalnızca Entra kimliği (422 `kaynak_kisi`). Entra kimliği değişikliği ve pasifleştirme gerekçe ister; eski kimliğe verilmiş doğrudan roller geri alınır (`revoked`). Kendi kaydı 403.
 - `GET /api/v1/iam/groups?q=` ve `PATCH /api/v1/iam/groups/{sys_id}` (`{entra_group_id, reason}`): grup ve Entra grup kimliği; rolü olan grubun kimliği değiştirilemez (409).
@@ -740,6 +747,7 @@ Self-service talep formu ihtiyacını Evren'den okur; Evren self-service'e veri 
 - `name` ve `ip` tekrarlanabilir; tek istekte en çok 5 ad ve 5 IP.
 - Ad kimlik motorunun normalleştirmesiyle aranır: `CORP\ANK_WEB_01`, `ank-web-01` ve `ANK-WEB-01.corp.local` aynı kısa addır; tam ad verilirse önce o aranır.
 - Yanıt: `results[]`, her biri `kind`, `value` (normalleştirilmiş), `status`, `status_tr`, `conflict`, `text` (Türkçe cümle), `matches[]` (görülebilen CI'lar: sys_id, ad, sınıf, durum, eşleşme türü `fqdn` | `name` | `ip`), `hidden` (görülemeyen CI sayısı), `seen_by` (kuyrukta bekleyen kaydı gören kaynak rolleri). Üst düzeyde `conflict` (herhangi biri çakışıyor mu).
+- IP, CI'ın ağ adaptörlerinde de aranır (C1.9e, ADR-0091): adaptörün adresi kimlik dizinine girmez; eşleşme adaptörün bağlı olduğu CI olarak döner. Emekli adaptörün adresi sayılmaz.
 - Durumlar:
   - `in_use`: etkin CI;
   - `reserved`: sipariş edilmiş ya da kurulum bekleyen CI (onaylı başka talep);

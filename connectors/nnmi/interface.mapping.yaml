@@ -2,6 +2,8 @@
 # Ağ adaptörü bağımlı CI'dır: kimliği ana düğümün CI'ı + MAC'tir (identification_rules.yaml, parent_reference: cmdb_ci).
 # Aynı MAC iki cihazda iki ayrı adaptördür; MAC küresel kimlik dizinine girmez. Yalnızca MAC'i olan arayüz ve yalnızca
 # kapsamdaki ağ cihazının arayüzü (düğüm eşlemesiyle aynı kategori süzgeci). Alan adları kurum sürümünde doğrulanmalı.
+# IP adresi (C1.9e, ADR-0091): istemci getIPAddresses'ten arayüzün birincil adresini (_ip_address; önce IPv4) ve maskesini
+# (_netmask) ekler. CI'ın ağ ve VLAN üyeliği adaptör adresleriyle de bulunur; adaptörün IP'si kimlik anahtarı değildir.
 description: Ağ cihazlarının fiziksel arayüzleri (MAC'li)
 verify: true
 data_source: NNMi
@@ -17,3 +19,5 @@ include_when:
 attributes:
   name: {from: ifName, fallback: name, transform: strip}
   mac_address: {from: physicalAddress, transform: strip}
+  ip_address: {from: _ip_address}
+  netmask: {from: _netmask}
