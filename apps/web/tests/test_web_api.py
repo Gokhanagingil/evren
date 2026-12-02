@@ -1915,7 +1915,7 @@ def test_audit_trail_filters_pivots_exports_verifies_and_reviews(browser, audito
 
     # Bütünlük: akış başına mühür, elle doğrulama
     pg.click("#tab-integrity")
-    expect(pg.locator("#sealStreams .metric")).to_have_count(3)
+    expect(pg.locator("#sealStreams .metric")).to_have_count(4)  # güvenlik, CI, görev, süreç kayıtları (E1.5)
     expect(pg.locator("#sealStream-security")).not_to_contain_text("Mühür yok")
     pg.click("#verifyRun")
     expect(pg.locator("#verifyResult .notice")).to_contain_text("mühür")
