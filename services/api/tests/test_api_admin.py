@@ -77,6 +77,18 @@ def test_readiness_counts_what_is_defined_for_admin_roles_only():
         draft_sets == 0 or f"{draft_sets} taslak" in items["pending_sets"]["detail"])
     assert items["roles"]["href"] == "#/kullanicilar/roller" and items["roles"]["role"] == "Yetki yöneticisi"
     assert items["identification"]["href"] == "#/kurallar/tanimlama"
+    # Entra'da rol belirteçten gelir: son 90 günde oturum açanın rolü kritik rolün sahibi sayılır
+    import uuid as _uuid
+
+    from psycopg.types.json import Jsonb
+
+    who = f"entra:teslim-{_uuid.uuid4().hex[:8]}"
+    with psycopg.connect(autocommit=True) as conn:
+        conn.execute("INSERT INTO audit.security_event (principal, action, decision, detail) VALUES (%s, 'login', "
+                     "'allow', %s)", (who, Jsonb({"roles": ["evren_auditor", "evren_policy_manager"]})))
+    with make_client(("evren_config_manager",), "konfig-teslim-2") as c:
+        roles = next(i for i in c.get("/api/v1/admin/readiness").json()["items"] if i["id"] == "roles")
+    assert "Denetçi" not in roles["detail"] and "Politika yöneticisi" not in roles["detail"]
     with make_client(("evren_operator",), "operator-teslim") as op:  # platform okuyucusu da görür
         assert op.get("/api/v1/admin/readiness").status_code == 200
 

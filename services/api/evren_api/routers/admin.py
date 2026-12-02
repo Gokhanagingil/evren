@@ -98,6 +98,14 @@ def readiness(ctx: Ctx = Depends(context)) -> dict[str, Any]:
                                                WHERE expires_at IS NULL OR expires_at > now()""").fetchall():
             for r in expand(role):
                 holders.setdefault(r, set()).add(principal)
+        # Entra'da rol belirteçteki uygulama rolünden de gelir (veritabanında atama yok): son 90 günde başarılı oturum
+        # açanların rolleri de sayılır (giriş olayı rolleri taşır; ADR-0089)
+        for principal, role in cur.execute(
+                """SELECT DISTINCT principal, jsonb_array_elements_text(detail -> 'roles') FROM audit.security_event
+                    WHERE action = 'login' AND decision = 'allow' AND at > now() - interval '90 days'
+                      AND jsonb_typeof(detail -> 'roles') = 'array'""").fetchall():
+            for r in expand(role):
+                holders.setdefault(r, set()).add(principal)
         v["roles_held"] = {r: len(holders.get(r, ())) for r in CRITICAL_ROLES}
         v["schema_people"] = len(holders.get("evren_schema_designer", set()) | holders.get("evren_schema_approver", set()))
         row = cur.execute("""SELECT label_tr FROM gov.task_channel WHERE is_default AND lifecycle <> 'retired'

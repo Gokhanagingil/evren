@@ -106,8 +106,8 @@ def assess(values: Mapping[str, Any]) -> list[dict[str, Any]]:
             held = v.get("roles_held") or {}
             missing = [label for name, label in CRITICAL_ROLES.items() if not held.get(name)]
             out.append(_result(c, "warn" if missing else "ok",
-                               f"Kimseye verilmemiş: {', '.join(missing)}." if missing
-                               else "Bütün kritik rollerin sahibi var."))
+                               f"Kimseye verilmemiş: {', '.join(missing)} (Evren'deki atamalar ve son 90 günde oturum "
+                               "açanların Entra rolleri)." if missing else "Bütün kritik rollerin sahibi var."))
         elif c.id == "four_eyes":
             n = _n(v, "schema_people")
             out.append(_result(c, "ok" if n >= 2 else "warn",

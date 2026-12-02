@@ -43,6 +43,9 @@ Panel ve bütün tanım ekranları gözden geçirildi. Üç eksik bulundu:
    - Her soru bir durumla cevaplanır: `ok` hazır, `warn` eksik, `todo` yapılmadı, `info` bilgi.
    - Her satır tek cümle gerekçe taşır, düzeltecek rolü ve düzeltmenin yapıldığı ekranı söyler.
    - API yalnız sayı toplar; içerik (CI adı, kişi, değer) dönmez. Kararı saf işlev verir, sınaması kolaydır.
+   - Kritik rollerin sahibi iki yerden sayılır: Evren'deki atamalar (kapsayan rollerle) ve son 90 günde başarılı oturum
+     açanların rolleri (giriş olayı rolleri taşır). Entra'da rol belirteçteki uygulama rolünden geldiği için yalnız
+     veritabanına bakmak "kimseye verilmemiş" diye yanıltırdı.
    - Herhangi bir yönetim izni yeter: görev, şema, politika, yetki, platform okuma ya da denetim. Okuyucu 403 alır.
    - Panelde "Size düşen işler"in altında yer alır. Önce eksikler gösterilir; hazır ve bilgi satırları istenince açılır.
 2. **Panel kartları:**
