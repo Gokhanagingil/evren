@@ -27,3 +27,8 @@ lookup:
   serial_numbers: {from: hardware.systemInfo.serialNumber}
 external_ids:
   vcenter_moid: {from: _key}
+# C1.9a: kümedeki ESX kümeye "Members::Member of" ile, kümede olmayan ESX veri merkezine "Contains" ile bağlanır
+# (ServiceNow vCenter Discovery). Bağlayıcı yalnız birini doldurur (`_ref.cluster` ya da `_ref.datacenter`).
+relations:
+  - {type: "Members::Member of", direction: child, target: _ref.cluster, target_class: cmdb_ci_vcenter_cluster}
+  - {type: "Contains::Contained by", direction: child, target: _ref.datacenter, target_class: cmdb_ci_vcenter_datacenter}

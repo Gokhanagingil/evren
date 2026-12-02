@@ -46,6 +46,19 @@
    "cmdb_ci.attestation_status",
    "cmdb_ci.cost",
    "cmdb_ci.cost_cc",
+   "cmdb_ci_datastore.capacity",
+   "cmdb_ci_datastore.freespace",
+   "cmdb_ci_datastore.type",
+   "cmdb_ci_datastore.url",
+   "cmdb_ci_datastore.accessible",
+   "cmdb_ci_vcenter_cluster.numhosts",
+   "cmdb_ci_vcenter_cluster.effectivehosts",
+   "cmdb_ci_vcenter_cluster.numcpucores",
+   "cmdb_ci_vcenter_cluster.numcputhreads",
+   "cmdb_ci_vcenter_cluster.totalcpu",
+   "cmdb_ci_vcenter_cluster.totalmemory",
+   "cmdb_ci_vcenter_cluster.effectivecpu",
+   "cmdb_ci_vcenter_cluster.effectivememory",
    "cmdb_ci_business_app.application_type",
    "cmdb_ci_business_app.architecture_type",
    "cmdb_ci_business_app.install_type",
@@ -84,7 +97,6 @@
    "cmdb_ci_cluster --Members::Member of--> cmdb_ci_cluster_node",
    "cmdb_ci_cluster_node --Hosted on::Hosts--> cmdb_ci_computer",
    "cmdb_ci_vcenter --Contains::Contained by--> cmdb_ci_vcenter_datacenter",
-   "cmdb_ci_vcenter_datacenter --Contains::Contained by--> cmdb_ci_vcenter_cluster",
    "cmdb_ci_rack --Contains::Contained by--> cmdb_ci_hardware",
    "cmdb_ci_netgear --Connects to::Connected by--> cmdb_ci_hardware",
    "cmdb_ci_vlan --Contains::Contained by--> cmdb_ci_ip_network",
@@ -4195,8 +4207,51 @@
    ],
    "depth": 2,
    "family": "cmdb_ci_vm_object",
-   "field_count": 42,
-   "fields": [],
+   "field_count": 47,
+   "fields": [
+    {
+     "label_tr": "Kapasite (GB)",
+     "name": "capacity",
+     "sensitivity": "internal",
+     "storage": "jsonb",
+     "type": "decimal",
+     "verify": true
+    },
+    {
+     "label_tr": "Boş alan (GB)",
+     "name": "freespace",
+     "sensitivity": "internal",
+     "storage": "jsonb",
+     "type": "decimal",
+     "verify": true
+    },
+    {
+     "label_tr": "Tür (VMFS",
+     "max_length": 40,
+     "name": "type",
+     "sensitivity": "internal",
+     "storage": "jsonb",
+     "type": "string",
+     "verify": true
+    },
+    {
+     "label_tr": "Adres",
+     "max_length": 1000,
+     "name": "url",
+     "sensitivity": "internal",
+     "storage": "jsonb",
+     "type": "string",
+     "verify": true
+    },
+    {
+     "label_tr": "Erişilebilir",
+     "name": "accessible",
+     "sensitivity": "internal",
+     "storage": "jsonb",
+     "type": "boolean",
+     "verify": true
+    }
+   ],
    "identification": null,
    "label": "Datastore",
    "label_tr": "Datastore",
@@ -4209,9 +4264,31 @@
    "children": [],
    "depth": 3,
    "family": "cmdb_ci_vm_object",
-   "field_count": 42,
+   "field_count": 47,
    "fields": [],
-   "identification": null,
+   "identification": {
+    "applies_to": "cmdb_ci_vcenter_datastore",
+    "class_scoped": false,
+    "context": {
+     "kind": "relation",
+     "parent_class": "cmdb_ci_vcenter_datacenter",
+     "type": "Contains::Contained by"
+    },
+    "description": "vCenter datastore — veri merkezi bağlamında nesne kimliği (Evren tanımı)",
+    "entries": [
+     {
+      "attributes": [
+       "object_id"
+      ],
+      "evren_extension": true,
+      "priority": 100,
+      "search_table": null
+     }
+    ],
+    "independent": false,
+    "inherited": false,
+    "verify": false
+   },
    "label": "VMware vCenter Datastore",
    "label_tr": "vCenter datastore",
    "name": "cmdb_ci_vcenter_datastore",
@@ -4442,9 +4519,96 @@
    "children": [],
    "depth": 4,
    "family": "cmdb_ci_vm_object",
-   "field_count": 42,
-   "fields": [],
-   "identification": null,
+   "field_count": 50,
+   "fields": [
+    {
+     "label_tr": "Host sayısı",
+     "name": "numhosts",
+     "sensitivity": "internal",
+     "storage": "jsonb",
+     "type": "integer",
+     "verify": true
+    },
+    {
+     "label_tr": "Çalışan host sayısı",
+     "name": "effectivehosts",
+     "sensitivity": "internal",
+     "storage": "jsonb",
+     "type": "integer",
+     "verify": true
+    },
+    {
+     "label_tr": "Çekirdek sayısı",
+     "name": "numcpucores",
+     "sensitivity": "internal",
+     "storage": "jsonb",
+     "type": "integer",
+     "verify": true
+    },
+    {
+     "label_tr": "İş parçacığı sayısı",
+     "name": "numcputhreads",
+     "sensitivity": "internal",
+     "storage": "jsonb",
+     "type": "integer",
+     "verify": true
+    },
+    {
+     "label_tr": "Toplam CPU (MHz)",
+     "name": "totalcpu",
+     "sensitivity": "internal",
+     "storage": "jsonb",
+     "type": "integer",
+     "verify": true
+    },
+    {
+     "label_tr": "Toplam bellek (MB)",
+     "name": "totalmemory",
+     "sensitivity": "internal",
+     "storage": "jsonb",
+     "type": "integer",
+     "verify": true
+    },
+    {
+     "label_tr": "Kullanılabilir CPU (MHz)",
+     "name": "effectivecpu",
+     "sensitivity": "internal",
+     "storage": "jsonb",
+     "type": "integer",
+     "verify": true
+    },
+    {
+     "label_tr": "Kullanılabilir bellek (MB)",
+     "name": "effectivememory",
+     "sensitivity": "internal",
+     "storage": "jsonb",
+     "type": "integer",
+     "verify": true
+    }
+   ],
+   "identification": {
+    "applies_to": "cmdb_ci_vcenter_cluster",
+    "class_scoped": false,
+    "context": {
+     "kind": "relation",
+     "parent_class": "cmdb_ci_vcenter_datacenter",
+     "type": "Contains::Contained by"
+    },
+    "description": "vCenter kümesi — veri merkezi bağlamında nesne kimliği (Evren tanımı)",
+    "entries": [
+     {
+      "attributes": [
+       "object_id"
+      ],
+      "evren_extension": true,
+      "priority": 100,
+      "search_table": null
+     }
+    ],
+    "independent": false,
+    "inherited": false,
+    "verify": false
+   },
    "label": "VMware vCenter Cluster",
    "label_tr": "vCenter kümesi",
    "name": "cmdb_ci_vcenter_cluster",
@@ -5988,7 +6152,7 @@
     "description": null,
     "parent": "cmdb_ci_vcenter_datacenter",
     "type": "Contains::Contained by",
-    "verify": true
+    "verify": false
    },
    {
     "child": "cmdb_ci_esx_server",
@@ -6002,6 +6166,27 @@
     "description": null,
     "parent": "cmdb_ci_vcenter_cluster",
     "type": "Members::Member of",
+    "verify": false
+   },
+   {
+    "child": "cmdb_ci_vcenter_datastore",
+    "description": "Veri merkezindeki datastore (C1.9a)",
+    "parent": "cmdb_ci_vcenter_datacenter",
+    "type": "Contains::Contained by",
+    "verify": false
+   },
+   {
+    "child": "cmdb_ci_vcenter_datastore",
+    "description": "Evren uzantısı: ESX'in bağladığı datastore (ServiceNow'da vcenter_datastore_hostmount)",
+    "parent": "cmdb_ci_esx_server",
+    "type": "Uses::Used by",
+    "verify": false
+   },
+   {
+    "child": "cmdb_ci_vcenter_datastore",
+    "description": "Evren uzantısı: VM dosyalarının bulunduğu datastore",
+    "parent": "cmdb_ci_vm_instance",
+    "type": "Uses::Used by",
     "verify": false
    },
    {
@@ -6290,12 +6475,12 @@
   "choice_lists": 10,
   "classes": 94,
   "core_columns": 42,
-  "fields": 130,
-  "identification_rules": 25,
+  "fields": 143,
+  "identification_rules": 27,
   "reference_tables": 7,
-  "relationship_rules": 42,
+  "relationship_rules": 45,
   "relationship_types": 16,
-  "to_verify": 91
+  "to_verify": 103
  },
  "verification": {
   "checked_on": "2026-11-26",
@@ -7656,11 +7841,12 @@
    {
     "key": "cmdb_ci_vcenter_datacenter --Contains::Contained by--> cmdb_ci_vcenter_cluster",
     "kind": "relationship_rules",
-    "note": "Belgede veri merkezi → ESX var; veri merkezi → küme görülmedi",
+    "note": "C1.9a (02.12.2026): vCenter Discovery belgesi veri merkezinden datastore, küme, klasör ve ağ tablolarına Contains ilişkisi listeliyor (arama özeti). Önceki denetimde yalnız veri merkezi → ESX görülmüştü.",
     "sources": [
-     "sn_vcenter_orlando"
+     "sn_vcenter_orlando",
+     "sn_vcenter_wdc"
     ],
-    "verdict": "partial"
+    "verdict": "confirmed"
    },
    {
     "key": "cmdb_ci_db_instance --Contains::Contained by--> cmdb_ci_database",
@@ -8192,6 +8378,159 @@
      "sn_dependent_field"
     ],
     "verdict": "partial"
+   },
+   {
+    "documented": "—",
+    "key": "cmdb_ci_vcenter_cluster.numhosts",
+    "kind": "fields",
+    "note": "C1.9a (02.12.2026). vCenter ClusterComputeResourceSummary özelliğinden; ServiceNow sütun adı belgede görülmedi, kurum örneğinden (tools/sn_metadata_export.py) doğrulanacak (U10). vSphere: summary.numHosts.",
+    "verdict": "not_found"
+   },
+   {
+    "documented": "—",
+    "key": "cmdb_ci_vcenter_cluster.effectivehosts",
+    "kind": "fields",
+    "note": "C1.9a (02.12.2026). vCenter ClusterComputeResourceSummary özelliğinden; ServiceNow sütun adı belgede görülmedi, kurum örneğinden (tools/sn_metadata_export.py) doğrulanacak (U10). vSphere: summary.numEffectiveHosts.",
+    "verdict": "not_found"
+   },
+   {
+    "documented": "—",
+    "key": "cmdb_ci_vcenter_cluster.numcpucores",
+    "kind": "fields",
+    "note": "C1.9a (02.12.2026). vCenter ClusterComputeResourceSummary özelliğinden; ServiceNow sütun adı belgede görülmedi, kurum örneğinden (tools/sn_metadata_export.py) doğrulanacak (U10). vSphere: summary.numCpuCores.",
+    "verdict": "not_found"
+   },
+   {
+    "documented": "—",
+    "key": "cmdb_ci_vcenter_cluster.numcputhreads",
+    "kind": "fields",
+    "note": "C1.9a (02.12.2026). vCenter ClusterComputeResourceSummary özelliğinden; ServiceNow sütun adı belgede görülmedi, kurum örneğinden (tools/sn_metadata_export.py) doğrulanacak (U10). vSphere: summary.numCpuThreads.",
+    "verdict": "not_found"
+   },
+   {
+    "documented": "—",
+    "key": "cmdb_ci_vcenter_cluster.totalcpu",
+    "kind": "fields",
+    "note": "C1.9a (02.12.2026). vCenter ClusterComputeResourceSummary özelliğinden; ServiceNow sütun adı belgede görülmedi, kurum örneğinden (tools/sn_metadata_export.py) doğrulanacak (U10). vSphere: summary.totalCpu.",
+    "verdict": "not_found"
+   },
+   {
+    "documented": "—",
+    "key": "cmdb_ci_vcenter_cluster.totalmemory",
+    "kind": "fields",
+    "note": "C1.9a (02.12.2026). vCenter ClusterComputeResourceSummary özelliğinden; ServiceNow sütun adı belgede görülmedi, kurum örneğinden (tools/sn_metadata_export.py) doğrulanacak (U10). vSphere: summary.totalMemory.",
+    "verdict": "not_found"
+   },
+   {
+    "documented": "—",
+    "key": "cmdb_ci_vcenter_cluster.effectivecpu",
+    "kind": "fields",
+    "note": "C1.9a (02.12.2026). vCenter ClusterComputeResourceSummary özelliğinden; ServiceNow sütun adı belgede görülmedi, kurum örneğinden (tools/sn_metadata_export.py) doğrulanacak (U10). vSphere: summary.effectiveCpu.",
+    "verdict": "not_found"
+   },
+   {
+    "documented": "—",
+    "key": "cmdb_ci_vcenter_cluster.effectivememory",
+    "kind": "fields",
+    "note": "C1.9a (02.12.2026). vCenter ClusterComputeResourceSummary özelliğinden; ServiceNow sütun adı belgede görülmedi, kurum örneğinden (tools/sn_metadata_export.py) doğrulanacak (U10). vSphere: summary.effectiveMemory.",
+    "verdict": "not_found"
+   },
+   {
+    "documented": "capacity",
+    "key": "cmdb_ci_datastore.capacity",
+    "kind": "fields",
+    "note": "C1.9a (02.12.2026). ServiceNow KB kapasitenin doldurulduğunu söylüyor; sütun adı vROps eşlemesinde capacity. Evren GB tutar (vSphere bayt).",
+    "sources": [
+     "sn_kb_vcenter_ts",
+     "vrops_sn_mapping"
+    ],
+    "verdict": "partial"
+   },
+   {
+    "documented": "boş alan (sütun adı görülmedi)",
+    "key": "cmdb_ci_datastore.freespace",
+    "kind": "fields",
+    "note": "C1.9a (02.12.2026). ServiceNow KB boş alanın doldurulduğunu söylüyor; BMC eşlemesinde freespace. Evren GB tutar.",
+    "sources": [
+     "sn_kb_vcenter_ts",
+     "bmc_sn_cloud_mapping"
+    ],
+    "verdict": "partial"
+   },
+   {
+    "documented": "type",
+    "key": "cmdb_ci_datastore.type",
+    "kind": "fields",
+    "note": "C1.9a (02.12.2026). ServiceNow KB türün doldurulduğunu söylüyor (VMFS, NFS); vROps eşlemesinde type.",
+    "sources": [
+     "sn_kb_vcenter_ts",
+     "vrops_sn_mapping"
+    ],
+    "verdict": "partial"
+   },
+   {
+    "documented": "—",
+    "key": "cmdb_ci_datastore.url",
+    "kind": "fields",
+    "note": "C1.9a (02.12.2026). vSphere summary.url; ServiceNow sütunu görülmedi.",
+    "verdict": "not_found"
+   },
+   {
+    "documented": "accessible",
+    "key": "cmdb_ci_datastore.accessible",
+    "kind": "fields",
+    "note": "C1.9a (02.12.2026). vROps eşlemesinde accessible (summary.accessible).",
+    "sources": [
+     "vrops_sn_mapping"
+    ],
+    "verdict": "partial"
+   },
+   {
+    "key": "cmdb_ci_vcenter_datacenter --Contains::Contained by--> cmdb_ci_vcenter_datastore",
+    "kind": "relationship_rules",
+    "note": "C1.9a (02.12.2026): vCenter Discovery belgesi veri merkezinden datastore tablosuna Contains listeliyor (arama özeti).",
+    "sources": [
+     "sn_vcenter_wdc"
+    ],
+    "verdict": "confirmed"
+   },
+   {
+    "key": "cmdb_ci_esx_server --Uses::Used by--> cmdb_ci_vcenter_datastore",
+    "kind": "relationship_rules",
+    "note": "C1.9a (02.12.2026). ServiceNow datastore bağını CI ilişkisi olarak değil vcenter_datastore_hostmount (ESX) ve cmdb_ci_vcenter_datastore_disk (disk) tablolarında tutar; Evren etki analizi için ilişki yazar, replikaya gitmez.",
+    "sources": [
+     "sn_datastore_discovery"
+    ],
+    "verdict": "evren"
+   },
+   {
+    "key": "cmdb_ci_vm_instance --Uses::Used by--> cmdb_ci_vcenter_datastore",
+    "kind": "relationship_rules",
+    "note": "C1.9a (02.12.2026). ServiceNow datastore bağını CI ilişkisi olarak değil vcenter_datastore_hostmount (ESX) ve cmdb_ci_vcenter_datastore_disk (disk) tablolarında tutar; Evren etki analizi için ilişki yazar, replikaya gitmez.",
+    "sources": [
+     "sn_datastore_discovery"
+    ],
+    "verdict": "evren"
+   },
+   {
+    "documented": "vCenter + nesne kimliği (VM nesnesi deseni; üçüncü taraf eşlemesi)",
+    "key": "cmdb_ci_vcenter_cluster",
+    "kind": "identification",
+    "note": "C1.9a (02.12.2026). Evren veri merkezi bağlamında moId ile tanır (bağımlı kimlik); veri merkezi vCenter örnek UUID'sine bağlıdır.",
+    "sources": [
+     "vrops_sn_mapping"
+    ],
+    "verdict": "evren"
+   },
+   {
+    "documented": "vCenter + nesne kimliği (VM nesnesi deseni; üçüncü taraf eşlemesi)",
+    "key": "cmdb_ci_vcenter_datastore",
+    "kind": "identification",
+    "note": "C1.9a (02.12.2026). Evren veri merkezi bağlamında moId ile tanır (bağımlı kimlik); veri merkezi vCenter örnek UUID'sine bağlıdır.",
+    "sources": [
+     "vrops_sn_mapping"
+    ],
+    "verdict": "evren"
    }
   ],
   "sources": {
@@ -8204,6 +8543,11 @@
     "kind": "ucuncu",
     "title": "BMC: ServiceNow mapping for load balancer nodes",
     "url": "https://docs.bmc.com/docs/discovery/daas/servicenow-mapping-for-load-balancer-nodes-907288290.html"
+   },
+   "bmc_sn_cloud_mapping": {
+    "kind": "ucuncu",
+    "title": "BMC Helix Discovery — ServiceNow Mapping for Cloud (capacity, freespace)",
+    "url": "https://docs.helixops.ai/bin/IT-Operations-Management/Discovery/BMC-Discovery/DISCO233/Integrating/CMDB-synchronization/Default-ServiceNow-Mapping/ServiceNow-Mapping-for-Cloud/"
    },
    "comm_app_owner": {
     "kind": "topluluk",
@@ -8535,6 +8879,11 @@
     "title": "Data classification (Information Object)",
     "url": "https://www.servicenow.com/docs/r/5lP9Pa2tE3N8lrzw94z7xA/zcTkA20tZBKazzs9B2074g"
    },
+   "sn_datastore_discovery": {
+    "kind": "resmi",
+    "title": "Datastore Discovery: datastore ile ESX bağı vcenter_datastore_hostmount tablosunda, datastore ile disk bağı cmdb_ci_vcenter_datastore_disk tablosunda",
+    "url": "https://www.servicenow.com/docs/r/LZHoJyH9VPKmhdIph_6gSw/bkTkxVAjJ19q26qYA8vMhw"
+   },
    "sn_db2": {
     "kind": "resmi",
     "title": "Db2 discovery",
@@ -8599,6 +8948,11 @@
     "kind": "resmi",
     "title": "CMDB classes targeted in Service Graph Connector for OpenTelemetry",
     "url": "https://www.servicenow.com/docs/r/servicenow-platform/service-graph-connectors/sgc-cmdb-opentelemetry-classes.html"
+   },
+   "sn_kb_vcenter_ts": {
+    "kind": "resmi",
+    "title": "KB3104528: ServiceNow Discovery — Troubleshooting for VMware ESX / vCenter Discovery (datastore: kapasite, boş alan, tür; datastore'u bağlayan ESX'ler)",
+    "url": "https://support.servicenow.com/kb?id=kb_article_view&sysparm_article=KB3104528"
    },
    "sn_lc_logical": {
     "kind": "resmi",
@@ -8729,6 +9083,11 @@
     "kind": "ucuncu",
     "title": "Syncfish: GCP CI ilişkileri",
     "url": "https://support.syncfish.com.au/cs/rule-2-gcp-ci-to-ci-relationships"
+   },
+   "vrops_sn_mapping": {
+    "kind": "ucuncu",
+    "title": "VMware True Visibility — CMDB Synced Metrics (ServiceNow): datastore alanları accessible, type, capacity, morid; küme Members::Member of ESX",
+    "url": "https://docs.vmware.com/en/VMware-vRealize-True-Visibility-Suite/1.0/servicenow/GUID-7105316C-DC67-4485-9F87-41FC0B07DB26.html"
    }
   }
  },

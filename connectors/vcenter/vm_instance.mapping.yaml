@@ -33,3 +33,5 @@ lookup:
   mac_addresses: {from: "guest.net[*].macAddress"}
 relations:
   - {type: "Registered on::Has registered", direction: parent, target: _ref.host, target_class: cmdb_ci_esx_server}
+  # C1.9a: VM dosyalarının bulunduğu datastore'lar (Evren uzantısı; ServiceNow'da cmdb_ci_vcenter_datastore_disk)
+  - {type: "Uses::Used by", direction: parent, target: _ref.datastores, target_class: cmdb_ci_vcenter_datastore}

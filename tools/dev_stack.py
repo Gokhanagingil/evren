@@ -376,14 +376,16 @@ def smoke_connector_run(token: str) -> None:
         check(any(lk["data_source"] == "Zabbix" and lk["source_key"] == "20504" for lk in detail.get("links") or []),
               f"Zabbix host'u CMDB'de, kaynak bağı 20504 ({detail['sys_id']})")
 
-        step("Bağlayıcı çalıştırıcı: vCenter simülatörü (VI/JSON) → ESXi, VM, misafir sunucu ve ilişkiler")
-        _connector_run("vcenter", vc_token, 10)
+        step("Bağlayıcı çalıştırıcı: vCenter simülatörü (VI/JSON) → vCenter ağacı, ESXi, VM, misafir sunucu ve ilişkiler")
+        _connector_run("vcenter", vc_token, 17)  # C1.9a: vCenter, 2 veri merkezi, küme, 3 datastore eklendi
         esx = _find_ci("esx01")
         check(esx["class"] == "cmdb_ci_esx_server", "ESXi host'u CMDB'de (cmdb_ci_esx_server)")
         rels = {(r["type"], r["direction"], r["target_name"]) for r in esx.get("relations") or []}
         check(("Registered on::Has registered", "child", "ist-app-02 (Uygulama)") in rels
               and ("Virtualized by::Virtualizes", "child", "ist-app-02") in rels,
               "ilişkiler yazıldı: VM örneği ve misafir sunucu → ESXi (nitelikli anahtar)")
+        check(("Members::Member of", "child", "IST-URETIM-01") in rels and ("Uses::Used by", "parent", "DS-IST-01") in rels,
+              "küme üyeliği ve datastore bağı yazıldı (C1.9a)")
 
         step("Bağlayıcı çalıştırıcı: BMC Helix Discovery simülatörü (data/search) → Keşif rolü")
         _connector_run("bmc_discovery", bmc_token, 11)  # 3 sunucu + 4 çalışan yazılım + 4 yerel dosya sistemi (F1-23)

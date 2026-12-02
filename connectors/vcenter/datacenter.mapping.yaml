@@ -1,0 +1,15 @@
+# vCenter Datacenter → cmdb_ci_vcenter_datacenter (C1.9a)
+# Bağımlı CI: vCenter örneğinin içinde nesne kimliğiyle (moId) tanınır; ana kayıt vCenter kaydıdır (`_ref.vcenter`).
+# Uzlaştırıcı ana CI ile bağı izinli ilişki kuralından kurar: vCenter --Contains--> veri merkezi.
+description: vCenter veri merkezleri
+verify: true
+data_source: vCenter
+source_key: _key
+class: cmdb_ci_vcenter_datacenter
+parent:
+  source_key: {from: _ref.vcenter}
+require:
+  - {from: _type, matches: "^Datacenter$"}
+attributes:
+  name: {from: name, transform: strip}
+  object_id: {from: _moId}

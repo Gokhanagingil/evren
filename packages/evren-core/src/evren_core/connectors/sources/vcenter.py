@@ -11,7 +11,8 @@ Akış (ADR-0020):
 2. ``POST …/SessionManager/{moId}/Login`` (``userName``, ``password``); oturum kimliği ``vmware-api-session-id`` yanıt
    başlığında döner ve sonraki isteklerde aynı başlıkla gönderilir. Kullanıcı adı ve parola yalnızca bu istekte
    gövdededir; parola dosyadan okunur.
-3. Her tür için (``HostSystem``, ``VirtualMachine``) kök klasörde özyinelemeli kapsayıcı görünüm açılır; özellikler
+3. Her tür için (``Datacenter``, ``Folder``, ``ClusterComputeResource``, ``ComputeResource``, ``Datastore``,
+   ``HostSystem``, ``VirtualMachine``) kök klasörde özyinelemeli kapsayıcı görünüm açılır; özellikler
    ``PropertyCollector.RetrievePropertiesEx`` ile ``page_size``'lık sayfalarla, ``token`` bitene kadar
    ``ContinueRetrievePropertiesEx`` ile çekilir; görünüm kapatılır (``DestroyView``).
 4. Oturum her durumda kapatılır (``Logout``).
@@ -28,6 +29,12 @@ adlarını iç içe belgeye çevirir; böylece eşleme dosyası API'nin kendi al
 * ``_key``: ``<vCenter örnek kimliği>/<moId>`` (küçük harf). ``moId`` yalnızca tek vCenter içinde tekildir
   (``host-10`` her vCenter'da vardır); kaynak anahtarı ve ilişki hedefi bu nitelikli anahtardır.
 * ``_ref.host``: VM'nin üzerinde çalıştığı host'un nitelikli anahtarı (``runtime.host``'tan).
+* ``_ref.vcenter``, ``_ref.datacenter``, ``_ref.cluster``, ``_ref.hosts``, ``_ref.datastores`` (C1.9a): vCenter örneği,
+  nesnenin veri merkezi (``parent`` zinciri: klasör → veri merkezi), host'un kümesi (``parent`` küme ise; değilse
+  veri merkezi), datastore'u bağlayan host'lar (``host[].key``) ve VM'nin datastore'ları (``datastore``). Kümede olmayan
+  host'un veri merkezi ``_ref.datacenter``'dadır (ServiceNow: kümedeki ESX kümeye "Members", kümede olmayan veri
+  merkezine "Contains" ile bağlanır).
+* vCenter örneğinin kendisi ``_type: "VCenter"`` belgesi olarak ilk gelir (``about``, adres).
 * ``_derived.vmwareSerial``: BIOS UUID'den türetilen ve misafir işletim sisteminin bildirdiği seri numarası
   (``VMware-42 1a … 70-81 … f8``).
 
@@ -36,6 +43,7 @@ adlarını iç içe belgeye çevirir; böylece eşleme dosyası API'nin kendi al
 from __future__ import annotations
 
 import json
+import urllib.parse
 from collections.abc import Iterator, Mapping
 from datetime import datetime
 from pathlib import Path
@@ -43,7 +51,8 @@ from typing import Any, Literal
 
 from ..http import HttpClient, HttpError, HttpResponse
 
-__all__ = ["HOST_PROPERTIES", "VM_PROPERTIES", "VCenterClient", "VCenterSimulator", "unbox", "vmware_serial"]
+__all__ = ["CLUSTER_PROPERTIES", "DATASTORE_PROPERTIES", "HOST_PROPERTIES", "VM_PROPERTIES", "VCenterClient",
+           "VCenterSimulator", "unbox", "vmware_serial"]
 
 SESSION_HEADER = "vmware-api-session-id"
 
@@ -51,13 +60,24 @@ HOST_PROPERTIES = (
     "name", "summary.hardware.vendor", "summary.hardware.model", "summary.hardware.uuid",
     "summary.hardware.numCpuPkgs", "summary.hardware.numCpuCores", "summary.hardware.memorySize",
     "summary.config.product.fullName", "hardware.systemInfo.serialNumber", "config.network.vnic",
-    "config.network.pnic",
+    "config.network.pnic", "parent",
 )
 VM_PROPERTIES = (
     "name", "config.instanceUuid", "config.uuid", "config.guestId", "config.guestFullName", "config.template",
     "config.files.vmPathName", "config.hardware.numCPU", "config.hardware.memoryMB", "runtime.powerState",
-    "runtime.host", "guest.hostName", "guest.ipAddress", "guest.net",
+    "runtime.host", "guest.hostName", "guest.ipAddress", "guest.net", "datastore",
 )
+# C1.9a: veri merkezi, küme ve datastore (ComputeResourceSummary, DatastoreSummary; vSphere 8.0.1.0 tanımı)
+TREE_PROPERTIES = ("name", "parent")
+CLUSTER_PROPERTIES = (
+    "name", "parent", "summary.numHosts", "summary.numEffectiveHosts", "summary.numCpuCores", "summary.numCpuThreads",
+    "summary.totalCpu", "summary.totalMemory", "summary.effectiveCpu", "summary.effectiveMemory",
+)
+DATASTORE_PROPERTIES = (
+    "name", "parent", "summary.capacity", "summary.freeSpace", "summary.type", "summary.url", "summary.accessible",
+    "host",
+)
+_PARENT_DEPTH = 32  # klasör zinciri bundan derin olmaz; döngüye karşı sınır
 
 
 def unbox(value: Any) -> Any:
@@ -167,11 +187,19 @@ class VCenterClient:
         mo_id = str(obj["obj"]["value"])
         doc = _nest(obj.get("propSet") or [])
         vc = self.vcenter_uuid or ""
-        doc |= {"_moId": mo_id, "_type": mo_type, "_vcenter": {"instanceUuid": vc}, "_key": f"{vc.lower()}/{mo_id}"}
+        # Gerçek tür nesne başvurusundadır (ComputeResource görünümü küme alt türünü de döndürebilir)
+        doc |= {"_moId": mo_id, "_type": str(obj["obj"].get("type") or mo_type), "_vcenter": {"instanceUuid": vc},
+                "_key": self._qualify(mo_id)}
         if mo_type == "VirtualMachine":
+            ref: dict[str, Any] = {}
             host = (doc.get("runtime") or {}).get("host")
             if host:
-                doc["_ref"] = {"host": f"{vc.lower()}/{host}"}
+                ref["host"] = self._qualify(host)
+            stores = [self._qualify(d) for d in doc.get("datastore") or [] if isinstance(d, str) and d]
+            if stores:
+                ref["datastores"] = stores
+            if ref:
+                doc["_ref"] = ref
             serial = vmware_serial((doc.get("config") or {}).get("uuid"))
             if serial:
                 doc["_derived"] = {"vmwareSerial": serial}
@@ -179,16 +207,57 @@ class VCenterClient:
             doc["_missing"] = sorted(m.get("path", "?") for m in obj["missingSet"])
         return doc
 
+    def _qualify(self, mo_id: str) -> str:
+        return f"{(self.vcenter_uuid or '').lower()}/{mo_id}"
+
     def fetch(self, mode: Literal["snapshot", "delta"] = "snapshot",
               since: datetime | None = None) -> Iterator[dict[str, Any]]:
-        """Önce host'lar, sonra VM'ler (ilişki hedefleri önce gelir). Delta yok: her çalışma tam listedir."""
+        """Ağaç sırasıyla: vCenter örneği, veri merkezleri, kümeler, datastore'lar, host'lar, VM'ler (ilişki ve ana kayıt
+        hedefleri önce gelir). Delta yok: her çalışma tam listedir. Klasör ve kümesiz hesaplama kaynağı yalnız veri
+        merkezini bulmak için okunur, kayıt olmaz."""
         content = unbox_content(self.http.request("GET", f"{self.base}/ServiceInstance/ServiceInstance/content").json())
         self.vcenter_uuid = str(content["about"].get("instanceUuid") or "")
         if not self.vcenter_uuid:
             raise HttpError("vCenter örnek kimliği (about.instanceUuid) yok")
         sm = self._login(content)
         try:
-            yield from self._objects(content, "HostSystem", HOST_PROPERTIES)
+            datacenters = list(self._objects(content, "Datacenter", TREE_PROPERTIES))
+            folders = list(self._objects(content, "Folder", TREE_PROPERTIES))
+            clusters = [c for c in self._objects(content, "ClusterComputeResource", CLUSTER_PROPERTIES)
+                        if c["_type"] == "ClusterComputeResource"]
+            standalone = [c for c in self._objects(content, "ComputeResource", TREE_PROPERTIES)
+                          if c["_type"] == "ComputeResource"]
+            parents = {d["_moId"]: d.get("parent") for d in [*datacenters, *folders, *clusters, *standalone]}
+            dc_ids = {d["_moId"] for d in datacenters}
+            cluster_ids = {c["_moId"] for c in clusters}
+
+            def datacenter_of(mo_id: Any) -> str | None:
+                node = mo_id
+                for _ in range(_PARENT_DEPTH):
+                    if not isinstance(node, str) or not node:
+                        return None
+                    if node in dc_ids:
+                        return self._qualify(node)
+                    node = parents.get(node)
+                return None
+
+            vc_key = self.vcenter_uuid.lower()
+            yield {"_type": "VCenter", "_moId": "ServiceInstance", "_key": vc_key,
+                   "_vcenter": {"instanceUuid": self.vcenter_uuid}, "about": content["about"],
+                   "url": self.http.base_url, "_derived": {"host": urllib.parse.urlsplit(self.http.base_url).hostname}}
+            for d in datacenters:
+                yield d | {"_ref": {"vcenter": vc_key}}
+            for c in clusters:
+                yield c | {"_ref": {"datacenter": datacenter_of(c.get("parent"))}}
+            for ds in self._objects(content, "Datastore", DATASTORE_PROPERTIES):
+                hosts = sorted({self._qualify(str(m["key"])) for m in ds.get("host") or []
+                                if isinstance(m, Mapping) and m.get("key")})
+                yield ds | {"_ref": {"datacenter": datacenter_of(ds.get("parent")), "hosts": hosts}}
+            for h in self._objects(content, "HostSystem", HOST_PROPERTIES):
+                parent = h.get("parent")
+                ref = {"cluster": self._qualify(parent)} if parent in cluster_ids \
+                    else {"datacenter": datacenter_of(parent)}
+                yield h | {"_ref": ref}
             yield from self._objects(content, "VirtualMachine", VM_PROPERTIES)
         finally:
             self._logout(sm)
@@ -210,12 +279,28 @@ def unbox_content(content: Mapping[str, Any]) -> dict[str, Any]:
 _ARRAY_TYPES = {"guest.net": "GuestNicInfo", "config.network.vnic": "HostVirtualNic",
                 "config.network.pnic": "PhysicalNic"}
 _MOREF_TYPES = {"runtime.host": "HostSystem"}
-_LONG = {"summary.hardware.memorySize"}
+_LONG = {"summary.hardware.memorySize", "summary.totalMemory", "summary.capacity", "summary.freeSpace"}
+# Simülatör envanterindeki liste adı (tür → anahtar); kümesiz hesaplama kaynağı ayrı listededir
+_INVENTORY = {"HostSystem": "hosts", "VirtualMachine": "vms", "Datacenter": "datacenters", "Folder": "folders",
+              "ClusterComputeResource": "clusters", "ComputeResource": "computeResources", "Datastore": "datastores"}
 
 
-def _box(path: str, value: Any) -> Any:
+def _mor(kind: str, value: str) -> dict[str, str]:
+    return {"_typeName": "ManagedObjectReference", "type": kind, "value": value}
+
+
+def _box(path: str, value: Any, raw: Mapping[str, Any] | None = None) -> Any:
+    if path == "parent":  # üst nesnenin türü envanterde (_parentType); başvuru açılırken yalnız moId kullanılır
+        return _mor(str((raw or {}).get("_parentType") or "Folder"), value)
+    if path == "datastore":
+        return {"_typeName": "ArrayOfManagedObjectReference", "_value": [_mor("Datastore", v) for v in value]}
+    if path == "host":  # Datastore.host: DatastoreHostMount[] (key = HostSystem başvurusu)
+        return {"_typeName": "ArrayOfDatastoreHostMount",
+                "_value": [{"_typeName": "DatastoreHostMount", "key": _mor("HostSystem", m["key"]),
+                            "mountInfo": {"_typeName": "HostMountInfo", **(m.get("mountInfo") or {})}}
+                           for m in value]}
     if path in _MOREF_TYPES:
-        return {"_typeName": "ManagedObjectReference", "type": _MOREF_TYPES[path], "value": value}
+        return _mor(_MOREF_TYPES[path], value)
     if path in _ARRAY_TYPES:
         item = _ARRAY_TYPES[path]
         return {"_typeName": f"ArrayOf{item}", "_value": [{"_typeName": item, **v} for v in value]}
@@ -253,6 +338,7 @@ class VCenterSimulator:
         self.sessions: set[str] = set()
         self.views: dict[str, str] = {}
         self.tokens: dict[str, tuple[str, list[str], int, int]] = {}
+        self._token_seq = 0
         self.destroyed: list[str] = []
         self.logged_out = 0
 
@@ -269,10 +355,10 @@ class VCenterSimulator:
         return self._json(status, {"_typeName": kind, "faultCause": None, "faultMessage": []})
 
     def _page(self, mo_type: str, paths: list[str], start: int, size: int) -> dict[str, Any]:
-        objs = self.inv["hosts" if mo_type == "HostSystem" else "vms"]
+        objs = self.inv.get(_INVENTORY.get(mo_type, ""), [])
         out = []
         for raw in objs[start:start + size]:
-            props = [{"_typeName": "DynamicProperty", "name": p, "val": _box(p, v)}
+            props = [{"_typeName": "DynamicProperty", "name": p, "val": _box(p, v, raw)}
                      for p in paths if (v := _get(raw, p)) is not None]
             item: dict[str, Any] = {"_typeName": "ObjectContent",
                                     "obj": {"_typeName": "ManagedObjectReference", "type": mo_type,
@@ -283,7 +369,8 @@ class VCenterSimulator:
             out.append(item)
         result: dict[str, Any] = {"_typeName": "RetrieveResult", "objects": out}
         if start + size < len(objs):
-            token = f"t{len(self.tokens) + 1}"
+            self._token_seq += 1  # gerçek vCenter gibi oturumda tekil (kayıt/oynatma aynı belirteci karıştırmaz)
+            token = f"t{self._token_seq}"
             self.tokens[token] = (mo_type, paths, start + size, size)
             result["token"] = token
         return result
@@ -309,7 +396,8 @@ class VCenterSimulator:
                 "sessionManager": {"_typeName": "ManagedObjectReference", "type": "SessionManager",
                                    "value": "SessionManager"},
                 "about": {"_typeName": "AboutInfo", "fullName": self.inv.get("fullName", "VMware vCenter Server 8.0"),
-                          "apiVersion": "8.0.1.0", "instanceUuid": self.inv["instanceUuid"]}})
+                          "version": self.inv.get("version", "8.0.3"), "apiVersion": "8.0.1.0",
+                          "instanceUuid": self.inv["instanceUuid"]}})
         if (mo_type, action) == ("SessionManager", "Login"):
             if not req.get("userName") or (self.password is not None and req.get("password") != self.password):
                 return self._fault(500, "InvalidLogin")

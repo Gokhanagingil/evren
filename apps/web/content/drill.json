@@ -15,8 +15,8 @@
  },
  "note": "Sentetik tatbikat: Keşif-B gerçek bir ürün değildir. Aynı adımlar gerçek bir ürün değişiminde data_sources.yaml'daki yaşam döngüsü değişiklikleriyle (taslak → onay → yayın) uygulanır.",
  "rules_sha256": {
-  "metadata/reconciliation_rules.yaml": "c3e1415e44029d3b7a4bea830dee809c0bbd9fe3b30e7fb0a7454987e5b3face",
-  "metadata/identification_rules.yaml": "3e76c2c1209424ebb82f491c4f67b779cf03429cfd99a42ea35268b40b6c13e7"
+  "metadata/reconciliation_rules.yaml": "c2d63361c43384204b3c05228c41b156706467cfd70681a58ec4455f96e2a427",
+  "metadata/identification_rules.yaml": "6ab7e70aa9212eb0dd0483439da9da0cc6e8ecf841727698c3462826d3bee863"
  },
  "phases": [
   {
@@ -47,8 +47,8 @@
    "retire_preview": [],
    "orphaned_by_attribute": [],
    "rules_sha256": {
-    "metadata/reconciliation_rules.yaml": "c3e1415e44029d3b7a4bea830dee809c0bbd9fe3b30e7fb0a7454987e5b3face",
-    "metadata/identification_rules.yaml": "3e76c2c1209424ebb82f491c4f67b779cf03429cfd99a42ea35268b40b6c13e7"
+    "metadata/reconciliation_rules.yaml": "c2d63361c43384204b3c05228c41b156706467cfd70681a58ec4455f96e2a427",
+    "metadata/identification_rules.yaml": "6ab7e70aa9212eb0dd0483439da9da0cc6e8ecf841727698c3462826d3bee863"
    },
    "may_create_ci": {
     "BMC": true
@@ -150,8 +150,8 @@
    "retire_preview": [],
    "orphaned_by_attribute": [],
    "rules_sha256": {
-    "metadata/reconciliation_rules.yaml": "c3e1415e44029d3b7a4bea830dee809c0bbd9fe3b30e7fb0a7454987e5b3face",
-    "metadata/identification_rules.yaml": "3e76c2c1209424ebb82f491c4f67b779cf03429cfd99a42ea35268b40b6c13e7"
+    "metadata/reconciliation_rules.yaml": "c2d63361c43384204b3c05228c41b156706467cfd70681a58ec4455f96e2a427",
+    "metadata/identification_rules.yaml": "6ab7e70aa9212eb0dd0483439da9da0cc6e8ecf841727698c3462826d3bee863"
    },
    "may_create_ci": {
     "BMC": true,
@@ -381,8 +381,8 @@
    ],
    "orphaned_by_attribute": [],
    "rules_sha256": {
-    "metadata/reconciliation_rules.yaml": "c3e1415e44029d3b7a4bea830dee809c0bbd9fe3b30e7fb0a7454987e5b3face",
-    "metadata/identification_rules.yaml": "3e76c2c1209424ebb82f491c4f67b779cf03429cfd99a42ea35268b40b6c13e7"
+    "metadata/reconciliation_rules.yaml": "c2d63361c43384204b3c05228c41b156706467cfd70681a58ec4455f96e2a427",
+    "metadata/identification_rules.yaml": "6ab7e70aa9212eb0dd0483439da9da0cc6e8ecf841727698c3462826d3bee863"
    },
    "may_create_ci": {
     "BMC": false,
@@ -677,8 +677,8 @@
     }
    ],
    "rules_sha256": {
-    "metadata/reconciliation_rules.yaml": "c3e1415e44029d3b7a4bea830dee809c0bbd9fe3b30e7fb0a7454987e5b3face",
-    "metadata/identification_rules.yaml": "3e76c2c1209424ebb82f491c4f67b779cf03429cfd99a42ea35268b40b6c13e7"
+    "metadata/reconciliation_rules.yaml": "c2d63361c43384204b3c05228c41b156706467cfd70681a58ec4455f96e2a427",
+    "metadata/identification_rules.yaml": "6ab7e70aa9212eb0dd0483439da9da0cc6e8ecf841727698c3462826d3bee863"
    },
    "may_create_ci": {
     "BMC": false,

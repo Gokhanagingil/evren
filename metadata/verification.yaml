@@ -8,6 +8,25 @@ method: Herkese açık ServiceNow belgeleri, CSDM 5 yayınları, ServiceNow topl
   (servicenow.com sayfaları bu ortamda doğrudan açılamadı). Kurum örneğine özgü özelleştirmeler canlı kabulde (U10) tools/sn_metadata_export.py
   ile denetlenir.
 sources:
+  sn_kb_vcenter_ts:
+    title: 'KB3104528: ServiceNow Discovery — Troubleshooting for VMware ESX / vCenter Discovery (datastore: kapasite, boş alan,
+      tür; datastore''u bağlayan ESX''ler)'
+    url: https://support.servicenow.com/kb?id=kb_article_view&sysparm_article=KB3104528
+    kind: resmi
+  sn_datastore_discovery:
+    title: 'Datastore Discovery: datastore ile ESX bağı vcenter_datastore_hostmount tablosunda, datastore ile disk bağı
+      cmdb_ci_vcenter_datastore_disk tablosunda'
+    url: https://www.servicenow.com/docs/r/LZHoJyH9VPKmhdIph_6gSw/bkTkxVAjJ19q26qYA8vMhw
+    kind: resmi
+  vrops_sn_mapping:
+    title: 'VMware True Visibility — CMDB Synced Metrics (ServiceNow): datastore alanları accessible, type, capacity, morid;
+      küme Members::Member of ESX'
+    url: https://docs.vmware.com/en/VMware-vRealize-True-Visibility-Suite/1.0/servicenow/GUID-7105316C-DC67-4485-9F87-41FC0B07DB26.html
+    kind: ucuncu
+  bmc_sn_cloud_mapping:
+    title: 'BMC Helix Discovery — ServiceNow Mapping for Cloud (capacity, freespace)'
+    url: https://docs.helixops.ai/bin/IT-Operations-Management/Discovery/BMC-Discovery/DISCO233/Integrating/CMDB-synchronization/Default-ServiceNow-Mapping/ServiceNow-Mapping-for-Cloud/
+    kind: ucuncu
   sn_cmdb_ci_class:
     title: Configuration Item [cmdb_ci] class (alan açıklamaları; Paris ve sonraki sürümler)
     url: https://docs.servicenow.com/bundle/paris-servicenow-platform/page/product/configuration-management/reference/cmdb-table-property-descriptions.html
@@ -1390,10 +1409,12 @@ items:
   note: Eski wiki vCenter → ESX için Manages::Managed by gösteriyor
 - kind: relationship_rules
   key: cmdb_ci_vcenter_datacenter --Contains::Contained by--> cmdb_ci_vcenter_cluster
-  verdict: partial
-  note: Belgede veri merkezi → ESX var; veri merkezi → küme görülmedi
+  verdict: confirmed
+  note: 'C1.9a (02.12.2026): vCenter Discovery belgesi veri merkezinden datastore, küme, klasör ve ağ tablolarına Contains
+    ilişkisi listeliyor (arama özeti). Önceki denetimde yalnız veri merkezi → ESX görülmüştü.'
   sources:
   - sn_vcenter_orlando
+  - sn_vcenter_wdc
 - kind: relationship_rules
   key: cmdb_ci_db_instance --Contains::Contained by--> cmdb_ci_database
   verdict: confirmed
@@ -1761,3 +1782,115 @@ items:
   sources:
   - comm_cmdb_categories
   - sn_dependent_field
+- kind: fields
+  key: cmdb_ci_vcenter_cluster.numhosts
+  verdict: not_found
+  documented: '—'
+  note: 'C1.9a (02.12.2026). vCenter ClusterComputeResourceSummary özelliğinden; ServiceNow sütun adı belgede görülmedi, kurum örneğinden (tools/sn_metadata_export.py) doğrulanacak (U10). vSphere: summary.numHosts.'
+- kind: fields
+  key: cmdb_ci_vcenter_cluster.effectivehosts
+  verdict: not_found
+  documented: '—'
+  note: 'C1.9a (02.12.2026). vCenter ClusterComputeResourceSummary özelliğinden; ServiceNow sütun adı belgede görülmedi, kurum örneğinden (tools/sn_metadata_export.py) doğrulanacak (U10). vSphere: summary.numEffectiveHosts.'
+- kind: fields
+  key: cmdb_ci_vcenter_cluster.numcpucores
+  verdict: not_found
+  documented: '—'
+  note: 'C1.9a (02.12.2026). vCenter ClusterComputeResourceSummary özelliğinden; ServiceNow sütun adı belgede görülmedi, kurum örneğinden (tools/sn_metadata_export.py) doğrulanacak (U10). vSphere: summary.numCpuCores.'
+- kind: fields
+  key: cmdb_ci_vcenter_cluster.numcputhreads
+  verdict: not_found
+  documented: '—'
+  note: 'C1.9a (02.12.2026). vCenter ClusterComputeResourceSummary özelliğinden; ServiceNow sütun adı belgede görülmedi, kurum örneğinden (tools/sn_metadata_export.py) doğrulanacak (U10). vSphere: summary.numCpuThreads.'
+- kind: fields
+  key: cmdb_ci_vcenter_cluster.totalcpu
+  verdict: not_found
+  documented: '—'
+  note: 'C1.9a (02.12.2026). vCenter ClusterComputeResourceSummary özelliğinden; ServiceNow sütun adı belgede görülmedi, kurum örneğinden (tools/sn_metadata_export.py) doğrulanacak (U10). vSphere: summary.totalCpu.'
+- kind: fields
+  key: cmdb_ci_vcenter_cluster.totalmemory
+  verdict: not_found
+  documented: '—'
+  note: 'C1.9a (02.12.2026). vCenter ClusterComputeResourceSummary özelliğinden; ServiceNow sütun adı belgede görülmedi, kurum örneğinden (tools/sn_metadata_export.py) doğrulanacak (U10). vSphere: summary.totalMemory.'
+- kind: fields
+  key: cmdb_ci_vcenter_cluster.effectivecpu
+  verdict: not_found
+  documented: '—'
+  note: 'C1.9a (02.12.2026). vCenter ClusterComputeResourceSummary özelliğinden; ServiceNow sütun adı belgede görülmedi, kurum örneğinden (tools/sn_metadata_export.py) doğrulanacak (U10). vSphere: summary.effectiveCpu.'
+- kind: fields
+  key: cmdb_ci_vcenter_cluster.effectivememory
+  verdict: not_found
+  documented: '—'
+  note: 'C1.9a (02.12.2026). vCenter ClusterComputeResourceSummary özelliğinden; ServiceNow sütun adı belgede görülmedi, kurum örneğinden (tools/sn_metadata_export.py) doğrulanacak (U10). vSphere: summary.effectiveMemory.'
+- kind: fields
+  key: cmdb_ci_datastore.capacity
+  verdict: partial
+  documented: 'capacity'
+  note: 'C1.9a (02.12.2026). ServiceNow KB kapasitenin doldurulduğunu söylüyor; sütun adı vROps eşlemesinde capacity. Evren GB tutar (vSphere bayt).'
+  sources:
+  - sn_kb_vcenter_ts
+  - vrops_sn_mapping
+- kind: fields
+  key: cmdb_ci_datastore.freespace
+  verdict: partial
+  documented: 'boş alan (sütun adı görülmedi)'
+  note: 'C1.9a (02.12.2026). ServiceNow KB boş alanın doldurulduğunu söylüyor; BMC eşlemesinde freespace. Evren GB tutar.'
+  sources:
+  - sn_kb_vcenter_ts
+  - bmc_sn_cloud_mapping
+- kind: fields
+  key: cmdb_ci_datastore.type
+  verdict: partial
+  documented: 'type'
+  note: 'C1.9a (02.12.2026). ServiceNow KB türün doldurulduğunu söylüyor (VMFS, NFS); vROps eşlemesinde type.'
+  sources:
+  - sn_kb_vcenter_ts
+  - vrops_sn_mapping
+- kind: fields
+  key: cmdb_ci_datastore.url
+  verdict: not_found
+  documented: '—'
+  note: 'C1.9a (02.12.2026). vSphere summary.url; ServiceNow sütunu görülmedi.'
+- kind: fields
+  key: cmdb_ci_datastore.accessible
+  verdict: partial
+  documented: 'accessible'
+  note: 'C1.9a (02.12.2026). vROps eşlemesinde accessible (summary.accessible).'
+  sources:
+  - vrops_sn_mapping
+- kind: relationship_rules
+  key: cmdb_ci_vcenter_datacenter --Contains::Contained by--> cmdb_ci_vcenter_datastore
+  verdict: confirmed
+  note: 'C1.9a (02.12.2026): vCenter Discovery belgesi veri merkezinden datastore tablosuna Contains listeliyor (arama özeti).'
+  sources:
+  - sn_vcenter_wdc
+- kind: relationship_rules
+  key: cmdb_ci_esx_server --Uses::Used by--> cmdb_ci_vcenter_datastore
+  verdict: evren
+  note: 'C1.9a (02.12.2026). ServiceNow datastore bağını CI ilişkisi olarak değil vcenter_datastore_hostmount (ESX) ve
+    cmdb_ci_vcenter_datastore_disk (disk) tablolarında tutar; Evren etki analizi için ilişki yazar, replikaya gitmez.'
+  sources:
+  - sn_datastore_discovery
+- kind: relationship_rules
+  key: cmdb_ci_vm_instance --Uses::Used by--> cmdb_ci_vcenter_datastore
+  verdict: evren
+  note: 'C1.9a (02.12.2026). ServiceNow datastore bağını CI ilişkisi olarak değil vcenter_datastore_hostmount (ESX) ve
+    cmdb_ci_vcenter_datastore_disk (disk) tablolarında tutar; Evren etki analizi için ilişki yazar, replikaya gitmez.'
+  sources:
+  - sn_datastore_discovery
+- kind: identification
+  key: cmdb_ci_vcenter_cluster
+  verdict: evren
+  documented: 'vCenter + nesne kimliği (VM nesnesi deseni; üçüncü taraf eşlemesi)'
+  note: 'C1.9a (02.12.2026). Evren veri merkezi bağlamında moId ile tanır (bağımlı kimlik); veri merkezi vCenter örnek
+    UUID''sine bağlıdır.'
+  sources:
+  - vrops_sn_mapping
+- kind: identification
+  key: cmdb_ci_vcenter_datastore
+  verdict: evren
+  documented: 'vCenter + nesne kimliği (VM nesnesi deseni; üçüncü taraf eşlemesi)'
+  note: 'C1.9a (02.12.2026). Evren veri merkezi bağlamında moId ile tanır (bağımlı kimlik); veri merkezi vCenter örnek
+    UUID''sine bağlıdır.'
+  sources:
+  - vrops_sn_mapping

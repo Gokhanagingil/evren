@@ -92,6 +92,17 @@ rules:
     attributes: [name, ip_address, fqdn, correlation_id, object_id]
     priorities: {Virtualization: 100, Manual: 900}
 
+  - applies_to: cmdb_ci_vcenter_cluster
+    description: Küme kapasitesi — sanallaştırma platformu bildirir (C1.9a)
+    attributes: [numhosts, effectivehosts, numcpucores, numcputhreads, totalcpu, totalmemory, effectivecpu,
+                 effectivememory]
+    priorities: {Virtualization: 100}
+
+  - applies_to: cmdb_ci_datastore
+    description: Datastore kapasitesi ve türü — sanallaştırma platformu bildirir (C1.9a)
+    attributes: [capacity, freespace, type, url, accessible]
+    priorities: {Virtualization: 100}
+
   - applies_to: cmdb_ci_vm_instance
     description: VM kaynakları
     attributes: [cpus, memory, disks, disks_size, nics, state]

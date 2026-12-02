@@ -37,6 +37,22 @@ rules:
     entries:
       - {priority: 100, attributes: [object_id], evren_extension: true}
 
+  # C1.9a: küme ve datastore veri merkezinin içinde moId ile tanınır (moId yalnız tek vCenter'da tekildir; veri merkezi
+  # vCenter'a, vCenter örnek UUID'sine bağlıdır). ServiceNow'da kimlik vCenter + nesne kimliğidir (VM nesnesi deseni).
+  - applies_to: cmdb_ci_vcenter_cluster
+    independent: false
+    description: vCenter kümesi — veri merkezi bağlamında nesne kimliği (Evren tanımı)
+    parent_relation: {type: "Contains::Contained by", parent_class: cmdb_ci_vcenter_datacenter}
+    entries:
+      - {priority: 100, attributes: [object_id], evren_extension: true}
+
+  - applies_to: cmdb_ci_vcenter_datastore
+    independent: false
+    description: vCenter datastore — veri merkezi bağlamında nesne kimliği (Evren tanımı)
+    parent_relation: {type: "Contains::Contained by", parent_class: cmdb_ci_vcenter_datacenter}
+    entries:
+      - {priority: 100, attributes: [object_id], evren_extension: true}
+
   - applies_to: cmdb_ci_appl
     independent: false
     description: Uygulama — üst CI (Runs on::Runs → donanım) bağlamında ad ile tanımlanır (ServiceNow bağımlı kimlik deseni)

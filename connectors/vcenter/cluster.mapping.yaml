@@ -1,0 +1,24 @@
+# vCenter ClusterComputeResource → cmdb_ci_vcenter_cluster (C1.9a)
+# Bağımlı CI: veri merkezinin içinde moId ile tanınır (`_ref.datacenter`: klasör zincirinden bulunan veri merkezi).
+# Küme üyeliği ESX kaydında kurulur (esx_host.mapping.yaml: Members::Member of). ServiceNow sütun adları verify.
+# vSphere: ComputeResourceSummary (totalMemory bayt, effectiveMemory MB, CPU MHz).
+description: vCenter kümeleri
+verify: true
+data_source: vCenter
+source_key: _key
+class: cmdb_ci_vcenter_cluster
+parent:
+  source_key: {from: _ref.datacenter}
+require:
+  - {from: _type, matches: "^ClusterComputeResource$"}
+attributes:
+  name: {from: name, transform: strip}
+  object_id: {from: _moId}
+  numhosts: {from: summary.numHosts, transform: int}
+  effectivehosts: {from: summary.numEffectiveHosts, transform: int}
+  numcpucores: {from: summary.numCpuCores, transform: int}
+  numcputhreads: {from: summary.numCpuThreads, transform: int}
+  totalcpu: {from: summary.totalCpu, transform: int}
+  totalmemory: {from: summary.totalMemory, transform: bytes_to_mb}
+  effectivecpu: {from: summary.effectiveCpu, transform: int}
+  effectivememory: {from: summary.effectiveMemory, transform: int}

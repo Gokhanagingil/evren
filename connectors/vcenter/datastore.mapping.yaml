@@ -1,0 +1,23 @@
+# vCenter Datastore → cmdb_ci_vcenter_datastore (C1.9a)
+# Bağımlı CI: veri merkezinin içinde moId ile tanınır. Datastore'u bağlayan ESX'ler (`host[].key` → `_ref.hosts`)
+# "Uses::Used by" ilişkisiyle yazılır: ServiceNow bu bağı vcenter_datastore_hostmount tablosunda tutar; Evren etki
+# analizi için ilişki olarak yazar (Evren uzantısı, replikaya gitmez). vSphere: DatastoreSummary (kapasite bayt).
+description: vCenter datastore'ları
+verify: true
+data_source: vCenter
+source_key: _key
+class: cmdb_ci_vcenter_datastore
+parent:
+  source_key: {from: _ref.datacenter}
+require:
+  - {from: _type, matches: "^Datastore$"}
+attributes:
+  name: {from: name, transform: strip}
+  object_id: {from: _moId}
+  capacity: {from: summary.capacity, transform: bytes_to_gb}
+  freespace: {from: summary.freeSpace, transform: bytes_to_gb}
+  type: {from: summary.type}
+  url: {from: summary.url}
+  accessible: {from: summary.accessible, transform: bool}
+relations:
+  - {type: "Uses::Used by", direction: child, target: _ref.hosts, target_class: cmdb_ci_esx_server}

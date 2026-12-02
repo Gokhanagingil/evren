@@ -252,7 +252,13 @@ classes:
     label_tr: Datastore
     extends: cmdb_ci_vm_object
     verify: true
-    fields: []
+    # C1.9a: vCenter DatastoreSummary; ServiceNow sütun adları belgede tam görülmedi (verify)
+    fields:
+      - {name: capacity, type: decimal, label_tr: Kapasite (GB), verify: true}
+      - {name: freespace, type: decimal, label_tr: Boş alan (GB), verify: true}
+      - {name: type, type: string, max_length: 40, label_tr: Tür (VMFS, NFS, vSAN), verify: true}
+      - {name: url, type: string, max_length: 1000, label_tr: Adres, verify: true}
+      - {name: accessible, type: boolean, label_tr: Erişilebilir, verify: true}
 
   - name: cmdb_ci_vcenter_datacenter
     label: VMware vCenter Datacenter
@@ -264,7 +270,16 @@ classes:
     label: VMware vCenter Cluster
     label_tr: vCenter kümesi
     extends: cmdb_ci_host_cluster
-    fields: []
+    # C1.9a: vCenter ClusterComputeResourceSummary; ServiceNow sütun adları belgede tam görülmedi (verify)
+    fields:
+      - {name: numhosts, type: integer, label_tr: Host sayısı, verify: true}
+      - {name: effectivehosts, type: integer, label_tr: Çalışan host sayısı, verify: true}
+      - {name: numcpucores, type: integer, label_tr: Çekirdek sayısı, verify: true}
+      - {name: numcputhreads, type: integer, label_tr: İş parçacığı sayısı, verify: true}
+      - {name: totalcpu, type: integer, label_tr: Toplam CPU (MHz), verify: true}
+      - {name: totalmemory, type: integer, label_tr: Toplam bellek (MB), verify: true}
+      - {name: effectivecpu, type: integer, label_tr: Kullanılabilir CPU (MHz), verify: true}
+      - {name: effectivememory, type: integer, label_tr: Kullanılabilir bellek (MB), verify: true}
 
   - name: cmdb_ci_vcenter_datastore
     label: VMware vCenter Datastore

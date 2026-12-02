@@ -113,6 +113,10 @@
    },
    "connector": "vcenter",
    "mappings": [
+    "connectors/vcenter/vcenter.mapping.yaml",
+    "connectors/vcenter/datacenter.mapping.yaml",
+    "connectors/vcenter/cluster.mapping.yaml",
+    "connectors/vcenter/datastore.mapping.yaml",
     "connectors/vcenter/esx_host.mapping.yaml",
     "connectors/vcenter/vm_instance.mapping.yaml",
     "connectors/vcenter/guest_server.mapping.yaml"
@@ -1988,6 +1992,90 @@
     "sentence": "Önce Sanallaştırma platformu, sonra Elle giriş."
    },
    {
+    "applies_to": "cmdb_ci_vcenter_cluster",
+    "class_label": "vCenter kümesi",
+    "description": "Küme kapasitesi — sanallaştırma platformu bildirir (C1.9a)",
+    "attributes": [
+     {
+      "name": "numhosts",
+      "label": "Host sayısı"
+     },
+     {
+      "name": "effectivehosts",
+      "label": "Çalışan host sayısı"
+     },
+     {
+      "name": "numcpucores",
+      "label": "Çekirdek sayısı"
+     },
+     {
+      "name": "numcputhreads",
+      "label": "İş parçacığı sayısı"
+     },
+     {
+      "name": "totalcpu",
+      "label": "Toplam CPU (MHz)"
+     },
+     {
+      "name": "totalmemory",
+      "label": "Toplam bellek (MB)"
+     },
+     {
+      "name": "effectivecpu",
+      "label": "Kullanılabilir CPU (MHz)"
+     },
+     {
+      "name": "effectivememory",
+      "label": "Kullanılabilir bellek (MB)"
+     }
+    ],
+    "priorities": {
+     "Virtualization": 100
+    },
+    "sources": {
+     "Virtualization": [
+      "vCenter"
+     ]
+    },
+    "sentence": "Yalnızca Sanallaştırma platformu yazar."
+   },
+   {
+    "applies_to": "cmdb_ci_datastore",
+    "class_label": "Datastore",
+    "description": "Datastore kapasitesi ve türü — sanallaştırma platformu bildirir (C1.9a)",
+    "attributes": [
+     {
+      "name": "capacity",
+      "label": "Kapasite (GB)"
+     },
+     {
+      "name": "freespace",
+      "label": "Boş alan (GB)"
+     },
+     {
+      "name": "type",
+      "label": "Tür (VMFS"
+     },
+     {
+      "name": "url",
+      "label": "Adres"
+     },
+     {
+      "name": "accessible",
+      "label": "Erişilebilir"
+     }
+    ],
+    "priorities": {
+     "Virtualization": 100
+    },
+    "sources": {
+     "Virtualization": [
+      "vCenter"
+     ]
+    },
+    "sentence": "Yalnızca Sanallaştırma platformu yazar."
+   },
+   {
     "applies_to": "cmdb_ci_vm_instance",
     "class_label": "Sanal makine örneği",
     "description": "VM kaynakları",
@@ -2458,6 +2546,126 @@
      {
       "name": "region",
       "label": "Bölge",
+      "key": true
+     }
+    ]
+   },
+   {
+    "applies_to": "cmdb_ci_vcenter_cluster",
+    "class_label": "vCenter kümesi",
+    "description": "vCenter kümesi — veri merkezi bağlamında nesne kimliği (Evren tanımı)",
+    "independent": false,
+    "entries": [
+     {
+      "priority": 100,
+      "attributes": [
+       "object_id"
+      ],
+      "label": "öncelik 100: object_id",
+      "evren_extension": true,
+      "sentence": "Nesne kimliği aynıysa aynı CI sayılır."
+     }
+    ],
+    "context": {
+     "kind": "relation",
+     "text": "Üst CI: vCenter veri merkezi (İçerir::İçinde ilişkisiyle)",
+     "class_scoped": false,
+     "scope_text": "Anahtar sınıf ailesinde aranır (aynı ailenin alt sınıfları aynı CI olabilir)."
+    },
+    "attribute_options": [
+     {
+      "name": "serial_number",
+      "label": "Seri numarası",
+      "key": true
+     },
+     {
+      "name": "name",
+      "label": "Ad",
+      "key": true
+     },
+     {
+      "name": "fqdn",
+      "label": "FQDN",
+      "key": true
+     },
+     {
+      "name": "mac_address",
+      "label": "MAC adresi",
+      "key": true
+     },
+     {
+      "name": "ip_address",
+      "label": "IP adresi",
+      "key": true
+     },
+     {
+      "name": "correlation_id",
+      "label": "Korelasyon kimliği",
+      "key": true
+     },
+     {
+      "name": "object_id",
+      "label": "Nesne kimliği",
+      "key": true
+     }
+    ]
+   },
+   {
+    "applies_to": "cmdb_ci_vcenter_datastore",
+    "class_label": "vCenter datastore",
+    "description": "vCenter datastore — veri merkezi bağlamında nesne kimliği (Evren tanımı)",
+    "independent": false,
+    "entries": [
+     {
+      "priority": 100,
+      "attributes": [
+       "object_id"
+      ],
+      "label": "öncelik 100: object_id",
+      "evren_extension": true,
+      "sentence": "Nesne kimliği aynıysa aynı CI sayılır."
+     }
+    ],
+    "context": {
+     "kind": "relation",
+     "text": "Üst CI: vCenter veri merkezi (İçerir::İçinde ilişkisiyle)",
+     "class_scoped": false,
+     "scope_text": "Anahtar sınıf ailesinde aranır (aynı ailenin alt sınıfları aynı CI olabilir)."
+    },
+    "attribute_options": [
+     {
+      "name": "serial_number",
+      "label": "Seri numarası",
+      "key": true
+     },
+     {
+      "name": "name",
+      "label": "Ad",
+      "key": true
+     },
+     {
+      "name": "fqdn",
+      "label": "FQDN",
+      "key": true
+     },
+     {
+      "name": "mac_address",
+      "label": "MAC adresi",
+      "key": true
+     },
+     {
+      "name": "ip_address",
+      "label": "IP adresi",
+      "key": true
+     },
+     {
+      "name": "correlation_id",
+      "label": "Korelasyon kimliği",
+      "key": true
+     },
+     {
+      "name": "object_id",
+      "label": "Nesne kimliği",
       "key": true
      }
     ]
@@ -4019,7 +4227,7 @@
    }
   ],
   "relations": {
-   "rules": 42,
+   "rules": 45,
    "enforcement": "warn"
   },
   "governance_attributes": [

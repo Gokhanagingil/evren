@@ -1,0 +1,16 @@
+# vCenter örneği → cmdb_ci_vcenter (C1.9a)
+# Bağlayıcı her çalışmada ilk kaydı vCenter örneği için üretir (`_type: VCenter`): ServiceContent.about ve bağlanılan
+# adres. Kimliği örnek UUID'sidir (identification_rules.yaml); veri merkezleri bu kaydın içinde tanınır.
+description: vCenter örneği
+verify: true
+data_source: vCenter
+source_key: _key
+class: cmdb_ci_vcenter
+require:
+  - {from: _type, matches: "^VCenter$"}
+attributes:
+  name: {from: _derived.host, transform: strip}
+  instance_uuid: {from: _vcenter.instanceUuid, transform: lower}
+  url: {from: url}
+  version: {from: about.version}
+  short_description: {from: about.fullName}

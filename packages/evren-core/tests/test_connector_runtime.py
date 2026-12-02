@@ -305,7 +305,8 @@ def test_gateway_client_raises_rejected_for_permanent_errors(status):
 def test_mappings_must_belong_to_the_client_source():
     with pytest.raises(MappingError, match="başka bir veri kaynağına"):
         ConnectorRunner(zabbix(), load_mappings(REPO / "connectors" / "vcenter", "vCenter"), DryRunGateway())
-    assert len(load_mappings(REPO / "connectors" / "vcenter", "vCenter")) == 3  # ESXi, VM örneği, misafir sunucu
+    # ESXi, VM örneği, misafir sunucu; C1.9a: vCenter örneği, veri merkezi, küme, datastore
+    assert len(load_mappings(REPO / "connectors" / "vcenter", "vCenter")) == 7
     with pytest.raises(MappingError, match="eşleme dosyası yok"):
         load_mappings(REPO / "connectors" / "zabbix", "vCenter")
 

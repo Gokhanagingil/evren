@@ -37,10 +37,18 @@ rules:
   - {parent: cmdb_ci_cluster, type: "Members::Member of", child: cmdb_ci_cluster_node, verify: true}
   - {parent: cmdb_ci_cluster_node, type: "Hosted on::Hosts", child: cmdb_ci_computer, verify: true}
   - {parent: cmdb_ci_vcenter, type: "Contains::Contained by", child: cmdb_ci_vcenter_datacenter, verify: true}
-  - {parent: cmdb_ci_vcenter_datacenter, type: "Contains::Contained by", child: cmdb_ci_vcenter_cluster, verify: true}
+  - {parent: cmdb_ci_vcenter_datacenter, type: "Contains::Contained by", child: cmdb_ci_vcenter_cluster}
   - {parent: cmdb_ci_vcenter_datacenter, type: "Contains::Contained by", child: cmdb_ci_esx_server,
      description: "Kümede olmayan ESX sunucusu veri merkezine bağlanır"}
   - {parent: cmdb_ci_vcenter_cluster, type: "Members::Member of", child: cmdb_ci_esx_server}
+  - {parent: cmdb_ci_vcenter_datacenter, type: "Contains::Contained by", child: cmdb_ci_vcenter_datastore,
+     description: "Veri merkezindeki datastore (C1.9a)"}
+  # ServiceNow datastore ile ESX bağını CI ilişkisi değil vcenter_datastore_hostmount tablosu olarak tutar; Evren etki
+  # analizi (datastore düşerse hangi host ve VM etkilenir) için ilişki yazar: Evren uzantısı, replikaya gitmez
+  - {parent: cmdb_ci_esx_server, type: "Uses::Used by", child: cmdb_ci_vcenter_datastore,
+     description: "Evren uzantısı: ESX'in bağladığı datastore (ServiceNow'da vcenter_datastore_hostmount)"}
+  - {parent: cmdb_ci_vm_instance, type: "Uses::Used by", child: cmdb_ci_vcenter_datastore,
+     description: "Evren uzantısı: VM dosyalarının bulunduğu datastore"}
 
   # --- Veri merkezi, ağ ve depolama --------------------------------------
   - {parent: cmdb_ci_rack, type: "Contains::Contained by", child: cmdb_ci_hardware, verify: true}

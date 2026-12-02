@@ -84,6 +84,7 @@ TRANSFORMS: dict[str, Callable[[Any], Any]] = {
     "float": lambda v: None if v in (None, "") else float(v),
     "bool": lambda v: None if v is None else str(v).strip().lower() in ("1", "true", "yes", "on"),
     "bytes_to_mb": lambda v: None if v in (None, "") else int(float(v) / (1024 * 1024)),
+    "bytes_to_gb": lambda v: None if v in (None, "") else round(float(v) / (1024 ** 3), 2),
     "kb_to_mb": lambda v: None if v in (None, "") else int(float(v) / 1024),
     "gb_to_mb": lambda v: None if v in (None, "") else int(float(v) * 1024),
     "str": lambda v: None if v is None else str(v),
