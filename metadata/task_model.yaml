@@ -11,8 +11,18 @@
 # inactive: true → kayıt kapalıdır (active = false). verify: true → kurum örneğinden doğrulanmalı (sürüme göre farklı
 # olabilir; herkese açık belgelerde yalnız topluluk kaynağı bulundu).
 #
+# Süreç uygulaması (E1.2, F4-06, ADR-0078):
+# * form: sınıfın formu bölümlerden oluşur (ServiceNow'daki form bölümü deseni); formu olmayan sınıf zincirdeki ilk formu
+#   kullanır. Zorunlu ve yazılabilir her alan formda olmalıdır (doğrulayıcı).
+# * durum: requires → bu duruma girerken dolu olması gereken alanlar (ServiceNow'daki UI policy'nin bildirimsel karşılığı;
+#   betik yok); stamp → bu duruma girince sistemin doldurduğu salt okunur alanlar (zaman alanına an, metin alanına kişi).
+#   Kapalı (inactive) duruma girince closed_at ve closed_by her sınıfta doldurulur.
+# * transitions: izinli geçişler (from → to). when → yalnız alan bu değerlerden birindeyse (ör. değişiklik türü);
+#   approval → geçiş elle yapılamaz, onay akışı yapar (E1.3); reopen → yeniden açma: kaynak durumun damgaları temizlenir,
+#   kapanış bilgisi temizlenir, reopen_count alanı varsa artar. Geçiş tanımı olmayan sınıf zincirdeki ilk tanımı kullanır.
+#
 # Şema değişikliği bu dosyayla yapılır (kural 6); üretimde değişiklik setiyle yayınlanır.
-version: 1
+version: 2
 number_digits: 7          # numara: önek + 7 hane (ör. INC0010001); sayaç önek başına itsm.number_counter'da
 # Öncelik: etki × aciliyet (ServiceNow'un varsayılan öncelik tablosu; kurum örneğinde dl_u_priority ile doğrulanmalı)
 priority_matrix:
@@ -61,6 +71,12 @@ classes:
       - {value: 3, label: Closed Complete, label_tr: Tamamlandı, inactive: true, verify: true}
       - {value: 4, label: Closed Incomplete, label_tr: Tamamlanmadan kapandı, inactive: true, verify: true}
       - {value: 7, label: Closed Skipped, label_tr: Atlandı, inactive: true, verify: true}
+    transitions:
+      - {from: [-5, 1, 2], to: [-5, 1, 2, 3, 4, 7]}
+    form:
+      - {title: Kayıt, fields: [short_description, description, cmdb_ci, parent]}
+      - {title: Durum ve atama, fields: [state, impact, urgency, priority, assignment_group, assigned_to, due_date, contact_type]}
+      - {title: Kapanış, fields: [close_notes, closed_at, closed_by]}
   - name: incident
     label: Incident
     label_tr: Olay
@@ -77,14 +93,30 @@ classes:
       - {name: problem_id, type: reference, reference: problem, label_tr: Problem}
       - {name: caused_by, type: reference, reference: change_request, label_tr: Nedeni olan değişiklik}
       - {name: rfc, type: reference, reference: change_request, label_tr: Değişiklik talebi}
+      - {name: hold_reason, type: integer, choice: true, label_tr: Bekleme nedeni}
+      - {name: reopen_count, type: integer, label_tr: Yeniden açılma, read_only: true}
     # ServiceNow belgesi: Resolved 6, Closed 7; 8 ve üstü etkin değil (Canceled 8). 1–3 topluluk kaynaklarından.
+    # Çözülen olay yeniden açılınca Üzerinde çalışılıyor'a döner, yeniden açılma sayısı tutulur; kapanan olay yeniden
+    # açılamaz (ServiceNow belgesi "Reopening an incident"). Çözümde kod ve not zorunluluğu Evren kuralıdır.
     states:
       - {value: 1, label: New, label_tr: Yeni, verify: true}
       - {value: 2, label: In Progress, label_tr: Üzerinde çalışılıyor, verify: true}
-      - {value: 3, label: On Hold, label_tr: Beklemede, verify: true}
-      - {value: 6, label: Resolved, label_tr: Çözüldü}
-      - {value: 7, label: Closed, label_tr: Kapandı, inactive: true}
+      - {value: 3, label: On Hold, label_tr: Beklemede, verify: true, requires: [hold_reason]}
+      - {value: 6, label: Resolved, label_tr: Çözüldü, requires: [close_code, close_notes], stamp: [resolved_at, resolved_by]}
+      - {value: 7, label: Closed, label_tr: Kapandı, inactive: true, requires: [close_code, close_notes]}
       - {value: 8, label: Canceled, label_tr: İptal edildi, inactive: true}
+    transitions:
+      - {from: [1], to: [2, 3, 6, 8]}
+      - {from: [2], to: [3, 6, 8]}
+      - {from: [3], to: [2, 6, 8]}
+      - {from: [6], to: [7]}
+      - {from: [6], to: [2], reopen: true}
+    form:
+      - {title: Bildirim, fields: [caller_id, contact_type, category, subcategory, business_service, cmdb_ci]}
+      - {title: Açıklama, fields: [short_description, description]}
+      - {title: Durum ve atama, fields: [state, hold_reason, impact, urgency, priority, assignment_group, assigned_to]}
+      - {title: İlişkili kayıtlar, fields: [parent, problem_id, caused_by, rfc]}
+      - {title: Çözüm, fields: [close_code, close_notes, resolved_at, resolved_by, reopen_count, closed_at, closed_by]}
   - name: problem
     label: Problem
     label_tr: Problem
@@ -96,20 +128,40 @@ classes:
       - {name: cause_notes, type: string, max_length: 4000, label_tr: Kök neden, multiline: true}
       - {name: fix_notes, type: string, max_length: 4000, label_tr: Kalıcı çözüm, multiline: true}
       - {name: first_reported_by_task, type: reference, reference: task, label_tr: İlk bildiren kayıt}
+      - {name: resolution_code, type: string, max_length: 40, choice: true, label_tr: Çözüm kodu}
+      - {name: resolved_at, type: glide_date_time, label_tr: Çözülme, read_only: true}
+      - {name: resolved_by, type: string, max_length: 200, label_tr: Çözen, read_only: true}
+    # Madrid durum modeli (ServiceNow belgesi "Resolve and complete a problem"): çözümde çözüm kodu zorunlu (veri
+    # politikası); kapanan problem yeniden analize (Kök neden analizi) alınabilir. Durum değerleri kurum örneğinden
+    # doğrulanmalı (eski modelde 1–4).
     states:
       - {value: 101, label: New, label_tr: Yeni, verify: true}
       - {value: 102, label: Assess, label_tr: Değerlendirme, verify: true}
       - {value: 103, label: Root Cause Analysis, label_tr: Kök neden analizi, verify: true}
       - {value: 104, label: Fix in Progress, label_tr: Çözüm uygulanıyor, verify: true}
-      - {value: 106, label: Resolved, label_tr: Çözüldü, verify: true}
-      - {value: 107, label: Closed, label_tr: Kapandı, inactive: true, verify: true}
+      - {value: 106, label: Resolved, label_tr: Çözüldü, verify: true, requires: [resolution_code],
+         stamp: [resolved_at, resolved_by]}
+      - {value: 107, label: Closed, label_tr: Kapandı, inactive: true, verify: true, requires: [resolution_code]}
+    transitions:
+      - {from: [101], to: [102]}
+      - {from: [102], to: [103]}
+      - {from: [103], to: [104]}
+      - {from: [104], to: [106]}
+      - {from: [106], to: [107]}
+      - {from: [101, 102, 103, 104], to: [107]}
+      - {from: [107], to: [103], reopen: true}
+    form:
+      - {title: Problem, fields: [short_description, description, cmdb_ci, first_reported_by_task, known_error]}
+      - {title: Durum ve atama, fields: [state, impact, urgency, priority, assignment_group, assigned_to]}
+      - {title: Analiz, fields: [cause_notes, workaround, fix_notes]}
+      - {title: Çözüm, fields: [resolution_code, close_notes, resolved_at, resolved_by, closed_at, closed_by]}
   - name: change_request
     label: Change Request
     label_tr: Değişiklik talebi
     extends: task
     prefix: CHG
     fields:
-      - {name: type, type: string, max_length: 40, choice: true, label_tr: Tür}
+      - {name: type, type: string, max_length: 40, choice: true, label_tr: Tür, mandatory: true}
       - {name: category, type: string, max_length: 40, label_tr: Kategori}
       - {name: risk, type: integer, choice: true, label_tr: Risk}
       - {name: requested_by, type: reference, reference: sys_user, label_tr: Talep eden}
@@ -123,7 +175,11 @@ classes:
       - {name: backout_plan, type: string, max_length: 4000, label_tr: Geri dönüş planı, multiline: true}
       - {name: test_plan, type: string, max_length: 4000, label_tr: Test planı, multiline: true}
       - {name: approval, type: string, max_length: 40, choice: true, label_tr: Onay, read_only: true}
-    # ServiceNow belgesi (Change Management state model): -5 New … 4 Canceled
+      - {name: close_code, type: string, max_length: 40, choice: true, label_tr: Kapanış kodu}
+    # ServiceNow belgesi (Change Management state model): -5 New … 4 Canceled. Normal değişiklik bütün durumlardan geçer;
+    # acil değişiklik Değerlendirme'yi atlar; standart değişiklik önceden onaylıdır (Planlandı'ya geçer). Gözden
+    # geçirmedeki değişiklik iptal edilemez; Değerlendirme ve Yetkilendirme'den Yeni'ye dönülebilir. Yetkilendirme →
+    # Planlandı onayla olur (E1.3). Kapanışta kod ve not zorunluluğu Evren kuralıdır.
     states:
       - {value: -5, label: New, label_tr: Yeni}
       - {value: -4, label: Assess, label_tr: Değerlendirme}
@@ -131,8 +187,25 @@ classes:
       - {value: -2, label: Scheduled, label_tr: Planlandı}
       - {value: -1, label: Implement, label_tr: Uygulama}
       - {value: 0, label: Review, label_tr: Gözden geçirme}
-      - {value: 3, label: Closed, label_tr: Kapandı, inactive: true}
+      - {value: 3, label: Closed, label_tr: Kapandı, inactive: true, requires: [close_code, close_notes]}
       - {value: 4, label: Canceled, label_tr: İptal edildi, inactive: true}
+    transitions:
+      - {from: [-5], to: [-4], when: {type: [normal]}}
+      - {from: [-5], to: [-3], when: {type: [emergency]}}
+      - {from: [-5], to: [-2], when: {type: [standard]}}
+      - {from: [-4], to: [-3]}
+      - {from: [-4, -3], to: [-5]}
+      - {from: [-3], to: [-2], approval: true}
+      - {from: [-2], to: [-1]}
+      - {from: [-1], to: [0]}
+      - {from: [0], to: [3]}
+      - {from: [-5, -4, -3, -2, -1], to: [4]}
+    form:
+      - {title: Değişiklik, fields: [type, category, short_description, description, cmdb_ci, requested_by, parent]}
+      - {title: Durum, risk ve atama, fields: [state, risk, impact, urgency, priority, approval, assignment_group, assigned_to]}
+      - {title: Planlama, fields: [justification, implementation_plan, risk_impact_analysis, backout_plan, test_plan]}
+      - {title: Zamanlama, fields: [start_date, end_date, work_start, work_end]}
+      - {title: Kapanış, fields: [close_code, close_notes, closed_at, closed_by]}
   - name: sc_request
     label: Request
     label_tr: Talep
@@ -141,6 +214,10 @@ classes:
     fields:
       - {name: requested_for, type: reference, reference: sys_user, label_tr: Talep edilen kişi}
       - {name: request_state, type: string, max_length: 40, choice: true, label_tr: Talep durumu}
+    form:
+      - {title: Talep, fields: [requested_for, request_state, short_description, description]}
+      - {title: Durum ve atama, fields: [state, impact, urgency, priority, assignment_group, assigned_to, due_date]}
+      - {title: Kapanış, fields: [close_notes, closed_at, closed_by]}
   - name: sc_req_item
     label: Requested Item
     label_tr: Talep kalemi
@@ -152,6 +229,10 @@ classes:
       - {name: quantity, type: integer, label_tr: Adet}
       - {name: requested_for, type: reference, reference: sys_user, label_tr: Talep edilen kişi}
       - {name: stage, type: string, max_length: 40, label_tr: Aşama}
+    form:
+      - {title: Talep kalemi, fields: [request, cat_item, quantity, requested_for, stage, short_description, description]}
+      - {title: Durum ve atama, fields: [state, impact, urgency, priority, assignment_group, assigned_to, due_date]}
+      - {title: Kapanış, fields: [close_notes, closed_at, closed_by]}
   - name: sc_task
     label: Catalog Task
     label_tr: Katalog görevi
@@ -159,6 +240,10 @@ classes:
     prefix: SCTASK
     fields:
       - {name: request_item, type: reference, reference: sc_req_item, label_tr: Talep kalemi}
+    form:
+      - {title: Görev, fields: [request_item, short_description, description, cmdb_ci]}
+      - {title: Durum ve atama, fields: [state, impact, urgency, priority, assignment_group, assigned_to, due_date]}
+      - {title: Kapanış, fields: [close_notes, closed_at, closed_by]}
 choices:
   - table: task
     element: impact
@@ -206,6 +291,29 @@ choices:
       - {value: Resolved by problem, label: Resolved by problem, label_tr: Problemle çözüldü}
       - {value: Duplicate, label: Duplicate, label_tr: Mükerrer}
       - {value: No resolution provided, label: No resolution provided, label_tr: Çözülemedi}
+  - table: incident
+    element: hold_reason
+    verify: true
+    values:
+      - {value: "1", label: Awaiting Caller, label_tr: Bildirenden yanıt bekleniyor}
+      - {value: "5", label: Awaiting Change, label_tr: Değişiklik bekleniyor}
+      - {value: "3", label: Awaiting Problem, label_tr: Problem çözümü bekleniyor}
+      - {value: "4", label: Awaiting Vendor, label_tr: Tedarikçi bekleniyor}
+  - table: problem
+    element: resolution_code
+    verify: true
+    values:
+      - {value: fix_applied, label: Fix Applied, label_tr: Çözüm uygulandı}
+      - {value: risk_accepted, label: Risk Accepted, label_tr: Risk kabul edildi}
+      - {value: duplicate, label: Duplicate, label_tr: Mükerrer}
+      - {value: canceled, label: Canceled, label_tr: İptal edildi}
+  - table: change_request
+    element: close_code
+    verify: true
+    values:
+      - {value: successful, label: Successful, label_tr: Başarılı}
+      - {value: successful_issues, label: Successful with issues, label_tr: Sorunlarla başarılı}
+      - {value: unsuccessful, label: Unsuccessful, label_tr: Başarısız}
   - table: change_request
     element: type
     values:

@@ -135,6 +135,12 @@ Evren'in task tarafı ServiceNow'la aynı adlarla başlar. Model `metadata/task_
 - **Durum:** sınıfa göre, ServiceNow'un saklanan tam sayılarıyla. Kapalı durumlar işaretlidir (`active` buradan
   türer). Doğrulanamayan değerler `verify: true` taşır ve U10'da kurum örneğinden doğrulanır.
 - **Öncelik:** etki × aciliyet tablosundan hesaplanır; elle girilmez.
+- **Süreç uygulaması (E1.2, ADR-0078):**
+  - form bölümleri (`form`);
+  - izinli geçişler (`transitions`; `when` türe göre, `approval` onay akışıyla, `reopen` yeniden açma);
+  - duruma girerken zorunlu alanlar (`requires`) ve sistem damgaları (`stamp`, ör. `resolved_at`).
+
+  Hepsi aynı dosyada ve bildirimseldir. Kapalı durumdan yalnız yeniden açma geçişi çıkar.
 - **İlişkili tablolar:**
   - `itsm.task_ci (task, ci_item)`: etkilenen CI'lar;
   - `itsm.sys_journal_field`: `work_notes` ve `comments` günlüğü, yalnız eklenir.

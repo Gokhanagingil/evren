@@ -4352,3 +4352,88 @@ def test_records_page_lists_by_type_opens_record_and_adds_note_by_keyboard(brows
     expect(mp.locator("#detailTitle")).to_contain_text(number)
     assert mp.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
     mobile.close()
+
+
+def test_record_form_create_resolve_reopen_and_approval_lock(browser, itsm_agent_url):
+    """E1.2 (ADR-0078): Yeni kayıt formu metadata'dan (bölümler, zorunlu alanlar, grup seçici); çözme penceresi zorunlu
+    alanları ister; yeniden açma; düzenleme; normal değişiklikte Yetkilendirme → Planlandı kilitli (onay akışı E1.3).
+    Klavyeyle (Enter, Esc) kullanılır; mobilde yatay taşma yok."""
+    import uuid
+
+    import psycopg
+
+    tag = uuid.uuid4().hex[:6]
+    with psycopg.connect(autocommit=True) as o:
+        o.execute("INSERT INTO ref.sys_user_group (sys_id, name) VALUES (%s, %s)", (uuid.uuid4().hex, f"Destek {tag}"))
+    context = browser.new_context(viewport={"width": 1440, "height": 900}, locale="tr-TR")
+    pg = context.new_page()
+    try:
+        pg.goto(itsm_agent_url + "/#/kayitlar")
+        pg.locator("#recordNew").click()
+        expect(pg.locator("#recFormBody")).to_have_attribute("data-class", "incident")
+        expect(pg.locator("#recFormBody legend")).to_have_text(["Bildirim", "Açıklama", "Durum ve atama", "İlişkili kayıtlar",
+                                                                "Çözüm"])
+        # Zorunlu alan boşken gönderilmez
+        pg.locator("#recCreateSave").click()
+        expect(pg.locator("#rec-short_description")).to_have_attribute("aria-invalid", "true")
+        pg.locator("#rec-short_description").fill(f"E-posta gelmiyor {tag}")
+        pg.locator("#rec-category").select_option("software")
+        pg.locator("#rec-assignment_group-q").fill(f"Destek {tag}")
+        expect(pg.locator("#rec-assignment_group option", has_text=f"Destek {tag}")).to_have_count(1)
+        pg.locator("#rec-assignment_group").select_option(label=f"Destek {tag}")
+        pg.locator("#rec-impact").select_option("2")
+        pg.locator("#rec-short_description").press("Enter")  # formda Enter gönderir
+        expect(pg.locator("#detailTitle")).to_contain_text(f"E-posta gelmiyor {tag}")
+        number = pg.locator("#detailTitle").inner_text().split()[0]
+        expect(pg.locator("#detail")).to_contain_text(f"Destek {tag}")
+        expect(pg.locator("#detail")).to_contain_text("Bildirim")  # form bölümü
+        # Çözme: pencere zorunlu alanları ister
+        pg.locator('.record-actions button[data-state="6"]').click()
+        expect(pg.locator("#dialogTitle")).to_contain_text("Çözüldü")
+        pg.locator("#recMoveSave").click()
+        expect(pg.locator("#rec-close_code")).to_have_attribute("aria-invalid", "true")
+        pg.locator("#rec-close_code").select_option("Solution provided")
+        pg.locator("#rec-close_notes").fill("Posta kutusu kotası artırıldı")
+        pg.locator("#recMoveSave").click()
+        expect(pg.locator("#detail .pills").first).to_contain_text("Çözüldü")
+        expect(pg.locator("#detail")).to_contain_text("Posta kutusu kotası artırıldı")
+        # Yeniden aç: neden iş notuna
+        pg.get_by_role("button", name="Yeniden aç").click()
+        pg.locator("#recMoveNote").fill("Kullanıcı sorunun sürdüğünü bildirdi")
+        pg.locator("#recMoveSave").click()
+        expect(pg.locator("#detail .pills").first).to_contain_text("Üzerinde çalışılıyor")
+        expect(pg.locator("#detail")).to_contain_text("Yeniden açılma")
+        expect(pg.locator("#recordJournal")).to_contain_text("Kullanıcı sorunun sürdüğünü bildirdi")
+        # Düzenle: yalnız değişen alan gider; Esc pencereyi kapatır
+        pg.locator("#recordEdit").click()
+        pg.locator("#rec-description").fill("Yalnız dış alan adlarından gelen postalar")
+        pg.locator("#recEditSave").click()
+        expect(pg.locator("#detail")).to_contain_text("Yalnız dış alan adlarından gelen postalar")
+        pg.locator("#recordEdit").click()
+        pg.keyboard.press("Escape")
+        expect(pg.locator("#dialogTitle")).to_be_hidden()
+        shot(pg, "web_api_record_form")
+    finally:
+        context.close()
+    # Normal değişiklik: Yetkilendirme'de Planlandı düğmesi kilitli (onay akışı E1.3)
+    ctx = browser.new_context(viewport={"width": 1440, "height": 900}, locale="tr-TR")
+    cp = ctx.new_page()
+    h = {"X-Evren-Request": "1"}
+    r = cp.request.post(itsm_agent_url + "/api/v1/records", headers=h,
+                        data={"class": "change_request", "values": {"short_description": f"Yama {tag}", "type": "normal"}})
+    chg = r.json()
+    for st in (-4, -3):
+        chg = cp.request.patch(itsm_agent_url + f"/api/v1/records/{chg['number']}", headers=h,
+                               data={"values": {"state": st}, "mod_count": chg["mod_count"]}).json()
+    cp.goto(itsm_agent_url + f"/#/kayitlar/{chg['number']}")
+    expect(cp.locator('.record-actions button[data-state="-2"]')).to_be_disabled()
+    expect(cp.locator(".record-actions")).to_contain_text("onay akışıyla")
+    ctx.close()
+    mobile = browser.new_context(viewport={"width": 390, "height": 844}, locale="tr-TR")
+    mp = mobile.new_page()
+    mp.goto(itsm_agent_url + f"/#/kayitlar/{number}")
+    expect(mp.locator("#detailTitle")).to_contain_text(number)
+    mp.locator("#recordEdit").click()
+    expect(mp.locator("#dialogTitle")).to_contain_text("düzenle")
+    assert mp.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+    mobile.close()

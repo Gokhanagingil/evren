@@ -36,7 +36,7 @@ Bir izin şu boyutlardan oluşur:
 | Entegrasyon hesabı (makine) | ✓ | — | — | — | — | — | — | — | — | — | — |
 | sn-sync (makine, ServiceNow replikası) | ✓ | — (yalnızca eşleme ve çalışma kaydı; ServiceNow'a IRE ile yazar) | okuma | — | — | — | — | — | — | — | — |
 
-Süreç uzmanı (`evren_itsm_agent`, E1.1, ADR-0077) CMDB izinlerinin yanında **süreç kayıtlarını** (`task`) okur ve yazar: kayıt açar, iş notu ve yorum ekler. CMDB okuması Okuyucu rolünden gelir. Süreç kayıtlarını ayrıca Denetçi okur. CMDB okuyucusu süreç kayıtlarını görmez, çünkü olay kayıtları kişisel bilgi taşıyabilir.
+Süreç uzmanı (`evren_itsm_agent`, E1.1, ADR-0077) CMDB izinlerinin yanında **süreç kayıtlarını** (`task`) okur ve yazar: kayıt açar, günceller, durumunu izinli geçişlerle değiştirir (E1.2), iş notu ve yorum ekler. CMDB okuması Okuyucu rolünden gelir. Süreç kayıtlarını ayrıca Denetçi okur. CMDB okuyucusu süreç kayıtlarını görmez, çünkü olay kayıtları kişisel bilgi taşıyabilir.
 
 ## Koşullu izinler (ABAC; S1.6, ADR-0054)
 

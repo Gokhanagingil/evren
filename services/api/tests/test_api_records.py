@@ -71,13 +71,19 @@ def test_open_incident_with_numbering_priority_and_journal(world):
         # Kapalı durumla açılan kayıt etkin değildir
         done = _create(c, "sc_task", {"short_description": f"Kurulum {tag}", "state": 3}).json()
         assert done["active"] is False and done["state_label"] == "Tamamlandı"
-        # Kapanış notu ve kodu ile kapalı açılış (göç 0074: API'nin close_notes INSERT yetkisi)
-        solved = _create(c, "incident", {"short_description": f"VPN {tag}", "state": 7, "close_code": "Solution provided",
+        # İlk aramada çözülen olay: çözüm kodu ve notu zorunlu, çözülme anı ve çözen yazılır (E1.2)
+        solved = _create(c, "incident", {"short_description": f"VPN {tag}", "state": 6, "close_code": "Solution provided",
                                          "close_notes": "İstemci güncellendi"})
         assert solved.status_code == 201, solved.text
         sf = {x["name"]: x for x in solved.json()["fields"]}
         assert sf["close_notes"]["display"] == "İstemci güncellendi" and sf["close_code"]["display"] == "Çözüm sağlandı"
-        assert sf["closed_at"]["value"] and solved.json()["active"] is False
+        assert sf["resolved_at"]["value"] and sf["resolved_by"]["value"] == "dev:surec-" + tag
+        assert solved.json()["active"] is True and sf["closed_at"]["value"] is None
+        # Kapanış notuyla kapalı açılış (göç 0074: API'nin close_notes INSERT yetkisi)
+        closed = _create(c, "sc_task", {"short_description": f"Teslim {tag}", "state": 3, "close_notes": "Teslim edildi"})
+        assert closed.status_code == 201, closed.text
+        cf = {x["name"]: x for x in closed.json()["fields"]}
+        assert cf["close_notes"]["display"] == "Teslim edildi" and cf["closed_at"]["value"] and not closed.json()["active"]
 
 
 def test_validation_errors_are_listed_and_references_must_exist(world):

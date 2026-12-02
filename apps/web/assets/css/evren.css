@@ -937,3 +937,10 @@ p.reason { margin: 6px 0 0; }
 .journal-form textarea { width: 100%; box-sizing: border-box; }
 ol.journal { list-style: none; padding: 0; }
 ol.journal li { border-top: 1px solid var(--stroke); padding-top: 6px; }
+
+/* Süreç uygulaması (E1.2, ADR-0078): başvuru seçici, kayıt işlemleri, panelde çok satırlı alanlar */
+.ref-picker { display: grid; gap: 4px; min-width: 0; }
+.ref-picker .ref-search { margin-bottom: 0; }
+.record-actions { margin: 8px 0 12px; }
+.text-block { margin-top: 8px; }
+.text-block .cell-sub { margin-bottom: 2px; }

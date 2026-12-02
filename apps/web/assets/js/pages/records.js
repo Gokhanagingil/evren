@@ -1,10 +1,12 @@
 // Süreç kayıtları (E1.1, F4-02, ADR-0077): ServiceNow task deseninde olay, problem, değişiklik ve talep kayıtları.
-// Türe göre sekme, açık/hepsi, arama; satır açılınca alanlar (seçim ve başvurular adıyla), etkilenen CI'lar, günlük
-// (iş notları ve yorumlar, yalnız eklenir). Kayıt açma formu ve durum değişikliği E1.2'de (form metadata'dan).
+// Türe göre sekme, açık/hepsi, arama; satır açılınca alanlar formun bölümleriyle (seçim ve başvurular adıyla), etkilenen
+// CI'lar, günlük (iş notları ve yorumlar, yalnız eklenir). Süreç uygulaması (E1.2, ADR-0078): yeni kayıt ve düzenleme
+// formu metadata'dan, durum düğmeleri izinli geçişlerden (onaylı geçiş E1.3'te, kapalı kayıt yalnız yeniden açılır).
 // Yetki: Süreç uzmanı okur ve yazar; Denetçi okur. Görülemeyen CI'ın adı yazılmaz.
 import { h, append, clear, dataTable, formatDateTime, kv, metric, pill, section, tabs } from '../lib/dom.js';
 import { closeDetail, openDetail, setHeader, toast } from '../lib/shell.js';
 import { addRecordJournal, backend, recordDetail, recordList } from '../lib/data.js';
+import { moveRecord, openCreateRecord, openEditRecord } from './record-form.js';
 
 const PRIO_TONE = { 1: 'bad', 2: 'bad', 3: 'warn', 4: 'neutral', 5: 'neutral' };
 
@@ -33,10 +35,13 @@ export async function renderRecords(view, param) {
     'aria-label': 'Süreç kayıtlarında ara' });
   const status = h('p', { class: 'muted small', id: 'recordStatus', 'aria-live': 'polite' });
   const listBox = h('div', { id: 'recordList' });
+  const newBtn = h('button', { class: 'btn', type: 'button', id: 'recordNew', hidden: true,
+    onclick: () => openCreateRecord({ classes: d.classes.map((c) => ({ name: c.name, label: c.label })), cls: state.cls || 'incident',
+      onDone: async (number) => { await load(); await open(number, null); } }) }, 'Yeni kayıt');
   append(view, [h('p', { class: 'muted' }, 'Kayıtlar ServiceNow\'un task deseniyle tutulur: aynı tablo ve alan adları, sınıfa göre durumlar, '
     + 'önekli numara (INC, CHG, PRB, REQ, RITM, SCTASK). Öncelik etki ve aciliyetten hesaplanır. Kayıt silinmez; kapanır. '
     + 'İş notları ve yorumlar yalnız eklenir.'),
-  cards, tabBox, h('div', { class: 'toolbar' }, scope, search), status, listBox]);
+  cards, tabBox, h('div', { class: 'toolbar' }, scope, search, newBtn), status, listBox]);
 
   function journalForm(x) {
     if (!x.can_write) return null;
@@ -71,6 +76,10 @@ export async function renderRecords(view, param) {
     selected = number;
     const hash = `#/kayitlar/${encodeURIComponent(number)}`;
     if (location.hash !== hash) history.replaceState(null, '', hash);
+    const refresh = async (out) => {
+      if (out) await load();
+      await open(number, null);
+    };
     const show = (f) => {
       if (f.display == null || f.display === '') return null;
       if (f.link && f.reference && ['cmdb_ci', 'cmdb_ci_service'].includes(f.reference)) return h('a', { href: `#/ci/${f.link}` }, f.display);
@@ -78,9 +87,27 @@ export async function renderRecords(view, param) {
       if (f.value && /^\d{4}-\d{2}-\d{2}T/.test(String(f.value))) return formatDateTime(f.value);
       return f.multiline ? h('span', { class: 'pre' }, f.display) : f.display;
     };
-    const base = x.fields.filter((f) => !f.multiline && f.inherited && f.name !== 'number');
-    const own = x.fields.filter((f) => !f.multiline && !f.inherited);
-    const texts = x.fields.filter((f) => f.multiline && f.display);
+    const byName = new Map(x.fields.map((f) => [f.name, f]));
+    const placed = new Set(x.form.flatMap((s) => s.fields));
+    const formSections = x.form.map((sec) => {
+      const fs = sec.fields.map((n) => byName.get(n)).filter((f) => f && f.display != null && f.display !== '');
+      if (!fs.length) return null;
+      const short = fs.filter((f) => !f.multiline);
+      const long = fs.filter((f) => f.multiline);
+      return section(sec.title, short.length ? kv(short.map((f) => [f.label, show(f)])) : null,
+        ...long.map((f) => h('div', { class: 'text-block' }, h('div', { class: 'cell-sub' }, f.label), h('p', { class: 'pre' }, f.display))));
+    });
+    // Formda olmayan dolu alanlar (açan, açılış…); etkinlik rozetlerde görünür
+    const rest = x.fields.filter((f) => !placed.has(f.name) && !['number', 'active'].includes(f.name) && f.display != null && f.display !== '');
+    const actions = x.can_write && (x.editable || x.moves.length) ? h('div', { class: 'link-actions record-actions', role: 'group',
+      'aria-label': 'Kayıt işlemleri' },
+      x.editable ? h('button', { class: 'btn secondary small', type: 'button', id: 'recordEdit',
+        onclick: () => openEditRecord(x, refresh) }, 'Düzenle') : null,
+      x.moves.map((m) => h('button', { class: `btn ${m.reopen ? 'ghost' : 'secondary'} small`, type: 'button',
+        dataset: { state: String(m.state) }, disabled: m.approval,
+        title: m.approval ? 'Bu duruma onay akışıyla geçilir (E1.3).' : null,
+        onclick: () => moveRecord(x, m, refresh) }, m.reopen ? 'Yeniden aç' : `→ ${m.label}`)),
+      x.moves.some((m) => m.approval) ? h('span', { class: 'muted small' }, 'Kilitli geçiş onay akışıyla yapılır (E1.3).') : null) : null;
     openDetail({
       kicker: `${x.class_label} · ${x.state_label || x.state}`, title: `${x.number} ${x.short_description}`, opener,
       onClose: () => { selected = null; history.replaceState(null, '', '#/kayitlar'); table?.refreshSelection(); },
@@ -88,9 +115,9 @@ export async function renderRecords(view, param) {
         h('div', { class: 'pills' }, pill(x.state_label || String(x.state), x.active ? 'info' : 'neutral'),
           x.priority_label ? pill(`Öncelik: ${x.priority_label}`, PRIO_TONE[x.priority] || 'neutral') : null,
           x.active ? null : pill('Kapalı', 'neutral')),
-        section('Kayıt', kv(base.map((f) => [f.label, show(f)]).filter(([, v]) => v != null))),
-        own.length ? section(`${x.class_label} alanları`, kv(own.map((f) => [f.label, show(f)]))) : null,
-        ...texts.map((f) => section(f.label, h('p', { class: 'pre' }, f.display))),
+        actions,
+        ...formSections,
+        rest.length ? section('Kayıt bilgisi', kv(rest.map((f) => [f.label, show(f)]))) : null,
         section('Etkilenen CI\'lar', x.affected_cis.length
           ? h('ul', { class: 'mini', id: 'recordCis' }, x.affected_cis.map((c) => h('li', {}, h('a', { href: `#/ci/${c.sys_id}` }, c.name),
             h('span', { class: 'cell-sub' }, ` ${c.class_label}`))))
@@ -132,6 +159,7 @@ export async function renderRecords(view, param) {
     });
     clear(listBox).append(table);
     status.textContent = `${d.items.length} kayıt.`;
+    newBtn.hidden = !d.can_write;
   }
 
   async function load() {

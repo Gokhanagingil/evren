@@ -471,6 +471,11 @@ export function recordList({ cls = '', view = 'active', q = '' } = {}) {
 export const recordDetail = (number) => api(`/api/v1/records/${encodeURIComponent(number)}`);
 export const addRecordJournal = (number, element, value) => api(`/api/v1/records/${encodeURIComponent(number)}/journal`,
   { method: 'POST', body: JSON.stringify({ element, value }) });
+/** Süreç uygulaması (E1.2, ADR-0078): sınıfın formu metadata'dan; kayıt açma ve güncelleme (okunan sürümle). */
+export const recordForm = (cls) => api(`/api/v1/record-forms/${encodeURIComponent(cls)}`);
+export const createRecord = (body) => api('/api/v1/records', { method: 'POST', body: JSON.stringify(body) });
+export const updateRecord = (number, body) => api(`/api/v1/records/${encodeURIComponent(number)}`,
+  { method: 'PATCH', body: JSON.stringify(body) });
 /** Değişiklik planı taslağı (Z1.10, ADR-0075): kurallı; hiçbir kayıt değişmez. */
 export function changePlan({ cis = [], start = null, end = null, type = 'normal', title = '' }) {
   const p = new URLSearchParams();

@@ -500,7 +500,31 @@ Okumak için `task/read` gerekir (Süreç uzmanı, Denetçi); yazmak için `task
 - `POST /api/v1/records/{numara}/journal`
   - Gövde: `{element: "work_notes" | "comments", value}` → `201` ve ayrıntı.
   - Boş not `422` döner.
-- Güncelleme, durum geçişi, form ve onay E1.2–E1.3'tedir. Table API'de task tabloları henüz yoktur.
+- `GET /api/v1/record-forms/{sınıf}` (E1.2, ADR-0078)
+  - `sections`: `title`, `fields`. Alanlar şunları taşır: `name`, `label`, `type`, `mandatory`, `read_only`,
+    `multiline`, `max_length`, `reference`, `choices` (`value`, `label`).
+  - `states`: `value`, `label`, `inactive`, `requires`.
+  - `initial_state` ve `create_states`: açılışta seçilebilen durumlar.
+  - Soyut ya da bilinmeyen sınıf `404` döner.
+- Kayıt ayrıntısında ayrıca `form` (bölüm başlıkları ve alan adları), `moves` ve `editable` bulunur.
+  - `moves`: izinli sonraki durumlar. Her biri `state`, `label`, `inactive`, `approval`, `reopen`, `requires` taşır;
+    yazma yetkisi yoksa boştur.
+  - `editable`: kayıt açık ve yazma yetkisi var.
+- `PATCH /api/v1/records/{numara}`
+  - Gövde: `{values, mod_count, work_note?}` → `200` ve ayrıntı. Ek olarak `changed` (yazılan alanlar) ve `transition`
+    (`state`, `label`, `reopen`) döner.
+  - `values` alan adları modelden gelir. `state` durum geçişidir. Salt okunur, günlük ve bilinmeyen alan reddedilir.
+  - Hatalar:
+    - `409 kayit_degisti`: okunan sürüm (`mod_count`) güncel değil; `details[0].mod_count` güncel sürümdür.
+    - `409 onay_gerekli`: geçiş onay akışıyla yapılır (E1.3).
+    - `409 kapali_kayit`: kapalı kayıt yalnız yeniden açma geçişiyle değişir.
+    - `422 gecersiz_kayit`: izinsiz geçiş (izinli olanlar mesajda), durumun zorunlu alanı eksik, zorunlu alan
+      boşaltıldı, kayıt kendisini gösteriyor, başvuru bulunamadı.
+    - `422 degisiklik_yok`: değişen alan yok.
+  - Etki ya da aciliyet değişince öncelik yeniden hesaplanır. Ana CI değişince yeni CI etkilenen CI'lara eklenir.
+- Kayıt açılışında (`POST`) durum yalnız `create_states`'ten seçilebilir. Seçilen durumun zorunlu alanları istenir ve
+  damgaları yazılır.
+- Onay akışı E1.3'tedir. Table API'de task tabloları henüz yoktur.
 
 ## ServiceNow uyumlu Table API (ADR-0044)
 

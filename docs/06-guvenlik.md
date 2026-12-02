@@ -555,7 +555,7 @@ Yeni yazma yolu: görev çalışanı `insight.anomaly`'ye eğilim anomalisi ekle
 
 ### Süreç kayıtları (ADR-0077)
 
-Yeni şema `itsm` (göç 0073). Yeni dış arayüz: `/api/v1/records`. Yeni rol: Süreç uzmanı (`evren_itsm_agent`).
+Yeni şema `itsm` (göç 0073). Yeni dış arayüz: `/api/v1/records` (E1.2'de `PATCH` ve `/api/v1/record-forms/{sınıf}`). Yeni rol: Süreç uzmanı (`evren_itsm_agent`).
 
 | Tehdit | Senaryo | Denetim | Nerede |
 | --- | --- | --- | --- |
@@ -565,6 +565,9 @@ Yeni şema `itsm` (göç 0073). Yeni dış arayüz: `/api/v1/records`. Yeni rol:
 | I | Kayıttaki CI üzerinden görülemeyen CI'ın adının öğrenilmesi | CI'da okuma yetkisi yoksa ad yerine "Görülemeyen CI"; etkilenen CI'lar yalnız sayıyla | `routers/tasks_itsm.py`, `test_hidden_ci_name_is_not_shown` |
 | T | Modelde olmayan alan, salt okunur alan (öncelik) ya da geçersiz durum yazılması | Değerler modelden denetlenir; bilinmeyen, salt okunur ve günlük alanı reddedilir; başvurular var olmalı ve kayıt başvurusu doğru sınıfta olmalı | `task_model.coerce`, `test_api_records.py` |
 | E | Sayaç tablosuna doğrudan yazıp numara çakıştırma | Sayaca yalnız güvenli tanımlı `itsm.next_number` yazar; numara tekildir | göç 0073 |
+| T | Eşzamanlı düzenlemede başkasının değişikliğinin fark edilmeden ezilmesi | Güncelleme okunan sürümle (`sys_mod_count`) yapılır; arada değiştiyse 409, `WHERE sys_mod_count` ikinci koruma (E1.2) | `routers/tasks_itsm.py`, `test_api_records_process.py` |
+| E/R | Onaysız değişikliğin planlanması ya da kural dışı durum geçişi (ör. kapanan olayı açmak, eksik çözüm koduyla çözmek) | Geçişler ve zorunlu alanlar metadata'dan, sunucuda denetlenir; onaylı geçiş elle yapılamaz (409); kayıt yalnız ilk durumda ya da oradan elle geçilebilen durumda açılır; kapalı kayıt yalnız yeniden açılır | `task_model.plan_create`, `plan_update`, ADR-0078 |
+| T | Süreç tanımına betik sokulması (istemci betiği, UI policy betiği) | Form ve kurallar bildirimsel; betik alanı yok, doğrulayıcı bilinmeyen anahtarı reddeder; CSP `script-src 'self'` | `task_model.validate_task_model` |
 
 ## Açık işler
 

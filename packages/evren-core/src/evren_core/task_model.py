@@ -6,6 +6,10 @@ olmayanlar işaretli), seçim listeleri, numara önekleri ve öncelik tablosu (e
 
 Bu modül saftır: dosyayı doğrular, alanları kalıtımla çözer, gelen değerleri tipe ve seçime göre denetler, numara ve
 önceliği hesaplar. Yazma API'si ve görünüm bu modülü kullanır; alan adları kullanıcıdan gelse de yalnız modelden çözülür.
+
+Süreç uygulaması (E1.2, F4-06, ADR-0078): form bölümleri, izinli durum geçişleri (koşullu, onaylı, yeniden açma), duruma
+girerken zorunlu alanlar ve sistem damgaları da buradadır. ``plan_create`` ve ``plan_update`` yazılacak değerleri hesaplar
+(kapanış ve çözülme bilgisi, yeniden açılma sayısı, öncelik); veritabanına yazmaz.
 """
 from __future__ import annotations
 
@@ -15,8 +19,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-__all__ = ["REFERENCE_TARGETS", "TaskClass", "TaskField", "TaskModel", "TaskModelError", "load_task_model",
-           "validate_task_model"]
+__all__ = ["REFERENCE_TARGETS", "ApprovalRequired", "ClosedRecord", "FormSection", "Move", "TaskClass", "TaskField",
+           "TaskModel", "TaskModelError", "Transition", "load_task_model", "validate_task_model"]
 
 TYPES = {"string", "integer", "boolean", "glide_date_time", "reference", "journal"}
 #: Başvuru alanlarının gösterebileceği tablolar (Evren'de karşılığı olan)
@@ -26,6 +30,7 @@ _NAME = re.compile(r"^[a-z][a-z0-9_]{1,79}$")
 _PREFIX = re.compile(r"^[A-Z]{2,8}$")
 _SYSID = re.compile(r"^[0-9a-f]{32}$")
 _KEYS = {"version", "number_digits", "priority_matrix", "classes", "choices"}
+_TRANSITION_KEYS = {"from", "to", "when", "approval", "reopen"}
 
 
 class TaskModelError(ValueError):
@@ -34,6 +39,14 @@ class TaskModelError(ValueError):
     def __init__(self, errors: list[str]) -> None:
         super().__init__("; ".join(errors))
         self.errors = errors
+
+
+class ApprovalRequired(TaskModelError):
+    """Geçiş elle yapılamaz; onay akışı yapar (E1.3)."""
+
+
+class ClosedRecord(TaskModelError):
+    """Kapalı kayıt yalnız yeniden açma geçişiyle değişir."""
 
 
 @dataclass(frozen=True)
@@ -58,6 +71,31 @@ class State:
     label: str
     label_tr: str
     inactive: bool = False
+    requires: tuple[str, ...] = ()      # bu duruma girerken (ve bu durumdayken) dolu olması gereken alanlar
+    stamp: tuple[str, ...] = ()         # bu duruma girince sistemin doldurduğu alanlar (zaman → an, metin → kişi)
+
+
+@dataclass(frozen=True)
+class Transition:
+    sources: tuple[int, ...]
+    targets: tuple[int, ...]
+    when: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    approval: bool = False
+    reopen: bool = False
+
+
+@dataclass(frozen=True)
+class FormSection:
+    title: str
+    fields: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Move:
+    """Kayıt için izinli bir sonraki durum."""
+    state: State
+    approval: bool = False
+    reopen: bool = False
 
 
 @dataclass(frozen=True)
@@ -70,6 +108,8 @@ class TaskClass:
     abstract: bool = False
     fields: tuple[TaskField, ...] = ()
     states: tuple[State, ...] = ()
+    transitions: tuple[Transition, ...] | None = None    # None → zincirdeki ilk tanım
+    form: tuple[FormSection, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -144,6 +184,138 @@ class TaskModel:
 
     def number(self, cls: str, n: int) -> str:
         return f"{self.classes[cls].prefix}{n:0{self.number_digits}d}"
+
+    # ---------------------------------------------------------------- form ve geçişler
+    def form(self, cls: str) -> tuple[FormSection, ...]:
+        """Sınıfın formu: zincirde ilk tanımlayanınki; hiçbiri tanımlamadıysa bütün alanlar tek bölümde."""
+        for c in self.chain(cls):
+            if self.classes[c].form is not None:
+                return self.classes[c].form or ()
+        names = tuple(n for n, f in self.fields(cls).items() if not f.journal and n != "number")
+        return (FormSection("Alanlar", names),) if names else ()
+
+    def transitions(self, cls: str) -> tuple[Transition, ...] | None:
+        """İzinli geçişler: zincirde ilk tanımlayanınki; hiçbiri tanımlamadıysa None (açık durumlar arasında serbest)."""
+        for c in self.chain(cls):
+            if self.classes[c].transitions is not None:
+                return self.classes[c].transitions
+        return None
+
+    def moves(self, cls: str, current: Any, values: Mapping[str, Any] | None = None) -> list[Move]:
+        """Kaydın bulunduğu durumdan izinli sonraki durumlar (durum sırasıyla). ``values``: koşullu geçiş için kaydın
+        değerleri (ör. değişiklik türü)."""
+        cur = self.state(cls, current)
+        if cur is None:
+            return []
+        vals = values or {}
+        table = self.transitions(cls)
+        found: dict[int, Move] = {}
+        if table is None:
+            if not cur.inactive:
+                found = {s.value: Move(s) for s in self.states(cls) if s.value != cur.value}
+        else:
+            for t in table:
+                if cur.value not in t.sources:
+                    continue
+                if any(str(vals.get(k)) not in allowed for k, allowed in t.when.items()):
+                    continue
+                for v in t.targets:
+                    target = self.state(cls, v)
+                    if target is not None and target.value != cur.value and v not in found:
+                        found[v] = Move(target, t.approval, t.reopen)
+        order = [s.value for s in self.states(cls)]
+        return sorted(found.values(), key=lambda m: order.index(m.state.value))
+
+    def required(self, cls: str, state: Any) -> list[TaskField]:
+        s = self.state(cls, state)
+        fields = self.fields(cls)
+        return [fields[n] for n in (s.requires if s else ()) if n in fields]
+
+    def _stamp(self, cls: str, names: Iterable[str], *, actor: str, now: datetime) -> dict[str, Any]:
+        fields = self.fields(cls)
+        return {n: (now if fields[n].type == "glide_date_time" else actor) for n in names if n in fields}
+
+    def _missing(self, cls: str, state: Any, merged: Mapping[str, Any]) -> list[str]:
+        s = self.state(cls, state)
+        label = s.label_tr if s else str(state)
+        return [f"{f.name}: '{label}' durumu için zorunlu ({f.label_tr})" for f in self.required(cls, state)
+                if merged.get(f.name) in (None, "")]
+
+    def plan_create(self, cls: str, values: Mapping[str, Any], *, actor: str, now: datetime) -> dict[str, Any]:
+        """Kayıt açılırken yazılacak durum alanları. Kayıt ilk durumda ya da ilk durumdan elle geçilebilen bir durumda
+        açılır (ör. ilk aramada çözülen olay); onaylı ya da yeniden açma geçişiyle varılan durumda açılamaz. Duruma
+        girerken zorunlu alanlar istenir, damgalar ve kapanış bilgisi yazılır."""
+        initial = self.initial_state(cls)
+        state = initial if values.get("state") is None else int(values["state"])
+        errs: list[str] = []
+        if state != initial:
+            move = next((m for m in self.moves(cls, initial, values) if m.state.value == state), None)
+            if move is None or move.approval or move.reopen:
+                errs.append(f"state: kayıt '{self.choice_label(cls, 'state', state)}' durumunda açılamaz "
+                            f"(ilk durum '{self.choice_label(cls, 'state', initial)}' ve oradan elle geçilebilenler)")
+        errs += self._missing(cls, state, values)
+        if errs:
+            raise TaskModelError(errs)
+        s = self.state(cls, state)
+        out: dict[str, Any] = {"state": state, "active": not (s and s.inactive)}
+        out.update(self._stamp(cls, s.stamp if s else (), actor=actor, now=now))
+        if s and s.inactive:
+            out.update(closed_at=now, closed_by=actor)
+        return out
+
+    def plan_update(self, cls: str, current: Mapping[str, Any], changes: Mapping[str, Any], *, actor: str,
+                    now: datetime) -> tuple[dict[str, Any], Move | None]:
+        """Güncellemede yazılacak değerler ve (varsa) durum geçişi. ``changes`` ``coerce(creating=False)`` çıktısıdır.
+
+        * Kapalı kayıt yalnız yeniden açma geçişiyle değişir (``ClosedRecord``).
+        * Durum değişiyorsa geçiş izinli olmalı; onaylı geçiş elle yapılamaz (``ApprovalRequired``).
+        * Zorunlu alanlar boşaltılamaz; bulunulan (ya da girilen) durumun zorunlu alanları dolu olmalı.
+        * Duruma girince damgalar, kapalı duruma girince kapanış anı ve kişisi yazılır; yeniden açmada durum damgaları
+          ve kapanış bilgisi temizlenir, ``reopen_count`` artar. Etki ya da aciliyet değişirse öncelik yeniden
+          hesaplanır. Değişmeyen değer yazılmaz; hiçbir şey değişmiyorsa hata.
+        """
+        fields = self.fields(cls)
+        cur_state = current.get("state")
+        new_state = changes.get("state", cur_state)
+        merged = {**current, **changes}
+        cur = self.state(cls, cur_state)
+        move: Move | None = None
+        if new_state != cur_state:
+            move = next((m for m in self.moves(cls, cur_state, merged) if m.state.value == new_state), None)
+            if move is None:
+                allowed = ", ".join(f"'{m.state.label_tr}'" for m in self.moves(cls, cur_state, merged)) or "yok"
+                raise TaskModelError([f"state: '{self.choice_label(cls, 'state', cur_state)}' → "
+                                      f"'{self.choice_label(cls, 'state', new_state)}' geçişine izin yok (izinli: {allowed})"])
+            if move.approval:
+                raise ApprovalRequired([f"state: '{move.state.label_tr}' durumuna onay akışıyla geçilir; elle geçilemez"])
+        elif cur is not None and cur.inactive:
+            raise ClosedRecord(["kapalı kayıt değiştirilemez; yalnız izinli yeniden açma geçişiyle açılır"])
+        errs = [f"{f.name}: zorunlu ({f.label_tr})" for f in fields.values()
+                if f.mandatory and f.name in changes and changes[f.name] in (None, "")]
+        errs += self._missing(cls, new_state, merged)
+        if errs:
+            raise TaskModelError(errs)
+        out = {k: v for k, v in changes.items() if current.get(k) != v}
+        if "impact" in changes or "urgency" in changes:
+            prio = self.priority(merged.get("impact"), merged.get("urgency"))
+            if prio is not None and prio != current.get("priority"):
+                out["priority"] = prio
+        if move is not None:
+            target = move.state
+            out["state"] = target.value
+            if move.reopen:
+                # Yeniden açılan kayıt çözülmemiş sayılır: bütün durum damgaları (ör. çözülme anı ve kişisi) temizlenir
+                out.update({n: None for st in self.states(cls) for n in st.stamp if n in fields and current.get(n) is not None})
+                if "reopen_count" in fields:
+                    out["reopen_count"] = int(current.get("reopen_count") or 0) + 1
+            out.update(self._stamp(cls, target.stamp, actor=actor, now=now))
+            if target.inactive and not (cur and cur.inactive):
+                out.update(active=False, closed_at=now, closed_by=actor)
+            elif not target.inactive and cur is not None and cur.inactive:
+                out.update(active=True, closed_at=None, closed_by=None)
+        if not out:
+            raise TaskModelError(["değişiklik yok"])
+        return out, move
 
     # ---------------------------------------------------------------- değer denetimi
     def coerce(self, cls: str, values: Mapping[str, Any], *, creating: bool) -> dict[str, Any]:
@@ -226,6 +398,15 @@ class TaskModel:
 
 
 # ---------------------------------------------------------------------------------------------------- yükleme
+def _ints(raw: Any) -> tuple[int, ...]:
+    return tuple(int(x) for x in (raw if isinstance(raw, list) else [raw]))
+
+
+def _transition(raw: Mapping[str, Any]) -> Transition:
+    when = {str(k): tuple(str(x) for x in (v if isinstance(v, list) else [v])) for k, v in (raw.get("when") or {}).items()}
+    return Transition(_ints(raw.get("from")), _ints(raw.get("to")), when, bool(raw.get("approval")), bool(raw.get("reopen")))
+
+
 def _field(raw: Mapping[str, Any], table: str) -> TaskField:
     return TaskField(str(raw["name"]), str(raw["type"]), str(raw.get("label_tr") or raw["name"]),
                      column=raw.get("storage") == "column", max_length=raw.get("max_length"),
@@ -243,7 +424,12 @@ def load_task_model(doc: Mapping[str, Any] | None) -> TaskModel:
             str(c.get("prefix") or "TASK"), bool(c.get("abstract")),
             tuple(_field(f, str(c["name"])) for f in c.get("fields") or []),
             tuple(State(int(s["value"]), str(s.get("label") or s["value"]), str(s.get("label_tr") or s["value"]),
-                        bool(s.get("inactive"))) for s in c.get("states") or []))
+                        bool(s.get("inactive")), tuple(str(x) for x in s.get("requires") or []),
+                        tuple(str(x) for x in s.get("stamp") or [])) for s in c.get("states") or []),
+            None if c.get("transitions") is None else tuple(_transition(t) for t in c.get("transitions") or []),
+            None if c.get("form") is None else tuple(FormSection(str(f.get("title") or ""), tuple(str(x) for x in
+                                                                                                  f.get("fields") or []))
+                                                     for f in c.get("form") or []))
     choices = {(str(ch["table"]), str(ch["element"])): tuple((str(v["value"]), str(v.get("label_tr") or v["value"]))
                                                               for v in ch.get("values") or [])
                for ch in d.get("choices") or []}
@@ -260,6 +446,71 @@ def _dupes(items: Iterable[str]) -> set[str]:
     for i in items:
         (out if i in seen else seen).add(i)
     return out
+
+
+def _validate_process(doc: Mapping[str, Any], model: TaskModel, w: str) -> list[str]:
+    """Form, durum kuralları ve geçişler (E1.2)."""
+    errs: list[str] = []
+    for c in doc.get("classes") or []:
+        at = f"{w}: {c.get('name')}"
+        for t in c.get("transitions") or []:
+            extra = set(t) - _TRANSITION_KEYS if isinstance(t, Mapping) else {"?"}
+            if extra:
+                errs.append(f"{at}: geçişte bilinmeyen anahtar {sorted(extra)}")
+            try:
+                _transition(t)
+            except (TypeError, ValueError, AttributeError):
+                errs.append(f"{at}: geçişin from/to değerleri tam sayı olmalı")
+        for sec in c.get("form") or []:
+            if not isinstance(sec, Mapping) or not str(sec.get("title") or "").strip() or not sec.get("fields"):
+                errs.append(f"{at}: form bölümünün başlığı ve alanları olmalı")
+    if errs:
+        return errs
+    for c in model.classes.values():
+        at = f"{w}: {c.name}"
+        fields = model.fields(c.name)
+        states = {s.value: s for s in model.states(c.name)}
+        for s in states.values():
+            for n in s.requires:
+                f = fields.get(n)
+                if f is None or f.journal or f.read_only:
+                    errs.append(f"{at}: '{s.label_tr}' durumunun zorunlu alanı '{n}' yazılabilir bir alan olmalı")
+            for n in s.stamp:
+                f = fields.get(n)
+                if f is None or not f.read_only or f.type not in ("glide_date_time", "string"):
+                    errs.append(f"{at}: '{s.label_tr}' durumunun damgası '{n}' salt okunur zaman ya da metin alanı olmalı")
+        for t in model.transitions(c.name) or ():
+            for v in (*t.sources, *t.targets):
+                if v not in states:
+                    errs.append(f"{at}: geçişte tanımsız durum {v}")
+            if any(v in states and states[v].inactive for v in t.sources) and not t.reopen:
+                errs.append(f"{at}: kapalı durumdan geçiş yalnız yeniden açma (reopen) olabilir")
+            if t.reopen and any(v in states and states[v].inactive for v in t.targets):
+                errs.append(f"{at}: yeniden açma açık bir duruma gitmeli")
+            for k, vals in t.when.items():
+                f = fields.get(k)
+                if f is None or not f.choice:
+                    errs.append(f"{at}: geçiş koşulu '{k}' seçim listeli bir alan olmalı")
+                elif any(not model._allowed(c.name, k, v) for v in vals):
+                    errs.append(f"{at}: geçiş koşulunda '{k}' için izin verilmeyen değer")
+        if c.abstract:
+            continue
+        seen: list[str] = []
+        for sec in model.form(c.name):
+            for n in sec.fields:
+                f = fields.get(n)
+                if f is None:
+                    errs.append(f"{at}: formdaki '{n}' alanı bu sınıfta yok")
+                elif f.journal:
+                    errs.append(f"{at}: formda günlük alanı olmaz ('{n}'; iş notu ayrı eklenir)")
+                seen.append(n)
+        for n in _dupes(seen):
+            errs.append(f"{at}: '{n}' alanı formda iki kez")
+        need = {f.name for f in fields.values() if f.mandatory and not f.read_only}
+        need |= {n for s in states.values() for n in s.requires}
+        for n in sorted(need - set(seen)):
+            errs.append(f"{at}: zorunlu '{n}' alanı formda olmalı (yoksa ekrandan doldurulamaz)")
+    return errs
 
 
 def validate_task_model(doc: Mapping[str, Any] | None) -> list[str]:
@@ -327,6 +578,7 @@ def validate_task_model(doc: Mapping[str, Any] | None) -> list[str]:
         for ch in doc.get("choices") or []:
             if ch.get("table") not in names:
                 errs.append(f"{w}: seçim listesi tanımsız tabloya ait: {ch.get('table')}")
+        errs += _validate_process(doc, model, w)
         for i in (1, 2, 3):
             for u in (1, 2, 3):
                 if model.priority_matrix.get((i, u)) not in (1, 2, 3, 4, 5):
