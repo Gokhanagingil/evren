@@ -2,6 +2,8 @@
 // Türe göre sekme, açık/hepsi, arama; satır açılınca alanlar formun bölümleriyle (seçim ve başvurular adıyla), etkilenen
 // CI'lar, günlük (iş notları ve yorumlar, yalnız eklenir). Süreç uygulaması (E1.2, ADR-0078): yeni kayıt ve düzenleme
 // formu metadata'dan, durum düğmeleri izinli geçişlerden (onaylı geçiş E1.3'te, kapalı kayıt yalnız yeniden açılır).
+// İş süresi hedefleri (E1.4, ADR-0080): panelde süre başına çubuk (<progress>), geçen/kalan iş süresi ve hedef anı;
+// listede aşılan ve dolmak üzere olan kayıt süzgeci ve işareti.
 // Yetki: Süreç uzmanı okur ve yazar; Denetçi okur. Görülemeyen CI'ın adı yazılmaz.
 import { h, append, clear, dataTable, formatDateTime, kv, metric, pill, section, tabs } from '../lib/dom.js';
 import { closeDetail, openDetail, setHeader, toast } from '../lib/shell.js';
@@ -10,6 +12,31 @@ import { decideRecordApproval, moveRecord, openCreateRecord, openEditRecord } fr
 
 const PRIO_TONE = { 1: 'bad', 2: 'bad', 3: 'warn', 4: 'neutral', 5: 'neutral' };
 const APPR_TONE = { requested: 'warn', approved: 'ok', rejected: 'bad', not_required: 'neutral', cancelled: 'neutral' };
+const SLA_MARK = { breached: ['Aşıldı', 'bad'], warning: ['Dolmak üzere', 'warn'] };
+const STAGE_TONE = { in_progress: 'info', paused: 'neutral', completed: 'good', cancelled: 'neutral' };
+
+/** Kayıt panelindeki iş süreleri: işleyenler önce; çubuk yüzdeyi, metin geçen/kalan iş süresini ve hedef anını söyler. */
+function slaSection(slas) {
+  if (!slas.length) return null;
+  const item = (s) => {
+    const mark = s.stage === 'cancelled' ? null : SLA_MARK[s.state];
+    const running = s.stage === 'in_progress' || s.stage === 'paused';
+    let text;
+    if (s.stage === 'completed') text = `${s.elapsed} sürdü · hedef ${s.duration} · ${s.has_breached ? 'hedef aşıldı' : 'hedef tuttu'}`;
+    else if (s.stage === 'cancelled') text = `${s.elapsed} işledi · iptal edildi (durum ya da öncelik değişti)`;
+    else if (s.left_seconds < 0) text = `${s.elapsed} geçti · hedef ${s.duration} · ${s.left} aşım`;
+    else text = `${s.elapsed} geçti · ${s.left} kaldı · hedef ${s.duration}`;
+    return h('li', { dataset: { sla: s.sla, state: s.state } },
+      h('div', { class: 'pills' }, h('strong', {}, s.label), pill(s.kind_label, 'neutral'),
+        pill(s.stage_label, STAGE_TONE[s.stage] || 'neutral'), mark ? pill(mark[0], mark[1]) : null),
+      h('progress', { class: `sla-bar ${mark ? mark[1] : ''}`.trim(), max: '100', value: String(Math.min(s.pct, 100)),
+        'aria-label': `${s.label}: yüzde ${s.pct}` }),
+      h('div', { class: 'cell-sub' }, text),
+      running ? h('div', { class: 'cell-sub' }, s.stage === 'paused' ? `Saat durdu · ${s.schedule}`
+        : `Hedef: ${formatDateTime(s.planned_end_time)} · ${s.schedule}`) : null);
+  };
+  return section('İş süreleri', h('ul', { class: 'mini slas', id: 'recordSlas' }, slas.map(item)));
+}
 
 export async function renderRecords(view, param) {
   setHeader({ title: 'Süreç kayıtları', sub: 'Olay, problem, değişiklik ve talep kayıtları (ServiceNow task deseni).', crumbs: [['Süreç kayıtları']] });
@@ -19,7 +46,7 @@ export async function renderRecords(view, param) {
       'Süreç kayıtları canlı API ile çalışır.'));
     return {};
   }
-  const state = { cls: '', view: 'active', q: '' };
+  const state = { cls: '', view: 'active', q: '', sla: '' };
   let d = null;
   let selected = null;
   let table = null;
@@ -32,6 +59,13 @@ export async function renderRecords(view, param) {
         state.view = v;
         load();
       } }, l)));
+  const slaFilter = h('div', { class: 'link-actions', role: 'group', 'aria-label': 'İş süresi süzgeci', id: 'recordSlaFilter' },
+    [['', 'Her süre'], ['breached', 'Aşılan'], ['warning', 'Dolmak üzere']].map(([v, l]) => h('button', { class: 'btn ghost small', type: 'button',
+      dataset: { sla: v }, 'aria-pressed': v === state.sla ? 'true' : 'false', onclick: (ev) => {
+        slaFilter.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b === ev.currentTarget ? 'true' : 'false'));
+        state.sla = v;
+        load();
+      } }, l)));
   const search = h('input', { type: 'search', class: 'searchbar', id: 'recordSearch', placeholder: 'Numara veya kısa açıklama',
     'aria-label': 'Süreç kayıtlarında ara' });
   const status = h('p', { class: 'muted small', id: 'recordStatus', 'aria-live': 'polite' });
@@ -42,7 +76,7 @@ export async function renderRecords(view, param) {
   append(view, [h('p', { class: 'muted' }, 'Kayıtlar ServiceNow\'un task deseniyle tutulur: aynı tablo ve alan adları, sınıfa göre durumlar, '
     + 'önekli numara (INC, CHG, PRB, REQ, RITM, SCTASK). Öncelik etki ve aciliyetten hesaplanır. Kayıt silinmez; kapanır. '
     + 'İş notları ve yorumlar yalnız eklenir.'),
-  cards, tabBox, h('div', { class: 'toolbar' }, scope, search, newBtn), status, listBox]);
+  cards, tabBox, h('div', { class: 'toolbar' }, scope, slaFilter, search, newBtn), status, listBox]);
 
   function journalForm(x) {
     if (!x.can_write) return null;
@@ -133,6 +167,7 @@ export async function renderRecords(view, param) {
           x.priority_label ? pill(`Öncelik: ${x.priority_label}`, PRIO_TONE[x.priority] || 'neutral') : null,
           x.active ? null : pill('Kapalı', 'neutral')),
         actions,
+        slaSection(x.slas || []),
         approvals,
         ...formSections,
         rest.length ? section('Kayıt bilgisi', kv(rest.map((f) => [f.label, show(f)]))) : null,
@@ -164,25 +199,27 @@ export async function renderRecords(view, param) {
       state.cls, (id) => { state.cls = id; load(); }, 'Kayıt türleri'));
     table = dataTable({
       label: 'Süreç kayıtları', rows: d.items, idOf: (r) => r.number, selectedId: () => selected, onOpen: (r, tr) => open(r.number, tr),
-      empty: state.view === 'active' ? 'Açık kayıt yok.' : 'Kayıt yok.',
+      empty: state.sla ? 'Bu süzgece uyan kayıt yok.' : state.view === 'active' ? 'Açık kayıt yok.' : 'Kayıt yok.',
       columns: [
         { key: 'number', label: 'Numara', render: (r) => h('span', {}, h('span', { class: 'cell-primary' }, r.number), h('div', { class: 'cell-sub' }, r.class_label)) },
         { key: 'short_description', label: 'Kısa açıklama', render: (r) => r.short_description },
         { key: 'priority', label: 'Öncelik', sortValue: (r) => String(r.priority || 9), render: (r) => (r.priority_label ? pill(r.priority_label, PRIO_TONE[r.priority] || 'neutral') : '—') },
         { key: 'state', label: 'Durum', render: (r) => r.state_label || r.state },
+        { key: 'sla_mark', label: 'İş süresi', sortValue: (r) => ({ breached: '0', warning: '1' })[r.sla_mark] || '2',
+          render: (r) => (r.sla_mark ? pill(...SLA_MARK[r.sla_mark]) : '—') },
         { key: 'assignment_group', label: 'Atama grubu', render: (r) => r.assignment_group || '—' },
         { key: 'cmdb_ci', label: 'CI', sortValue: (r) => r.cmdb_ci?.name || '', render: (r) => (r.cmdb_ci ? (r.cmdb_ci.sys_id ? h('a', { href: `#/ci/${r.cmdb_ci.sys_id}` }, r.cmdb_ci.name) : h('span', { class: 'muted' }, r.cmdb_ci.name)) : '—') },
         { key: 'opened_at', label: 'Açılış', render: (r) => formatDateTime(r.opened_at) },
       ],
     });
     clear(listBox).append(table);
-    status.textContent = `${d.items.length} kayıt.`;
+    status.textContent = `${d.items.length} kayıt${state.sla ? ` (iş süresi: ${state.sla === 'breached' ? 'aşılan' : 'dolmak üzere'})` : ''}.`;
     newBtn.hidden = !d.can_write;
   }
 
   async function load() {
     status.textContent = 'Yükleniyor…';
-    d = await recordList({ cls: state.cls, view: state.view, q: state.q });
+    d = await recordList({ cls: state.cls, view: state.view, q: state.q, sla: state.sla });
     paint();
   }
   let timer = null;

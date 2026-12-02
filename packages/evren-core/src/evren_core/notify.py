@@ -18,8 +18,9 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-__all__ = ["EXCEPTION_NOTICE_DAYS", "EXCEPTION_ROLE", "KINDS", "SEVERITY_RANK", "Draft", "ExceptionInfo", "Recipient",
-           "Route", "TaskInfo", "alert_drafts", "delivery_targets", "email_message", "exception_drafts", "safe_link",
+__all__ = ["APPROVER_ROLE", "EXCEPTION_NOTICE_DAYS", "EXCEPTION_ROLE", "KINDS", "PROCESS_ROLE", "SEVERITY_RANK",
+           "ApprovalWait", "Draft", "ExceptionInfo", "Recipient", "Route", "SlaInfo", "TaskInfo", "alert_drafts",
+           "approval_reminder_drafts", "delivery_targets", "email_message", "exception_drafts", "safe_link", "sla_drafts",
            "task_drafts", "teams_card", "valid_email"]
 
 #: Tür → (Türkçe ad, varsayılan önem)
@@ -35,6 +36,9 @@ KINDS: dict[str, tuple[str, str]] = {
     "exception_pending": ("Onay bekleyen kural istisnası", "info"),
     "exception_expiring": ("Kural istisnasının süresi doluyor", "info"),
     "exception_expired": ("Kural istisnasının süresi doldu", "warning"),
+    "sla_warning": ("İş süresi dolmak üzere", "warning"),
+    "sla_breached": ("İş süresi aşıldı", "critical"),
+    "approval_reminder": ("Karar bekleyen onay", "info"),
     "test": ("Sınama bildirimi", "info"),
 }
 SEVERITY_RANK = {"info": 0, "warning": 1, "critical": 2}
@@ -43,6 +47,9 @@ ESCALATION_ROLE = "evren_config_manager"
 EXCEPTION_ROLE = "evren_data_steward"
 #: Süresi bu kadar gün içinde dolacak etkin istisna için hatırlatma
 EXCEPTION_NOTICE_DAYS = 7
+#: Süreç kayıtlarında atanan ve grup yoksa bildirim alan rol (E1.4); grupsuz onay satırının rolü (E1.3)
+PROCESS_ROLE = "evren_itsm_agent"
+APPROVER_ROLE = "evren_approver"
 _EMAIL = re.compile(r"^[^@\s<>\"',;]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
 _LINK = re.compile(r"^#/[A-Za-z0-9/_=.%-]{0,200}$")
 
@@ -176,6 +183,61 @@ def exception_drafts(x: ExceptionInfo) -> list[Draft]:
         return []
     return [Draft(kind, "role", EXCEPTION_ROLE, _trim(title, 200), _trim(body, 2000), "#/kurallar/istisnalar",
                   f"rule_exception:{x.sys_id}", f"rule_exception:{x.sys_id}:{kind}", KINDS[kind][1])]
+
+
+@dataclass(frozen=True)
+class SlaInfo:
+    """Süreç kaydındaki iş süresi (E1.4, ADR-0080): ``sla_id`` itsm.task_sla satırı."""
+    sla_id: str
+    number: str
+    title: str
+    label: str
+    pct: int
+    when: str                 # uyarıda kalan süre, ihlalde aşımın üzerinden geçen süre ("1 sa 10 dk")
+    assignee_user: str | None
+    assignee_group: str | None
+
+
+def sla_drafts(kind: str, x: SlaInfo) -> list[Draft]:
+    """İş süresi uyarısı atanana (yoksa gruba, o da yoksa Süreç uzmanı rolüne); ihlal hem atanana hem gruba. Her
+    süre ve alıcı için bir kez (``dedup_key``)."""
+    if kind not in ("warning", "breached"):
+        return []
+    k = f"sla_{kind}"
+    head = f"{x.number} · {_trim(x.label, 80)}"
+    if kind == "warning":
+        title = f"İş süresi dolmak üzere: {head} (%{x.pct})"
+        body = (f"{_trim(x.title, 300)} — {x.when} kaldı. Kaydı ilerletin; bekleniyorsa gerekçesiyle Beklemede'ye "
+                "alın (süre duraklar).")
+        auds = [("user", x.assignee_user)] if x.assignee_user else [("group", x.assignee_group)] if x.assignee_group else []
+    else:
+        title = f"İş süresi aşıldı: {head}"
+        body = (f"{_trim(x.title, 300)} — hedef {x.when} önce aşıldı. Süre kayıt tamamlanana kadar işlemeye devam eder; "
+                "gecikmenin nedenini iş notuna yazın.")
+        auds = [a for a in (("user", x.assignee_user), ("group", x.assignee_group)) if a[1]]
+    auds = auds or [("role", PROCESS_ROLE)]
+    return [Draft(k, a, str(aud), _trim(title, 200), _trim(body, 2000), f"#/kayitlar/{x.number}", f"record:{x.number}",
+                  f"sla:{x.sla_id}:{kind}:{a}:{aud}", KINDS[k][1]) for a, aud in auds]
+
+
+@dataclass(frozen=True)
+class ApprovalWait:
+    """Karar bekleyen onay satırı (E1.3; hatırlatma E1.4)."""
+    line_id: str
+    number: str
+    title: str
+    group: str | None         # sys_user_group; boşsa Onaylayıcı rolündeki herkes
+    hours: int
+
+
+def approval_reminder_drafts(x: ApprovalWait) -> list[Draft]:
+    """Politikadaki süreyi geçen onay satırı için onaylayan gruba (grupsuzsa Onaylayıcı rolüne) bir kez hatırlatma."""
+    aud = ("group", x.group) if x.group else ("role", APPROVER_ROLE)
+    title = f"Karar bekleyen onay: {x.number} · {_trim(x.title, 120)}"
+    body = (f"Onay {x.hours} saattir karar bekliyor. İşlerim → Onaylar'dan onaylayın ya da gerekçesiyle reddedin; "
+            "kayıt karar gelene kadar ilerleyemez.")
+    return [Draft("approval_reminder", aud[0], aud[1], _trim(title, 200), body, "#/onaylar", f"record:{x.number}",
+                  f"approval:{x.line_id}:reminder", KINDS["approval_reminder"][1])]
 
 
 @dataclass(frozen=True)

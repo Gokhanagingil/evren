@@ -151,7 +151,7 @@ packages/evren-core/      Saf alan mantığı + testler
                           çakışma, geçmiş, dondurma, bayat CI), çakışma, planlanan ↔ gözlenen, "ne değişti?" (ADR-0065);
                           onay kuralları ve ServiceNow onayıyla karşılaştırma ("onay eksik", ADR-0067)
   policy_edit.py          kurum politikalarının değişiklik setiyle düzenlenmesi: set_policy işlemi, düzenlenebilen politika
-                          kataloğu (POLICIES: 13 politika, panel form tanımı), bölüm doğrulaması, tersi, Türkçe açıklama ve
+                          kataloğu (POLICIES: 14 politika, panel form tanımı), bölüm doğrulaması, tersi, Türkçe açıklama ve
                           bölüm özeti/farkı (ADR-0067)
   policy_layer.py         yürürlükteki politika: dağıtılmış metadata + yayınlanmış ama dağıtılmamış politika setleri
                           (meta.policy_in_force); API, görev çalışanı ve uzlaştırıcı aynı katmanı kullanır (Z1.3b, ADR-0067)
@@ -194,7 +194,7 @@ packages/evren-core/      Saf alan mantığı + testler
   ops.py                  platform uyarıları: kural doğrulama (metadata/alerts.yaml), anlık görüntü, sinyal
                           değerlendirmesi, uyarı yaşam döngüsü (ADR-0040)
   notify.py               bildirim merkezi: tür kataloğu, görev/uyarı bildirim taslağı (tırmanma), teslim hedefleri,
-                          e-posta ve Teams ileti metni (ADR-0040)
+                          e-posta ve Teams ileti metni (ADR-0040); iş süresi uyarısı/ihlali ve onay hatırlatması (ADR-0080)
   metrics.py              Prometheus metin biçimi (sayaç, gösterge, histogram; bağımlılıksız, ADR-0040)
   replica.py              ServiceNow replikası: kapsam doğrulaması (metadata/sn_sync.yaml), IRE yükü ve özeti, yanıt
                           yorumu (önce doğrula: çelişki kararı), IRE istemcisi ve simülatörü (ADR-0042); replikadan geri
@@ -249,6 +249,10 @@ packages/evren-core/      Saf alan mantığı + testler
                           durumlar, etki × aciliyet önceliği, önekli numara, değer denetimi (coerce; ADR-0077); süreç uygulaması: form
                           bölümleri, izinli geçişler (türe göre, onaylı, yeniden açma), duruma girerken zorunlu alanlar
                           ve damgalar, plan_create/plan_update (ADR-0078)
+  sla.py                  iş süresi hedefleri: ServiceNow SLA deseni (metadata/sla.yaml; kurum politikası, panelden): takvim
+                          (mesai, tatil, sabit saat farkı), bildirimsel koşullar (sınıf, öncelik, durum; betik yok), olay
+                          değerlendirmesi (bağla, duraklat, sürdür, tamamla, iptal; geriye dönük başlangıç), okuma anında
+                          ilerleme; iş süresinin takvime göre okunuşu (ör. "5 iş günü"; ADR-0080)
   approval.py             süreç kayıtlarında onay: satır durumları, kaydın onay durumu (hepsi onay, bir ret), karar sonrası
                           satırlar (ret bekleyenleri artık gerekmez yapar), dört göz ve grup üyeliği (actor_block; ADR-0079)
   timeline.py             zaman içinde sorgu: geçmiş bir andaki öznitelik ve ilişkiler, zaman çizelgesi anları (ADR-0031)
@@ -261,7 +265,7 @@ connectors/<kaynak>/      kaynak başına eşleme dosyaları; samples/ sentetik 
 metadata/                 ServiceNow uyumlu sözlük tohumları (doğruluk kaynağı)
   changes/                yayınlanmış değişiklik setleri (şema ve kural işlemleri); yükleyici ad sırasıyla uygular
                           (ADR-0015, ADR-0047); kural setinin tersi yayında saklanır, panelden geri alma taslağı (K1.4)
-db/migrations/            0001 çekirdek · 0002 rol/izin tohumu · 0003 güvenlik · 0004 kaynak rolleri … 0019 çalıştırma istekleri · 0020 referans alımı · 0021 değişiklik denetimi · 0022 elle oluşturma · 0023 elle ilişki · 0024 toplu içe aktarma · 0025 sahiplik onayı · 0026 eskime · 0027 bağımlı kimlik · 0028 ilişki bildirenleri · 0029 sistem durumu · 0030 kullanıcı ve rol yönetimi · 0031 yönetişim görevleri · 0032 kampanyalar · 0033 kalite kuralları · 0034 denetim izi ve mühürler · 0035 uyarılar ve bildirimler · 0036 ServiceNow replikası · 0037 yapay zekâ önerileri · 0038 kapsam boşluğu kuralı · 0039 kapsam/kimlik ayrımı · 0040 kural değişikliği işlemleri · 0041 tanımlama kuralı işlemi · 0042 kural istisnaları · 0043 kural geri alma · 0044 dağıtım sonrası yeniden uzlaştırma · 0045 olay tetikli kural değerlendirme ve kanıtlı kapanış · 0046 görev önceliği · 0047 ölçek dizinleri · 0048 toplu kuyruk kararı, atama ve ilişki işlemleri · 0049 bağımlı kaydın ana kayda göre dizini · 0050 ServiceNow'da elle değişiklikler · 0051 kaynak kaydının bağlamı ve hazırlama rolü · 0052 onaylı değişiklik kanıtı (talep, otomasyon işi) ve talep–keşif görünümü · 0053 yetki koşulunun panelden yönetimi · 0054 makine rolü izni panelden değişmez · 0055 mükerrer adayı görünümü · 0056 yedekleme ve kurtarma kaydı · 0057 saklama, bölüm yönetimi ve arşiv · 0058 olay aboneliği (webhook) ve teslimler · 0059 görev kanalının devri · 0060 GRC Platformu aktarımı · 0061 maruziyet kademesi, maruziyet görevi ve kapatma işlevi · 0062 Talep eden rolü ve kimlik dizininde değerle arama · 0063 mükerrer adayı görünümünün istatistikten bağımsız planı · 0064 politika işlemi ve Politika yöneticisi rolü · 0065 yürürlükteki politika görünümü ve saklamanın onaylı setten uygulanması · 0066 yaşam sonu kalite kuralı türü · 0067 maliyet alanları (cost, cost_cc) · 0068 yapay zekâ kapısı (öneride kullanım ve model kimliği, içeriksiz istatistik görünümleri) · 0069 lisans hakkı (sam.alm_license, salt eklenir geçmiş, Lisans yöneticisi rolü) · 0070 lisansın GRC köprüsü (tedarikçi ve sözleşme yansıması, lisans görevi ve kapatma işlevi, LIS-01) · 0071 anomali incelemesi öneri türü (yalnız incelendi; yanlış alarm önerilemez) ve anomali dizinleri · 0072 eğilim anomalisi türleri ve görev çalışanının anomali ekleme yetkisi · 0073 süreç kayıtları (itsm şeması: task, task_ci, sys_journal_field, numara sayacı; Süreç uzmanı rolü) · 0074 süreç kaydında kapanış notu yetkisi · 0075 Süreç uzmanı izin açıklaması (güncelleme ve durum geçişi) · 0076 onay satırları (itsm.sysapproval_approver; silinmez, karar değişmez) ve Onaylayıcı rolü (tools/migrate.py uygular)
+db/migrations/            0001 çekirdek · 0002 rol/izin tohumu · 0003 güvenlik · 0004 kaynak rolleri … 0019 çalıştırma istekleri · 0020 referans alımı · 0021 değişiklik denetimi · 0022 elle oluşturma · 0023 elle ilişki · 0024 toplu içe aktarma · 0025 sahiplik onayı · 0026 eskime · 0027 bağımlı kimlik · 0028 ilişki bildirenleri · 0029 sistem durumu · 0030 kullanıcı ve rol yönetimi · 0031 yönetişim görevleri · 0032 kampanyalar · 0033 kalite kuralları · 0034 denetim izi ve mühürler · 0035 uyarılar ve bildirimler · 0036 ServiceNow replikası · 0037 yapay zekâ önerileri · 0038 kapsam boşluğu kuralı · 0039 kapsam/kimlik ayrımı · 0040 kural değişikliği işlemleri · 0041 tanımlama kuralı işlemi · 0042 kural istisnaları · 0043 kural geri alma · 0044 dağıtım sonrası yeniden uzlaştırma · 0045 olay tetikli kural değerlendirme ve kanıtlı kapanış · 0046 görev önceliği · 0047 ölçek dizinleri · 0048 toplu kuyruk kararı, atama ve ilişki işlemleri · 0049 bağımlı kaydın ana kayda göre dizini · 0050 ServiceNow'da elle değişiklikler · 0051 kaynak kaydının bağlamı ve hazırlama rolü · 0052 onaylı değişiklik kanıtı (talep, otomasyon işi) ve talep–keşif görünümü · 0053 yetki koşulunun panelden yönetimi · 0054 makine rolü izni panelden değişmez · 0055 mükerrer adayı görünümü · 0056 yedekleme ve kurtarma kaydı · 0057 saklama, bölüm yönetimi ve arşiv · 0058 olay aboneliği (webhook) ve teslimler · 0059 görev kanalının devri · 0060 GRC Platformu aktarımı · 0061 maruziyet kademesi, maruziyet görevi ve kapatma işlevi · 0062 Talep eden rolü ve kimlik dizininde değerle arama · 0063 mükerrer adayı görünümünün istatistikten bağımsız planı · 0064 politika işlemi ve Politika yöneticisi rolü · 0065 yürürlükteki politika görünümü ve saklamanın onaylı setten uygulanması · 0066 yaşam sonu kalite kuralı türü · 0067 maliyet alanları (cost, cost_cc) · 0068 yapay zekâ kapısı (öneride kullanım ve model kimliği, içeriksiz istatistik görünümleri) · 0069 lisans hakkı (sam.alm_license, salt eklenir geçmiş, Lisans yöneticisi rolü) · 0070 lisansın GRC köprüsü (tedarikçi ve sözleşme yansıması, lisans görevi ve kapatma işlevi, LIS-01) · 0071 anomali incelemesi öneri türü (yalnız incelendi; yanlış alarm önerilemez) ve anomali dizinleri · 0072 eğilim anomalisi türleri ve görev çalışanının anomali ekleme yetkisi · 0073 süreç kayıtları (itsm şeması: task, task_ci, sys_journal_field, numara sayacı; Süreç uzmanı rolü) · 0074 süreç kaydında kapanış notu yetkisi · 0075 Süreç uzmanı izin açıklaması (güncelleme ve durum geçişi) · 0076 onay satırları (itsm.sysapproval_approver; silinmez, karar değişmez) ve Onaylayıcı rolü · 0077 iş süreleri (itsm.task_sla; silinmez, bitince değişmez; görev çalışanı yalnız işaret yazar) (tools/migrate.py uygular)
 services/                 api, reconciler (çalışan + alım tüketicisi + outbox; dağıtım sonrası yeniden uzlaştırma, ADR-0047;
                           ayırmada bağımlıların taşınması, ADR-0050), ingest-gateway (alım geçidi), indexer (arama),
                           connector-runner (şimdi çalıştır + zamanlama; kaynak sırları yalnızca burada, ADR-0021),
@@ -272,6 +276,7 @@ services/                 api, reconciler (çalışan + alım tüketicisi + outb
                           ADR-0061), maruziyet görevleri (yalnız kademe görünümünü okur; kapanış işlevle, ADR-0062);
                           lisans görevleri ve GRC'deki tedarikçi/sözleşme kodlarının yansıması (ADR-0071);
                           eğilim anomalileri: saatlik sağlık ölçümünden sonra health_decline, source_decline (ADR-0076);
+                          iş süresi uyarısı ve ihlali, karar bekleyen onaya hatırlatma (sla_watch.py, ADR-0080);
                           ADR-0035…0037, ADR-0039, ADR-0040), sn-sync (ServiceNow replikası: gölge → etkin,
                           önce doğrula sonra yaz, toplu değişiklik freni; ServiceNow yazma kimliği yalnızca burada, ADR-0042);
                           Evren MCP sunucusu ayrı servis değil, API'de POST /mcp (araçlar çağıranın rolleriyle; öneriler
@@ -300,8 +305,10 @@ services/                 api, reconciler (çalışan + alım tüketicisi + outb
                           güncelleme ve durum geçişi PATCH /records/{numara} (okunan sürümle; ADR-0078);
                           onay: Yetkilendirme'ye girişte Z1.3 onay kuralıyla satırlar (itsm_approval.py), karar
                           POST /records/{numara}/approvals/{satır}, onay kutusu /api/v1/approvals; Onaylayıcı evren_approver (ADR-0079);
+                          iş süreleri: kayıt açma, güncelleme ve onay kararında olaylar (itsm_sla.py), ayrıntıda slas,
+                          listede sla=breached|warning (ADR-0080);
                           kurum politikaları /api/v1/policies, /schema/policy-preview; yayınlanan politika hemen yürürlükte
-                          (policy_state.py ve çekirdekte policy_layer: dağıtılmamış politika setleri katmanlanır; 13 politika;
+                          (policy_state.py ve çekirdekte policy_layer: dağıtılmamış politika setleri katmanlanır; 14 politika;
                           saklama süresi veritabanına onaylı setten uygulanır, ADR-0067)
 deploy/                   tek imaj (Dockerfile, evren.py giriş noktası), compose geliştirme yığını, Kafka konuları, connectors.dev.yaml
 docs/                     mimari belgeler, ADR'ler; kilavuz/ kullanım kılavuzu (kilavuz.yaml + konu başına Markdown, ADR-0033)

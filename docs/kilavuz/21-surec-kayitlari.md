@@ -49,7 +49,24 @@ Değişikliği Yetkilendirme'ye aldığınızda Evren riskine bakar ve onay iste
 - **Onay gerekmiyorsa:** standart değişiklik ve politikanın onay istemediği riskte değişiklik Planlandı'ya kendiliğinden geçer.
 - **Geri alma:** değişikliği Yeni'ye döndürür ya da iptal ederseniz bekleyen onaylar iptal olur.
 
-Karar bekleyen onaylarınız **İşlerim → Onaylar** sekmesindedir. Satıra tıklayın; kayıt açılır, **Onaylar** bölümünde **Onayla** ya da **Reddet**. Onay kayıtları silinmez; kim, ne zaman ve gerekçe kayıtta kalır.
+Karar bekleyen onaylarınız **İşlerim → Onaylar** sekmesindedir. Satıra tıklayın; kayıt açılır, **Onaylar** bölümünde **Onayla** ya da **Reddet**. Onay kayıtları silinmez; kim, ne zaman ve gerekçe kayıtta kalır. Karar bekleyen onay, politikadaki süre dolunca (varsayılan 8 saat) onaylayan gruba bir kez hatırlatılır.
+
+## İş süreleri
+
+Olay ve talep kayıtlarının yanıt ve çözüm süreleri ölçülür (ServiceNow'daki SLA). Kayıt açılınca türüne ve önceliğine uyan süreler başlar. Kayıt panelindeki **İş süreleri** bölümünde her süre için şunlar görünür:
+
+- bir çubuk: sürenin ne kadarı doldu;
+- geçen ve kalan süre ile hedef anı;
+- işaret: **Dolmak üzere** (varsayılan %75) ya da **Aşıldı**.
+
+Süreler takvimde geçen iş süresidir. Mesai takviminde gece, hafta sonu ve resmî tatil sayılmaz; "5 iş günü" 5 mesai günüdür.
+
+- **Yanıt:** kayıt ilk durumundan çıkınca (ör. Üzerinde çalışılıyor) tamamlanır.
+- **Çözüm:** olay Beklemede ya da Çözüldü iken saat durur. Yeniden açılan olayın saati kaldığı yerden sürer; Kapandı'da tamamlanır. İptal edilen kaydın süresi iptal olur.
+- **Öncelik değişirse:** eski süre iptal edilir, yeni önceliğin süresi kaydın açıldığı andan başlar.
+- **Uyarı ve ihlal:** süre dolmak üzereyken atanana, aşılınca atanana ve gruba bildirim gider. Aşılan süre kayıt tamamlanana kadar işlemeye devam eder.
+
+Kayıtlar listesinde **İş süresi** sütunu ve **Aşılan** / **Dolmak üzere** süzgeci vardır. Hedef süreler, takvimler ve resmî tatiller kurum politikasıdır: **Yönetim → Politikalar → İş süresi hedefleri** (değişikliği bir kişi hazırlar, başka biri onaylar).
 
 ## Not eklemek
 
@@ -65,3 +82,4 @@ Süreç uzmanı rolü kayıtları görür, açar, günceller ve not ekler. Onayl
 - [Süreç kayıtlarının veri modeli (karar kaydı)](belge:adr/0077-surec-kayitlari-veri-modeli)
 - [Süreç uygulaması: form ve durum geçişleri (karar kaydı)](belge:adr/0078-surec-uygulamasi-form-ve-gecisler)
 - [Onay akışı (karar kaydı)](belge:adr/0079-onay-akisi)
+- [İş süresi hedefleri (karar kaydı)](belge:adr/0080-is-suresi-hedefleri)

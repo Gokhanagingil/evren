@@ -3458,7 +3458,7 @@ def test_policy_page_adds_freeze_period_with_preview_and_draft_by_keyboard(brows
     pg.goto(policy_manager_url + "/#/politikalar")
     expect(pg.locator('#subnav a[data-route="politikalar"]')).to_have_attribute("aria-current", "page")
     # Genel bakış (Z1.3b, Z1.4, Z1.4b, Z1.5): panelden düzenlenebilen 11 politika; kart klavyeyle açılır
-    expect(pg.locator("#policyCards article")).to_have_count(13)
+    expect(pg.locator("#policyCards article")).to_have_count(14)
     expect(pg.locator("#policyCard-retention")).to_contain_text("geri alınamaz")
     shot(pg, "web_api_policy_overview")
     pg.locator("#policyOpen-change_risk").focus()
@@ -4514,5 +4514,98 @@ def test_approvals_inbox_approve_and_reject_with_reason(browser, itsm_agent_url,
     mp = mobile.new_page()
     mp.goto(approver_url + "/#/onaylar")
     mp.wait_for_selector("#approvalList")
+    assert mp.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+    mobile.close()
+
+
+def test_record_slas_bar_filter_and_policy_panel(browser, itsm_agent_url, policy_manager_url):
+    """E1.4 (ADR-0080): kayıt açılınca iş süreleri bağlanır; panelde süre başına çubuk, geçen/kalan ve hedef anı; listede
+    "İş süresi" sütunu ve Aşılan / Dolmak üzere süzgeci klavyeyle; İş süresi hedefleri politikası panelde (tanım satırı
+    düzenlenir, takvim seçimi yürürlükteki takvimlerden). Mobilde yatay taşma yok. Zaman yolculuğu: sürenin son
+    sürdürülme anı geriye çekilir (başlangıç ve süre değiştirilemez)."""
+    import uuid
+
+    import psycopg
+
+    tag = uuid.uuid4().hex[:6]
+    h_ = {"X-Evren-Request": "1"}
+    context = browser.new_context(viewport={"width": 1440, "height": 900}, locale="tr-TR")
+    pg = context.new_page()
+    problems: list[str] = []
+    pg.on("pageerror", lambda e: problems.append(str(e)))
+    try:
+        nums = {}
+        for key in ("gec", "yakin", "rahat"):
+            r = pg.request.post(itsm_agent_url + "/api/v1/records", headers=h_,
+                                data={"class": "incident", "values": {"short_description": f"SLA {key} {tag}",
+                                                                      "impact": "1", "urgency": "2"}})
+            assert r.status == 201, r.text()
+            nums[key] = r.json()["number"]
+        with psycopg.connect(autocommit=True) as o:
+            for key, ago, planned, warn in (("gec", 9, -1, -3), ("yakin", 6.5, 1.5, -0.5)):
+                o.execute("""UPDATE itsm.task_sla s SET resumed_at = now() - make_interval(secs => %s),
+                                    planned_end_time = now() + make_interval(secs => %s),
+                                    warn_time = now() + make_interval(secs => %s)
+                               FROM itsm.task t WHERE t.sys_id = s.task AND t.number = %s AND s.sla = 'olay-p2-cozum'""",
+                          (ago * 3600, planned * 3600, warn * 3600, nums[key]))
+        pg.goto(itsm_agent_url + "/#/kayitlar")
+        pg.locator("#recordSearch").fill(tag)
+        expect(pg.locator("#recordList tbody tr")).to_have_count(3)
+        expect(pg.locator("#recordList tbody tr", has_text=nums["gec"])).to_contain_text("Aşıldı")
+        expect(pg.locator("#recordList tbody tr", has_text=nums["yakin"])).to_contain_text("Dolmak üzere")
+        # Süzgeç klavyeyle
+        pg.locator('#recordSlaFilter button[data-sla="breached"]').focus()
+        pg.keyboard.press("Enter")
+        expect(pg.locator("#recordList tbody tr")).to_have_count(1)
+        expect(pg.locator("#recordStatus")).to_contain_text("aşılan")
+        expect(pg.locator('#recordSlaFilter button[data-sla="breached"]')).to_have_attribute("aria-pressed", "true")
+        pg.locator("#recordList tbody tr").first.focus()
+        pg.keyboard.press("Enter")
+        expect(pg.locator("#detailTitle")).to_contain_text(nums["gec"])
+        late = pg.locator('#recordSlas li[data-sla="olay-p2-cozum"]')
+        expect(late).to_contain_text("Aşıldı")
+        expect(late).to_contain_text("aşım")
+        expect(late.locator("progress.sla-bar.bad")).to_have_attribute("value", "100")
+        resp = pg.locator('#recordSlas li[data-sla="olay-p2-yanit"]')
+        expect(resp).to_contain_text("Sürüyor")
+        expect(resp).to_contain_text("kaldı")
+        expect(resp).to_contain_text("Hedef:")
+        shot(pg, "web_api_record_slas")
+        pg.locator('#recordSlaFilter button[data-sla="warning"]').click()
+        expect(pg.locator("#recordList tbody tr")).to_have_count(1)
+        expect(pg.locator("#recordList tbody tr")).to_contain_text(nums["yakin"])
+        # Beklemede: çubuk durur (Duraklatıldı), bildirim metni toast'ta
+        pg.goto(itsm_agent_url + f"/#/kayitlar/{nums['rahat']}")
+        pg.locator('.record-actions button[data-state="3"]').click()
+        pg.locator("#rec-hold_reason").select_option("4")
+        pg.locator("#recMoveSave").click()
+        expect(pg.locator("#toast")).to_contain_text("İş süresi duraklatıldı: Olay P2 çözüm")
+        expect(pg.locator('#recordSlas li[data-sla="olay-p2-cozum"]')).to_contain_text("Saat durdu")
+        assert not problems, problems
+    finally:
+        context.close()
+    # Politika paneli: İş süresi hedefleri
+    pc = browser.new_context(viewport={"width": 1440, "height": 900}, locale="tr-TR")
+    pp = pc.new_page()
+    pp.goto(policy_manager_url + "/#/politikalar/sla")
+    expect(pp.locator("#policyTitle")).to_have_text("İş süresi hedefleri")
+    expect(pp.locator("#policyRows-definitions")).to_contain_text("Olay P1 yanıt")
+    expect(pp.locator("#policyRows-holidays")).to_contain_text("Cumhuriyet Bayramı")
+    pp.locator("#policyRowEdit-definitions-0").focus()
+    pp.keyboard.press("Enter")
+    expect(pp.locator("#pf-definitions-0-schedule option")).to_have_text(["Mesai saatleri", "7/24"])
+    pp.locator("#pf-definitions-0-duration_minutes").fill("20")
+    pp.locator("#ruleImpactBtn").click()
+    expect(pp.locator("#policyPreviewDiff")).to_contain_text("20 dk")
+    pp.keyboard.press("Escape")
+    expect(pp.locator("#policyRowEdit-definitions-0")).to_be_focused()
+    pc.close()
+    mobile = browser.new_context(viewport={"width": 390, "height": 844}, locale="tr-TR")
+    mp = mobile.new_page()
+    mp.goto(itsm_agent_url + f"/#/kayitlar/{nums['gec']}")
+    expect(mp.locator("#recordSlas")).to_be_visible()
+    assert mp.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+    mp.goto(policy_manager_url + "/#/politikalar/sla")
+    mp.wait_for_selector("#policyRows-definitions")
     assert mp.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
     mobile.close()

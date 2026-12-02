@@ -56,6 +56,7 @@ from .licenses import LicenseTasks
 from .notifier import Notifier
 from .ops_watch import watch
 from .quality import RuleEvaluator, snapshot_health
+from .sla_watch import watch as watch_sla
 from .tasks import NoChannel, open_ci_tasks
 from .trend import detect as detect_trends
 from .webhooks import WebhookDispatcher
@@ -191,6 +192,12 @@ class GovernanceWorker:
                 totals.update(detect_trends(conn, self.metadata))
             except psycopg.Error as exc:
                 log.warning("eğilim sınaması tamamlanamadı (%s)", type(exc).__name__)
+        try:  # iş süresi uyarı ve ihlali, karar bekleyen onaya hatırlatma (E1.4, ADR-0080): bildirimden önce
+            sla = watch_sla(conn, self.metadata)
+            totals.update({k: v for k, v in sla.items() if k != "notifications"})
+            totals["sla_notifications"] = sla["notifications"]
+        except psycopg.Error as exc:
+            log.warning("iş süresi sınaması tamamlanamadı (%s)", type(exc).__name__)
         self.history.run(conn, totals)  # mühürlemeden önce: yeni ayın bölümü hazır olsun
         totals["audit_sealed"] = seal_streams(conn)
         totals["audit_verified"], totals["audit_seal_failed"] = verify_recent(conn)

@@ -11,6 +11,10 @@
 * ``PATCH /api/v1/records/{number}``: kaydı günceller ve durumunu değiştirir (E1.2, ADR-0078). Okunan sürüm
   (``mod_count``) gönderilir; arada başkası değiştirdiyse 409. Geçişler, duruma girerken zorunlu alanlar, damgalar ve
   yeniden açma ``metadata/task_model.yaml``'dan; onaylı geçiş elle yapılamaz (E1.3), kapalı kayıt yalnız yeniden açılır.
+* İş süresi hedefleri (E1.4, ADR-0080): kayıt açılınca, değişince ve onay kararında koşullar değerlendirilir
+  (``itsm_sla.sync``; bağlama, duraklatma, sürdürme, tamamlama, iptal yanıtta ``sla_events``). Ayrıntıda ``slas``
+  (okuma anında ilerleme), listede ``sla=breached|warning`` süzgeci ve kayıt başına ``sla_mark``. İş notuna yazılmaz:
+  insanların notlarını gölgelemesin; süreç olaylarının denetim izi E1.5'te.
 
 Yetki: ``task`` kaynağı (Süreç uzmanı okur ve yazar, Denetçi okur). CMDB okuyucusu süreç kayıtlarını görmez (kişisel
 veri). Kayıt silinmez. Kayıt numarası ServiceNow'daki ``sys_id`` yerine ``number`` ile adreslenir (INC0010001).
@@ -30,7 +34,7 @@ from evren_core.approval import STATE_TR as APPROVAL_TR
 from evren_core.change_risk import LEVEL_TR
 from evren_core.task_model import ApprovalRequired, ClosedRecord, TaskField, TaskModel, TaskModelError
 
-from .. import itsm_approval
+from .. import itsm_approval, itsm_sla
 from ..deps import Ctx, context, require_csrf
 from ..errors import ApiError
 
@@ -59,9 +63,21 @@ def _number(number: str) -> str:
     return number
 
 
+_LIST_SQL = """SELECT t.sys_id, t.number, t.sys_class_name, t.short_description, t.state, t.active, t.priority, g.name,
+                     u.name, t.cmdb_ci, c.name, t.opened_at, t.sys_updated_on
+                FROM itsm.task t
+                LEFT JOIN ref.sys_user_group g ON g.sys_id = t.assignment_group
+                LEFT JOIN ref.sys_user u ON u.sys_id = t.assigned_to
+                LEFT JOIN cmdb.cmdb_ci c ON c.sys_id = t.cmdb_ci
+               WHERE (%(cls)s::text IS NULL OR t.sys_class_name = %(cls)s) AND (%(all)s OR t.active)
+                 AND (%(q)s = '' OR t.number ILIKE %(like)s OR t.short_description ILIKE %(like)s)"""
+_LIST_ORDER = " ORDER BY t.active DESC, t.priority NULLS LAST, t.opened_at DESC LIMIT %(limit)s"
+
+
 @router.get("/records")
 def list_records(ctx: Ctx = Depends(context), cls: str | None = Query(None, alias="class", pattern=r"^[a-z_]{3,40}$"),
                  view: Literal["active", "all"] = "active", q: str = Query("", max_length=100),
+                 sla: Literal["breached", "warning"] | None = None,
                  limit: int = Query(100, ge=1, le=500)) -> dict[str, Any]:
     ctx.require("task", "read")
     model = _model(ctx)
@@ -70,17 +86,12 @@ def list_records(ctx: Ctx = Depends(context), cls: str | None = Query(None, alia
         raise ApiError(400, "gecersiz_sinif", "Bilinmeyen kayıt türü.")
     text = q.strip()
     like = "%" + text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+    # İş süresi süzgeci sabit sözlükten (kullanıcı girdisi SQL'e girmez; değerler parametre)
     rows = ctx.conn.execute(
-        """SELECT t.sys_id, t.number, t.sys_class_name, t.short_description, t.state, t.active, t.priority, g.name,
-                  u.name, t.cmdb_ci, c.name, t.opened_at, t.sys_updated_on
-             FROM itsm.task t
-             LEFT JOIN ref.sys_user_group g ON g.sys_id = t.assignment_group
-             LEFT JOIN ref.sys_user u ON u.sys_id = t.assigned_to
-             LEFT JOIN cmdb.cmdb_ci c ON c.sys_id = t.cmdb_ci
-            WHERE (%(cls)s::text IS NULL OR t.sys_class_name = %(cls)s) AND (%(all)s OR t.active)
-              AND (%(q)s = '' OR t.number ILIKE %(like)s OR t.short_description ILIKE %(like)s)
-            ORDER BY t.active DESC, t.priority NULLS LAST, t.opened_at DESC LIMIT %(limit)s""",
-        {"cls": cls, "all": view == "all", "q": text, "like": like, "limit": limit}).fetchall()
+        _LIST_SQL + (f" AND {itsm_sla.FILTER_SQL[sla]}" if sla else "") + _LIST_ORDER,
+        {"cls": cls, "all": view == "all", "q": text, "like": like, "limit": limit,
+         "warn_pct": ctx.policy_md.sla_policy.warn_pct}).fetchall()
+    marks = itsm_sla.list_marks(ctx, [r[0] for r in rows], datetime.now(UTC))
     readable = ctx.readable_cis([r[9] for r in rows if r[9]])
     items = []
     for sid, num, c, short, state, active, prio, grp, who, ci, ci_name, opened, updated in rows:
@@ -90,9 +101,9 @@ def list_records(ctx: Ctx = Depends(context), cls: str | None = Query(None, alia
                       "assignment_group": grp, "assigned_to": who,
                       "cmdb_ci": None if not ci else {"sys_id": ci if ci in readable else None,
                                                       "name": ci_name if ci in readable else HIDDEN},
-                      "opened_at": _iso(opened), "updated_at": _iso(updated)})
+                      "opened_at": _iso(opened), "updated_at": _iso(updated), "sla_mark": marks.get(sid)})
     counts = dict(ctx.conn.execute("SELECT sys_class_name, count(*) FROM itsm.task WHERE active GROUP BY 1").fetchall())
-    return {"items": items, "view": view, "class": cls,
+    return {"items": items, "view": view, "class": cls, "sla": sla,
             "classes": [{"name": c.name, "label": c.label_tr, "prefix": c.prefix, "open": counts.get(c.name, 0)}
                         for c in model.concrete()],
             "can_write": ctx.grant("task", "write").allowed}
@@ -184,7 +195,8 @@ def _detail(ctx: Ctx, number: str) -> dict[str, Any]:
             "moves": moves if can_write else [],
             "editable": can_write and bool(rec["active"]),
             "approvals": _approvals(ctx, {"sys_id": rec["sys_id"], "opened_by": rec["opened_by"],
-                                          "assigned_to": rec["assigned_to"]})}
+                                          "assigned_to": rec["assigned_to"]}),
+            "slas": itsm_sla.view(ctx, rec["sys_id"], datetime.now(UTC))}
 
 
 def _spec(model: TaskModel, cls: str, f: TaskField) -> dict[str, Any]:
@@ -314,7 +326,8 @@ def create_record(body: CreateBody, ctx: Ctx = Depends(context)) -> dict[str, An
     if body.work_note and body.work_note.strip():
         ctx.conn.execute("INSERT INTO itsm.sys_journal_field (name, element, element_id, value, sys_created_by) "
                          "VALUES (%s, 'work_notes', %s, %s, %s)", (body.cls, sid, body.work_note.strip(), me))
-    return _detail(ctx, number)
+    events = itsm_sla.sync(ctx, sid, body.cls, columns.get("state"), columns.get("priority"), now, me, now)
+    return {**_detail(ctx, number), "sla_events": events}
 
 
 class JournalBody(BaseModel):
@@ -366,7 +379,7 @@ def _current(model: TaskModel, cls: str, row: dict[str, Any]) -> dict[str, Any]:
 
 _REC_KEYS = ("sys_id", "sys_class_name", "state", "active", "impact", "urgency", "priority", "short_description",
              "description", "assignment_group", "assigned_to", "cmdb_ci", "parent", "contact_type", "due_date",
-             "close_notes", "closed_at", "closed_by", "class_attributes", "sys_mod_count", "opened_by")
+             "close_notes", "closed_at", "closed_by", "class_attributes", "sys_mod_count", "opened_by", "opened_at")
 
 
 def _load(ctx: Ctx, number: str) -> dict[str, Any]:
@@ -401,6 +414,14 @@ def _write(ctx: Ctx, rec: dict[str, Any], out: dict[str, Any], me: str) -> None:
 def _note(ctx: Ctx, rec: dict[str, Any], text: str, me: str) -> None:
     ctx.conn.execute("INSERT INTO itsm.sys_journal_field (name, element, element_id, value, sys_created_by) "
                      "VALUES (%s, 'work_notes', %s, %s, %s)", (rec["sys_class_name"], rec["sys_id"], text[:4000], me))
+
+
+def _sla_after(ctx: Ctx, rec: dict[str, Any], current: dict[str, Any], out: dict[str, Any], me: str,
+               now: datetime) -> list[str]:
+    """Değişiklikten sonra iş süresi olayları (E1.4): durum ve öncelik yazılan değerlerle değerlendirilir."""
+    merged = {**current, **out}
+    return itsm_sla.sync(ctx, rec["sys_id"], rec["sys_class_name"], merged.get("state"), merged.get("priority"),
+                         rec["opened_at"], me, now)
 
 
 @dataclass
@@ -485,8 +506,10 @@ def update_record(number: str, body: UpdateBody, ctx: Ctx = Depends(context)) ->
         _note(ctx, rec, body.work_note.strip(), me)
     for n in eff.notes:
         _note(ctx, rec, n, me)
+    events = _sla_after(ctx, rec, current, out, me, now)
     detail = _detail(ctx, number)
     detail["changed"] = sorted(out)
+    detail["sla_events"] = events
     detail["transition"] = None if eff.move is None else {"state": eff.move.state.value, "label": eff.move.state.label_tr,
                                                           "reopen": eff.move.reopen}
     return detail
@@ -597,11 +620,14 @@ def decide_approval(number: str, line_id: str, body: DecisionBody, ctx: Ctx = De
                          "döndü. Düzeltip yeniden onaya gönderebilirsiniz.")
     except TaskModelError as exc:
         raise _invalid("Karar kaydedilemedi", exc.errors) from None
+    events: list[str] = []
     if out:
         _write(ctx, rec, out, me)
+        events = _sla_after(ctx, rec, current, out, me, now)
     for n in notes:
         _note(ctx, rec, n, me)
     detail = _detail(ctx, number)
+    detail["sla_events"] = events
     detail["decision"] = {"line": line_id, "state": changes[line_id], "record_approval": result.state}
     return detail
 

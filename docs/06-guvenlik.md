@@ -555,7 +555,7 @@ Yeni yazma yolu: görev çalışanı `insight.anomaly`'ye eğilim anomalisi ekle
 
 ### Süreç kayıtları (ADR-0077)
 
-Yeni şema `itsm` (göç 0073). Yeni dış arayüz: `/api/v1/records` (E1.2'de `PATCH` ve `/api/v1/record-forms/{sınıf}`; E1.3'te `/records/{numara}/approvals/{satır}` ve `/api/v1/approvals`). Yeni roller: Süreç uzmanı (`evren_itsm_agent`), Onaylayıcı (`evren_approver`, göç 0076).
+Yeni şema `itsm` (göç 0073). Yeni dış arayüz: `/api/v1/records` (E1.2'de `PATCH` ve `/api/v1/record-forms/{sınıf}`; E1.3'te `/records/{numara}/approvals/{satır}` ve `/api/v1/approvals`; E1.4'te listede `sla` süzgeci, ayrıntıda `slas`). Yeni tablo `itsm.task_sla` (göç 0077); görev çalışanı süreç kayıtlarını ve onay satırlarını okur. Yeni roller: Süreç uzmanı (`evren_itsm_agent`), Onaylayıcı (`evren_approver`, göç 0076).
 
 | Tehdit | Senaryo | Denetim | Nerede |
 | --- | --- | --- | --- |
@@ -571,6 +571,9 @@ Yeni şema `itsm` (göç 0073). Yeni dış arayüz: `/api/v1/records` (E1.2'de `
 | T/R | Onay kararının sonradan değiştirilmesi ya da silinmesi, gerekçesiz ret | Onay satırı silinmez; karara bağlanan satır sahibi için de değişmez (tetikleyici); onay ya da retle karar veren ve an zorunlu, ret gerekçesiz olamaz (kısıt) | göç 0076, `test_approval_lines_cannot_be_deleted_or_changed_after_decision` |
 | E | Onaysız planlama (onaylı geçişin elle ya da kayıt açılışında atlanması) | Onaylı geçiş yalnız onay tamamlanınca ya da politika onay istemiyorsa; kayıt onaylı geçişle varılan durumda açılamaz | `task_model.plan_update(approved=…)`, `plan_create` |
 | T | Süreç tanımına betik sokulması (istemci betiği, UI policy betiği) | Form ve kurallar bildirimsel; betik alanı yok, doğrulayıcı bilinmeyen anahtarı reddeder; CSP `script-src 'self'` | `task_model.validate_task_model` |
+| T/R | İş süresi ihlalinin örtülmesi (satırı silmek, süreyi uzatmak, başlangıcı ileri almak, ihlal işaretini kaldırmak) | Satır silinmez; kayıt, tanım, başlangıç ve süre hiç değişmez; tamamlanan süre değişmez; ihlal işareti kalkmaz (tetikleyici sahibi de durdurur); görev çalışanı yalnız işaret ve hedef anı yazar (E1.4) | göç 0077, `test_task_sla_cannot_be_deleted_or_changed_after_it_ends` |
+| E | Görev çalışanı kimliğiyle süreç kaydının ya da onayın değiştirilmesi | Görev çalışanının süreç kayıtlarında ve onaylarda yalnız okuma yetkisi var; iş süresinde aşama ve süre yazamaz, satır ekleyemez (yetki testi) | göç 0077, `tests/test_postgres.py` |
+| T | Hedef sürenin tek kişi tarafından kısaltılıp uzatılması (ihlalleri gizlemek) | Tanımlar kurum politikası: değişiklik setinde taslak → onay → yayın, hazırlayan onaylayamaz; bağlanmış sürenin süresi bağlandığı anki değerde kalır; doğrulayıcı koşul ifadesi ve bilinmeyen alanı reddeder | `policy_edit` (`sla`), `sla.validate_sla`, ADR-0080 |
 
 ## Açık işler
 

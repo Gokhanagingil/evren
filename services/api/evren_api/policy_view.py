@@ -159,6 +159,12 @@ def _resolve_form(md: Any, form: Any) -> Any:
         return form
 
     def fix(f: dict[str, Any]) -> dict[str, Any]:
+        if f.get("type") == "sla_schedule":   # iş süresi tanımının takvimi: yürürlükteki takvimler
+            return {**f, "type": "choice", "options": [[s.id, s.label] for s in md.sla_policy.schedules.values()]}
+        if f.get("type") == "sla_table":      # süreç kuralı tanımlı kayıt türleri (Türkçe adlarıyla)
+            tasks = md.tasks
+            return {**f, "type": "choice", "options": [[t, tasks.classes[t].label_tr if t in tasks.classes else t]
+                                                       for t in md.sla_policy.tables]}
         if f.get("type") != "class":
             return f
         root = f.get("root") or "cmdb_ci"

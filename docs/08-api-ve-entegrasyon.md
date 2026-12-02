@@ -545,6 +545,17 @@ Okumak için `task/read` gerekir (Süreç uzmanı, Denetçi); yazmak için `task
     `class_label`, `short_description` ve `record_state_label` eklenir; ayrıca `can_decide` döner. `task/read`
     gerekir.
   - Yeni'ye dönüş ya da iptal bekleyen satırları `cancelled` yapar.
+- İş süresi (E1.4, ADR-0080)
+  - Kayıt ayrıntısında `slas`. Her süre şunları taşır: `sla`, `label`, `kind` (`response` | `resolution`),
+    `kind_label`, `stage` (`in_progress` | `paused` | `completed` | `cancelled`), `stage_label`, `schedule`,
+    `duration`, `elapsed`, `elapsed_seconds`, `left`, `left_seconds` (eksi: aşım), `pct`, `state` (`ok` | `warning` |
+    `breached`), `has_breached`, `start_time`, `end_time`, `planned_end_time`, `breached_at`, `pause_seconds`.
+    Süreler takvimde geçen iş süresidir ve okuma anında hesaplanır.
+  - Kayıt açma (`POST`), güncelleme (`PATCH`) ve onay kararı yanıtında `sla_events`: bu istekte bağlanan,
+    duraklatılan, süren, tamamlanan ya da iptal edilen süreler (Türkçe cümle).
+  - `GET /api/v1/records?sla=breached|warning`: aşılmış ya da uyarı eşiğini geçmiş süresi olan kayıtlar. Her satırda
+    `sla_mark` (`breached` | `warning` | boş).
+  - Tanımlar `GET /api/v1/policies/sla`'dadır; değişiklik set akışıyla (`set_policy`, dört göz) yapılır.
 - Table API'de task tabloları henüz yoktur.
 
 ## ServiceNow uyumlu Table API (ADR-0044)

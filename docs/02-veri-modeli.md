@@ -145,6 +145,13 @@ Evren'in task tarafı ServiceNow'la aynı adlarla başlar. Model `metadata/task_
   - Onay satırları `itsm.sysapproval_approver`'dadır (ServiceNow adıyla). Her satır şunları taşır: `sysapproval`,
     `group`, `approver`, `state`, `iteration`, `comments`.
   - Satır silinmez; karara bağlanan satır değişmez.
+- **İş süresi (E1.4, ADR-0080):** tanımlar kurum politikasıdır (`metadata/sla.yaml`; panelden, dört göz).
+  - Kayda bağlanan süre `itsm.task_sla`'dadır (ServiceNow adıyla). Satır şunları taşır: tanım, `stage` (işliyor,
+    duraklatıldı, tamamlandı, iptal), `start_time`, `end_time`, `business_elapsed`, `planned_end_time`,
+    `has_breached`.
+  - Olayları API kaydın işleminde yazar; uyarı ve ihlal işaretini görev çalışanı koyar; ilerleme okuma anında
+    hesaplanır.
+  - Satır silinmez; biten satır değişmez; ihlal işareti kalkmaz.
 - **İlişkili tablolar:**
   - `itsm.task_ci (task, ci_item)`: etkilenen CI'lar;
   - `itsm.sys_journal_field`: `work_notes` ve `comments` günlüğü, yalnız eklenir.

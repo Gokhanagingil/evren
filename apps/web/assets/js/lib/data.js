@@ -462,10 +462,11 @@ export function scenarioRun({ cis = [], location = null }) {
 }
 export const ciSpof = (id) => api(`/api/v1/ci/${encodeURIComponent(id)}/spof`);
 /** Süreç kayıtları (E1.1, ADR-0077): ServiceNow task deseni. */
-export function recordList({ cls = '', view = 'active', q = '' } = {}) {
+export function recordList({ cls = '', view = 'active', q = '', sla = '' } = {}) {
   const p = new URLSearchParams({ view });
   if (cls) p.set('class', cls);
   if (q) p.set('q', q);
+  if (sla) p.set('sla', sla);  // iş süresi süzgeci (E1.4): breached | warning
   return api(`/api/v1/records?${p}`);
 }
 export const recordDetail = (number) => api(`/api/v1/records/${encodeURIComponent(number)}`);

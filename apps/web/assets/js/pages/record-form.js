@@ -199,7 +199,7 @@ export function openCreateRecord({ classes, cls, onDone }) {
     try {
       const rec = await createRecord({ class: pick.value, values, work_note: note.value.trim() || null });
       closeOverlay();
-      toast(`${rec.number} açıldı.`);
+      toast([`${rec.number} açıldı.`, ...(rec.sla_events || [])].join(' '));
       onDone(rec.number);
     } catch (err) {
       showErrors(errors, err);
@@ -254,7 +254,7 @@ export async function openEditRecord(rec, onDone) {
     try {
       const out = await updateRecord(rec.number, { values, mod_count: rec.mod_count, work_note: note.value.trim() || null });
       closeOverlay();
-      toast(`${rec.number} güncellendi.`);
+      toast([`${rec.number} güncellendi.`, ...(out.sla_events || [])].join(' '));
       onDone(out);
     } catch (err) {
       if (err.code === 'kayit_degisti') { closeOverlay(); toast(err.message); onDone(null); return; }
@@ -282,7 +282,7 @@ export async function moveRecord(rec, move, onDone) {
     try {
       const out = await updateRecord(rec.number, { values: { state: move.state, ...values }, mod_count: rec.mod_count,
         work_note: workNote || null });
-      toast(`${rec.number}: ${move.reopen ? 'yeniden açıldı' : move.label}.`);
+      toast([`${rec.number}: ${move.reopen ? 'yeniden açıldı' : move.label}.`, ...(out.sla_events || [])].join(' '));
       onDone(out);
       return null;
     } catch (err) {

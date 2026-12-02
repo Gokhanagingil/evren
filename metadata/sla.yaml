@@ -1,0 +1,58 @@
+# İş süresi hedefleri (E1.4, F4-06, ADR-0080): ServiceNow SLA deseni. Tanım ServiceNow'daki contract_sla'nın, kayda
+# bağlanan süre task_sla'nın karşılığıdır (itsm.task_sla).
+#
+# Koşullar bildirimseldir, betik yoktur:
+# * Başlama: kaydın sınıfı (table) ve önceliği (priority; boşsa her öncelik). Aynı sınıf ve türde bir kayda iki tanım
+#   uyamaz (doğrulayıcı reddeder).
+# * Yanıt (response): kayıt ilk durumundayken işler, ilk durumdan çıkınca tamamlanır.
+# * Çözüm (resolution): tables altındaki süreç kuralına göre duraklar (pause), tamamlanır (stop), iptal olur (cancel).
+#   Olayda Çözüldü saati durdurur, Kapandı tamamlar: yeniden açılan olayın saati kaldığı yerden sürer.
+# * Öncelik değişince eski tanım iptal edilir, yenisi kaydın açılış anından başlar (geriye dönük).
+#
+# Takvim: mesai saatleri ve resmî tatiller sabit saat farkıyla hesaplanır (Türkiye +03:00; yaz saati yok). Dini
+# bayramlar her yıl kaydığı için kurum resmî takvimden panelden ekler; arife yarım günü ilk sürümde yoktur.
+#
+# Görev çalışanı her turda işleyen süreleri sınar: uyarı eşiğinde (warn_pct) ve ihlalde atanana ya da gruba bildirim.
+# Karar bekleyen onay satırı approval_reminder_hours sonra onaylayan gruba hatırlatılır (bir kez).
+#
+# Kurum politikasıdır: panelden değişiklik setiyle düzenlenir (Yönetim → Politikalar → İş süresi hedefleri; dört göz).
+# tables (hangi durum duraklatır, tamamlar, iptal eder) süreç tanımıyla birlikte değişir (E1.4b) ve dosyada kalır.
+version: 1
+utc_offset: "+03:00"
+warn_pct: 75
+approval_reminder_hours: 8
+
+schedules:
+  - {id: mesai, label: Mesai saatleri, days: [1, 2, 3, 4, 5], start: "08:30", end: "18:00", holidays: true}
+  - {id: 7x24, label: "7/24", days: [1, 2, 3, 4, 5, 6, 7], start: "00:00", end: "24:00", holidays: false}
+
+holidays:
+  - {date: "2027-01-01", label: Yılbaşı}
+  - {date: "2027-04-23", label: Ulusal Egemenlik ve Çocuk Bayramı}
+  - {date: "2027-05-01", label: Emek ve Dayanışma Günü}
+  - {date: "2027-05-19", label: "Atatürk'ü Anma, Gençlik ve Spor Bayramı"}
+  - {date: "2027-07-15", label: Demokrasi ve Millî Birlik Günü}
+  - {date: "2027-08-30", label: Zafer Bayramı}
+  - {date: "2027-10-29", label: Cumhuriyet Bayramı}
+
+tables:
+  incident: {pause: [3, 6], stop: [7], cancel: [8]}
+  sc_req_item: {stop: [3], cancel: [4, 7]}
+
+definitions:
+  - {id: olay-p1-yanit, label: "Olay P1 yanıt", table: incident, kind: response, priority: 1, duration_minutes: 15,
+     schedule: 7x24}
+  - {id: olay-p2-yanit, label: "Olay P2 yanıt", table: incident, kind: response, priority: 2, duration_minutes: 30,
+     schedule: 7x24}
+  - {id: olay-p3-yanit, label: "Olay P3 yanıt", table: incident, kind: response, priority: 3, duration_minutes: 120,
+     schedule: mesai}
+  - {id: olay-p1-cozum, label: "Olay P1 çözüm", table: incident, kind: resolution, priority: 1, duration_minutes: 240,
+     schedule: 7x24}
+  - {id: olay-p2-cozum, label: "Olay P2 çözüm", table: incident, kind: resolution, priority: 2, duration_minutes: 480,
+     schedule: 7x24}
+  - {id: olay-p3-cozum, label: "Olay P3 çözüm (3 iş günü)", table: incident, kind: resolution, priority: 3,
+     duration_minutes: 1710, schedule: mesai}
+  - {id: olay-p4-cozum, label: "Olay P4 çözüm (5 iş günü)", table: incident, kind: resolution, priority: 4,
+     duration_minutes: 2850, schedule: mesai}
+  - {id: talep-teslim, label: "Talep kalemi teslimi (5 iş günü)", table: sc_req_item, kind: resolution,
+     duration_minutes: 2850, schedule: mesai}

@@ -46,6 +46,12 @@ Onaylayıcı (`evren_approver`, E1.3, ADR-0079):
   gruptan gelir.
 - Kaydı açan, onaya gönderen ve kayda atanan kişi onaylayamaz (dört göz).
 
+İş süreleri (E1.4, ADR-0080; `itsm.task_sla`) süreç kaydının parçasıdır ve aynı `task` izniyle okunur. Yazanlar:
+
+- API olayları yazar (bağlama, duraklatma, tamamlama).
+- Görev çalışanı yalnız uyarı ve ihlal işaretini ve hedef anlarını yazar; satır ekleyemez, aşamayı değiştiremez.
+- Süre tanımları kurum politikasıdır: Politika yöneticisi taslak açar, başkası onaylar.
+
 ## Koşullu izinler (ABAC; S1.6, ADR-0054)
 
 Koşullu izin kaynağın geneline değil, koşulu sağlayan kayda verilir. Dil `evren_core.abac` modülündedir:

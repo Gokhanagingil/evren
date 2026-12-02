@@ -948,3 +948,8 @@ ol.journal li { border-top: 1px solid var(--stroke); padding-top: 6px; }
 /* Onaylar (E1.3, ADR-0079) */
 ul.approvals { list-style: none; padding: 0; }
 ul.approvals li { border-top: 1px solid var(--stroke); padding: 6px 0; display: grid; gap: 4px; }
+/* İş süreleri (E1.4): çubuk yüzdeyi gösterir; aşılan kırmızı, dolmak üzere turuncu */
+ul.slas { list-style: none; padding: 0; }
+ul.slas > li { border-top: 1px solid var(--stroke); padding: 6px 0; display: grid; gap: 4px; }
+progress.sla-bar { width: 100%; height: 8px; accent-color: var(--info); }
+progress.sla-bar.warn { accent-color: var(--warn); } progress.sla-bar.bad { accent-color: var(--bad); }

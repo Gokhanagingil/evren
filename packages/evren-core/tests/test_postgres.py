@@ -387,6 +387,20 @@ def test_segregation_of_duties_enforced():
         ("evren_app_api", "UPDATE itsm.sysapproval_approver SET \"group\" = NULL WHERE false"),
         ("evren_app_reconciler", "SELECT count(*) FROM itsm.sysapproval_approver"),
         ("evren_readonly", "SELECT count(*) FROM itsm.sysapproval_approver"),
+        # 0077 (ADR-0080): iş süresi silinmez; görev çalışanı aşamayı ve süreyi değiştiremez, satır ekleyemez, kaydı
+        # değiştiremez; uzlaştırıcı ve salt okuyucu iş sürelerini görmez; API işaret dışı kimlik alanlarını yazamaz
+        ("evren_app_api", "DELETE FROM itsm.task_sla WHERE false"),
+        ("evren_app_api", "UPDATE itsm.task_sla SET duration_seconds = 60 WHERE false"),
+        ("evren_app_api", "UPDATE itsm.task_sla SET warned_at = now() WHERE false"),
+        ("evren_app_governance", "UPDATE itsm.task_sla SET stage = 'completed' WHERE false"),
+        ("evren_app_governance", "UPDATE itsm.task_sla SET business_elapsed = 0 WHERE false"),
+        ("evren_app_governance", "INSERT INTO itsm.task_sla (task, sla, sla_label, kind, schedule, duration_seconds, "
+                                 "start_time, resumed_at, sys_created_by, sys_updated_by) SELECT sys_id, 'x1', 'xx', "
+                                 "'response', 'x1', 60, now(), now(), 'x', 'x' FROM itsm.task WHERE false"),
+        ("evren_app_governance", "UPDATE itsm.task SET state = 2 WHERE false"),
+        ("evren_app_governance", "UPDATE itsm.sysapproval_approver SET state = 'approved' WHERE false"),
+        ("evren_app_reconciler", "SELECT count(*) FROM itsm.task_sla"),
+        ("evren_readonly", "SELECT count(*) FROM itsm.task_sla"),
         ("evren_app_governance", "UPDATE gov.task SET outcome = 'confirmed' WHERE false"),
         ("evren_app_governance", "UPDATE cmdb.cmdb_ci SET name = 'x' WHERE false"),
         ("evren_app_governance", "UPDATE gov.task_channel SET is_default = true WHERE false"),
@@ -924,6 +938,19 @@ def test_least_privilege_boundaries(role, statement):
         ("evren_app_api", "UPDATE itsm.sysapproval_approver SET state = 'approved', acted_by = 'x', acted_at = now() "
                           "WHERE false"),
         ("evren_auditor_ro", "SELECT count(*) FROM itsm.sysapproval_approver"),
+        # 0077 (ADR-0080): API iş süresini bağlar ve olaylarını yazar; görev çalışanı okur, işaret ve hedef anı yazar
+        ("evren_app_api", "INSERT INTO itsm.task_sla (task, sla, sla_label, kind, schedule, duration_seconds, "
+                          "start_time, resumed_at, planned_end_time, warn_time, sys_created_by, sys_updated_by) "
+                          "SELECT sys_id, 'x1', 'xx', 'response', 'x1', 60, now(), now(), now(), now(), 'x', 'x' "
+                          "FROM itsm.task WHERE false"),
+        ("evren_app_api", "UPDATE itsm.task_sla SET stage = 'paused', business_elapsed = 10, resumed_at = NULL, "
+                          "pause_time = now(), planned_end_time = NULL, warn_time = NULL WHERE false"),
+        ("evren_app_governance", "SELECT t.number, s.sla_label FROM itsm.task_sla s JOIN itsm.task t ON t.sys_id = s.task "
+                                 "LIMIT 1"),
+        ("evren_app_governance", "UPDATE itsm.task_sla SET warned_at = now(), has_breached = true, breached_at = now(), "
+                                 "planned_end_time = now(), warn_time = now() WHERE false"),
+        ("evren_app_governance", "SELECT sys_created_on, \"group\" FROM itsm.sysapproval_approver LIMIT 1"),
+        ("evren_auditor_ro", "SELECT count(*) FROM itsm.task_sla"),
     ],
 )
 def test_allowed_paths_work(role, statement):
@@ -1327,3 +1354,32 @@ def test_approval_lines_cannot_be_deleted_or_changed_after_decision():
     psql(f"UPDATE itsm.sysapproval_approver SET state = 'approved', acted_by = 'y', acted_at = now() WHERE {line}")
     with pytest.raises(SqlError):
         psql(f"UPDATE itsm.sysapproval_approver SET comments = 'sonradan' WHERE {line}")
+
+
+def test_task_sla_cannot_be_deleted_or_changed_after_it_ends():
+    """0077 (ADR-0080): iş süresi silinmez; kaydı, tanımı, başlangıcı ve süresi değişmez; ihlal işareti kalkmaz;
+    tamamlanan süre sahibi için de değişmez; aşama ile zaman alanları tutarlı olmalı."""
+    import uuid
+
+    task, sid, num = uuid.uuid4().hex, uuid.uuid4().hex, f"INC{uuid.uuid4().int % 10**7:07d}"
+    psql("INSERT INTO itsm.task (sys_id, sys_class_name, number, short_description, state, opened_by, sys_created_by, "
+         f"sys_updated_by) VALUES ('{task}', 'incident', '{num}', 'süre', 1, 'x', 'x', 'x')")
+    psql("INSERT INTO itsm.task_sla (sys_id, task, sla, sla_label, kind, schedule, duration_seconds, start_time, "
+         f"resumed_at, sys_created_by, sys_updated_by) VALUES ('{sid}', '{task}', 'olay-p1-yanit', 'Olay P1 yanıt', "
+         "'response', '7x24', 900, now(), now(), 'x', 'x')")
+    row = f"sys_id = '{sid}'"
+    for statement in (f"DELETE FROM itsm.task_sla WHERE {row}",
+                      f"UPDATE itsm.task_sla SET duration_seconds = 9000 WHERE {row}",
+                      f"UPDATE itsm.task_sla SET start_time = now() - interval '1 day' WHERE {row}",
+                      f"UPDATE itsm.task_sla SET stage = 'paused' WHERE {row}",            # duraklatma anı yok
+                      f"UPDATE itsm.task_sla SET stage = 'completed' WHERE {row}",         # bitiş anı yok
+                      f"UPDATE itsm.task_sla SET has_breached = true WHERE {row}"):        # ihlal anı yok
+        with pytest.raises(SqlError):
+            psql(statement)
+    psql(f"UPDATE itsm.task_sla SET has_breached = true, breached_at = now() WHERE {row}")
+    with pytest.raises(SqlError):
+        psql(f"UPDATE itsm.task_sla SET has_breached = false, breached_at = NULL WHERE {row}")
+    psql(f"UPDATE itsm.task_sla SET stage = 'completed', end_time = now(), resumed_at = NULL, planned_end_time = NULL, "
+         f"warn_time = NULL WHERE {row}")
+    with pytest.raises(SqlError):
+        psql(f"UPDATE itsm.task_sla SET business_elapsed = 1 WHERE {row}")

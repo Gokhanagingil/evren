@@ -46,6 +46,7 @@ Bir olayı incelerken CI panelindeki **Ne değişti?** bölümüne bakın: CI'da
 - yedeklilik;
 - sahiplik onayı dönemi;
 - değişim geçmişinin saklanması;
+- süreç kayıtlarının iş süresi hedefleri (yanıt ve çözüm süreleri, mesai takvimi, resmî tatiller);
 - platform uyarıları.
 
 Bir politikayı açın, bölümün yanındaki **Düzenle…** düğmesine basın. **Etkiyi gör** iki şey gösterir: değişen değerleri önce ve sonra yan yana, ve neyin etkileneceğini (açık görev, CI, uyarı sayısı). Sonra **Taslak oluştur** ile değişiklik seti açın. Akış değişiklik politikasındakiyle aynıdır. Yayınlanan değer bütün servislerde hemen geçerli olur.

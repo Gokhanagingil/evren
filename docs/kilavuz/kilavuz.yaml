@@ -57,7 +57,8 @@ topics:
      summary: "Yetkisiz değişiklik, kaynak sapması ve öteki bulgular: olası nedenler, ne yapmalı ve karar.",
      routes: [anomaliler]}
   - {id: kayitlar, file: 21-surec-kayitlari.md, title: "Süreç kayıtları",
-     summary: "Olay, problem, değişiklik ve talep kayıtlarını açmak, yürütmek ve onaylamak.", routes: [kayitlar, onaylar]}
+     summary: "Olay, problem, değişiklik ve talep kayıtlarını açmak, yürütmek, onaylamak ve iş sürelerini izlemek.",
+     routes: [kayitlar, onaylar]}
   - {id: sozluk, file: 11-sozluk.md, title: "Kavramlar sözlüğü",
      summary: "Evren'de geçen terimlerin kısa açıklamaları."}
   - {id: teknik, file: 12-teknik.md, title: "Teknik belgeler",

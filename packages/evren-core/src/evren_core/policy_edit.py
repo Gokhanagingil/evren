@@ -26,6 +26,8 @@ from .change_risk import LEVEL_TR, validate_change_risk
 from .cost import CURRENCIES, EXPECTED_CANDIDATES
 from .licensing import METRICS as LIC_METRICS
 from .retention import CATALOG as RETENTION_CATALOG
+from .sla import DAY_PRESETS as SLA_DAYS
+from .sla import KIND_TR as SLA_KINDS
 
 __all__ = ["MAX_VALUE_BYTES", "POLICIES", "PolicySpec", "apply_policy", "policy_inverse", "policy_summary",
            "section_diff", "section_items", "section_text", "validate_policy_payload"]
@@ -109,6 +111,11 @@ def _v_trend(doc: Mapping[str, Any], md: Any) -> list[str]:
     return validate_trend(doc)
 
 
+def _v_sla(doc: Mapping[str, Any], md: Any) -> list[str]:
+    from .sla import validate_sla
+    return validate_sla(doc, md.tasks)
+
+
 def _v_alerts(doc: Mapping[str, Any], md: Any) -> list[str]:
     from .ops import validate_alerts
     return validate_alerts(doc, products=_products(md))
@@ -155,6 +162,11 @@ _AI_MODEL = [_text("Bildirilen model adının başı", 3, 60, "match"),
              _choice("İşleyebileceği en hassas veri", _AI_SENS, "max_sensitivity"),
              _text("GRC tedarikçi kodu", 0, 40, "supplier") | {"optional": True, "always": True},
              _text("Not", 0, 200, "source") | {"optional": True, "always": True}]
+
+# İş süresi tanımı: takvim ve kayıt türü seçenekleri yürürlükteki belgeden çözülür (API ``_resolve_form``)
+_SLA_SCHEDULE = {"path": ["schedule"], "label": "Takvim", "type": "sla_schedule"}
+_SLA_DEF = [_int("Süre (takvimde geçen)", 5, 129_600, "dk", "duration_minutes"), _SLA_SCHEDULE,
+            _choice("Öncelik (boş: her öncelik)", _PRIO, "priority") | {"optional": True, "always": True}]
 
 POLICIES: dict[str, PolicySpec] = {
     "change_risk": PolicySpec(
@@ -338,6 +350,32 @@ POLICIES: dict[str, PolicySpec] = {
              _int("En az çalışma", 4, 100, "çalışma", "min_runs"),
              _int("Karşılaştırılan ilk ve son çalışma sayısı", 1, 10, "çalışma", "edge_runs"),
              _int("Azalma eşiği", 5, 90, "%", "decline_pct")]}}),
+    "sla": PolicySpec(
+        "sla", "İş süresi hedefleri",
+        "Süreç kayıtlarının yanıt ve çözüm süreleri (SLA): hangi kayıt türünde ve öncelikte, hangi takvimle; uyarı eşiği "
+        "ve karar bekleyen onayın hatırlatılması. Yeni tanım yeni bağlanan sürelere uygulanır; işleyen süre bağlandığı "
+        "süreyi korur, takvim ve tatil değişikliği hemen hesaba girer.",
+        {"definitions": "Tanımlar", "schedules": "Takvimler", "holidays": "Resmî tatiller", "warn_pct": "Uyarı eşiği",
+         "approval_reminder_hours": "Onay hatırlatması", "tables": "Duraklatan ve tamamlayan durumlar",
+         "utc_offset": "Saat farkı"},
+        _v_sla,
+        {"definitions": {"kind": "rows", "key": "id", "label": "label", "per_row": True, "removable": True,
+                         "fields": [_text("Ad", 2, 80, "label"), *_SLA_DEF],
+                         "add": {"key_from": "label", "fields": [
+                             _text("Ad (ör. Olay P2 çözüm)", 2, 80, "label"),
+                             {"path": ["table"], "label": "Kayıt türü", "type": "sla_table"},
+                             _choice("Tür", list(SLA_KINDS.items()), "kind"), *_SLA_DEF]}},
+         "schedules": {"kind": "rows", "key": "id", "label": "label", "per_row": True,
+                       "fields": [_choice("Günler", [(v, k) for k, v in SLA_DAYS.items()], "days"),
+                                  _text("Başlangıç (SS:DD)", 5, 5, "start"), _text("Bitiş (SS:DD)", 5, 5, "end"),
+                                  _choice("Resmî tatillerde", [(True, "Çalışılmaz"), (False, "Çalışılır")],
+                                          "holidays")]},
+         "holidays": {"kind": "rows", "key": "date", "label": "label", "per_row": True, "removable": True,
+                      "fields": [_date("Gün", "date"), _text("Ad", 2, 60, "label")],
+                      "add": {"fields": [_date("Gün", "date"), _text("Ad (ör. Ramazan Bayramı 1. gün)", 2, 60, "label")]}},
+         "warn_pct": {"kind": "scalar", "field": _int("Sürenin bu kadarı dolunca uyar", 50, 95, "%")},
+         "approval_reminder_hours": {"kind": "scalar", "field": _int("Karar bekleyen onayı şu süreden sonra hatırlat",
+                                                                     1, 168, "saat")}}),
     "alerts": PolicySpec(
         "alerts", "Platform uyarıları",
         "Platform sağlığı uyarıları: önem, eşik ve koşulun ne kadar sürmesi gerektiği (görev çalışanı her turda "
@@ -419,6 +457,8 @@ def _fmt(f: Mapping[str, Any], v: Any) -> str:
         return next((t for val, t in f["options"] if str(val) == str(v)), str(v))
     if f["type"] == "int":
         return f"{v} {f['unit']}".strip()
+    if str(f["type"]).startswith("sla_"):
+        return str(v)
     if f["type"] == "date":
         text = str(v)
         return f"{text[8:10]}.{text[5:7]}.{text[0:4]}" if len(text) >= 10 and text[4] == "-" else text
