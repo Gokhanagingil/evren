@@ -16,7 +16,7 @@ from psycopg.types.json import Jsonb
 from evren_core.controls import evaluate_campaign
 
 from .conftest import CSRF, make_client
-from .scenarios import apply_pending_attestations, make_owned_ci
+from .scenarios import apply_pending_attestations, apply_pending_edits, make_owned_ci
 
 ADMIN = ("evren_reader", "evren_config_manager")
 OWNER = "gg-sahip-" + uuid.uuid4().hex[:6]
@@ -155,3 +155,5 @@ def test_changes_during_review_make_it_corrected_and_reach_grc_evidence(admin, o
     assert "kontrol listesiyle gözden geçirilerek" in result.why and result.provenance["counts"]["reviews"] == 1
     from evren_core.grc import snapshot_content
     assert snapshot_content(result, grc_control_id=7, grc_control_label="CMDB-08")["reviews"][0]["review"] == rv["review"]
+    # bekleyen elle düzenlemeyi uzlaştırıcı uygulasın: sonraki sınamalar (ör. test_edit) temiz kuyruk bekler
+    assert any("uygulandı" in x for x in apply_pending_edits())
