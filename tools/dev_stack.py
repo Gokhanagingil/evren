@@ -346,7 +346,7 @@ def smoke_connector_run(token: str) -> None:
     chg_name, chg_token = _issue("ServiceNowChange")
     try:
         step("Bağlayıcı çalıştırıcı: ServiceNow simülatörü (Table API) → ilk yükleme, sys_id korunur")
-        _connector_run("servicenow", sn_token, 5 + 5 + 12)  # 5 CI + 5 CSDM kaydı (ADR-0030) + 12 referans (ADR-0022)
+        _connector_run("servicenow", sn_token, 5 + 5 + 14)  # 5 CI + 5 CSDM (ADR-0030) + 14 referans (ADR-0022; 2 üyelik)
         status, ci = http("GET", f"{API}/api/v1/ci/{SN_APP_SYS_ID}")
         check(status == 200 and ci["name"] == "ist-app-02", f"CI ServiceNow sys_id'siyle açıldı ({SN_APP_SYS_ID})")
         shown = {a["attribute"]: a["display"] for a in ci.get("attributes") or []}

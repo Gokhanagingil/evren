@@ -694,7 +694,8 @@ export async function renderUsers(view, param) {
           ...(local ? [['Yerel giriş', loginPill(p)], ['Son giriş', p.login?.last_login_at ? formatDateTime(p.login.last_login_at) : '—']] : [])])),
         section('Roller', roles),
         section('Gruplar', p.groups.length ? h('ul', { class: 'mini' }, p.groups.map((g) => h('li', {}, g.name,
-          g.entra_group_id ? null : h('span', { class: 'cell-sub' }, ' · Entra grubu bağlı değil')))) : h('p', { class: 'muted small' }, 'Grup üyeliği yok.')),
+          g.source === 'servicenow' ? h('span', { class: 'cell-sub' }, ' · ServiceNow üyeliği: iş yönlendirmesi için, rol vermez')
+            : g.entra_group_id ? null : h('span', { class: 'cell-sub' }, ' · Entra grubu bağlı değil')))) : h('p', { class: 'muted small' }, 'Grup üyeliği yok.')),
         section('Yetki geçmişi', eventList(p.events)),
       ],
       footer,

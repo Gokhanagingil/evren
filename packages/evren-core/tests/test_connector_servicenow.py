@@ -117,11 +117,11 @@ def test_mapping_keeps_sys_id_and_reference_ids(tmp_path):
     out = tmp_path / "k.ndjson"
     report = ConnectorRunner(client(), load_mappings(REPO / "connectors" / "servicenow_cmdb", "ServiceNow"),
                              DryRunGateway(out)).run()
-    assert report.completed and report.sent == 5 + 5 + 12  # sunucu/ağ + CSDM (ADR-0030) + referans
+    assert report.completed and report.sent == 5 + 5 + 14  # sunucu/ağ + CSDM (ADR-0030) + referans (2 üyelik dahil)
     assert report.by_class == {"cmdb_ci_linux_server": 1, "cmdb_ci_win_server": 1, "cmdb_ci_esx_server": 1,
                                "cmdb_ci_server": 1, "cmdb_ci_ip_switch": 1, "cmdb_ci_business_app": 2,
                                "cmdb_ci_service_auto": 1, "cmdb_ci_service_business": 1, "service_offering": 1,
-                               "sys_user": 3, "sys_user_group": 4, "cmn_location": 1, "core_company": 1,
+                               "sys_user": 3, "sys_user_group": 4, "sys_user_grmember": 2, "cmn_location": 1, "core_company": 1,
                                "cmn_department": 1, "cmn_cost_center": 1, "cmdb_model": 1}
     recs = {r["source_key"]: r for r in (json.loads(x) for x in out.read_text(encoding="utf-8").splitlines())}
     app = recs["5b1c2d3e4f5061728394a5b6c7d8e9f0"]

@@ -318,13 +318,15 @@ def user_principal_id(principal: Principal) -> str:
 def effective_roles(conn: psycopg.Connection[Any], principal: Principal) -> tuple[frozenset[str], list[str]]:
     """Kimlik sağlayıcının rolleri + veritabanındaki süresi dolmamış atamalar (kişiye ve gruplarına). Her istekte
     okunur: geri alınan veya süresi dolan rol hemen düşer. Gruplar: Entra'da oturumdaki rol verilmiş gruplar,
-    geliştirmede kişinin ``ref.sys_user_grmember`` üyelikleri (Entra grup kimliği bağlı gruplar).
+    geliştirmede ve yerel girişte kişinin ``ref.sys_user_grmember`` üyelikleri (Entra grup kimliği bağlı gruplar).
+    ServiceNow'dan alınan üyelik rol vermez (C1.9d, ADR-0091): rol veren üyelik kimlik sağlayıcıdan ya da Evren'den
+    gelir; ServiceNow yöneticisi bir kişiyi gruba ekleyerek Evren yetkisi veremez.
     Dönüş: (roller, görevler ayrılığı çatışmaları)."""
     groups = list(principal.groups)
     with conn.cursor() as cur:
         if principal.mode in ("dev", "local"):
             cur.execute("""SELECT g.entra_group_id::text FROM ref.sys_user u
-                             JOIN ref.sys_user_grmember m ON m."user" = u.sys_id
+                             JOIN ref.sys_user_grmember m ON m."user" = u.sys_id AND m.source <> 'servicenow'
                              JOIN ref.sys_user_group g ON g.sys_id = m."group"
                             WHERE lower(u.user_name) = lower(%s) AND g.entra_group_id IS NOT NULL AND g.active""",
                         (principal.id,))

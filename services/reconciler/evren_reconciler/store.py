@@ -48,6 +48,7 @@ from evren_core.normalization import company_key, resolve_company
 from evren_core.normalize import ascii_fold
 from evren_core.reconcile import Reconciler, SourceValues
 from evren_core.reference import (
+    MEMBERSHIP_TABLES,
     REFERENCE_TABLES,
     ROLE_TABLES,
     ReferenceDataError,
@@ -68,6 +69,8 @@ log = logging.getLogger("evren.reconciler")
 __all__ = ["ApplyResult", "ReconcilerStore"]
 
 _SYSID = re.compile(r"^[0-9a-f]{32}$")
+#: Bekletilen referans kaydının içerik özeti yerine yazılan işaret (aynı içerik yeniden gelince işlenir)
+DEFERRED_HASH = "deferred"
 #: Kaynağın ad olarak yazabildiği başvuru alanları (C1.4, ADR-0085): metin normalleştirme kataloğuyla şirket kaydına çözülür
 NAME_RESOLVED = frozenset({"manufacturer"})
 REFERENCE_COLUMNS = frozenset({
@@ -270,6 +273,7 @@ class ReconcilerStore:
         """Çalışmayı kapatır: sayaçlar veritabanından, devre kesici kararı, ilişkiler, görülmeyenlerin işaretlenmesi.
         Önce ana kaydı çalışmada sonradan gelen bağımlı kayıtlar çözülür (ADR-0029)."""
         self.resolve_deferred_dependents(run_id)
+        self.retry_deferred_references(run_id)
         with self.conn.transaction(), self.conn.cursor() as cur:
             cur.execute("SELECT data_source, mode, finished_at FROM ingest.source_run WHERE run_id = %s FOR UPDATE",
                         (run_id,))
@@ -296,8 +300,20 @@ class ReconcilerStore:
             # Bildirilmeyen ilişkinin kaldırılması yıkıcı işlemdir: yalnızca tam çalışma ve devre kesici OK (kural 4)
             ended = (self._end_unreported_relations(cur, run_id, data_source)
                      if verdict.allows_destructive and mode == "snapshot" else 0)
+            retired: dict[str, int] = {}
+            if verdict.allows_destructive and mode == "snapshot":
+                # Görülmeyen kayıtlar yalnızca işaretlenir; değerleri eskime kuralı karar verene kadar korunur.
+                cur.execute(
+                    """UPDATE ingest.source_record SET status = 'missing'
+                        WHERE data_source = %s AND status = 'active' AND last_run IS DISTINCT FROM %s""",
+                    (data_source, run_id))
+                # Referans satırı CI değildir; eskime beklemez: ServiceNow'da silinen grup, kişi, maliyet merkezi
+                # pasifleşir, üyelik kalkar (C1.9d)
+                retired = self._retire_unseen_references(cur, run_id, data_source)
             notes = "; ".join(n for n in (f"yeni kayıt: {new}" if new else None,
-                                          f"biten ilişki: {ended}" if ended else None, note) if n) or None
+                                          f"biten ilişki: {ended}" if ended else None,
+                                          f"görülmeyen referans: {sum(retired.values())}" if retired else None,
+                                          note) if n) or None
             cur.execute(
                 """UPDATE ingest.source_run SET finished_at = %s, completed = %s, record_count = %s, changed_count = %s,
                           new_count = %s, error_count = %s, breaker_state = %s, breaker_reasons = %s, baseline = %s,
@@ -305,13 +321,7 @@ class ReconcilerStore:
                     WHERE run_id = %s""",
                 (finished_at or self.clock(), completed, records, changed, new, error_count, verdict.state.value,
                  list(verdict.reasons), verdict.baseline, notes, run_id))
-            if verdict.allows_destructive and mode == "snapshot":
-                # Görülmeyen kayıtlar yalnızca işaretlenir; değerleri eskime kuralı karar verene kadar korunur.
-                cur.execute(
-                    """UPDATE ingest.source_record SET status = 'missing'
-                        WHERE data_source = %s AND status = 'active' AND last_run IS DISTINCT FROM %s""",
-                    (data_source, run_id))
-            elif not verdict.allows_destructive:
+            if not verdict.allows_destructive:
                 cur.execute(
                     """INSERT INTO insight.anomaly (kind, severity, data_source, details, explanation)
                        VALUES ('source_volume', %s, %s, %s, %s)""",
@@ -487,17 +497,21 @@ class ReconcilerStore:
           ve yetkisiz rolün kaydı sayılır, yazılmaz.
         * Sütunlar ``ROLE_TABLES``'tan; değer türü uymayan kayıt yazılmaz (``reference_invalid``).
         * Entra/Evren kaynaklı satır ezilmez (``reference_protected``); kullanıcı adı çakışması ``reference_conflict``.
-        * Silinen kayıt ``active`` sütunu olan tabloda pasifleşir; satır silinmez."""
+        * Silinen kayıt ``active`` sütunu olan tabloda pasifleşir; satır silinmez. Grup üyeliğinde (C1.9d) satır
+          kaldırılır (etkinlik sütunu yok).
+        * Tam listede görülmeyip pasifleşen (ya da kaldırılan) satırın kaydı yeniden gelince aynı içerikle de yazılır.
+        * Grup üyeliğinin grubu ya da kişisi henüz yazılmadıysa kayıt bekletilir (``reference_deferred``); çalışma
+          kapanırken ve sonraki gelişinde yeniden denenir."""
         spec = ROLE_TABLES[record.class_hint]
         digest = content_hash(record)
         table = sql.Identifier("ref", spec.db_table)
         with self.conn.transaction(), self.conn.cursor() as cur:
             cur.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
                         (f"{record.data_source}:{record.source_key}",))
-            cur.execute("SELECT content_hash FROM ingest.source_record WHERE data_source = %s AND source_key = %s",
-                        (record.data_source, record.source_key))
+            cur.execute("""SELECT content_hash, status FROM ingest.source_record
+                            WHERE data_source = %s AND source_key = %s""", (record.data_source, record.source_key))
             row = cur.fetchone()
-            if row and row[0] == digest:
+            if row and row[0] == digest and (row[1] == "active" or record.deleted):
                 cur.execute("""UPDATE ingest.source_record SET last_seen = %s, last_run = %s, status = 'active'
                                 WHERE data_source = %s AND source_key = %s""",
                             (record.observed_at, record.run_id, record.data_source, record.source_key))
@@ -516,6 +530,11 @@ class ReconcilerStore:
                 return self._write_evidence(cur, record, values)
             guard = sql.SQL(" AND source = 'servicenow'") if spec.has_source else sql.SQL("")
             if record.deleted:
+                if spec.name in MEMBERSHIP_TABLES:  # üyelik ServiceNow'da silinince kalkar (yalnız ServiceNow satırı)
+                    cur.execute(sql.SQL("DELETE FROM {} WHERE sys_id = %s{}").format(table, guard),
+                                (record.source_key,))
+                    return ApplyResult("reference_deactivated" if cur.rowcount else "reference_protected",
+                                       summary="Üyelik kaldırıldı" if cur.rowcount else "")
                 if not spec.has_active:
                     return ApplyResult("reference_kept", summary="Tabloda etkinlik sütunu yok; satır korunur")
                 cur.execute(sql.SQL("UPDATE {} SET active = false, sys_updated_on = now() WHERE sys_id = %s{}").format(
@@ -534,8 +553,62 @@ class ReconcilerStore:
                     cur.execute(query, (record.source_key, *values.values()))
             except psycopg.errors.UniqueViolation:
                 log.warning("Referans kaydı yazılmadı (benzersizlik çakışması): %s %s", spec.name, record.source_key)
+                if spec.name in MEMBERSHIP_TABLES:  # aynı üyelik Evren ya da kimlik sağlayıcıdan zaten kayıtlı
+                    return ApplyResult("reference_protected", summary="Bu üyelik başka kaynaktan zaten kayıtlı")
                 return ApplyResult("reference_conflict", summary="Aynı kullanıcı adıyla başka bir satır var")
+            except psycopg.errors.ForeignKeyViolation:
+                # Grup ya da kişi henüz yazılmadı (kayıtlar sıra dışı gelebilir): içerik özeti boşaltılır; çalışma
+                # kapanışında ve sonraki gelişte yeniden denenir (retry_deferred_references).
+                cur.execute("""UPDATE ingest.source_record SET content_hash = %s
+                                WHERE data_source = %s AND source_key = %s""",
+                            (DEFERRED_HASH, record.data_source, record.source_key))
+                return ApplyResult("reference_deferred", summary="Grubu ya da kişisi henüz gelmedi; yeniden denenecek")
             return ApplyResult("reference" if cur.rowcount else "reference_protected")
+
+    def retry_deferred_references(self, run_id: UUID) -> int:
+        """Çalışmada grubu ya da kişisi gelmeden işlenen üyelikleri yeniden dener (C1.9d). Döner: yazılan sayı."""
+        with self.conn.cursor(row_factory=dict_row) as cur:
+            cur.execute("""SELECT * FROM ingest.source_record
+                            WHERE last_run = %s AND content_hash = %s AND status = 'active'
+                            ORDER BY source_key""", (run_id, DEFERRED_HASH))
+            rows = cur.fetchall()
+        written = 0
+        for row in rows:
+            record = _record_from_row(row).model_copy(update={"run_id": run_id})
+            written += self.apply_reference(record).outcome == "reference"
+        return written
+
+    def _retire_unseen_references(self, cur: psycopg.Cursor[Any], run_id: UUID, data_source: str) -> dict[str, int]:
+        """Tam listede görülmeyen ServiceNow referans satırları (C1.9d): etkinlik sütunu olan tabloda pasifleşir,
+        grup üyeliğinde satır kaldırılır. Yalnızca bu çalışmada en az bir kaydı gelen tablolar (tablo hiç
+        çekilmediyse dokunulmaz) ve yalnızca ``source = 'servicenow'`` satırları. Çağıran: tam çalışma, devre kesici OK
+        (kural 4). Kaynak kaydı ``missing`` olarak kalır; geri gelince satır yeniden yazılır."""
+        if not self.registry.writes_role_table(data_source, "reference"):
+            return {}
+        tables = [t for t in REFERENCE_TABLES.values() if t.keyed and (t.has_active or t.name in MEMBERSHIP_TABLES)]
+        cur.execute("""SELECT DISTINCT class_hint FROM ingest.source_record
+                        WHERE data_source = %s AND last_run = %s AND class_hint = ANY(%s)""",
+                    (data_source, run_id, [t.name for t in tables]))
+        present = {r[0] for r in cur.fetchall()}
+        out: dict[str, int] = {}
+        for t in tables:
+            if t.name not in present:
+                continue
+            cur.execute("""SELECT source_key FROM ingest.source_record
+                            WHERE data_source = %s AND class_hint = %s AND status = 'missing'""", (data_source, t.name))
+            keys = [r[0] for r in cur.fetchall()]
+            if not keys:
+                continue
+            target = sql.Identifier("ref", t.db_table)
+            if t.name in MEMBERSHIP_TABLES:
+                cur.execute(sql.SQL("DELETE FROM {} WHERE sys_id = ANY(%s) AND source = 'servicenow'").format(target),
+                            (keys,))
+            else:
+                cur.execute(sql.SQL("UPDATE {} SET active = false, sys_updated_on = now() WHERE sys_id = ANY(%s) "
+                                    "AND source = 'servicenow' AND active").format(target), (keys,))
+            if cur.rowcount:
+                out[t.name] = cur.rowcount
+        return out
 
     @staticmethod
     def _write_evidence(cur: psycopg.Cursor[Any], record: IngestRecord, values: dict[str, Any]) -> ApplyResult:

@@ -185,7 +185,9 @@ def test_group_roles_need_entra_group_id_and_reach_members(admin):
     p = new_person(admin)
     with psycopg.connect(autocommit=True) as conn:
         conn.execute("INSERT INTO ref.sys_user_group (sys_id, name) VALUES (%s, %s)", (gsys, f"Test Grup {tag}"))
-        conn.execute('INSERT INTO ref.sys_user_grmember ("group", "user") VALUES (%s, %s)', (gsys, p["sys_id"]))
+        # Evren üyeliği (kimlik sağlayıcının yerine); ServiceNow'dan gelen üyelik rol vermez (aşağıda)
+        conn.execute('INSERT INTO ref.sys_user_grmember ("group", "user", source) VALUES (%s, %s, %s)',
+                     (gsys, p["sys_id"], "evren"))
     r = grant(admin, gsys, "evren_match_reviewer", ptype="group")
     assert r.status_code == 409 and r.json()["error"]["code"] == "grup_kimligi_yok"
     r = admin.patch(f"/api/v1/iam/groups/{gsys}", json={"entra_group_id": gid, "reason": "Entra grubu eşlemesi"},
@@ -204,6 +206,16 @@ def test_group_roles_need_entra_group_id_and_reach_members(admin):
     assert r.status_code == 409 and r.json()["error"]["code"] == "grup_rolleri_var"
     groups = {g["sys_id"]: g for g in admin.get("/api/v1/iam/groups", params={"q": tag}).json()["items"]}
     assert groups[gsys]["roles"][0]["role"] == "evren_match_reviewer" and groups[gsys]["members"] == 1
+    # C1.9d (ADR-0091): aynı gruba ServiceNow'dan eklenen kişi iş yönlendirmesinde üyedir ama rol almaz
+    q = new_person(admin)
+    with psycopg.connect(autocommit=True) as conn:
+        conn.execute('INSERT INTO ref.sys_user_grmember ("group", "user") VALUES (%s, %s)', (gsys, q["sys_id"]))
+    other = admin.get(f"/api/v1/iam/people/{q['sys_id']}").json()
+    assert other["roles"] == [] and other["groups"][0]["source"] == "servicenow"
+    assert other["groups"][0]["grants_roles"] is False
+    with make_client(("evren_reader",), q["user_name"]) as them:
+        assert them.get("/api/v1/me").json()["can"]["review_match"] is False
+    assert admin.get("/api/v1/iam/people", params={"q": q["tag"], "role": "evren_match_reviewer"}).json()["total"] == 0
 
 
 def test_idempotent_create_and_validation(admin):

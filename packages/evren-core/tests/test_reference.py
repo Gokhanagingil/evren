@@ -27,7 +27,8 @@ def test_group_values_are_coerced_and_empty_becomes_null():
     ("sys_user_group", SID, {"name": ""}, "name boş"),
     ("sys_user", SID, {"name": "Ad Soyad"}, "user_name boş"),
     ("sys_user", SID, {"user_name": "a", "phone": "555"}, "olmayan sütunlar"),  # kişisel veri en az
-    ("sys_user_grmember", SID, {}, "tanımsız"),
+    ("sys_user_grmember", SID, {"group": MGR}, "user boş"),  # üyeliğin iki ucu da zorunlu (C1.9d)
+    ("sys_user_grmember", SID, {"group": MGR, "user": "admin"}, "user: sys_id"),
     ("cmdb_ci_server", SID, {"name": "x"}, "tanımsız"),
 ])
 def test_invalid_reference_records_are_rejected_without_echoing_values(table, sys_id, attrs, message):

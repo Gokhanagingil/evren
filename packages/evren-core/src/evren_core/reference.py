@@ -28,6 +28,7 @@ __all__ = [
     "CHANGE_TYPES",
     "EVIDENCE_KINDS",
     "EVIDENCE_TABLES",
+    "MEMBERSHIP_TABLES",
     "REFERENCE_TABLES",
     "ROLE_TABLES",
     "ReferenceDataError",
@@ -92,7 +93,14 @@ REFERENCE_TABLES: dict[str, ReferenceTable] = {t.name: t for t in (
                                        "parent": "sysid", "active": "bool"}, has_source=True, has_active=True),
     ReferenceTable("cmdb_model", {"name": "text", "display_name": "text", "manufacturer": "sysid",
                                   "model_number": "text"}),
+    # Grup üyeliği (C1.9d, ADR-0091): iş yönlendirmesi ("grubumun görevleri", bildirim) ve ABAC ``$user.groups``.
+    # Rol vermez: rol veren üyelik kimlik sağlayıcıdandır (Entra/dizin). Kişi ve gruptan sonra çekilir; sıra dışı
+    # gelirse çalışma kapanışında yeniden denenir. ServiceNow'da silinen üyelik tam listede görülmeyince kaldırılır.
+    ReferenceTable("sys_user_grmember", {"group": "sysid", "user": "sysid"}, required=("group", "user"),
+                   has_source=True),
 )}
+#: Tam listede görülmeyince satırı kaldırılan (pasifleşemeyen) bağ tabloları (C1.9d)
+MEMBERSHIP_TABLES = ("sys_user_grmember",)
 
 # Değişiklik kayıtları (ADR-0025): onaylı pencere ve etkilenen CI'lar. Silinen kayıt satır olarak kalır.
 CHANGE_TABLES: dict[str, ReferenceTable] = {t.name: t for t in (

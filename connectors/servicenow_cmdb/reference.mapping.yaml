@@ -8,13 +8,15 @@
 #     sys_id ile yazar. Yalnızca referans kaynağı rolü (ITSM) yazar; gölgedeki kaynak yazmaz (ADR-0009).
 #   * Referanslar (manager, department, parent…) sys_id olarak kalır; boş değer NULL olur.
 #   * Değer türü uymayan kayıt yazılmaz (reference_invalid); Entra/Evren kaynaklı satır ezilmez.
-description: ServiceNow referans verileri (grup, kişi, konum, şirket, departman, maliyet merkezi, model; salt okunur)
+#   * Grup üyeliği (sys_user_grmember; C1.9d, ADR-0091): group ve user sys_id; iş yönlendirmesi ve ABAC içindir,
+#     Evren rolü vermez. ServiceNow'da silinen üyelik tam listede görülmeyince kalkar.
+description: ServiceNow referans verileri (grup, kişi, konum, şirket, departman, maliyet merkezi, model, grup üyeliği; salt okunur)
 verify: true
 data_source: ServiceNow
 source_key: sys_id
 class: sys_user_group
 require:
-  - {from: _table, matches: "^(sys_user|sys_user_group|cmn_location|core_company|cmn_department|cmn_cost_center|cmdb_model)$"}
+  - {from: _table, matches: "^(sys_user|sys_user_group|cmn_location|core_company|cmn_department|cmn_cost_center|cmdb_model|sys_user_grmember)$"}
 class_rules:
   - when: {from: _table, matches: "^sys_user$"}
     class: sys_user
@@ -30,6 +32,8 @@ class_rules:
     class: cmn_cost_center
   - when: {from: _table, matches: "^cmdb_model$"}
     class: cmdb_model
+  - when: {from: _table, matches: "^sys_user_grmember$"}
+    class: sys_user_grmember
 attributes:
   user_name: {from: user_name, transform: strip}
   name: {from: name, transform: strip}
@@ -47,3 +51,5 @@ attributes:
   account_number: {from: account_number}
   display_name: {from: display_name}
   model_number: {from: model_number}
+  group: {from: group}
+  user: {from: user}

@@ -186,7 +186,7 @@ def test_reference_tables_are_loaded_with_same_sys_id_and_skip_identity(as_recon
     recs, results = run(store, "servicenow")
     refs = {rec.source_key: res.outcome for rec, res in zip(recs, results, strict=True)
             if rec.class_hint in REFERENCE_TABLES}
-    assert len(refs) == 12 and set(refs.values()) == {"reference"}
+    assert len(refs) == 14 and set(refs.values()) == {"reference"}  # 2 grup üyeliği dahil (C1.9d)
     assert fetch(as_reconciler, "SELECT name, manager, active, source FROM ref.sys_user_group WHERE sys_id = %s",
                  GROUP) == [("Linux Sistem Ekibi (SENTETİK)", "b2c3d4e5f60718293a4b5c6d7e8f90a2", True, "servicenow")]
     assert fetch(as_reconciler, "SELECT user_name, email, active FROM ref.sys_user WHERE sys_id = %s", GONE) == [
@@ -201,7 +201,7 @@ def test_reference_tables_are_loaded_with_same_sys_id_and_skip_identity(as_recon
     # çalışma sayaçları referans kayıtlarını da sayar (geçit kapanışı bildirilen sayıyla eşleşir)
     run_id = recs[0].run_id
     assert fetch(as_reconciler, "SELECT record_count FROM ingest.source_run WHERE run_id = %s", run_id) == [
-        (5 + 5 + 12,)]  # sunucu/ağ + CSDM (ADR-0030) + referans
+        (5 + 5 + 14,)]  # sunucu/ağ + CSDM (ADR-0030) + referans
     again = run(store, "servicenow")[1]
     assert {r.outcome for r in again} == {"unchanged"}
 
@@ -224,6 +224,73 @@ def test_reference_does_not_overwrite_evren_rows_and_deleted_record_deactivates(
     assert fetch(as_reconciler, "SELECT active FROM ref.cmn_cost_center WHERE sys_id = %s", cc.source_key) == [(False,)]
     loc = next(r for r in recs2 if r.class_hint == "cmn_location")  # etkinlik sütunu yok: satır korunur
     assert store.apply(loc.model_copy(update={"deleted": True})).outcome == "reference_kept"
+
+
+MEMBER_1 = "c1d2e3f4a5b60718293a4b5c6d7e8f01"  # örnek üyelik: Linux Sistem Ekibi ← ornek.sahip
+MEMBER_2 = "c1d2e3f4a5b60718293a4b5c6d7e8f02"  # örnek üyelik: Linux Sistem Ekibi ← ornek.yonetici
+VIRT = "e5f60718293a4b5c6d7e8f90a1b2c3d4"      # örnek grup: Sanallaştırma Ekibi
+
+
+def test_group_membership_waits_for_its_group_and_unseen_references_retire(as_reconciler, metadata):
+    """C1.9d (ADR-0091): üyelik grubundan ve kişisinden önce gelirse bekletilir, çalışma kapanırken yazılır. Tam ve
+    devre kesicisi OK çalışmada görülmeyen ServiceNow grubu pasifleşir, üyeliği kalkar; Evren üyeliği ve o çalışmada hiç
+    çekilmeyen tablo dokunulmaz. Eksik çalışma hiçbir şeyi kaldırmaz; kayıt geri gelince satır yeniden yazılır."""
+    store = ReconcilerStore(as_reconciler, metadata, clock=lambda: NOW)
+    as_reconciler.execute("RESET ROLE")  # devre kesici taban çizgisi yalnız bu sınamanın çalışmaları (başka sınamalar
+    as_reconciler.execute("""UPDATE ingest.source_run SET breaker_state = 'open'
+                              WHERE data_source = 'ServiceNow' AND completed""")  # veritabanında çalışma bırakmış olabilir)
+    as_reconciler.execute("SET ROLE evren_app_reconciler")
+    ds, run_id, recs = records("servicenow")
+    store.start_run(run_id, ds, started_at=NOW)
+    members = [r for r in recs if r.class_hint == "sys_user_grmember"]
+    assert {store.apply(r).outcome for r in members} == {"reference_deferred"}  # grup ve kişi henüz yok
+    for r in recs:
+        if r.class_hint != "sys_user_grmember":
+            store.apply(r)
+    store.finish_run(run_id)
+    assert fetch(as_reconciler, """SELECT sys_id, "user", source FROM ref.sys_user_grmember WHERE "group" = %s
+                                    ORDER BY sys_id""", GROUP) == [
+        (MEMBER_1, "b2c3d4e5f60718293a4b5c6d7e8f90a1", "servicenow"),
+        (MEMBER_2, "b2c3d4e5f60718293a4b5c6d7e8f90a2", "servicenow")]
+    run(store, "servicenow")  # taban çizgisi en az üç tam çalışma ister
+    run(store, "servicenow")
+    as_reconciler.execute("RESET ROLE")  # Evren üyeliği (kimlik sağlayıcının yerine): alım kaldıramaz
+    as_reconciler.execute("""INSERT INTO ref.sys_user_grmember ("group", "user", source)
+                             VALUES (%s, %s, 'evren')""", (VIRT, GONE))
+    as_reconciler.execute("SET ROLE evren_app_reconciler")
+
+    def second(drop: set[str], *, completed: bool = True):
+        ds2, run2, recs2 = records("servicenow")
+        store.start_run(run2, ds2, started_at=NOW)
+        for r in recs2:
+            if r.source_key not in drop and r.class_hint != "cmn_cost_center":  # maliyet merkezi tablosu çekilmedi
+                store.apply(r)
+        return run2, store.finish_run(run2, completed=completed)
+
+    _run, verdict = second({MEMBER_2, VIRT}, completed=False)  # eksik çalışma: yıkıcı işlem yok
+    assert not verdict.allows_destructive
+    assert fetch(as_reconciler, "SELECT count(*) FROM ref.sys_user_grmember WHERE sys_id = %s", MEMBER_2) == [(1,)]
+    run2, verdict = second({MEMBER_2, VIRT})
+    assert verdict.allows_destructive
+    assert fetch(as_reconciler, "SELECT active FROM ref.sys_user_group WHERE sys_id = %s", VIRT) == [(False,)]
+    assert fetch(as_reconciler, """SELECT sys_id FROM ref.sys_user_grmember WHERE "group" = %s""", GROUP) == [
+        (MEMBER_1,)]
+    assert fetch(as_reconciler, """SELECT source FROM ref.sys_user_grmember WHERE "group" = %s""", VIRT) == [
+        ("evren",)]  # Evren üyeliği kalır (grup pasif olsa da)
+    cost = next(r.source_key for r in recs if r.class_hint == "cmn_cost_center")
+    assert fetch(as_reconciler, "SELECT active FROM ref.cmn_cost_center WHERE sys_id = %s", cost) == [
+        (True,)]  # bu çalışmada tablo hiç çekilmedi: dokunulmaz
+    assert "görülmeyen referans: 2" in fetch(as_reconciler, "SELECT notes FROM ingest.source_run WHERE run_id = %s",
+                                              run2)[0][0]
+    out = {rec.source_key: res.outcome for rec, res in zip(*run(store, "servicenow"), strict=True)}
+    assert out[VIRT] == out[MEMBER_2] == "reference"  # aynı içerikle geri geldi: yeniden yazılır
+    assert fetch(as_reconciler, "SELECT active FROM ref.sys_user_group WHERE sys_id = %s", VIRT) == [(True,)]
+    assert fetch(as_reconciler, "SELECT count(*) FROM ref.sys_user_grmember WHERE sys_id = %s", MEMBER_2) == [(1,)]
+    gone = next(r for r in records("servicenow")[2] if r.source_key == MEMBER_1)
+    ds3, run3, _ = records("servicenow")
+    store.start_run(run3, ds3, started_at=NOW)
+    assert store.apply(gone.model_copy(update={"deleted": True, "run_id": run3})).outcome == "reference_deactivated"
+    assert fetch(as_reconciler, "SELECT count(*) FROM ref.sys_user_grmember WHERE sys_id = %s", MEMBER_1) == [(0,)]
 
 
 def test_invalid_conflicting_or_shadow_reference_is_not_written(as_reconciler, metadata):

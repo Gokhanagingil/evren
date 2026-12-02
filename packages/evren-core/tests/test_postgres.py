@@ -290,8 +290,11 @@ def test_segregation_of_duties_enforced():
         ("evren_app_reconciler", "UPDATE ref.sys_user SET entra_oid = NULL WHERE false"),
         ("evren_app_reconciler", "UPDATE ref.sys_user_group SET entra_group_id = NULL WHERE false"),
         ("evren_app_reconciler", "DELETE FROM ref.sys_user_group WHERE false"),
-        ("evren_app_reconciler", "INSERT INTO ref.sys_user_grmember (\"group\", \"user\") VALUES "
-                                 "(repeat('a', 32), repeat('b', 32))"),
+        # 0092 (C1.9d): uzlaştırıcı üyeliği yalnız ServiceNow kaynağıyla yazar (kaynağı seçemez)
+        ("evren_app_reconciler", "INSERT INTO ref.sys_user_grmember (\"group\", \"user\", source) VALUES "
+                                 "(repeat('a', 32), repeat('b', 32), 'evren')"),
+        ("evren_app_reconciler", "UPDATE ref.sys_user_grmember SET source = 'evren' WHERE false"),
+        ("evren_app_api", "DELETE FROM ref.sys_user_grmember WHERE false"),
         # 0021 (ADR-0025): değişiklik kayıtları yalnızca izinli sütunlarla, silme yok; gözlem tablosunu okuyucu ve MCP
         # okumaz (öznitelik geçmişi), API ve denetçi yazamaz, uzlaştırıcı silemez
         ("evren_app_reconciler", "UPDATE ref.sn_change_request SET sys_id = sys_id WHERE false"),
@@ -882,6 +885,8 @@ def test_least_privilege_boundaries(role, statement):
                           "remove_reason = 'yetki sınaması' WHERE false"),
         ("evren_app_governance", "SELECT licensed_by, allocated_to, quantity FROM sam.alm_entitlement_asset"),
         ("evren_auditor_ro", "SELECT licensed_by, allocated_to, quantity, state FROM sam.alm_entitlement_asset"),
+        # 0092 (C1.9d): uzlaştırıcı ServiceNow'da silinen üyeliği kaldırır (Evren/Entra satırını tetikleyici korur)
+        ("evren_app_reconciler", "DELETE FROM ref.sys_user_grmember WHERE false"),
         # 0091 (C1.9c): API arşivden yeniden işleme isteği açar; çalıştırıcı isteğin arşiv kimliğini okur
         ("evren_app_api", "INSERT INTO ingest.connector_run_request (instance, data_source, mode, requested_by, "
                           "from_archive_run) SELECT 'x', 'Zabbix', 'snapshot', 'x', NULL WHERE false"),
@@ -1314,6 +1319,23 @@ def test_reconciler_reference_grants_match_reference_tables():
         expected += [f"{t.db_table}:INSERT:{','.join(sorted(insert))}",
                      f"{t.db_table}:UPDATE:{','.join(sorted(cols))}"]
     assert rows == sorted(expected)
+
+
+def test_reconciler_removes_only_servicenow_memberships():
+    """0092 (C1.9d, ADR-0091): uzlaştırıcı ServiceNow üyeliğini kaldırabilir; Evren ve Entra üyeliğini değiştiremez ve
+    kaldıramaz (tetikleyici). Göçten önce var olan üyelik Evren üyeliğidir; yeni satırın varsayılanı ServiceNow."""
+    setup = ("INSERT INTO ref.sys_user (sys_id, user_name) VALUES (repeat('7', 32), 'uyelik.sinama'); "
+             "INSERT INTO ref.sys_user_group (sys_id, name) VALUES (repeat('8', 32), 'Üyelik sınama'); ")
+    assert psql("BEGIN; " + setup + "INSERT INTO ref.sys_user_grmember (sys_id, \"group\", \"user\") VALUES "
+                "(repeat('9', 32), repeat('8', 32), repeat('7', 32)); SET LOCAL ROLE evren_app_reconciler; "
+                "DELETE FROM ref.sys_user_grmember WHERE sys_id = repeat('9', 32) RETURNING source; ROLLBACK") \
+        == "servicenow"
+    for statement in ("DELETE FROM ref.sys_user_grmember WHERE sys_id = repeat('9', 32)",
+                      "UPDATE ref.sys_user_grmember SET sys_updated_on = now() WHERE sys_id = repeat('9', 32)"):
+        with pytest.raises(SqlError, match="ServiceNow dışı üyelik"):
+            psql("BEGIN; " + setup + "INSERT INTO ref.sys_user_grmember (sys_id, \"group\", \"user\", source) VALUES "
+                 "(repeat('9', 32), repeat('8', 32), repeat('7', 32), 'evren'); SET LOCAL ROLE evren_app_reconciler; "
+                 + statement + "; ROLLBACK")
 
 
 def test_api_inserts_only_test_notifications():

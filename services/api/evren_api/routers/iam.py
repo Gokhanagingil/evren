@@ -129,7 +129,8 @@ def _assignments(ctx: Ctx, cur: psycopg.Cursor[Any], people: list[dict[str, Any]
     keys = {p["sys_id"]: _principal_key(ctx, p) for p in people}
     cur.execute("""SELECT m."user", g.name, g.entra_group_id::text FROM ref.sys_user_grmember m
                      JOIN ref.sys_user_group g ON g.sys_id = m."group"
-                    WHERE m."user" = ANY(%s) AND g.entra_group_id IS NOT NULL AND g.active""",
+                    WHERE m."user" = ANY(%s) AND g.entra_group_id IS NOT NULL AND g.active
+                      AND m.source <> 'servicenow'""",  # ServiceNow üyeliği rol vermez (ADR-0091)
                 ([p["sys_id"] for p in people],))
     groups: dict[str, list[tuple[str, str]]] = {}
     for user, gname, gid in cur.fetchall():
@@ -244,7 +245,8 @@ def list_people(ctx: Ctx = Depends(context), q: str = Query("", max_length=120),
                              OR (pr.principal_type = 'group' AND pr.principal_id IN (
                                   SELECT g.entra_group_id::text FROM ref.sys_user_grmember m
                                     JOIN ref.sys_user_group g ON g.sys_id = m."group"
-                                   WHERE m."user" = u.sys_id AND g.entra_group_id IS NOT NULL))))""")
+                                   WHERE m."user" = u.sys_id AND g.entra_group_id IS NOT NULL
+                                     AND m.source <> 'servicenow'))))""")
         params += [role, ctx.principal.mode]
     if expiring:
         parts.append("""EXISTS (SELECT 1 FROM iam.principal_role pr WHERE pr.principal_type = 'user'
@@ -275,10 +277,12 @@ def get_person(sys_id: str, ctx: Ctx = Depends(context)) -> dict[str, Any]:
             raise ApiError(404, "bulunamadi", "Kişi bulunamadı.")
         person = people[0]
         _assignments(ctx, cur, [person], roles)
-        cur.execute("""SELECT g.sys_id, g.name, g.entra_group_id::text FROM ref.sys_user_grmember m
+        cur.execute("""SELECT g.sys_id, g.name, g.entra_group_id::text, m.source FROM ref.sys_user_grmember m
                          JOIN ref.sys_user_group g ON g.sys_id = m."group" WHERE m."user" = %s ORDER BY g.name""",
                     (sys_id,))
-        person["groups"] = [{"sys_id": a, "name": b, "entra_group_id": c} for a, b, c in cur.fetchall()]
+        # source: üyeliğin kaynağı; ServiceNow üyeliği iş yönlendirmesi içindir, rol vermez (ADR-0091)
+        person["groups"] = [{"sys_id": a, "name": b, "entra_group_id": c, "source": d,
+                             "grants_roles": bool(c) and d != "servicenow"} for a, b, c, d in cur.fetchall()]
         key = person["principal_key"]
         person["events"] = _events(cur, roles, subjects=[f"user:{key}"] if key else [], people=[sys_id], limit=20)
     person["is_me"] = bool(person["principal_key"]) and person["principal_key"] == user_principal_id(ctx.principal)
@@ -547,7 +551,8 @@ def _target(ctx: Ctx, cur: psycopg.Cursor[Any], ptype: str, sys_id: str) -> tupl
                                                      "kaydına Entra nesne kimliğini bağlayın.")
         cur.execute("""SELECT g.entra_group_id::text FROM ref.sys_user_grmember m
                          JOIN ref.sys_user_group g ON g.sys_id = m."group"
-                        WHERE m."user" = %s AND g.entra_group_id IS NOT NULL""", (sys_id,))
+                        WHERE m."user" = %s AND g.entra_group_id IS NOT NULL AND m.source <> 'servicenow'""",
+                    (sys_id,))
         return key, row[1] or row[0], [r[0] for r in cur.fetchall()]
     cur.execute("SELECT name, entra_group_id::text, active FROM ref.sys_user_group WHERE sys_id = %s", (sys_id,))
     row = cur.fetchone()
@@ -568,7 +573,8 @@ def _is_self(ctx: Ctx, cur: psycopg.Cursor[Any], ptype: str, key: str) -> bool:
     if ctx.principal.mode in ("dev", "local"):
         cur.execute("""SELECT 1 FROM ref.sys_user u JOIN ref.sys_user_grmember m ON m."user" = u.sys_id
                          JOIN ref.sys_user_group g ON g.sys_id = m."group"
-                        WHERE lower(u.user_name) = %s AND g.entra_group_id::text = %s""", (me, key))
+                        WHERE lower(u.user_name) = %s AND g.entra_group_id::text = %s
+                          AND m.source <> 'servicenow'""", (me, key))
         return cur.fetchone() is not None
     return False
 
