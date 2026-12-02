@@ -555,7 +555,7 @@ Yeni yazma yolu: görev çalışanı `insight.anomaly`'ye eğilim anomalisi ekle
 
 ### Süreç kayıtları (ADR-0077)
 
-Yeni şema `itsm` (göç 0073). Yeni dış arayüz: `/api/v1/records` (E1.2'de `PATCH` ve `/api/v1/record-forms/{sınıf}`). Yeni rol: Süreç uzmanı (`evren_itsm_agent`).
+Yeni şema `itsm` (göç 0073). Yeni dış arayüz: `/api/v1/records` (E1.2'de `PATCH` ve `/api/v1/record-forms/{sınıf}`; E1.3'te `/records/{numara}/approvals/{satır}` ve `/api/v1/approvals`). Yeni roller: Süreç uzmanı (`evren_itsm_agent`), Onaylayıcı (`evren_approver`, göç 0076).
 
 | Tehdit | Senaryo | Denetim | Nerede |
 | --- | --- | --- | --- |
@@ -567,6 +567,9 @@ Yeni şema `itsm` (göç 0073). Yeni dış arayüz: `/api/v1/records` (E1.2'de `
 | E | Sayaç tablosuna doğrudan yazıp numara çakıştırma | Sayaca yalnız güvenli tanımlı `itsm.next_number` yazar; numara tekildir | göç 0073 |
 | T | Eşzamanlı düzenlemede başkasının değişikliğinin fark edilmeden ezilmesi | Güncelleme okunan sürümle (`sys_mod_count`) yapılır; arada değiştiyse 409, `WHERE sys_mod_count` ikinci koruma (E1.2) | `routers/tasks_itsm.py`, `test_api_records_process.py` |
 | E/R | Onaysız değişikliğin planlanması ya da kural dışı durum geçişi (ör. kapanan olayı açmak, eksik çözüm koduyla çözmek) | Geçişler ve zorunlu alanlar metadata'dan, sunucuda denetlenir; onaylı geçiş elle yapılamaz (409); kayıt yalnız ilk durumda ya da oradan elle geçilebilen durumda açılır; kapalı kayıt yalnız yeniden açılır | `task_model.plan_create`, `plan_update`, ADR-0078 |
+| E/R | Kendi değişikliğini onaylama ya da başkası adına onay (dört göz ihlali) | Kaydı açan, onaya gönderen ve atanan kişi karar veremez; grup satırında yalnız grubun üyesi (ServiceNow üyeliği ya da Entra grubu); `approval/write` yalnız Onaylayıcı rolünde; ret denemesi güvenlik olayı (E1.3) | `approval.actor_block`, `routers/tasks_itsm.decide_approval`, `test_api_records_approval.py` |
+| T/R | Onay kararının sonradan değiştirilmesi ya da silinmesi, gerekçesiz ret | Onay satırı silinmez; karara bağlanan satır sahibi için de değişmez (tetikleyici); onay ya da retle karar veren ve an zorunlu, ret gerekçesiz olamaz (kısıt) | göç 0076, `test_approval_lines_cannot_be_deleted_or_changed_after_decision` |
+| E | Onaysız planlama (onaylı geçişin elle ya da kayıt açılışında atlanması) | Onaylı geçiş yalnız onay tamamlanınca ya da politika onay istemiyorsa; kayıt onaylı geçişle varılan durumda açılamaz | `task_model.plan_update(approved=…)`, `plan_create` |
 | T | Süreç tanımına betik sokulması (istemci betiği, UI policy betiği) | Form ve kurallar bildirimsel; betik alanı yok, doğrulayıcı bilinmeyen anahtarı reddeder; CSP `script-src 'self'` | `task_model.validate_task_model` |
 
 ## Açık işler

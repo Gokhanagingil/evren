@@ -126,6 +126,10 @@ def test_forms_and_transitions_follow_servicenow(md):
                                               "Atlandı"]
     assert m.moves("sc_task", 3) == []
     assert [f.name for f in m.required("incident", 6)] == ["close_code", "close_notes"]
+    # E1.3: Yetkilendirme onay ister; onaylı geçiş Planlandı'ya, ret Yeni'ye
+    spec = m.state("change_request", -3).approval
+    assert (spec.policy, spec.on_reject) == ("change_risk", -5)
+    assert m.approval_move("change_request", -3).state.value == -2 and m.approval_move("incident", 2) is None
 
 
 def test_plan_create_allows_initial_and_directly_reachable_states(md):
@@ -185,6 +189,8 @@ def test_plan_update_stamps_reopen_priority_and_guards(md):
     chg = {"state": -3, "active": True, "type": "normal", "short_description": "x"}
     with pytest.raises(ApprovalRequired):
         m.plan_update("change_request", chg, {"state": -2}, actor="b", now=NOW)
+    out, move = m.plan_update("change_request", chg, {"state": -2}, actor="b", now=NOW, approved=True)
+    assert move.approval and out == {"state": -2}
     # Kapanan problem yeniden analizde açılır: kapanış ve çözülme bilgisi temizlenir
     prb = {"state": 107, "active": False, "closed_at": NOW, "closed_by": "a", "resolved_at": NOW, "resolved_by": "a",
            "resolution_code": "fix_applied", "short_description": "x"}
@@ -211,6 +217,14 @@ def test_plan_update_stamps_reopen_priority_and_guards(md):
      "virgüllü başlığı tırnak"),
     (lambda d: d["classes"][1]["states"][3].update(requires=["resolved_at"]), "yazılabilir bir alan"),
     (lambda d: d["classes"][1]["states"][3].update(stamp=["close_notes"]), "salt okunur zaman ya da metin"),
+    # E1.3: onay tanımı
+    (lambda d: d["classes"][1]["states"][1].update(approval={"policy": "kahin", "on_reject": 1}), "onay tanımı"),
+    (lambda d: d["classes"][1]["states"][1].update(approval={"policy": "change_risk", "on_reject": 1}),
+     "onaylı (approval) geçiş yok"),
+    (lambda d: d["classes"][3]["states"][2].update(approval={"policy": "change_risk", "on_reject": 0}),
+     "reddedilince dönülecek durum"),
+    (lambda d: d["classes"][1]["states"][4].update(approval={"policy": "change_risk", "on_reject": 2}),
+     "kapalı 'Kapandı' durumunda onay"),
 ])
 def test_validator_rejects_bad_process(md, mutate, fragment):
     doc = copy.deepcopy(md.task_model)

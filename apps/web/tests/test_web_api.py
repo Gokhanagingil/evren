@@ -4356,7 +4356,7 @@ def test_records_page_lists_by_type_opens_record_and_adds_note_by_keyboard(brows
 
 def test_record_form_create_resolve_reopen_and_approval_lock(browser, itsm_agent_url):
     """E1.2 (ADR-0078): Yeni kayıt formu metadata'dan (bölümler, zorunlu alanlar, grup seçici); çözme penceresi zorunlu
-    alanları ister; yeniden açma; düzenleme; normal değişiklikte Yetkilendirme → Planlandı kilitli (onay akışı E1.3).
+    alanları ister; yeniden açma; düzenleme; normal değişiklikte Yetkilendirme → Planlandı kilitli (onay bekleniyor, E1.3).
     Klavyeyle (Enter, Esc) kullanılır; mobilde yatay taşma yok."""
     import uuid
 
@@ -4427,7 +4427,8 @@ def test_record_form_create_resolve_reopen_and_approval_lock(browser, itsm_agent
                                data={"values": {"state": st}, "mod_count": chg["mod_count"]}).json()
     cp.goto(itsm_agent_url + f"/#/kayitlar/{chg['number']}")
     expect(cp.locator('.record-actions button[data-state="-2"]')).to_be_disabled()
-    expect(cp.locator(".record-actions")).to_contain_text("onay akışıyla")
+    expect(cp.locator(".record-actions")).to_contain_text("onaylar tamamlanınca")
+    expect(cp.locator("#recordApprovals")).to_contain_text("Bekliyor")  # E1.3: onay istendi
     ctx.close()
     mobile = browser.new_context(viewport={"width": 390, "height": 844}, locale="tr-TR")
     mp = mobile.new_page()
@@ -4435,5 +4436,83 @@ def test_record_form_create_resolve_reopen_and_approval_lock(browser, itsm_agent
     expect(mp.locator("#detailTitle")).to_contain_text(number)
     mp.locator("#recordEdit").click()
     expect(mp.locator("#dialogTitle")).to_contain_text("düzenle")
+    assert mp.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+    mobile.close()
+
+
+@pytest.fixture(scope="module")
+def approver_url():
+    """Onaylayıcı oturumu (E1.3, ADR-0079)."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    settings = Settings.from_env({"EVREN_AUTH_MODE": "dev", "EVREN_DEV_ROLES": "evren_approver",
+                                  "EVREN_DEV_USER": "onaylayici-arayuz", "EVREN_DEV_NAME": "Onaylayıcı Arayüz",
+                                  "EVREN_DB_POOL_SIZE": "3"})
+    server = uvicorn.Server(uvicorn.Config(create_app(settings), host="127.0.0.1", port=port, log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    for _ in range(100):
+        if server.started:
+            break
+        time.sleep(0.05)
+    yield f"http://127.0.0.1:{port}"
+    server.should_exit = True
+    thread.join(timeout=5)
+
+
+def test_approvals_inbox_approve_and_reject_with_reason(browser, itsm_agent_url, approver_url):
+    """E1.3 (ADR-0079): Yetkilendirme'deki değişiklik Onaylar sekmesinde görünür; kayıt panelinde Onayla → Planlandı.
+    Ret gerekçesiz gönderilmez; gerekçeli ret kaydı Yeni'ye döndürür. Klavye (Enter) ve mobilde yatay taşma."""
+    import uuid
+
+    tag = uuid.uuid4().hex[:6]
+    h_ = {"X-Evren-Request": "1"}
+    agent = browser.new_context(viewport={"width": 1440, "height": 900}, locale="tr-TR")
+    ap = agent.new_page()
+    numbers = []
+    for title in (f"Yama {tag}", f"Kural {tag}"):
+        rec = ap.request.post(itsm_agent_url + "/api/v1/records", headers=h_,
+                              data={"class": "change_request", "values": {"short_description": title, "type": "normal"}}).json()
+        for st in (-4, -3):
+            rec = ap.request.patch(itsm_agent_url + f"/api/v1/records/{rec['number']}", headers=h_,
+                                   data={"values": {"state": st}, "mod_count": rec["mod_count"]}).json()
+        assert rec["approvals"][0]["state"] == "requested"
+        numbers.append(rec["number"])
+    agent.close()
+    ctx = browser.new_context(viewport={"width": 1440, "height": 900}, locale="tr-TR")
+    pg = ctx.new_page()
+    try:
+        pg.goto(approver_url + "/#/onaylar")
+        expect(pg.locator('#subnav a[data-route="onaylar"]')).to_have_attribute("aria-current", "page")
+        expect(pg.locator("#approvalList")).to_contain_text(numbers[0])
+        row = pg.locator("#approvalList tbody tr", has_text=numbers[0])
+        row.focus()
+        pg.keyboard.press("Enter")
+        expect(pg.locator("#detailTitle")).to_contain_text(numbers[0])
+        expect(pg.locator("#recordApprovals")).to_contain_text("Bekliyor")
+        pg.locator('#recordApprovals button[data-decide="approve"]').click()
+        pg.locator("#apprComment").fill("Pencere uygun")
+        pg.locator("#apprSave").click()
+        expect(pg.locator("#detail .pills").first).to_contain_text("Planlandı")
+        expect(pg.locator("#recordApprovals")).to_contain_text("Onaylandı")
+        expect(pg.locator("#recordApprovals")).to_contain_text("Pencere uygun")
+        shot(pg, "web_api_approvals")
+        # Ret: gerekçesiz gönderilmez
+        pg.goto(approver_url + f"/#/kayitlar/{numbers[1]}")
+        pg.locator('#recordApprovals button[data-decide="reject"]').click()
+        pg.locator("#apprComment").fill("kısa")
+        pg.locator("#apprSave").click()
+        expect(pg.locator("#apprComment")).to_have_attribute("aria-invalid", "true")
+        pg.locator("#apprComment").fill("Geri dönüş planı eksik")
+        pg.locator("#apprSave").click()
+        expect(pg.locator("#detail .pills").first).to_contain_text("Yeni")
+        expect(pg.locator("#recordApprovals")).to_contain_text("Reddedildi")
+    finally:
+        ctx.close()
+    mobile = browser.new_context(viewport={"width": 390, "height": 844}, locale="tr-TR")
+    mp = mobile.new_page()
+    mp.goto(approver_url + "/#/onaylar")
+    mp.wait_for_selector("#approvalList")
     assert mp.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
     mobile.close()

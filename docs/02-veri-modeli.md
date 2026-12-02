@@ -141,6 +141,10 @@ Evren'in task tarafı ServiceNow'la aynı adlarla başlar. Model `metadata/task_
   - duruma girerken zorunlu alanlar (`requires`) ve sistem damgaları (`stamp`, ör. `resolved_at`).
 
   Hepsi aynı dosyada ve bildirimseldir. Kapalı durumdan yalnız yeniden açma geçişi çıkar.
+- **Onay (E1.3, ADR-0079):** onay isteyen durum (`approval: {policy, on_reject}`; değişiklikte Yetkilendirme).
+  - Onay satırları `itsm.sysapproval_approver`'dadır (ServiceNow adıyla). Her satır şunları taşır: `sysapproval`,
+    `group`, `approver`, `state`, `iteration`, `comments`.
+  - Satır silinmez; karara bağlanan satır değişmez.
 - **İlişkili tablolar:**
   - `itsm.task_ci (task, ci_item)`: etkilenen CI'lar;
   - `itsm.sys_journal_field`: `work_notes` ve `comments` günlüğü, yalnız eklenir.

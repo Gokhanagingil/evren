@@ -17,6 +17,7 @@ veri). Kayıt silinmez. Kayıt numarası ServiceNow'daki ``sys_id`` yerine ``num
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
 
@@ -24,8 +25,12 @@ from fastapi import APIRouter, Depends, Query
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field
 
+from evren_core.approval import MIN_REJECT_REASON, Line, actor_block, decide
+from evren_core.approval import STATE_TR as APPROVAL_TR
+from evren_core.change_risk import LEVEL_TR
 from evren_core.task_model import ApprovalRequired, ClosedRecord, TaskField, TaskModel, TaskModelError
 
+from .. import itsm_approval
 from ..deps import Ctx, context, require_csrf
 from ..errors import ApiError
 
@@ -162,7 +167,9 @@ def _detail(ctx: Ctx, number: str) -> dict[str, Any]:
     affected = [{"sys_id": s, "name": n, "class_label": ctx.state.presenter.class_label(c)} for s, n, c in cis
                 if s in readable]
     can_write = ctx.grant("task", "write").allowed
-    moves = [{"state": m.state.value, "label": m.state.label_tr, "inactive": m.state.inactive, "approval": m.approval,
+    approved = values.get("approval") in ("approved", "not_required")
+    moves = [{"state": m.state.value, "label": m.state.label_tr, "inactive": m.state.inactive,
+              "approval": m.approval and not approved,
               "reopen": m.reopen, "requires": [{"name": f.name, "label": f.label_tr} for f in model.required(cls, m.state.value)]}
              for m in model.moves(cls, rec["state"], values)]
     return {"sys_id": rec["sys_id"], "number": rec["number"], "class": cls, "class_label": model.classes[cls].label_tr,
@@ -175,7 +182,9 @@ def _detail(ctx: Ctx, number: str) -> dict[str, Any]:
             "mod_count": rec["sys_mod_count"], "can_write": can_write,
             "form": [{"title": sec.title, "fields": list(sec.fields)} for sec in model.form(cls)],
             "moves": moves if can_write else [],
-            "editable": can_write and bool(rec["active"])}
+            "editable": can_write and bool(rec["active"]),
+            "approvals": _approvals(ctx, {"sys_id": rec["sys_id"], "opened_by": rec["opened_by"],
+                                          "assigned_to": rec["assigned_to"]})}
 
 
 def _spec(model: TaskModel, cls: str, f: TaskField) -> dict[str, Any]:
@@ -353,39 +362,23 @@ def _current(model: TaskModel, cls: str, row: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-@router.patch("/records/{number}", dependencies=[Depends(require_csrf)])
-def update_record(number: str, body: UpdateBody, ctx: Ctx = Depends(context)) -> dict[str, Any]:
-    """Kaydı günceller ve durumunu değiştirir (E1.2, ADR-0078)."""
-    ctx.require("task", "write")
-    model = _model(ctx)
-    keys = ("sys_id", "sys_class_name", "state", "active", "impact", "urgency", "priority", "short_description",
-            "description", "assignment_group", "assigned_to", "cmdb_ci", "parent", "contact_type", "due_date",
-            "close_notes", "closed_at", "closed_by", "class_attributes", "sys_mod_count")
-    row = ctx.conn.execute(f"SELECT {', '.join(keys)} FROM itsm.task WHERE number = %s FOR UPDATE",  # noqa: S608  # nosec B608 - sütun adları sabit listeden
+
+
+_REC_KEYS = ("sys_id", "sys_class_name", "state", "active", "impact", "urgency", "priority", "short_description",
+             "description", "assignment_group", "assigned_to", "cmdb_ci", "parent", "contact_type", "due_date",
+             "close_notes", "closed_at", "closed_by", "class_attributes", "sys_mod_count", "opened_by")
+
+
+def _load(ctx: Ctx, number: str) -> dict[str, Any]:
+    row = ctx.conn.execute(f"SELECT {', '.join(_REC_KEYS)} FROM itsm.task WHERE number = %s FOR UPDATE",  # noqa: S608  # nosec B608 - sütun adları sabit listeden
                            (_number(number),)).fetchone()
     if row is None:
         raise ApiError(404, "bulunamadi", "Kayıt bulunamadı.")
-    rec = dict(zip(keys, row, strict=True))
-    cls = rec["sys_class_name"]
-    if rec["sys_mod_count"] != body.mod_count:
-        who = ctx.conn.execute("SELECT sys_updated_by FROM itsm.task WHERE sys_id = %s", (rec["sys_id"],)).fetchone()[0]
-        raise ApiError(409, "kayit_degisti", f"Kayıt siz açtıktan sonra değişti ({who}). Yenileyip yeniden deneyin.",
-                       [{"mod_count": rec["sys_mod_count"]}])
-    me = ctx.principal.audit_id
-    now = datetime.now(UTC)
-    try:
-        changes = model.coerce(cls, body.values, creating=False)
-        out, move = model.plan_update(cls, _current(model, cls, rec), changes, actor=me, now=now)
-    except ApprovalRequired as exc:
-        raise ApiError(409, "onay_gerekli", "; ".join(exc.errors) + " (onay akışı E1.3'te).") from None
-    except ClosedRecord as exc:
-        raise ApiError(409, "kapali_kayit", "; ".join(exc.errors)) from None
-    except TaskModelError as exc:
-        if exc.errors == ["değişiklik yok"]:
-            raise ApiError(422, "degisiklik_yok", "Değişen alan yok.") from None
-        raise _invalid("Kayıt güncellenemedi", exc.errors) from None
-    _check_refs(ctx, model, cls, {k: v for k, v in changes.items() if k in out}, [], "Kayıt güncellenemedi",
-                self_id=rec["sys_id"])
+    return dict(zip(_REC_KEYS, row, strict=True))
+
+
+def _write(ctx: Ctx, rec: dict[str, Any], out: dict[str, Any], me: str) -> None:
+    """Kaydı okunan sürümle yazar (sütunlar ve class_attributes)."""
     columns = {k: v for k, v in out.items() if k in _UPDATE_COLUMNS}
     attrs = dict(rec["class_attributes"] or {})
     for k, v in out.items():
@@ -397,17 +390,253 @@ def update_record(number: str, body: UpdateBody, ctx: Ctx = Depends(context)) ->
             attrs[k] = _iso(v)
     sets = [f"{k} = %s" for k in columns] + ["class_attributes = %s", "sys_updated_on = now()", "sys_updated_by = %s"]
     done = ctx.conn.execute(f"UPDATE itsm.task SET {', '.join(sets)} WHERE sys_id = %s AND sys_mod_count = %s",  # noqa: S608  # nosec B608 - sütun adları sabit listeden
-                            [*columns.values(), Jsonb(attrs), me, rec["sys_id"], body.mod_count])
+                            [*columns.values(), Jsonb(attrs), me, rec["sys_id"], rec["sys_mod_count"]])
     if done.rowcount != 1:
         raise ApiError(409, "kayit_degisti", "Kayıt bu arada değişti. Yenileyip yeniden deneyin.")
     if columns.get("cmdb_ci"):
         ctx.conn.execute("INSERT INTO itsm.task_ci (task, ci_item, sys_created_by) VALUES (%s, %s, %s) "
                          "ON CONFLICT DO NOTHING", (rec["sys_id"], columns["cmdb_ci"], me))
+
+
+def _note(ctx: Ctx, rec: dict[str, Any], text: str, me: str) -> None:
+    ctx.conn.execute("INSERT INTO itsm.sys_journal_field (name, element, element_id, value, sys_created_by) "
+                     "VALUES (%s, 'work_notes', %s, %s, %s)", (rec["sys_class_name"], rec["sys_id"], text[:4000], me))
+
+
+@dataclass
+class _Effects:
+    move: Any
+    notes: list[str]
+    request: tuple[tuple[str, ...], str, str] | None = None     # (gruplar, düzey, gerekçe): açılacak onay turu
+
+
+def _approval_effects(ctx: Ctx, model: TaskModel, rec: dict[str, Any], current: dict[str, Any], out: dict[str, Any],
+                      move: Any, me: str, now: datetime) -> _Effects:
+    """Durum geçişinin onaya etkisi (E1.3, ADR-0079); ``out`` yerinde güncellenir.
+
+    * Onay durumundan elle çıkış (Yeni'ye dönüş, iptal): bekleyen satırlar iptal, onay "istenmedi".
+    * Onay isteyen duruma giriş: politika onay istiyorsa yeni tur açılır ("istendi"); istemiyorsa (standart değişiklik,
+      düşük risk) kayıt onaylı geçişle kendiliğinden ilerler ("gerekmiyor")."""
+    eff = _Effects(move, [])
+    if move is None:
+        return eff
+    cls = rec["sys_class_name"]
+    cur = model.state(cls, rec["state"])
+    if cur is not None and cur.approval is not None and not move.approval:
+        if itsm_approval.close_pending(ctx, rec["sys_id"], "cancelled", me):
+            eff.notes.append("Bekleyen onaylar iptal edildi (kayıt onay durumundan çıktı).")
+        out["approval"] = "not requested"
+    if move.state.approval is None:
+        return eff
+    merged = {**current, **out}
+    cis = [r[0] for r in ctx.conn.execute("SELECT ci_item FROM itsm.task_ci WHERE task = %s", (rec["sys_id"],)).fetchall()]
+    if merged.get("cmdb_ci") and merged["cmdb_ci"] not in cis:
+        cis.append(merged["cmdb_ci"])
+    level, reason, groups, required = itsm_approval.assess_change(ctx, cis, merged)
+    if required:
+        out["approval"] = "requested"
+        eff.request = (groups, level, reason)
+        eff.notes.append(f"Onay istendi. {reason}")
+        return eff
+    nxt = model.approval_move(cls, move.state.value, merged)
+    if nxt is not None:
+        out2, _ = model.plan_update(cls, merged, {"state": nxt.state.value}, actor=me, now=now, approved=True)
+        out.update(out2)
+        eff.move = nxt
+    out["approval"] = "not_required"
+    eff.notes.append(f"Onay gerekmedi; kayıt '{eff.move.state.label_tr}' durumuna geçti. {reason}")
+    return eff
+
+
+@router.patch("/records/{number}", dependencies=[Depends(require_csrf)])
+def update_record(number: str, body: UpdateBody, ctx: Ctx = Depends(context)) -> dict[str, Any]:
+    """Kaydı günceller ve durumunu değiştirir (E1.2, ADR-0078; onay E1.3, ADR-0079)."""
+    ctx.require("task", "write")
+    model = _model(ctx)
+    rec = _load(ctx, number)
+    cls = rec["sys_class_name"]
+    if rec["sys_mod_count"] != body.mod_count:
+        who = ctx.conn.execute("SELECT sys_updated_by FROM itsm.task WHERE sys_id = %s", (rec["sys_id"],)).fetchone()[0]
+        raise ApiError(409, "kayit_degisti", f"Kayıt siz açtıktan sonra değişti ({who}). Yenileyip yeniden deneyin.",
+                       [{"mod_count": rec["sys_mod_count"]}])
+    me = ctx.principal.audit_id
+    now = datetime.now(UTC)
+    current = _current(model, cls, rec)
+    try:
+        changes = model.coerce(cls, body.values, creating=False)
+        out, move = model.plan_update(cls, current, changes, actor=me, now=now,
+                                      approved=current.get("approval") in ("approved", "not_required"))
+    except ApprovalRequired as exc:
+        raise ApiError(409, "onay_gerekli", "; ".join(exc.errors) + ". Onaylayanlar karar verince kayıt kendiliğinden "
+                       "ilerler.") from None
+    except ClosedRecord as exc:
+        raise ApiError(409, "kapali_kayit", "; ".join(exc.errors)) from None
+    except TaskModelError as exc:
+        if exc.errors == ["değişiklik yok"]:
+            raise ApiError(422, "degisiklik_yok", "Değişen alan yok.") from None
+        raise _invalid("Kayıt güncellenemedi", exc.errors) from None
+    _check_refs(ctx, model, cls, {k: v for k, v in changes.items() if k in out}, [], "Kayıt güncellenemedi",
+                self_id=rec["sys_id"])
+    eff = _approval_effects(ctx, model, rec, current, out, move, me, now)
+    _write(ctx, rec, out, me)
+    if eff.request is not None:
+        itsm_approval.request(ctx, rec["sys_id"], cls, *eff.request, me)
     if body.work_note and body.work_note.strip():
-        ctx.conn.execute("INSERT INTO itsm.sys_journal_field (name, element, element_id, value, sys_created_by) "
-                         "VALUES (%s, 'work_notes', %s, %s, %s)", (cls, rec["sys_id"], body.work_note.strip(), me))
+        _note(ctx, rec, body.work_note.strip(), me)
+    for n in eff.notes:
+        _note(ctx, rec, n, me)
     detail = _detail(ctx, number)
     detail["changed"] = sorted(out)
-    detail["transition"] = None if move is None else {"state": move.state.value, "label": move.state.label_tr,
-                                                      "reopen": move.reopen}
+    detail["transition"] = None if eff.move is None else {"state": eff.move.state.value, "label": eff.move.state.label_tr,
+                                                          "reopen": eff.move.reopen}
     return detail
+
+
+# ---------------------------------------------------------------------------------------------------- onay (E1.3)
+class DecisionBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    decision: Literal["approve", "reject"]
+    comments: str | None = Field(None, max_length=4000)
+
+
+def _actor(ctx: Ctx) -> tuple[str, str | None, tuple[str, ...]]:
+    user = ctx.sys_user()
+    return ctx.principal.audit_id, user["sys_id"] if user else None, ctx.user_attributes().groups
+
+
+def _line_view(row: dict[str, Any], rec: dict[str, Any], actor: tuple[str, str | None, tuple[str, ...]],
+               may_decide: bool, latest: int) -> dict[str, Any]:
+    block = None
+    if row["state"] == "requested":
+        block = actor_block(Line(row["sys_id"], row["group"], row["state"], row["requested_by"]), actor=actor[0],
+                            actor_user=actor[1], actor_groups=actor[2],
+                            record={"opened_by": rec.get("opened_by"), "assigned_to": rec.get("assigned_to")})
+        if block is None and not may_decide:
+            block = "onay yetkiniz yok (Onaylayıcı rolü)"
+    return {"sys_id": row["sys_id"], "group": row["group_name"] or ("Onaylayıcı rolü" if row["group"] is None else
+                                                                    "bilinmeyen grup"),
+            "state": row["state"], "state_tr": APPROVAL_TR[row["state"]], "iteration": row["iteration"],
+            "current": row["iteration"] == latest, "level": row["level"],
+            "level_tr": LEVEL_TR.get(row["level"] or "", None), "reason": row["reason"],
+            "requested_by": row["requested_by"], "requested_at": _iso(row["requested_at"]),
+            "approver": row["approver_name"] or row["acted_by"], "comments": row["comments"],
+            "acted_at": _iso(row["acted_at"]), "can_decide": row["state"] == "requested" and block is None,
+            "block": block if row["state"] == "requested" else None}
+
+
+def _approvals(ctx: Ctx, rec: dict[str, Any]) -> list[dict[str, Any]]:
+    rows = itsm_approval.lines(ctx, rec["sys_id"])
+    if not rows:
+        return []
+    latest = max(r["iteration"] for r in rows)
+    actor = _actor(ctx)
+    may = ctx.grant("approval", "write").allowed
+    return [_line_view(r, rec, actor, may, latest) for r in rows]
+
+
+@router.post("/records/{number}/approvals/{line_id}", dependencies=[Depends(require_csrf)])
+def decide_approval(number: str, line_id: str, body: DecisionBody, ctx: Ctx = Depends(context)) -> dict[str, Any]:
+    """Onay satırında karar (E1.3, ADR-0079). Grup satırında grubun üyesi karar verir; kaydı açan, onaya gönderen ve
+    kayda atanan kişi karar veremez (dört göz). Ret gerekçesi zorunlu. Hepsi onaylanınca kayıt onaylı geçişle ilerler;
+    ret kaydı reddeder, bekleyen öbür satırlar "artık gerekmiyor" olur, kayıt reddedilince döneceği duruma geçer."""
+    ctx.require("approval", "write")
+    if len(line_id) != 32 or any(x not in "0123456789abcdef" for x in line_id):
+        raise ApiError(400, "gecersiz_sys_id", "Onay kimliği geçersiz.")
+    model = _model(ctx)
+    rec = _load(ctx, number)
+    cls = rec["sys_class_name"]
+    row = ctx.conn.execute("SELECT iteration FROM itsm.sysapproval_approver WHERE sys_id = %s AND sysapproval = %s "
+                           "FOR UPDATE", (line_id, rec["sys_id"])).fetchone()
+    if row is None:
+        raise ApiError(404, "bulunamadi", "Onay bulunamadı.")
+    rows = itsm_approval.lines(ctx, rec["sys_id"], row[0])
+    line = next(r for r in rows if r["sys_id"] == line_id)
+    actor = _actor(ctx)
+    if line["state"] != "requested":
+        raise ApiError(409, "karar_verilmis", "Bu onay karara bağlanmış.")
+    if row[0] != itsm_approval.current_iteration(ctx, rec["sys_id"]):
+        raise ApiError(409, "eski_tur", "Bu onay eski bir tura ait.")
+    block = actor_block(Line(line["sys_id"], line["group"], line["state"], line["requested_by"]), actor=actor[0],
+                        actor_user=actor[1], actor_groups=actor[2],
+                        record={"opened_by": rec["opened_by"], "assigned_to": rec["assigned_to"]})
+    if block is not None:
+        ctx.security_event("decide:approval", "deny", "approval", {"number": number, "neden": block})
+        raise ApiError(403, "onaylayamaz", f"Bu onayda karar veremezsiniz: {block}.")
+    text = (body.comments or "").strip()
+    if body.decision == "reject" and len(text) < MIN_REJECT_REASON:
+        raise ApiError(422, "gerekce_gerekli", f"Ret gerekçesi en az {MIN_REJECT_REASON} karakter olmalı.")
+    me, now = actor[0], datetime.now(UTC)
+    changes, result = decide(itsm_approval.as_lines(rows), line_id, body.decision)
+    for sid, st in changes.items():
+        if sid == line_id:
+            ctx.conn.execute(
+                """UPDATE itsm.sysapproval_approver SET state = %s, approver = %s, comments = %s, acted_by = %s,
+                          acted_at = %s, sys_updated_on = now(), sys_updated_by = %s WHERE sys_id = %s""",
+                (st, actor[1], text or None, me, now, me, sid))
+        else:
+            ctx.conn.execute("UPDATE itsm.sysapproval_approver SET state = %s, sys_updated_on = now(), sys_updated_by = %s "
+                             "WHERE sys_id = %s", (st, me, sid))
+    who = (ctx.sys_user() or {}).get("name") or me
+    group = line["group_name"] or "Onaylayıcı rolü"
+    notes = [f"Onay ({group}): {who} {'onayladı' if body.decision == 'approve' else 'reddetti'}"
+             + (f" — {text}" if text else ".")]
+    current = _current(model, cls, rec)
+    spec = (model.state(cls, rec["state"]) or None)
+    out: dict[str, Any] = {}
+    try:
+        if result.state == "approved":
+            nxt = model.approval_move(cls, rec["state"], current)
+            if nxt is not None:
+                out, _ = model.plan_update(cls, current, {"state": nxt.state.value}, actor=me, now=now, approved=True)
+                notes.append(f"Bütün onaylar tamam; kayıt '{nxt.state.label_tr}' durumuna geçti.")
+            out["approval"] = "approved"
+        elif result.state == "rejected" and spec is not None and spec.approval is not None:
+            out, back = model.plan_update(cls, current, {"state": spec.approval.on_reject}, actor=me, now=now)
+            out["approval"] = "rejected"
+            notes.append(f"Onay reddedildi; kayıt '{back.state.label_tr if back else spec.approval.on_reject}' durumuna "
+                         "döndü. Düzeltip yeniden onaya gönderebilirsiniz.")
+    except TaskModelError as exc:
+        raise _invalid("Karar kaydedilemedi", exc.errors) from None
+    if out:
+        _write(ctx, rec, out, me)
+    for n in notes:
+        _note(ctx, rec, n, me)
+    detail = _detail(ctx, number)
+    detail["decision"] = {"line": line_id, "state": changes[line_id], "record_approval": result.state}
+    return detail
+
+
+@router.get("/approvals")
+def approval_inbox(ctx: Ctx = Depends(context), view: Literal["mine", "open", "decided"] = "mine",
+                   limit: int = Query(100, ge=1, le=500)) -> dict[str, Any]:
+    """Onay kutusu (E1.3): ``mine`` karar verebileceğim bekleyen onaylar, ``open`` bütün bekleyenler, ``decided`` son
+    kararlar. Süreç kayıtlarını okuyabilen görür; karar için Onaylayıcı rolü ve grup üyeliği gerekir."""
+    ctx.require("task", "read")
+    model = _model(ctx)
+    rows = ctx.conn.execute(
+        """SELECT a.sys_id, a."group", g.name, a.approver, coalesce(u.name, u.user_name), a.state, a.iteration, a.level,
+                  a.reason, a.requested_by, a.comments, a.acted_by, a.acted_at, a.sys_created_on,
+                  t.number, t.sys_class_name, t.short_description, t.state, t.opened_by, t.assigned_to
+             FROM itsm.sysapproval_approver a
+             JOIN itsm.task t ON t.sys_id = a.sysapproval
+             LEFT JOIN ref.sys_user_group g ON g.sys_id = a."group"
+             LEFT JOIN ref.sys_user u ON u.sys_id = a.approver
+            WHERE CASE WHEN %(view)s = 'decided' THEN a.state IN ('approved', 'rejected') ELSE a.state = 'requested' END
+            ORDER BY CASE WHEN %(view)s = 'decided' THEN a.acted_at END DESC NULLS LAST, a.sys_created_on
+            LIMIT %(limit)s""", {"view": view, "limit": limit if view == "decided" else 1000}).fetchall()
+    keys = ("sys_id", "group", "group_name", "approver", "approver_name", "state", "iteration", "level", "reason",
+            "requested_by", "comments", "acted_by", "acted_at", "requested_at")
+    actor = _actor(ctx)
+    may = ctx.grant("approval", "write").allowed
+    items = []
+    for r in rows:
+        line = dict(zip(keys, r[:14], strict=True))
+        num, cls, short, st, opened_by, assigned = r[14:]
+        view_line = _line_view(line, {"opened_by": opened_by, "assigned_to": assigned}, actor, may, line["iteration"])
+        if view == "mine" and not view_line["can_decide"]:
+            continue
+        items.append({**view_line, "number": num, "class": cls,
+                      "class_label": model.classes[cls].label_tr if cls in model.classes else cls,
+                      "short_description": short, "record_state_label": model.choice_label(cls, "state", st)})
+    return {"items": items[:limit], "view": view, "can_decide": may,
+            "counts": {"mine": sum(1 for i in items if i["can_decide"]) if view == "mine" else None}}

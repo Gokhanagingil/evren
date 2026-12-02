@@ -382,6 +382,11 @@ def test_segregation_of_duties_enforced():
         ("evren_app_api", "UPDATE itsm.task SET number = 'INC0000001' WHERE false"),
         ("evren_app_reconciler", "SELECT count(*) FROM itsm.task"),
         ("evren_readonly", "SELECT count(*) FROM itsm.sys_journal_field"),
+        # 0076 (ADR-0079): onay satırı silinmez; uzlaştırıcı ve salt okuyucu onayları görmez; karar alanları dışı yazılmaz
+        ("evren_app_api", "DELETE FROM itsm.sysapproval_approver WHERE false"),
+        ("evren_app_api", "UPDATE itsm.sysapproval_approver SET \"group\" = NULL WHERE false"),
+        ("evren_app_reconciler", "SELECT count(*) FROM itsm.sysapproval_approver"),
+        ("evren_readonly", "SELECT count(*) FROM itsm.sysapproval_approver"),
         ("evren_app_governance", "UPDATE gov.task SET outcome = 'confirmed' WHERE false"),
         ("evren_app_governance", "UPDATE cmdb.cmdb_ci SET name = 'x' WHERE false"),
         ("evren_app_governance", "UPDATE gov.task_channel SET is_default = true WHERE false"),
@@ -916,6 +921,9 @@ def test_least_privilege_boundaries(role, statement):
         ("evren_app_api", "INSERT INTO itsm.sys_journal_field (name, element, element_id, value, sys_created_by) "
                           "SELECT 'incident', 'work_notes', sys_id, 'x', 'x' FROM itsm.task WHERE false"),
         ("evren_auditor_ro", "SELECT count(*) FROM itsm.task t JOIN itsm.task_ci c ON c.task = t.sys_id"),
+        ("evren_app_api", "UPDATE itsm.sysapproval_approver SET state = 'approved', acted_by = 'x', acted_at = now() "
+                          "WHERE false"),
+        ("evren_auditor_ro", "SELECT count(*) FROM itsm.sysapproval_approver"),
     ],
 )
 def test_allowed_paths_work(role, statement):
@@ -1297,3 +1305,25 @@ def test_task_record_and_journal_guards_hold_even_for_owner():
             psql(statement)
     psql("UPDATE itsm.task SET short_description = 'koruma 2' WHERE number = 'INC7300001'")
     assert psql("SELECT sys_mod_count > 0 FROM itsm.task WHERE number = 'INC7300001'").strip() == "t"
+
+
+def test_approval_lines_cannot_be_deleted_or_changed_after_decision():
+    """0076 (ADR-0079): onay satırı silinmez; karara bağlanan satır sahibi için de değişmez; ret gerekçesiz olamaz."""
+    import uuid
+
+    task, sid, num = uuid.uuid4().hex, uuid.uuid4().hex, f"CHG{uuid.uuid4().int % 10**7:07d}"
+    psql("INSERT INTO itsm.task (sys_id, sys_class_name, number, short_description, state, opened_by, sys_created_by, "
+         f"sys_updated_by) VALUES ('{task}', 'change_request', '{num}', 'onay', -3, 'x', 'x', 'x')")
+    psql("INSERT INTO itsm.sysapproval_approver (sys_id, sysapproval, source_table, requested_by, sys_created_by, "
+         f"sys_updated_by) VALUES ('{sid}', '{task}', 'change_request', 'x', 'x', 'x')")
+    line = f"sys_id = '{sid}'"
+    for statement in (f"DELETE FROM itsm.sysapproval_approver WHERE {line}",
+                      f"UPDATE itsm.sysapproval_approver SET iteration = 2 WHERE {line}",
+                      f"UPDATE itsm.sysapproval_approver SET state = 'rejected', acted_by = 'y', acted_at = now(), "
+                      f"comments = 'kısa' WHERE {line}",
+                      f"UPDATE itsm.sysapproval_approver SET state = 'approved' WHERE {line}"):
+        with pytest.raises(SqlError):
+            psql(statement)
+    psql(f"UPDATE itsm.sysapproval_approver SET state = 'approved', acted_by = 'y', acted_at = now() WHERE {line}")
+    with pytest.raises(SqlError):
+        psql(f"UPDATE itsm.sysapproval_approver SET comments = 'sonradan' WHERE {line}")

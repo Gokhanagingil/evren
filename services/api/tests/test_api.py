@@ -60,7 +60,8 @@ def test_me_reports_roles_and_capabilities(client, reader):
                          "iam_read": False, "task_admin": False,
                          "exposure": False,  # maruziyet listesi: kısıtlı veri okuyucusu (ADR-0062)
                          "license": False,  # Lisanslar: Lisans yöneticisi, Denetçi, Konfigürasyon yöneticisi (ADR-0071)
-                         "task": False}  # Süreç kayıtları: Süreç uzmanı, Denetçi (ADR-0077)
+                         "task": False,  # Süreç kayıtları: Süreç uzmanı, Denetçi (ADR-0077)
+                         "approve": False}  # Onaylar: Onaylayıcı (ADR-0079)
     assert me["sys_user"] == {"mapped": False, "name": None}  # test kullanıcısının sys_user kaydı yok
     assert reader.get("/api/v1/me").json()["can"]["review_match"] is False
 

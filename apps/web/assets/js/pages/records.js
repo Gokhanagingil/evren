@@ -6,9 +6,10 @@
 import { h, append, clear, dataTable, formatDateTime, kv, metric, pill, section, tabs } from '../lib/dom.js';
 import { closeDetail, openDetail, setHeader, toast } from '../lib/shell.js';
 import { addRecordJournal, backend, recordDetail, recordList } from '../lib/data.js';
-import { moveRecord, openCreateRecord, openEditRecord } from './record-form.js';
+import { decideRecordApproval, moveRecord, openCreateRecord, openEditRecord } from './record-form.js';
 
 const PRIO_TONE = { 1: 'bad', 2: 'bad', 3: 'warn', 4: 'neutral', 5: 'neutral' };
+const APPR_TONE = { requested: 'warn', approved: 'ok', rejected: 'bad', not_required: 'neutral', cancelled: 'neutral' };
 
 export async function renderRecords(view, param) {
   setHeader({ title: 'Süreç kayıtları', sub: 'Olay, problem, değişiklik ve talep kayıtları (ServiceNow task deseni).', crumbs: [['Süreç kayıtları']] });
@@ -105,9 +106,25 @@ export async function renderRecords(view, param) {
         onclick: () => openEditRecord(x, refresh) }, 'Düzenle') : null,
       x.moves.map((m) => h('button', { class: `btn ${m.reopen ? 'ghost' : 'secondary'} small`, type: 'button',
         dataset: { state: String(m.state) }, disabled: m.approval,
-        title: m.approval ? 'Bu duruma onay akışıyla geçilir (E1.3).' : null,
+        title: m.approval ? 'Onaylar tamamlanınca kayıt bu duruma kendiliğinden geçer.' : null,
         onclick: () => moveRecord(x, m, refresh) }, m.reopen ? 'Yeniden aç' : `→ ${m.label}`)),
-      x.moves.some((m) => m.approval) ? h('span', { class: 'muted small' }, 'Kilitli geçiş onay akışıyla yapılır (E1.3).') : null) : null;
+      x.moves.some((m) => m.approval) ? h('span', { class: 'muted small' }, 'Kilitli geçiş onaylar tamamlanınca kendiliğinden yapılır.') : null) : null;
+    // Onaylar (E1.3): son tur önce; eski turlar kapalı bölümde
+    const latest = x.approvals.filter((a) => a.current);
+    const older = x.approvals.filter((a) => !a.current);
+    const apprItem = (a) => h('li', { dataset: { line: a.sys_id } },
+      h('div', { class: 'pills' }, h('strong', {}, a.group), pill(a.state_tr, APPR_TONE[a.state] || 'neutral'),
+        a.level_tr ? pill(`Risk: ${a.level_tr}`, 'neutral') : null),
+      a.approver ? h('div', { class: 'cell-sub' }, `${a.approver} · ${formatDateTime(a.acted_at)}`) : null,
+      a.comments ? h('p', { class: 'pre' }, a.comments) : null,
+      a.can_decide ? h('div', { class: 'link-actions' },
+        h('button', { class: 'btn small', type: 'button', dataset: { decide: 'approve' }, onclick: () => decideRecordApproval(x, a, 'approve', refresh) }, 'Onayla'),
+        h('button', { class: 'btn secondary small', type: 'button', dataset: { decide: 'reject' }, onclick: () => decideRecordApproval(x, a, 'reject', refresh) }, 'Reddet'))
+        : (a.block && a.state === 'requested' ? h('div', { class: 'cell-sub' }, `Karar veremezsiniz: ${a.block}.`) : null));
+    const approvals = x.approvals.length ? section('Onaylar',
+      latest[0]?.reason ? h('p', { class: 'muted small' }, latest[0].reason) : null,
+      h('ul', { class: 'mini approvals', id: 'recordApprovals' }, latest.map(apprItem)),
+      older.length ? h('details', {}, h('summary', {}, `Önceki turlar (${older.length})`), h('ul', { class: 'mini approvals' }, older.map(apprItem))) : null) : null;
     openDetail({
       kicker: `${x.class_label} · ${x.state_label || x.state}`, title: `${x.number} ${x.short_description}`, opener,
       onClose: () => { selected = null; history.replaceState(null, '', '#/kayitlar'); table?.refreshSelection(); },
@@ -116,6 +133,7 @@ export async function renderRecords(view, param) {
           x.priority_label ? pill(`Öncelik: ${x.priority_label}`, PRIO_TONE[x.priority] || 'neutral') : null,
           x.active ? null : pill('Kapalı', 'neutral')),
         actions,
+        approvals,
         ...formSections,
         rest.length ? section('Kayıt bilgisi', kv(rest.map((f) => [f.label, show(f)]))) : null,
         section('Etkilenen CI\'lar', x.affected_cis.length

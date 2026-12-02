@@ -19,8 +19,9 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-__all__ = ["REFERENCE_TARGETS", "ApprovalRequired", "ClosedRecord", "FormSection", "Move", "TaskClass", "TaskField",
-           "TaskModel", "TaskModelError", "Transition", "load_task_model", "validate_task_model"]
+__all__ = ["APPROVAL_POLICIES", "REFERENCE_TARGETS", "ApprovalRequired", "ApprovalSpec", "ClosedRecord", "FormSection",
+           "Move", "TaskClass", "TaskField", "TaskModel", "TaskModelError", "Transition", "load_task_model",
+           "validate_task_model"]
 
 TYPES = {"string", "integer", "boolean", "glide_date_time", "reference", "journal"}
 #: Başvuru alanlarının gösterebileceği tablolar (Evren'de karşılığı olan)
@@ -31,6 +32,8 @@ _PREFIX = re.compile(r"^[A-Z]{2,8}$")
 _SYSID = re.compile(r"^[0-9a-f]{32}$")
 _KEYS = {"version", "number_digits", "priority_matrix", "classes", "choices"}
 _TRANSITION_KEYS = {"from", "to", "when", "approval", "reopen"}
+#: Onaycıyı belirleyen kurum politikaları (E1.3): change_risk → risk düzeyine göre gerekli mi ve hangi gruplar (Z1.3)
+APPROVAL_POLICIES = {"change_risk"}
 
 
 class TaskModelError(ValueError):
@@ -66,6 +69,13 @@ class TaskField:
 
 
 @dataclass(frozen=True)
+class ApprovalSpec:
+    """Bu duruma girince onay istenir (E1.3, ADR-0079)."""
+    policy: str                         # kimin onaylayacağını belirleyen politika (change_risk)
+    on_reject: int                      # reddedilen kaydın döneceği durum
+
+
+@dataclass(frozen=True)
 class State:
     value: int
     label: str
@@ -73,6 +83,7 @@ class State:
     inactive: bool = False
     requires: tuple[str, ...] = ()      # bu duruma girerken (ve bu durumdayken) dolu olması gereken alanlar
     stamp: tuple[str, ...] = ()         # bu duruma girince sistemin doldurduğu alanlar (zaman → an, metin → kişi)
+    approval: ApprovalSpec | None = None
 
 
 @dataclass(frozen=True)
@@ -226,6 +237,10 @@ class TaskModel:
         order = [s.value for s in self.states(cls)]
         return sorted(found.values(), key=lambda m: order.index(m.state.value))
 
+    def approval_move(self, cls: str, state: Any, values: Mapping[str, Any] | None = None) -> Move | None:
+        """Onay durumundan onayla yürüyen geçiş (ör. Yetkilendirme → Planlandı)."""
+        return next((m for m in self.moves(cls, state, values) if m.approval), None)
+
     def required(self, cls: str, state: Any) -> list[TaskField]:
         s = self.state(cls, state)
         fields = self.fields(cls)
@@ -264,11 +279,12 @@ class TaskModel:
         return out
 
     def plan_update(self, cls: str, current: Mapping[str, Any], changes: Mapping[str, Any], *, actor: str,
-                    now: datetime) -> tuple[dict[str, Any], Move | None]:
+                    now: datetime, approved: bool = False) -> tuple[dict[str, Any], Move | None]:
         """Güncellemede yazılacak değerler ve (varsa) durum geçişi. ``changes`` ``coerce(creating=False)`` çıktısıdır.
 
         * Kapalı kayıt yalnız yeniden açma geçişiyle değişir (``ClosedRecord``).
-        * Durum değişiyorsa geçiş izinli olmalı; onaylı geçiş elle yapılamaz (``ApprovalRequired``).
+        * Durum değişiyorsa geçiş izinli olmalı; onaylı geçiş yalnız onay tamamlandıysa (``approved``: onay akışı
+          ya da onayın gerekmediği) yapılır, yoksa ``ApprovalRequired``.
         * Zorunlu alanlar boşaltılamaz; bulunulan (ya da girilen) durumun zorunlu alanları dolu olmalı.
         * Duruma girince damgalar, kapalı duruma girince kapanış anı ve kişisi yazılır; yeniden açmada durum damgaları
           ve kapanış bilgisi temizlenir, ``reopen_count`` artar. Etki ya da aciliyet değişirse öncelik yeniden
@@ -286,7 +302,7 @@ class TaskModel:
                 allowed = ", ".join(f"'{m.state.label_tr}'" for m in self.moves(cls, cur_state, merged)) or "yok"
                 raise TaskModelError([f"state: '{self.choice_label(cls, 'state', cur_state)}' → "
                                       f"'{self.choice_label(cls, 'state', new_state)}' geçişine izin yok (izinli: {allowed})"])
-            if move.approval:
+            if move.approval and not approved:
                 raise ApprovalRequired([f"state: '{move.state.label_tr}' durumuna onay akışıyla geçilir; elle geçilemez"])
         elif cur is not None and cur.inactive:
             raise ClosedRecord(["kapalı kayıt değiştirilemez; yalnız izinli yeniden açma geçişiyle açılır"])
@@ -402,6 +418,12 @@ def _ints(raw: Any) -> tuple[int, ...]:
     return tuple(int(x) for x in (raw if isinstance(raw, list) else [raw]))
 
 
+def _approval_spec(raw: Any) -> ApprovalSpec | None:
+    if not isinstance(raw, Mapping):
+        return None
+    return ApprovalSpec(str(raw.get("policy")), int(raw.get("on_reject")))
+
+
 def _transition(raw: Mapping[str, Any]) -> Transition:
     when = {str(k): tuple(str(x) for x in (v if isinstance(v, list) else [v])) for k, v in (raw.get("when") or {}).items()}
     return Transition(_ints(raw.get("from")), _ints(raw.get("to")), when, bool(raw.get("approval")), bool(raw.get("reopen")))
@@ -425,7 +447,8 @@ def load_task_model(doc: Mapping[str, Any] | None) -> TaskModel:
             tuple(_field(f, str(c["name"])) for f in c.get("fields") or []),
             tuple(State(int(s["value"]), str(s.get("label") or s["value"]), str(s.get("label_tr") or s["value"]),
                         bool(s.get("inactive")), tuple(str(x) for x in s.get("requires") or []),
-                        tuple(str(x) for x in s.get("stamp") or [])) for s in c.get("states") or []),
+                        tuple(str(x) for x in s.get("stamp") or []), _approval_spec(s.get("approval")))
+                  for s in c.get("states") or []),
             None if c.get("transitions") is None else tuple(_transition(t) for t in c.get("transitions") or []),
             None if c.get("form") is None else tuple(FormSection(str(f.get("title") or ""), tuple(str(x) for x in
                                                                                                   f.get("fields") or []))
@@ -461,6 +484,14 @@ def _validate_process(doc: Mapping[str, Any], model: TaskModel, w: str) -> list[
                 _transition(t)
             except (TypeError, ValueError, AttributeError):
                 errs.append(f"{at}: geçişin from/to değerleri tam sayı olmalı")
+        for st in c.get("states") or []:
+            ap = st.get("approval") if isinstance(st, Mapping) else None
+            if ap is None:
+                continue
+            if not isinstance(ap, Mapping) or set(ap) != {"policy", "on_reject"} or ap.get("policy") not in APPROVAL_POLICIES \
+                    or not isinstance(ap.get("on_reject"), int) or isinstance(ap.get("on_reject"), bool):
+                errs.append(f"{at}: durumun onay tanımı {{policy: {'|'.join(sorted(APPROVAL_POLICIES))}, on_reject: <durum>}} "
+                            "olmalı")
         for sec in c.get("form") or []:
             if not isinstance(sec, Mapping) or not str(sec.get("title") or "").strip() or not sec.get("fields"):
                 errs.append(f"{at}: form bölümünün başlığı ve alanları olmalı")
@@ -483,7 +514,19 @@ def _validate_process(doc: Mapping[str, Any], model: TaskModel, w: str) -> list[
                 f = fields.get(n)
                 if f is None or not f.read_only or f.type not in ("glide_date_time", "string"):
                     errs.append(f"{at}: '{s.label_tr}' durumunun damgası '{n}' salt okunur zaman ya da metin alanı olmalı")
-        for t in model.transitions(c.name) or ():
+        table = model.transitions(c.name) or ()
+        for s in states.values():
+            if s.approval is None:
+                continue
+            if s.inactive:
+                errs.append(f"{at}: kapalı '{s.label_tr}' durumunda onay istenemez")
+            if not any(s.value in t.sources and t.approval for t in table):
+                errs.append(f"{at}: '{s.label_tr}' durumunda onay isteniyor ama buradan onaylı (approval) geçiş yok")
+            if s.approval.on_reject not in states or not any(
+                    s.value in t.sources and s.approval.on_reject in t.targets and not t.approval for t in table):
+                errs.append(f"{at}: '{s.label_tr}' reddedilince dönülecek durum ({s.approval.on_reject}) buradan izinli "
+                            "bir geçiş olmalı")
+        for t in table:
             for v in (*t.sources, *t.targets):
                 if v not in states:
                     errs.append(f"{at}: geçişte tanımsız durum {v}")

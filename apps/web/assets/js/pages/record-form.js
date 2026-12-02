@@ -4,7 +4,7 @@
 // değiştirdiyse kayıt yenilenir. Sunucu son sözü söyler: geçiş kuralları ve zorunlu alanlar orada denetlenir.
 import { h, clear, fromIstanbulInput, toIstanbulInput } from '../lib/dom.js';
 import { dialog, closeOverlay, toast } from '../lib/shell.js';
-import { ciSearch, createRecord, recordForm, recordList, refSearch, updateRecord } from '../lib/data.js';
+import { ciSearch, createRecord, decideApproval, recordForm, recordList, refSearch, updateRecord } from '../lib/data.js';
 
 const TASK_TABLES = new Set(['task', 'incident', 'problem', 'change_request', 'sc_request', 'sc_req_item']);
 const forms = new Map();
@@ -329,6 +329,47 @@ export async function moveRecord(rec, move, onDone) {
     title: `${rec.number}: ${move.reopen ? 'yeniden aç' : move.label}`, focus: fields.length ? input(rows.values().next().value.el) : note,
     body: [h('p', { class: 'muted' }, intro), fields.length ? h('div', { class: 'edit-grid' }, fields) : null,
       h('div', { class: 'edit-row wide' }, h('label', { class: 'field', for: 'recMoveNote' }, 'İş notu'), note), errors],
+    footer: [h('button', { class: 'btn ghost', type: 'button', onclick: closeOverlay }, 'Vazgeç'), go],
+  });
+}
+
+/**
+ * Onay kararı (E1.3, ADR-0079): Onayla (yorum isteğe bağlı) ya da Reddet (gerekçe en az 10 karakter). Hepsi onaylayınca
+ * kayıt kendiliğinden ilerler; ret kaydı onaya göndermeden önceki duruma döndürür.
+ */
+export function decideRecordApproval(rec, line, decision, onDone) {
+  const reject = decision === 'reject';
+  const text = h('textarea', { id: 'apprComment', rows: '3', maxlength: '4000',
+    placeholder: reject ? 'Neden reddediyorsunuz? (en az 10 karakter)' : 'İsteğe bağlı: not' });
+  const errors = h('div', { 'aria-live': 'assertive' });
+  const go = h('button', { class: reject ? 'btn danger' : 'btn', type: 'button', id: 'apprSave' }, reject ? 'Reddet' : 'Onayla');
+  go.addEventListener('click', async () => {
+    const value = text.value.trim();
+    if (reject && value.length < 10) {
+      text.setAttribute('aria-invalid', 'true');
+      text.focus();
+      clear(errors).append(h('p', { class: 'notice bad', role: 'alert' }, 'Ret gerekçesi en az 10 karakter olmalı.'));
+      return;
+    }
+    go.disabled = true;
+    try {
+      const out = await decideApproval(rec.number, line.sys_id, decision, value);
+      closeOverlay();
+      toast(reject ? `${rec.number}: onay reddedildi.` : `${rec.number}: onaylandı.`);
+      onDone(out);
+    } catch (err) {
+      showErrors(errors, err);
+      go.disabled = false;
+    }
+  });
+  text.addEventListener('input', () => text.removeAttribute('aria-invalid'));
+  dialog({
+    title: `${rec.number}: ${reject ? 'reddet' : 'onayla'} (${line.group})`, focus: text,
+    body: [h('p', { class: 'muted' }, line.reason || ''),
+      h('p', { class: 'muted small' }, reject ? 'Ret kaydı Yeni durumuna döndürür; bekleyen öbür onaylar artık gerekmez.'
+        : 'Bütün gruplar onaylayınca kayıt kendiliğinden ilerler.'),
+      h('div', { class: 'edit-row wide' }, h('label', { class: 'field', for: 'apprComment' }, reject ? 'Gerekçe (zorunlu)' : 'Not'), text),
+      errors],
     footer: [h('button', { class: 'btn ghost', type: 'button', onclick: closeOverlay }, 'Vazgeç'), go],
   });
 }

@@ -20,9 +20,13 @@
 # * transitions: izinli geçişler (from → to). when → yalnız alan bu değerlerden birindeyse (ör. değişiklik türü);
 #   approval → geçiş elle yapılamaz, onay akışı yapar (E1.3); reopen → yeniden açma: kaynak durumun damgaları temizlenir,
 #   kapanış bilgisi temizlenir, reopen_count alanı varsa artar. Geçiş tanımı olmayan sınıf zincirdeki ilk tanımı kullanır.
+# * durum: approval → bu duruma girince onay istenir (E1.3, ADR-0079). policy: kimin onaylayacağını belirleyen kurum
+#   politikası (change_risk: risk düzeyine göre gerekli mi ve hangi gruplar; Z1.3); on_reject: reddedilen kaydın döneceği
+#   durum. Onay gerekmiyorsa ya da hepsi onaylanınca kayıt bu durumdan çıkan onaylı (approval: true) geçişle kendiliğinden
+#   ilerler. Onay satırları itsm.sysapproval_approver'dadır (ServiceNow deseni).
 #
 # Şema değişikliği bu dosyayla yapılır (kural 6); üretimde değişiklik setiyle yayınlanır.
-version: 2
+version: 3
 number_digits: 7          # numara: önek + 7 hane (ör. INC0010001); sayaç önek başına itsm.number_counter'da
 # Öncelik: etki × aciliyet (ServiceNow'un varsayılan öncelik tablosu; kurum örneğinde dl_u_priority ile doğrulanmalı)
 priority_matrix:
@@ -183,7 +187,7 @@ classes:
     states:
       - {value: -5, label: New, label_tr: Yeni}
       - {value: -4, label: Assess, label_tr: Değerlendirme}
-      - {value: -3, label: Authorize, label_tr: Yetkilendirme}
+      - {value: -3, label: Authorize, label_tr: Yetkilendirme, approval: {policy: change_risk, on_reject: -5}}
       - {value: -2, label: Scheduled, label_tr: Planlandı}
       - {value: -1, label: Implement, label_tr: Uygulama}
       - {value: 0, label: Review, label_tr: Gözden geçirme}
@@ -335,6 +339,7 @@ choices:
       - {value: requested, label: Requested, label_tr: İstendi}
       - {value: approved, label: Approved, label_tr: Onaylandı}
       - {value: rejected, label: Rejected, label_tr: Reddedildi}
+      - {value: not_required, label: Not Required, label_tr: Gerekmiyor}
   - table: sc_request
     element: request_state
     verify: true

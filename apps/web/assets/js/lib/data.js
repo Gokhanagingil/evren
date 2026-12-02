@@ -476,6 +476,11 @@ export const recordForm = (cls) => api(`/api/v1/record-forms/${encodeURIComponen
 export const createRecord = (body) => api('/api/v1/records', { method: 'POST', body: JSON.stringify(body) });
 export const updateRecord = (number, body) => api(`/api/v1/records/${encodeURIComponent(number)}`,
   { method: 'PATCH', body: JSON.stringify(body) });
+/** Onay (E1.3, ADR-0079): onay kutusu ve karar (ret gerekçesi zorunlu). */
+export const approvalInbox = (view = 'mine') => api(`/api/v1/approvals?${new URLSearchParams({ view })}`);
+export const decideApproval = (number, line, decision, comments) => api(
+  `/api/v1/records/${encodeURIComponent(number)}/approvals/${encodeURIComponent(line)}`,
+  { method: 'POST', body: JSON.stringify({ decision, comments: comments || null }) });
 /** Değişiklik planı taslağı (Z1.10, ADR-0075): kurallı; hiçbir kayıt değişmez. */
 export function changePlan({ cis = [], start = null, end = null, type = 'normal', title = '' }) {
   const p = new URLSearchParams();

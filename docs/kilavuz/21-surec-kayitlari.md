@@ -34,9 +34,22 @@ Kayıt panelindeki düğmeler yalnız izinli geçişleri gösterir.
 - **Kapanış:** kapanan kaydın kapanış anı ve kapatan yazılır. Kapalı kayıt değiştirilemez.
 - **Yeniden açma:** çözülmüş olay yeniden açılabilir. Çözülme bilgisi temizlenir, yeniden açılma sayısı artar. Kapanmış olay yeniden açılamaz. Kapanmış problem yeniden analize alınabilir.
 - **Değişiklik türü:** değişikliğin yolu türüne bağlıdır. Normal değişiklik Değerlendirme'den, acil değişiklik doğrudan Yetkilendirme'den geçer. Standart değişiklik önceden onaylıdır.
-- **Onay:** Yetkilendirme → Planlandı geçişi onayla olur. Düğme kilitlidir; onay akışı bir sonraki adımda gelecek.
+- **Onay:** Yetkilendirme → Planlandı geçişi onayla olur; düğmesi kilitlidir. Ayrıntı aşağıda.
 
 **Düzenle** ile alanları değiştirebilirsiniz; yalnız değişen alanlar kaydedilir. Kaydı siz açtıktan sonra başkası değiştirdiyse kayıt yenilenir ve değişikliğinizi yeniden girmeniz istenir. Böylece kimse başkasının değişikliğini fark etmeden ezmez.
+
+## Değişiklik onayı
+
+Değişikliği Yetkilendirme'ye aldığınızda Evren riskine bakar ve onay ister. Hangi riskte onay gerektiği ve kimin onaylayacağı kurum politikasıdır (Yönetim → Politikalar → Değişiklik riski ve onay).
+
+- **Kim onaylar:** onaylayan her grup için bir onay satırı açılır; grubun bir üyesi karar verir. Politikada grup yoksa Onaylayıcı rolündeki herhangi biri onaylar.
+- **Dört göz:** kaydı açan, onaya gönderen ve kayda atanan kişi onaylayamaz.
+- **Onay:** bütün gruplar onaylayınca değişiklik kendiliğinden Planlandı'ya geçer.
+- **Ret:** gerekçe zorunludur (en az 10 karakter). Değişiklik Yeni'ye döner; bekleyen öbür onaylar artık gerekmez. Düzeltip yeniden gönderdiğinizde yeni bir onay turu açılır.
+- **Onay gerekmiyorsa:** standart değişiklik ve politikanın onay istemediği riskte değişiklik Planlandı'ya kendiliğinden geçer.
+- **Geri alma:** değişikliği Yeni'ye döndürür ya da iptal ederseniz bekleyen onaylar iptal olur.
+
+Karar bekleyen onaylarınız **İşlerim → Onaylar** sekmesindedir. Satıra tıklayın; kayıt açılır, **Onaylar** bölümünde **Onayla** ya da **Reddet**. Onay kayıtları silinmez; kim, ne zaman ve gerekçe kayıtta kalır.
 
 ## Not eklemek
 
@@ -44,10 +57,11 @@ Kayıt panelindeki düğmeler yalnız izinli geçişleri gösterir.
 
 ## Kim görür
 
-Süreç uzmanı rolü kayıtları görür ve not ekler; Denetçi yalnız okur. CMDB okuyucusu süreç kayıtlarını görmez, çünkü olay kayıtları kişisel bilgi taşıyabilir.
+Süreç uzmanı rolü kayıtları görür, açar, günceller ve not ekler. Onaylayıcı kayıtları görür ve onaylarda karar verir; kaydı değiştiremez. Denetçi yalnız okur. CMDB okuyucusu süreç kayıtlarını görmez, çünkü olay kayıtları kişisel bilgi taşıyabilir.
 
 
 ## Teknik ayrıntı
 
 - [Süreç kayıtlarının veri modeli (karar kaydı)](belge:adr/0077-surec-kayitlari-veri-modeli)
 - [Süreç uygulaması: form ve durum geçişleri (karar kaydı)](belge:adr/0078-surec-uygulamasi-form-ve-gecisler)
+- [Onay akışı (karar kaydı)](belge:adr/0079-onay-akisi)

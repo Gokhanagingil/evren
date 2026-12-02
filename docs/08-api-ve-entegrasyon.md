@@ -524,7 +524,28 @@ Okumak için `task/read` gerekir (Süreç uzmanı, Denetçi); yazmak için `task
   - Etki ya da aciliyet değişince öncelik yeniden hesaplanır. Ana CI değişince yeni CI etkilenen CI'lara eklenir.
 - Kayıt açılışında (`POST`) durum yalnız `create_states`'ten seçilebilir. Seçilen durumun zorunlu alanları istenir ve
   damgaları yazılır.
-- Onay akışı E1.3'tedir. Table API'de task tabloları henüz yoktur.
+- Onay (E1.3, ADR-0079)
+  - Kayıt ayrıntısında `approvals`. Her satır şunları taşır: `sys_id`, `group`, `state` (`requested` | `approved` |
+    `rejected` | `not_required` | `cancelled`), `state_tr`, `iteration`, `current`, `level`, `level_tr`, `reason`,
+    `requested_by`, `requested_at`, `approver`, `comments`, `acted_at`, `can_decide`, `block`.
+  - Onay isteyen duruma geçişte (değişiklikte Yetkilendirme) satırlar açılır ve `approval` "istendi" olur. Onay
+    gerekmiyorsa kayıt aynı istekte Planlandı'ya geçer; `transition` son durumu verir.
+  - `POST /api/v1/records/{numara}/approvals/{satır}`
+    - Gövde: `{decision: "approve" | "reject", comments?}` → `200`, ayrıntı ve `decision` (`line`, `state`,
+      `record_approval`).
+    - `approval/write` gerekir.
+    - Hatalar:
+      - `403 onaylayamaz`: dört göz ya da grup üyesi değil; mesajda neden.
+      - `422 gerekce_gerekli`: ret gerekçesi 10 karakterden kısa.
+      - `409 karar_verilmis`, `409 eski_tur`.
+      - `404`: satır bu kayda ait değil.
+    - Hepsi onaylanınca kayıt Planlandı'ya geçer. Ret kaydı Yeni'ye döndürür; bekleyen öbür satırlar `not_required`
+      olur.
+  - `GET /api/v1/approvals?view=mine|open|decided`: onay kutusu. `items` satırlarına `number`, `class`,
+    `class_label`, `short_description` ve `record_state_label` eklenir; ayrıca `can_decide` döner. `task/read`
+    gerekir.
+  - Yeni'ye dönüş ya da iptal bekleyen satırları `cancelled` yapar.
+- Table API'de task tabloları henüz yoktur.
 
 ## ServiceNow uyumlu Table API (ADR-0044)
 
