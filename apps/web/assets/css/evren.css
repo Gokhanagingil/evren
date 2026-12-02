@@ -1055,7 +1055,17 @@ body.login-page { display: block; min-height: 100vh; background: var(--bg, #f4f5
 .hbar-children { margin: 2px 0 8px 22px; padding-left: 8px; border-left: 2px solid var(--stroke); }
 .hbar-children .hbar-fill { opacity: .7; }
 .hbar-all { display: inline-block; margin: 4px 8px; }
+/* İşletim sistemleri (C1.4): aile panelleri; sürüm satırı = çubuk + destek durumu (yazıyla, yalnız renkle değil) */
+.os-family-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
+.os-family-head h2 { margin: 0; }
+.os-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.os-support { white-space: nowrap; }
+.os-row .hbar-label .cell-sub { display: block; margin-left: 0; }
+.os-summary { margin-bottom: 14px; }
+#ciOs .cell-sub { display: inline; }
 @media (max-width: 720px) {
   .hbar-row, .hbar-toggle { grid-template-columns: minmax(0, 1fr) 70px 52px; gap: 6px; }
   .cmdb-grid { grid-template-columns: minmax(0, 1fr); }
+  .os-row { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .os-support { padding-left: 8px; }
 }

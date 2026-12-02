@@ -525,6 +525,11 @@ export function changePlan({ cis = [], start = null, end = null, type = 'normal'
   return api(`/api/v1/change-plan?${p}`);
 }
 export const lifecycleRadar = () => api('/api/v1/lifecycle');
+/** İşletim sistemleri ve üretici adları (C1.4): demo modunda demo.json'daki aynı hesap. */
+export async function operatingSystems() {
+  if (!(await isApi())) return (await demo()).operating_systems;
+  return api('/api/v1/operating-systems');
+}
 /** Hizmet ve birim bazında maliyet (Z1.4b, ADR-0069); eksik maliyet dosyasının adresi (CSV, toplu güncelleme biçimi). */
 export const costView = () => api('/api/v1/cost');
 export const costTemplateUrl = (scope = 'maliyet-eksik') => `/api/v1/cost/template?${new URLSearchParams({ scope })}`;

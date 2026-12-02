@@ -10,6 +10,7 @@ import { renderRecords } from './pages/records.js';
 import { renderApprovals } from './pages/approvals.js';
 import { renderScenario } from './pages/scenario.js';
 import { renderLifecycle } from './pages/lifecycle.js';
+import { renderOsCatalog } from './pages/os-catalog.js';
 import { renderCost } from './pages/cost.js';
 import { renderLicenses } from './pages/licenses.js';
 import { renderAiGovernance } from './pages/ai-governance.js';
@@ -73,6 +74,8 @@ const ROUTES = {
     help: 'ServiceNow değişiklik kayıtları için risk düzeyi ve gerekçesi. Temel düzey, değişikliğin CI\'larının etki zinciriyle taşıdığı en kritik hizmetten gelir; acil tür, aynı CI\'da ya da aynı hizmette penceresi örtüşen başka değişiklik ve CI\'lardaki yakın geçmiş yetkisiz değişiklikler yükseltir; standart tür düşürür; dondurma dönemi, bayat CI verisi ve planlı pencerenin olmaması en az düzeyi belirler. Son 30 günde kapanan değişikliklerde planlanan ↔ gözlenen: keşfin penceredeki gözlemleri planlı CI\'larda mı, planda olmayan bağlı bir CI\'da yetkisiz değişiklik var mı. Bir satıra tıklayın: gerekçeler, etkilenen hizmetler, çakışmalar, CI\'lar. Evren ServiceNow kaydını değiştirmez.' },
   'degisiklik-plani': { title: 'Değişiklik planı taslağı', tab: 'Plan taslağı', icon: 'flag', render: renderChangePlan,
     help: 'Henüz açılmamış bir değişiklik için plan taslağı. CI\'ları, pencereyi ve türü seçin; Evren kurallı olarak yazar: değişiklik sırasında CI\'lar erişilemez olursa kesilen ve kapasite kaybıyla çalışan hizmetler (yedekli gruplar dahil), risk düzeyi ve gerekçesi, gereken onay, dondurma dönemi ve çakışan değişiklikler (örtüşüyorsa en yakın uygun pencere), kümede aynı anda en çok kaç üyenin bakımda olabileceği (uygulama sırası), ön kontroller, kime bildirileceği, değişiklikten sonra neyin doğrulanacağı ve Evren\'in bilmedikleri. ServiceNow planlama alanlarına (gerekçe, uygulama, risk ve etki, geri dönüş, test planı) kopyalanacak metin de verilir; Evren ServiceNow\'a yazmaz. Uygulama adımlarını ve geri dönüşü değişikliği yapan ekip yazar. Yapay zekâ kullanılmaz; kurum asistanı aynı taslağı MCP aracıyla alır.' },
+  'isletim-sistemleri': { title: 'İşletim sistemleri', tab: 'İşletim sistemleri', icon: 'server', render: renderOsCatalog,
+    help: 'Kaynakların serbest metinle yazdığı işletim sistemi bir kataloğa eşlenir: aile, sürüm, sürüm türü (Datacenter, Standard…) ve destek bitişi (yaşam sonu kataloğundan). Kaynağın yazdığı değer değişmez; eşleme okuma anında yapılır, katalog değişince hemen yansır. "Eşlenmeyen" katalogda olmayan yazımlardır; "Adı ile sürümü çelişen" kaynakların farklı sürüm bildirdiği makinelerdir. Üretici adları şirket kaydına bağlanır; çözülemeyenler aşağıda sayılır. Katalog: Politikalar → Normalleştirme.' },
   'yasam-sonu': { title: 'Yaşam sonu', tab: 'Yaşam sonu', icon: 'clock', render: renderLifecycle,
     help: 'Desteği biten veya bitmek üzere olan işletim sistemi, veritabanı, ara katman sürümü ve donanım modeli; bunlara dayanan hizmetler en kritik olandan başlayarak. Destek bitişleri yaşam sonu kataloğundadır (Politikalar → Yaşam sonu kataloğu): üreticinin tarihi kurumun ek destek sözleşmesiyle değişebilir. "Kataloğa eşlenmedi" sayısı katalogda olmayan ürünleri gösterir. Sahibine görev açmak için Sağlık → Kurallar\'da "Desteği biten veya bitmek üzere olan bileşen" şablonuyla kural oluşturun. Hiçbir kayıt değişmez.' },
   maliyet: { title: 'Maliyet', icon: 'coin', render: renderCost,
@@ -132,7 +135,7 @@ const ROUTES = {
 const HUBS = [
   { id: 'ana', label: 'Ana sayfa', icon: 'home', routes: ['genel-bakis'] },
   { id: 'islerim', label: 'İşlerim', icon: 'inbox', routes: ['gorevler', 'kayitlar', 'onaylar', 'kuyruk', 'anomaliler', 'sahiplik-onayi', 'oneriler'] },
-  { id: 'cmdb', label: 'CMDB', icon: 'server', routes: ['cmdb', 'ci', 'iliski-haritasi', 'degisiklikler', 'senaryo', 'saglik', 'eskime', 'yasam-sonu', 'maliyet', 'lisanslar', 'maruziyet', 'veri-modeli'], also: ['degisiklik-plani'] },
+  { id: 'cmdb', label: 'CMDB', icon: 'server', routes: ['cmdb', 'ci', 'iliski-haritasi', 'degisiklikler', 'senaryo', 'saglik', 'eskime', 'isletim-sistemleri', 'yasam-sonu', 'maliyet', 'lisanslar', 'maruziyet', 'veri-modeli'], also: ['degisiklik-plani'] },
   { id: 'kaynaklar', label: 'Kaynaklar', icon: 'plug', routes: ['kaynaklar', 'kurallar', 'golge-mod', 'replika', 'olay-abonelikleri', 'kontroller'] },
   { id: 'yonetim', label: 'Yönetim', icon: 'gear', routes: ['yonetim', 'kullanicilar', 'politikalar', 'surec-tanimi', 'yapay-zeka', 'sema', 'denetim', 'sistem-durumu'] },
   { id: 'kilavuz', label: 'Kılavuz', icon: 'book', routes: ['kilavuz', 'buyuk-resim', 'mimari', 'yol-haritasi'], also: ['belge'] },

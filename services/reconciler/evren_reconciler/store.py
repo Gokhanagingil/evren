@@ -43,6 +43,7 @@ from evren_core.identity.index import CandidateProfile
 from evren_core.identity.model import IdentityKeys
 from evren_core.identity.rules import IdentificationRule
 from evren_core.metadata import CORE_COLUMNS, Metadata
+from evren_core.normalization import company_key, resolve_company
 from evren_core.reconcile import Reconciler, SourceValues
 from evren_core.reference import ROLE_TABLES, ReferenceDataError, coerce_reference, evidence_sys_id, is_reference
 from evren_core.replica import ALWAYS_EXCLUDED, REPLICA_FIELDS_SQL, edited_fields, same_value
@@ -58,6 +59,8 @@ log = logging.getLogger("evren.reconciler")
 __all__ = ["ApplyResult", "ReconcilerStore"]
 
 _SYSID = re.compile(r"^[0-9a-f]{32}$")
+#: Kaynağın ad olarak yazabildiği başvuru alanları (C1.4, ADR-0085): metin normalleştirme kataloğuyla şirket kaydına çözülür
+NAME_RESOLVED = frozenset({"manufacturer"})
 REFERENCE_COLUMNS = frozenset({
     "manufacturer", "model_id", "location", "company", "department", "support_group", "assignment_group",
     "change_control", "managed_by", "owned_by", "assigned_to", "cost_center", "attested_by",
@@ -219,6 +222,8 @@ class ReconcilerStore:
         self.staleness = metadata.staleness_policy
         self.relation_rules = metadata.relations
         self._retired_cis: set[str] = set()  # son eskime taramasında yaşam döngüsü zaten emekli olan CI'lar
+        self.normalization = metadata.normalization_policy
+        self._company_index: dict[str, list[tuple[str, bool]]] | None = None  # bu deponun ömrü boyunca (bir tur)
 
     # ------------------------------------------------------------------ çalışma yaşam döngüsü
     def start_run(self, run_id: UUID, data_source: str, *, mode: str = "snapshot",
@@ -1201,6 +1206,25 @@ class ReconcilerStore:
         except (TypeError, ValueError):
             return None
 
+    def _companies(self) -> dict[str, list[tuple[str, bool]]]:
+        """Şirket kayıtları, karşılaştırma anahtarına göre (ilk gereken anda bir kez okunur)."""
+        if self._company_index is None:
+            index: dict[str, list[tuple[str, bool]]] = {}
+            with self.conn.cursor() as cur:
+                cur.execute("SELECT sys_id, name, manufacturer FROM ref.core_company")
+                for sid, name, maker in cur.fetchall():
+                    index.setdefault(company_key(name), []).append((sid, bool(maker)))
+            self._company_index = index
+        return self._company_index
+
+    def _resolve_name(self, attribute: str, value: Any) -> tuple[Any, str | None]:
+        """Ad olarak gelen başvuru değerini kayda çözer (C1.4): ``(sys_id, None)`` ya da ``(None, neden)``. sys_id
+        olarak gelen ya da ad çözümü olmayan alanın değeri olduğu gibi döner."""
+        if attribute not in NAME_RESOLVED or not isinstance(value, str) or _SYSID.match(value) or not value.strip():
+            return value, None
+        sid, why = resolve_company(value, self.normalization, self._companies())
+        return sid, (why or None)
+
     def _reconcile(self, cur: psycopg.Cursor[Any], ci: str, run_id: UUID | None, *,
                    released: str | None = None, reason: str = "reconciliation",
                    force: bool = False, observed: Observation | None = None) -> list[dict[str, Any]]:
@@ -1255,15 +1279,18 @@ class ReconcilerStore:
         winners: dict[str, Any] = {}
         dropped: dict[str, Any] = {}
         for name, d in report.decisions.items():
-            placed = self._coerce(name, d.value, fields.get(name))
+            resolved, why = self._resolve_name(name, d.value)
+            placed = self._coerce(name, resolved, fields.get(name)) if resolved is not None else None
             if placed is None:
                 dropped[name] = {"value": _jsonable(d.value), "source": d.data_source,
-                                 "reason": "Sözlükte bu sınıf için alan yok veya tip/biçim uyumsuz"}
+                                 "reason": why or "Sözlükte bu sınıf için alan yok veya tip/biçim uyumsuz"}
                 continue
             where, value = placed
             winners[name] = {"source": d.data_source, "role": d.role, "reason": d.reason, "basis": d.basis,
                              "observed_at": d.observed_at.isoformat(), "overridden": [list(o) for o in d.overridden],
                              "unauthorized": list(d.unauthorized), "shadow": [list(s) for s in d.shadow]}
+            if resolved is not d.value:  # kaynağın yazdığı ad (ör. "HPE"): "bu değer nereden geldi?" sorusunda görünür
+                winners[name]["normalized_from"] = d.value
             excepted = sorted(src for attr, src in blocks if attr == name)
             if excepted:
                 winners[name]["excepted"] = excepted
@@ -1989,6 +2016,34 @@ class ReconcilerStore:
                  len(sources), total)
         return {"sys_id": rid, "classes": classes, "sources": sources, "change_files": new_files, "total": total}
 
+    def register_normalization_rollout(self) -> dict[str, Any] | None:
+        """Normalleştirme (C1.4, ADR-0085): üretici takma adları ya da şirket kayıtları değişince üreticisi çözülemeyen
+        CI'lar için yeniden uzlaştırma işi açar (yalnız onlar; kaynak verisi değişmeden de yeni eşleme yansır). İz
+        ``norm:manufacturer``: takma adlar + şirket kaydı sayısı ve son güncellemesi. İz aynıysa iş açılmaz."""
+        with self.conn.cursor() as cur:
+            cur.execute("SELECT count(*), max(sys_updated_on) FROM ref.core_company")
+            n, last = cur.fetchone()  # type: ignore[misc]
+        doc = json.dumps([sorted(self.normalization.manufacturers.items()), n, last.isoformat() if last else None])
+        fp = hashlib.sha256(doc.encode()).hexdigest()[:32]
+        with self.conn.transaction(), self.conn.cursor() as cur:
+            cur.execute("SELECT pg_advisory_xact_lock(hashtextextended('evren:rule_rollout', 0))")
+            cur.execute("SELECT fingerprint FROM meta.reconcile_fingerprint WHERE scope = 'norm:manufacturer'")
+            row = cur.fetchone()
+            if row and row[0] == fp:
+                return None
+            cur.execute("""INSERT INTO meta.reconcile_fingerprint (scope, fingerprint) VALUES ('norm:manufacturer', %s)
+                           ON CONFLICT (scope) DO UPDATE SET fingerprint = EXCLUDED.fingerprint, updated_at = now()""",
+                        (fp,))
+            cur.execute("SELECT count(*) FROM cmdb.ci_reconciliation_state WHERE conflicts -> '_dropped' ? 'manufacturer'")
+            total = cur.fetchone()[0]  # type: ignore[index]
+            if not total:
+                return None
+            cur.execute("""INSERT INTO meta.rule_rollout (dropped_attr, total) VALUES ('manufacturer', %s)
+                           RETURNING sys_id""", (total,))
+            rid = cur.fetchone()[0]  # type: ignore[index]
+        log.info("normalleştirme değişti: üreticisi çözülemeyen %d CI yeniden uzlaştırılacak", total)
+        return {"sys_id": rid, "dropped_attr": "manufacturer", "total": total}
+
     def apply_rule_rollouts(self, *, max_batches: int = 25, batch: int = 200) -> dict[str, Any]:
         """Açık yeniden uzlaştırma işlerinden en çok ``max_batches`` parti işler (her parti kendi işleminde, kaldığı
         CI'dan devam eder; birden fazla çalışan ``SKIP LOCKED`` ile paylaşır). Girdi değişmediği için özet denetimi
@@ -1997,18 +2052,24 @@ class ReconcilerStore:
         out = {"batches": 0, "cis": 0, "changed": 0, "failed": 0, "running": False}
         for _ in range(max_batches):
             with self.conn.transaction(), self.conn.cursor(row_factory=dict_row) as dcur:
-                dcur.execute("""SELECT sys_id, classes, sources, last_ci FROM meta.rule_rollout WHERE status = 'running'
-                                 ORDER BY created_at, sys_id LIMIT 1 FOR UPDATE SKIP LOCKED""")
+                dcur.execute("""SELECT sys_id, classes, sources, last_ci, dropped_attr FROM meta.rule_rollout
+                                 WHERE status = 'running' ORDER BY created_at, sys_id LIMIT 1 FOR UPDATE SKIP LOCKED""")
                 ro = dcur.fetchone()
                 if ro is None:
                     break
                 with self.conn.cursor() as cur:
-                    cur.execute("""SELECT c.sys_id FROM cmdb.cmdb_ci c
-                                    WHERE c.sys_id > %s
-                                      AND EXISTS (SELECT 1 FROM ingest.identity_link l WHERE l.ci_sys_id = c.sys_id
-                                                    AND l.active AND (c.sys_class_name = ANY(%s)
-                                                                      OR l.data_source = ANY(%s)))
-                                    ORDER BY c.sys_id LIMIT %s""", (ro["last_ci"] or "", ro["classes"], ro["sources"], batch))
+                    if ro["dropped_attr"]:  # normalleştirme (C1.4): yalnız bu alanı düşürülmüş CI'lar
+                        cur.execute("""SELECT s.ci_sys_id FROM cmdb.ci_reconciliation_state s
+                                        WHERE s.ci_sys_id > %s AND s.conflicts -> '_dropped' ? %s
+                                        ORDER BY s.ci_sys_id LIMIT %s""", (ro["last_ci"] or "", ro["dropped_attr"], batch))
+                    else:
+                        cur.execute("""SELECT c.sys_id FROM cmdb.cmdb_ci c
+                                        WHERE c.sys_id > %s
+                                          AND EXISTS (SELECT 1 FROM ingest.identity_link l WHERE l.ci_sys_id = c.sys_id
+                                                        AND l.active AND (c.sys_class_name = ANY(%s)
+                                                                          OR l.data_source = ANY(%s)))
+                                        ORDER BY c.sys_id LIMIT %s""",
+                                    (ro["last_ci"] or "", ro["classes"], ro["sources"], batch))
                     cis = [r[0] for r in cur.fetchall()]
                     changed = failed = 0
                     for ci in cis:

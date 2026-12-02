@@ -172,6 +172,8 @@ class Worker:
         if not self._rollout_checked:
             store.register_rule_rollout()
             self._rollout_checked = True
+        # Normalleştirme (C1.4): takma ad ya da şirket kaydı değişince üreticisi çözülemeyen CI'lar yeniden denenir
+        store.register_normalization_rollout()
         rollout = store.apply_rule_rollouts(max_batches=self.config.rollout_batches)
         totals["rollout"] = rollout["cis"]
         totals["failed"] += rollout["failed"]

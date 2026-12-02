@@ -229,8 +229,8 @@ details:
     security: []
   normalize:
     phase: F0
-    text: "Hostname, seri numarası, MAC, UUID ve IP normalleştirilir. Türkçe İ/ı doğru işlenir. Çöp değerler kimlik sayılmaz: O.E.M. seri numarası, sıfır UUID, HSRP/VRRP sanal MAC."
-    tech: ["evren_core.normalize"]
+    text: "Hostname, seri numarası, MAC, UUID ve IP normalleştirilir. Türkçe İ/ı doğru işlenir. Çöp değerler kimlik sayılmaz: O.E.M. seri numarası, sıfır UUID, HSRP/VRRP sanal MAC. Kaynakların serbest metinle yazdığı değerler kurum kataloğuna eşlenir (ADR-0085): işletim sistemi okuma anında yayıncı, aile, sürüm, sürüm türü ve destek bitişine (ServiceNow'daki alan değişmez); üretici adı uzlaştırıcıda takma ad ve ad anahtarıyla şirket kaydına çözülür, çözülemeyen gerekçeyle bekler ve yeni eşleme yayınlanınca yalnız onlar yeniden uzlaştırılır."
+    tech: ["evren_core.normalize", "evren_core.normalization", "metadata/normalization.yaml"]
     security: []
   identity:
     phase: F0

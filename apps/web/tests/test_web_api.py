@@ -3458,7 +3458,7 @@ def test_policy_page_adds_freeze_period_with_preview_and_draft_by_keyboard(brows
     pg.goto(policy_manager_url + "/#/politikalar")
     expect(pg.locator('#subnav a[data-route="politikalar"]')).to_have_attribute("aria-current", "page")
     # Genel bakış (Z1.3b, Z1.4, Z1.4b, Z1.5): panelden düzenlenebilen 11 politika; kart klavyeyle açılır
-    expect(pg.locator("#policyCards article")).to_have_count(14)
+    expect(pg.locator("#policyCards article")).to_have_count(15)
     expect(pg.locator("#policyCard-retention")).to_contain_text("geri alınamaz")
     shot(pg, "web_api_policy_overview")
     pg.locator("#policyOpen-change_risk").focus()
@@ -4849,4 +4849,28 @@ def test_cmdb_home_search_families_and_drill_down(page, base_url):
     pg.set_viewport_size({"width": 375, "height": 800})
     pg.goto(base_url + "/#/cmdb")
     expect(pg.locator("#cmdbFamilies")).to_be_visible()
+    assert pg.evaluate("document.documentElement.scrollWidth") <= 375
+
+
+def test_operating_systems_page_drill_down_and_detail(page, base_url):
+    """C1.4 (F1-35): İşletim sistemleri: aile → sürüm çubuğu, destek durumu yazıyla; sürüme tıklamak süzülmüş listeyi
+    açar ve CI ayrıntısında katalog satırı görünür; üretici adları bölümünde çözülemeyen ad ve öneri; mobilde taşma yok."""
+    pg = page
+    pg.goto(base_url + "/#/isletim-sistemleri")
+    expect(pg.locator("#osSummary")).to_contain_text("kataloğa eşlendi")
+    row = pg.locator("#os-rhel-9")
+    expect(row).to_contain_text("Red Hat Enterprise Linux 9")
+    expect(row.locator(".os-support")).to_contain_text("Destekte")
+    expect(pg.locator("#subnav a[data-route=isletim-sistemleri]")).to_have_attribute("aria-current", "page")
+    row.locator("a.hbar-row").click()
+    pg.wait_for_url("**/#/ci/kapsam=isletim-sistemi.rhel-9")
+    expect(pg.locator("#ciScope")).to_have_value("isletim-sistemi.rhel-9")
+    pg.locator("#view tbody tr").first.click()
+    expect(pg.locator("#ciOs")).to_contain_text("Red Hat Enterprise Linux 9")
+    pg.goto(base_url + "/#/isletim-sistemleri")
+    expect(pg.locator("#view")).to_contain_text("Hewlett-Packard")
+    expect(pg.locator("#view")).to_contain_text('Öneri: "Hewlett Packard Enterprise"')
+    pg.set_viewport_size({"width": 375, "height": 800})
+    pg.goto(base_url + "/#/isletim-sistemleri")
+    expect(pg.locator("#osMetrics")).to_be_visible()
     assert pg.evaluate("document.documentElement.scrollWidth") <= 375

@@ -42,6 +42,9 @@ from .lifecycle import SCOPES as LIFECYCLE_SCOPES
 from .lifecycle import ci_lifecycle
 from .lifecycle import scope_sql as lifecycle_scope
 from .manual import manual_relation_keys
+from .os_catalog import SCOPES as OS_SCOPES
+from .os_catalog import ci_os
+from .os_catalog import scope_sql as os_scope
 from .platform import _SERVER, _and, _coverage_sql, _not
 from .quality import ci_findings
 from .rule_exceptions import exceptions_for_ci
@@ -180,11 +183,16 @@ def _list_filters(ctx: Ctx, cls: str | None, source: str | None, scope: str | No
             # Maliyet sayfasından ayrıntıya iniş (Z1.4b, ADR-0069): maliyeti eksik ya da dağıtılmayan CI'lar
             where.append(sql.SQL(cs[0]))
             params += cs[1]
+        elif scope.startswith(("isletim-sistemi", "uretici-")) and (os_sc := os_scope(ctx, scope)) is not None:
+            # İşletim sistemleri sekmesinden ayrıntıya iniş (C1.4, ADR-0085): katalog satırı, eşlenmeyen, çelişen,
+            # girilmemiş; üreticisi çözülemeyen
+            where.append(sql.SQL(os_sc[0]))
+            params += os_sc[1]
         elif scope not in SCOPES:
             raise ApiError(400, "gecersiz_kapsam", "Kapsam filtresi tanımsız.",
-                           [{"izinli": sorted([*SCOPES, *HEALTH_SCOPES, *LIFECYCLE_SCOPES, *COST_SCOPES,
+                           [{"izinli": sorted([*SCOPES, *HEALTH_SCOPES, *LIFECYCLE_SCOPES, *COST_SCOPES, *OS_SCOPES,
                                                "yasam-sonu.<ürün>", "maliyet-eksik.<hizmet>",
-                                               "lisans.<ürün>"])}])
+                                               "lisans.<ürün>", "isletim-sistemi.<katalog satırı>"])}])
         else:
             where.append(SCOPES[scope])
     if query:
@@ -629,6 +637,7 @@ def get_ci(sys_id: str, ctx: Ctx = Depends(context)) -> dict[str, Any]:
             "unauthorized": w.get("unauthorized", []),
             "shadow": [{"source": s, "display": pres.display(name, v, refs)} for s, v in w.get("shadow", [])],
             "excepted": w.get("excepted", []),  # istisnayla yok sayılan kaynaklar (K1.3)
+            "normalized_from": w.get("normalized_from"),  # kaynağın yazdığı ad (üretici; C1.4)
         })
     # Öznitelik güveni (A1.7, ADR-0063): yalnız görülebilen ve uzlaştırma kaydı olan alanlar; türetilmiş alanlar hariç
     trust = assess_cis(ctx, {sys_id: doc}, {sys_id: [a["attribute"] for a in attrs if a["attribute"] not in derived]},
@@ -676,6 +685,7 @@ def get_ci(sys_id: str, ctx: Ctx = Depends(context)) -> dict[str, Any]:
         "operational_status": pres.choice("operational_status", doc.get("operational_status")),
         "sources": sorted(roles), "attributes": attrs, "trust_summary": trust_summary, "rejected": rejected,
         "lifecycle": ci_lifecycle(ctx, sys_id, cls),
+        "os_catalog": ci_os(ctx, doc),
         "relations": relations,
         "pending_relations": pending_relations, "can_relate": ctx.grant("cmdb_rel_ci", "create").allowed,
         "can_unrelate": ctx.grant("cmdb_rel_ci", "delete").allowed,

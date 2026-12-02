@@ -1,0 +1,100 @@
+# Normalleştirme (C1.4, F1-35, ADR-0085): işletim sistemi kataloğu ve üretici adları
+#
+# ServiceNow işletim sistemini bilgisayar kaydında serbest metin olarak tutar (cmdb_ci_computer.os, os_version);
+# kaynaklar aynı sürümü farklı yazar. Evren kaynağın yazdığını değiştirmez, bu kataloğa okuma anında eşler: hangi
+# işletim sisteminde kaç makine çalıştığı, hangilerinin desteği bitiyor (yaşam sonu kataloğundaki ürünle bağ).
+# Kurum politikasıdır: panelden (Yönetim → Politikalar → Normalleştirme) değişiklik setiyle düzenlenir, yayınlanınca
+# hemen geçerlidir (ADR-0067).
+#
+# operating_systems — sırayla denenir, üç kademe (evren_core.normalization):
+#   1. adda sürüm: sürümü olan satırın sürüm öneki istemeyen koşulları ("windows server 2019")
+#   2. sürüm alanı: adda sürüm yoksa contains + version_prefix ("red hat enterprise linux" + os_version 8.x)
+#   3. yalnız aile: sürümü olmayan satırlar (sürüm belirsiz)
+#   contains: aranan metin; büyük/küçük harf, boşluk ve noktalama önemsizdir ("WindowsServer2019" = "Windows Server
+#   2019"). Daha özel satır önce gelmeli ("2012 R2" satırı "2012"den önce; doğrulayıcı uyarır).
+#   lifecycle: yaşam sonu kataloğundaki ürün (destek bitişi oradan okunur; yoksa "bilinmiyor").
+# editions — aile başına sürüm türleri (Datacenter, Standard…); adda ilk geçen tür sayılır (lisans ve maliyet için).
+# manufacturers — kaynağın yazdığı üretici adı (alias) → şirket kaydının adı (name). Şirket kaydı ServiceNow'dan gelen
+#   core_company tablosundadır; adı zaten uyan üretici ("Dell Inc." = "Dell", "VMware, Inc." = "VMware") için takma ada
+#   gerek yoktur.
+version: 1
+
+operating_systems:
+  # --- Microsoft Windows Server ---------------------------------------------------------------------------------
+  - {id: windows-server-2025, label: Windows Server 2025, publisher: Microsoft, family: Windows Server, version: "2025",
+     type: server, match: [{contains: "windows server 2025"}]}
+  - {id: windows-server-2022, label: Windows Server 2022, publisher: Microsoft, family: Windows Server, version: "2022",
+     type: server, match: [{contains: "windows server 2022"}], lifecycle: windows-server-2022}
+  - {id: windows-server-2019, label: Windows Server 2019, publisher: Microsoft, family: Windows Server, version: "2019",
+     type: server, match: [{contains: "windows server 2019"}], lifecycle: windows-server-2019}
+  - {id: windows-server-2016, label: Windows Server 2016, publisher: Microsoft, family: Windows Server, version: "2016",
+     type: server, match: [{contains: "windows server 2016"}], lifecycle: windows-server-2016}
+  - {id: windows-server-2012-r2, label: Windows Server 2012 R2, publisher: Microsoft, family: Windows Server,
+     version: "2012 R2", type: server, match: [{contains: "windows server 2012 r2"}], lifecycle: windows-server-2012-r2}
+  - {id: windows-server-2012, label: Windows Server 2012, publisher: Microsoft, family: Windows Server, version: "2012",
+     type: server, match: [{contains: "windows server 2012"}], lifecycle: windows-server-2012}
+  - {id: windows-server-2008-r2, label: Windows Server 2008 R2, publisher: Microsoft, family: Windows Server,
+     version: "2008 R2", type: server, match: [{contains: "windows server 2008 r2"}]}
+  - {id: windows-server-2008, label: Windows Server 2008, publisher: Microsoft, family: Windows Server, version: "2008",
+     type: server, match: [{contains: "windows server 2008"}]}
+  # --- Microsoft Windows (istemci) ------------------------------------------------------------------------------
+  - {id: windows-11, label: Windows 11, publisher: Microsoft, family: Windows, version: "11", type: client,
+     match: [{contains: "windows 11"}]}
+  - {id: windows-10, label: Windows 10, publisher: Microsoft, family: Windows, version: "10", type: client,
+     match: [{contains: "windows 10"}]}
+  # --- Red Hat Enterprise Linux ---------------------------------------------------------------------------------
+  - {id: rhel-10, label: Red Hat Enterprise Linux 10, publisher: Red Hat, family: Red Hat Enterprise Linux, version: "10",
+     type: server, match: [{contains: "red hat enterprise linux 10"}, {contains: "red hat enterprise linux release 10"},
+                           {contains: "red hat enterprise linux", version_prefix: "10"}]}
+  - {id: rhel-9, label: Red Hat Enterprise Linux 9, publisher: Red Hat, family: Red Hat Enterprise Linux, version: "9",
+     type: server, match: [{contains: "red hat enterprise linux 9"}, {contains: "red hat enterprise linux release 9"},
+                           {contains: "red hat enterprise linux", version_prefix: "9"}], lifecycle: rhel-9}
+  - {id: rhel-8, label: Red Hat Enterprise Linux 8, publisher: Red Hat, family: Red Hat Enterprise Linux, version: "8",
+     type: server, match: [{contains: "red hat enterprise linux 8"}, {contains: "red hat enterprise linux release 8"},
+                           {contains: "red hat enterprise linux", version_prefix: "8"}], lifecycle: rhel-8}
+  - {id: rhel-7, label: Red Hat Enterprise Linux 7, publisher: Red Hat, family: Red Hat Enterprise Linux, version: "7",
+     type: server, match: [{contains: "red hat enterprise linux 7"}, {contains: "red hat enterprise linux server release 7"},
+                           {contains: "red hat enterprise linux", version_prefix: "7"}], lifecycle: rhel-7}
+  # --- Öteki Linux dağıtımları ----------------------------------------------------------------------------------
+  - {id: oracle-linux-9, label: Oracle Linux 9, publisher: Oracle, family: Oracle Linux, version: "9", type: server,
+     match: [{contains: "oracle linux 9"}, {contains: "oracle linux server 9"}, {contains: "oracle linux", version_prefix: "9"}]}
+  - {id: oracle-linux-8, label: Oracle Linux 8, publisher: Oracle, family: Oracle Linux, version: "8", type: server,
+     match: [{contains: "oracle linux 8"}, {contains: "oracle linux server 8"}, {contains: "oracle linux", version_prefix: "8"}]}
+  - {id: sles-15, label: SUSE Linux Enterprise Server 15, publisher: SUSE, family: SUSE Linux Enterprise Server, version: "15",
+     type: server, match: [{contains: "suse linux enterprise server 15"}, {contains: "sles 15"},
+                           {contains: "suse linux enterprise server", version_prefix: "15"}]}
+  - {id: sles-12, label: SUSE Linux Enterprise Server 12, publisher: SUSE, family: SUSE Linux Enterprise Server, version: "12",
+     type: server, match: [{contains: "suse linux enterprise server 12"}, {contains: "sles 12"},
+                           {contains: "suse linux enterprise server", version_prefix: "12"}]}
+  - {id: ubuntu-24-04, label: Ubuntu 24.04 LTS, publisher: Canonical, family: Ubuntu, version: "24.04", type: server,
+     match: [{contains: "ubuntu 24.04"}, {contains: "ubuntu", version_prefix: "24.04"}]}
+  - {id: ubuntu-22-04, label: Ubuntu 22.04 LTS, publisher: Canonical, family: Ubuntu, version: "22.04", type: server,
+     match: [{contains: "ubuntu 22.04"}, {contains: "ubuntu", version_prefix: "22.04"}]}
+  - {id: ubuntu-20-04, label: Ubuntu 20.04 LTS, publisher: Canonical, family: Ubuntu, version: "20.04", type: server,
+     match: [{contains: "ubuntu 20.04"}, {contains: "ubuntu", version_prefix: "20.04"}]}
+  - {id: debian-12, label: Debian 12, publisher: Debian, family: Debian, version: "12", type: server,
+     match: [{contains: "debian gnu linux 12"}, {contains: "debian", version_prefix: "12"}]}
+  - {id: centos-7, label: CentOS Linux 7, publisher: CentOS Project, family: CentOS, version: "7", type: server,
+     match: [{contains: "centos linux 7"}, {contains: "centos", version_prefix: "7"}]}
+  # --- Sanallaştırma ----------------------------------------------------------------------------------------------
+  - {id: esxi-8, label: VMware ESXi 8.0, publisher: Broadcom, family: VMware ESXi, version: "8.0", type: hypervisor,
+     match: [{contains: "esxi 8.0"}, {contains: "esxi", version_prefix: "8.0"}]}
+  - {id: esxi-7, label: VMware ESXi 7.0, publisher: Broadcom, family: VMware ESXi, version: "7.0", type: hypervisor,
+     match: [{contains: "esxi 7.0"}, {contains: "esxi", version_prefix: "7.0"}]}
+  # --- Yalnız aile (sürüm belirsiz): en sonda --------------------------------------------------------------------
+  - {id: windows-server, label: "Windows Server (sürüm belirsiz)", publisher: Microsoft, family: Windows Server,
+     type: server, match: [{contains: "windows server"}]}
+  - {id: rhel, label: "Red Hat Enterprise Linux (sürüm belirsiz)", publisher: Red Hat, family: Red Hat Enterprise Linux,
+     type: server, match: [{contains: "red hat enterprise linux"}, {contains: "rhel"}]}
+  - {id: ubuntu, label: "Ubuntu (sürüm belirsiz)", publisher: Canonical, family: Ubuntu, type: server,
+     match: [{contains: "ubuntu"}]}
+
+editions:
+  Windows Server: [Datacenter, Standard, Essentials]
+  Windows: [Enterprise, Education, Pro]
+
+manufacturers:
+  - {alias: HPE, name: Hewlett Packard Enterprise}
+  - {alias: HP Enterprise, name: Hewlett Packard Enterprise}
+  - {alias: Dell EMC, name: Dell}
+  - {alias: Cisco, name: Cisco Systems}

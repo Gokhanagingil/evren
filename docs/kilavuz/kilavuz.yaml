@@ -62,6 +62,9 @@ topics:
   - {id: surec-tanimi, file: 22-surec-tanimi.md, title: "Süreç tanımı",
      summary: "Kayıt türünün durum kurallarını, geçişlerini ve formunu açık kayıtlara etkisini görerek değiştirmek.",
      routes: [surec-tanimi]}
+  - {id: isletim-sistemleri, file: 23-isletim-sistemleri.md, title: "İşletim sistemleri",
+     summary: "Hangi işletim sisteminde kaç makine çalışıyor, desteği bitenler; kataloğa satır ve üretici takma adı eklemek.",
+     routes: [isletim-sistemleri]}
   - {id: sozluk, file: 11-sozluk.md, title: "Kavramlar sözlüğü",
      summary: "Evren'de geçen terimlerin kısa açıklamaları."}
   - {id: teknik, file: 12-teknik.md, title: "Teknik belgeler",

@@ -51,8 +51,28 @@ const SCOPES = {
   // Maliyet sayfasından ayrıntıya iniş (Z1.4b); hizmete göre kapsam (maliyet-eksik.<hizmet>) sayfadan gelir
   'maliyet-eksik': 'Maliyeti eksik (hizmet zincirinde)',
   'maliyet-dagitilmayan': 'Maliyeti var, hizmete bağlı değil',
+  // İşletim sistemleri sekmesinden ayrıntıya iniş (C1.4); katalog satırı (isletim-sistemi.<kimlik>) sayfadan gelir
+  'isletim-sistemi-eslenmemis': 'İşletim sistemi kataloğa eşlenmedi',
+  'isletim-sistemi-celiskili': 'İşletim sisteminin adı ile sürümü çelişiyor',
+  'isletim-sistemi-bos': 'İşletim sistemi girilmemiş',
+  'uretici-cozulemedi': 'Üretici adı şirket kaydına çözülemedi',
 };
 const LIFE_TONE = { ended: 'bad', ending: 'warn', extended: 'info' };
+
+/** CI ayrıntısında işletim sistemi satırı (C1.4): kataloğa eşlenen ad, sürüm türü, çelişki; eşlenmeyende bakım ipucu. */
+function osLine(o) {
+  if (!o || o.state === 'empty') return null;
+  if (o.state === 'unmatched') {
+    return h('div', { class: 'notice', id: 'ciOs', role: 'note' }, h('strong', {}, 'İşletim sistemi. '),
+      `"${o.raw || o.version}" kataloğa eşlenmedi. `, h('a', { href: '#/isletim-sistemleri' }, 'İşletim sistemleri →'));
+  }
+  const e = o.entry;
+  return h('p', { class: 'small', id: 'ciOs' }, h('strong', {}, 'İşletim sistemi: '),
+    h('a', { href: `#/ci/kapsam=isletim-sistemi.${e.id}` }, e.label), o.edition ? ` ${o.edition}` : '',
+    ` · ${e.publisher} · ${e.type_tr}`,
+    o.raw && o.raw !== e.label ? h('span', { class: 'cell-sub' }, ` (kaynağın yazdığı: "${o.raw}"${o.version ? `, sürüm ${o.version}` : ''})`) : null,
+    o.conflict ? h('span', { class: 'cell-sub' }, ` · sürüm alanı ${o.conflict.label} gösteriyor; kaynaklar çelişiyor`) : null);
+}
 
 /** CI ayrıntısında yaşam sonu satırı (Z1.4): yalnız risk varsa; destekteki ve kataloğa eşlenmeyen CI'da gösterilmez. */
 function lifecycleLine(l) {
@@ -267,6 +287,7 @@ export async function renderCis(view, param) {
       h('div', { class: 'why' },
         a.trust ? h('div', { class: 'trust' }, h('strong', {}, `Güven: ${a.trust.label}. `), a.trust.reasons.join(' ')) : null,
         h('div', {}, h('strong', {}, 'Gerekçe: '), a.reason),
+        a.normalized_from ? h('div', {}, h('strong', {}, 'Kaynağın yazdığı: '), `"${a.normalized_from}" (normalleştirme kataloğuyla şirket kaydına bağlandı)`) : null,
         a.observed_at ? h('div', {}, `Gözlem: ${formatDateTime(a.observed_at)} · Rol: ${ROLE_TR[a.role] || a.role}`) : null,
         a.overridden.length ? h('div', {}, h('strong', {}, 'Ezilen değerler:'),
           h('ul', {}, a.overridden.map((o) => h('li', {}, `${o.source}: ${o.display}`)))) : null,
@@ -713,6 +734,7 @@ export async function renderCis(view, param) {
           h('a', { class: 'btn ghost small', id: 'ciChangePlan', href: `#/degisiklik-plani/${c.sys_id}` }, 'Değişiklik planı')) : null,
         h('div', { class: 'pills' }, pill(c.class_label, 'neutral'), c.used_for ? pill(c.used_for_label || c.used_for, c.used_for === 'Production' ? 'good' : 'neutral') : null,
           c.operational_status ? pill(c.operational_status, 'info') : null),
+        osLine(c.os_catalog),
         lifecycleLine(c.lifecycle),
         // API modunda kapsam dosyası (P1.5) tazelikle değerlendirir; şerit yalnız bağ olup olmadığına baktığı için
         // ("Var" ama 10 gündür görmüyor) yalnız demo modunda kalır
@@ -774,12 +796,16 @@ export async function renderCis(view, param) {
       if (/^lisans\.[a-z0-9][a-z0-9-]{1,59}$/.test(sc) && !selScope.querySelector(`option[value="${CSS.escape(sc)}"]`)) {
         selScope.append(h('option', { value: sc }, `Lisans: ${sc.slice(7)}`));
       }
+      // İşletim sistemi kataloğundaki satırı kullanan makineler (isletim-sistemi.<kimlik>, C1.4): geçici seçenek
+      if (/^isletim-sistemi\.[a-z0-9][a-z0-9-]{1,59}$/.test(sc) && !selScope.querySelector(`option[value="${CSS.escape(sc)}"]`)) {
+        selScope.append(h('option', { value: sc }, `İşletim sistemi: ${sc.slice(16)}`));
+      }
       // Hizmete göre maliyeti eksik CI'lar (maliyet-eksik.<hizmet>): geçici seçenek
       if (/^maliyet-eksik\.[0-9a-f]{32}$/.test(sc) && !selScope.querySelector(`option[value="${CSS.escape(sc)}"]`)) {
         selScope.append(h('option', { value: sc }, 'Maliyeti eksik: seçilen hizmet'));
       }
       state.scope = sc in SCOPES || sc.startsWith('yasam-sonu.') || /^maliyet-eksik\.[0-9a-f]{32}$/.test(sc)
-        || /^lisans\.[a-z0-9][a-z0-9-]{1,59}$/.test(sc) ? sc : '';
+        || /^lisans\.[a-z0-9][a-z0-9-]{1,59}$/.test(sc) || /^isletim-sistemi\.[a-z0-9][a-z0-9-]{1,59}$/.test(sc) ? sc : '';
       selScope.value = state.scope;
       await load();
       closeDetail({ silent: true });

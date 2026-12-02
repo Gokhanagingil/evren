@@ -42,6 +42,7 @@ from evren_core.circuit_breaker import evaluate_run
 from evren_core.connectors import FieldMapping
 from evren_core.identity import IdentityEngine, IdentityResolver, InMemoryCandidateIndex, InMemoryLinkStore, Outcome, RuleSet
 from evren_core.identity.adapters import source_record_from_ingest
+from evren_core.lifecycle import STATE_TR as STATE_TR_LIFE
 from evren_core.metadata import load_metadata, sys_id_for
 from evren_core.reconcile import Reconciler, SourceValues
 from evren_core.rule_center import rules_view
@@ -266,7 +267,9 @@ def bmc_host(g: Gen, h: Host, serial: str, bios: str) -> dict:
     return {
         "key": g.hex() + "/Host", "name": name, "hostname": name, "local_fqdn": h.fqdn, "dns_domain": DOMAIN,
         "os": OS[h.family][1], "os_type": OS[h.family][4], "os_version": OS[h.family][2],
-        "serial": serial, "uuid": bios, "vendor": "VMware, Inc." if h.virtual else "HPE",
+        # Ankara'daki eski fiziksel sunucular üreticiyi eski adla bildirir: kataloğa takma ad eklenene kadar çözülmez (C1.4)
+        "serial": serial, "uuid": bios,
+        "vendor": "VMware, Inc." if h.virtual else ("Hewlett-Packard" if h.site == "ank" else "HPE"),
         "num_processors": h.cpu, "cores_per_processor": 1 if h.virtual else 8,
         "processor_type": "Intel(R) Xeon(R) Gold 6248 CPU @ 2.50GHz", "processor_speed": 2500,
         # BMC fiziksel bellekten işletim sisteminin gördüğünü bildirir: sanal sunucuda küçük sapma
@@ -675,7 +678,57 @@ def assemble(p: Pipeline, md, refs: dict[str, str], hosts: list[Host]) -> dict[s
         "queue": q_items,
         "controls": controls,
         "cmdb_overview": build_cmdb_overview(cis, md),
+        "operating_systems": build_os_overview(cis, md),
     }
+
+
+#: Şirket kayıtları (üretimde ServiceNow'dan core_company): keşifin yazdığı üretici adları bunlara çözülür (C1.4).
+#: "Hewlett-Packard" için takma ad bilerek yok: Normalleştirme sekmesinde çözülemeyen üretici örneği olarak görünür.
+COMPANIES = (("Hewlett Packard Enterprise", True, False), ("Dell Inc.", True, False), ("VMware, Inc.", True, True),
+             ("Cisco Systems, Inc.", True, False), ("Lenovo", True, False), ("Microsoft Corporation", False, True),
+             ("Red Hat, Inc.", False, True))
+
+
+def build_os_overview(cis: list[dict[str, Any]], md: Any) -> dict[str, Any]:
+    """İşletim sistemleri sekmesinin özeti (C1.4): API'deki ``/operating-systems`` ile aynı hesap (evren_core)."""
+    from collections import Counter
+
+    from evren_core.normalization import OS_CLASS, company_key, summarize_os
+
+    pol = md.normalization_policy
+    life = md.lifecycle_policy
+    today = NOW.date()
+
+    def support(e: Any) -> dict[str, Any]:
+        p = next((x for x in life.products if x.id == e.lifecycle), None)
+        if p is None:
+            return {"state": "unknown", "state_tr": "Destek bitişi bilinmiyor", "end": None, "product": None}
+        st = p.state(today, life.warn_months)
+        return {"state": st, "state_tr": STATE_TR_LIFE[st], "end": p.end.isoformat(), "product": p.id}
+
+    def val(c: dict[str, Any], name: str) -> Any:
+        return next((a["value"] for a in c["attributes"] if a["attribute"] == name), None)
+
+    rows = Counter((val(c, "os"), val(c, "os_version")) for c in cis if md.hierarchy.is_a(c["class"], OS_CLASS))
+    out = summarize_os([(o, v, n) for (o, v), n in rows.items()], pol, support)
+    names = {company_key(n): n for n, _m, _v in COMPANIES}
+    made = Counter(val(c, "manufacturer") for c in cis if val(c, "manufacturer"))
+    resolved: Counter[str] = Counter()
+    unresolved = []
+    for text, n in made.items():
+        hit = names.get(company_key(pol.manufacturer_name(text)))
+        if hit:
+            resolved[hit] += n
+        else:
+            unresolved.append({"value": text, "count": n, "suggestion": None,
+                               "reason": "Üretici adı şirket kaydına çözülemedi; Politikalar → Normalleştirme'de takma ad ekleyin"})
+    out["manufacturers"] = {"resolved": [{"name": k, "count": v} for k, v in resolved.most_common()],
+                            "unresolved": unresolved, "unresolved_total": sum(x["count"] for x in unresolved),
+                            "aliases": len(pol.manufacturers)}
+    out["support_tr"] = {k: (STATE_TR_LIFE[k] if k != "unknown" else "Destek bitişi bilinmiyor") for k in out["support"]}
+    out["today"] = today.isoformat()
+    out["can"] = {"policy": False}
+    return out
 
 
 def build_cmdb_overview(cis: list[dict[str, Any]], md: Any) -> dict[str, Any]:

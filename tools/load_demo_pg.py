@@ -27,7 +27,7 @@ from evren_core.normalize import ascii_fold
 
 sys.path.insert(0, str(REPO_ROOT / "services" / "reconciler"))
 
-from build_demo import NOW, feed
+from build_demo import COMPANIES, NOW, feed
 from evren_core.connectors import FieldMapping
 from evren_core.envelope import IngestRecord
 from evren_core.metadata import load_metadata
@@ -130,6 +130,18 @@ def seed_refs(conn: psycopg.Connection[Any], refs: dict[str, str], role: str | N
         conn.execute(psycopg.sql.SQL("SET ROLE {}").format(psycopg.sql.Identifier(role or current)))
 
 
+def seed_companies(conn: psycopg.Connection[Any], role: str | None) -> None:
+    """Üretici ve tedarikçi şirket kayıtları (sentetik; sys_id addan türetilir). Senkron rolüyle yazılır."""
+    current = conn.execute("SELECT current_user").fetchone()[0]  # type: ignore[index]
+    with conn.transaction():
+        conn.execute("SET ROLE evren_app_sync")
+        for name, maker, vendor in COMPANIES:
+            sid = uuid.uuid5(NS, f"core_company:{name}").hex
+            conn.execute("INSERT INTO ref.core_company (sys_id, name, manufacturer, vendor) VALUES (%s, %s, %s, %s) "
+                         "ON CONFLICT DO NOTHING", (sid, name, maker, vendor))
+        conn.execute(psycopg.sql.SQL("SET ROLE {}").format(psycopg.sql.Identifier(role or current)))
+
+
 def load(conn: psycopg.Connection[Any], role: str | None = "evren_app_reconciler") -> dict[str, Any]:
     md = load_metadata(REPO_ROOT / "metadata")
     if role:
@@ -154,7 +166,8 @@ def load(conn: psycopg.Connection[Any], role: str | None = "evren_app_reconciler
     feed(counter)
     seed_history(conn, counter.counts)
 
-    # 2) Gerçek alım
+    # 2) Gerçek alım (önce şirket kayıtları: üretici adı alımda çözülür)
+    seed_companies(conn, role)
     sink = PgSink(store)
     refs, _hosts = feed(sink)
     sink.close()

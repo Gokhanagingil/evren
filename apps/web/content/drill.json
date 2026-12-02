@@ -448,7 +448,7 @@
      "ci": "3093cecaf82b51da5ed79369457afab3",
      "name": "ank-erp-01",
      "attribute": "manufacturer",
-     "before": "HPE",
+     "before": "Hewlett-Packard",
      "before_source": "BMC"
     },
     {

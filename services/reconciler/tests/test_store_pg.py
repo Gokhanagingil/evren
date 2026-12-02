@@ -72,9 +72,21 @@ def test_demo_estate_matches_in_memory_pipeline(as_reconciler):
             got = doc.get(a["attribute"], doc["class_attributes"].get(a["attribute"]))
             if got is None:
                 continue  # sözlükte bu sınıf için alan yok (ör. sunucuda bios_uuid): uzlaştırma durumunda raporlanır
+            if a["attribute"] == "manufacturer":
+                continue  # uzlaştırıcı üretici adını şirket kaydına çözer (C1.4); bellek içi hat metni taşır
             assert got == a["value"], (c["name"], a["attribute"])
             compared += 1
     assert compared > 300
+
+    # Üretici adları şirket kaydına çözüldü (C1.4): "HPE" takma adla, "VMware, Inc." adla; Ankara'daki eski sunucuların
+    # "Hewlett-Packard" adı için takma ad yok (demo bilerek eklemez): gerekçesiyle düşürüldü
+    makers = dict(fetch(as_reconciler, """SELECT co.name, count(*) FROM cmdb.cmdb_ci c
+                                           JOIN ref.core_company co ON co.sys_id = c.manufacturer GROUP BY 1"""))
+    assert makers.get("Hewlett Packard Enterprise") and makers.get("VMware, Inc."), makers
+    dropped = fetch(as_reconciler, """SELECT conflicts -> '_dropped' -> 'manufacturer' ->> 'value',
+                                             conflicts -> '_dropped' -> 'manufacturer' ->> 'reason'
+                                        FROM cmdb.ci_reconciliation_state WHERE conflicts -> '_dropped' ? 'manufacturer'""")
+    assert dropped and {v for v, _ in dropped} == {"Hewlett-Packard"} and all("Normalleştirme" in r for _, r in dropped), dropped
 
 
 def test_unchanged_record_only_touches_last_seen(as_reconciler, metadata):

@@ -4655,8 +4655,8 @@
     {
      "attribute": "manufacturer",
      "label": "Üretici",
-     "value": "HPE",
-     "display": "HPE",
+     "value": "Hewlett-Packard",
+     "display": "Hewlett-Packard",
      "source": "BMC",
      "role": "Discovery",
      "reason": "Uzlaştırma kuralı: BMC (Discovery) önceliği 100",
@@ -20067,8 +20067,8 @@
     {
      "attribute": "manufacturer",
      "label": "Üretici",
-     "value": "HPE",
-     "display": "HPE",
+     "value": "Hewlett-Packard",
+     "display": "Hewlett-Packard",
      "source": "BMC",
      "role": "Discovery",
      "reason": "Uzlaştırma kuralı: BMC (Discovery) önceliği 100",
@@ -26377,5 +26377,734 @@
    }
   ],
   "health": null
+ },
+ "operating_systems": {
+  "summary": "40 makinenin %100'i kataloğa eşlendi: 2 aile, 2 sürüm. Desteği biten ya da bitmek üzere olan işletim sistemi yok.",
+  "counts": {
+   "total": 40,
+   "matched": 40,
+   "unmatched": 0,
+   "empty": 0,
+   "family_only": 0,
+   "conflicts": 0
+  },
+  "support": {
+   "ended": 0,
+   "ending": 0,
+   "extended": 17,
+   "supported": 23,
+   "unknown": 0
+  },
+  "families": [
+   {
+    "family": "Red Hat Enterprise Linux",
+    "publisher": "Red Hat",
+    "type": "server",
+    "type_tr": "Sunucu",
+    "count": 23,
+    "entries": [
+     {
+      "id": "rhel-9",
+      "label": "Red Hat Enterprise Linux 9",
+      "publisher": "Red Hat",
+      "family": "Red Hat Enterprise Linux",
+      "version": "9",
+      "type": "server",
+      "type_tr": "Sunucu",
+      "lifecycle": "rhel-9",
+      "count": 23,
+      "support": {
+       "state": "supported",
+       "state_tr": "Destekte",
+       "end": "2032-05-31",
+       "product": "rhel-9"
+      },
+      "scope": "isletim-sistemi.rhel-9",
+      "spellings": 2,
+      "editions": [],
+      "family_only": false
+     },
+     {
+      "id": "rhel-7",
+      "label": "Red Hat Enterprise Linux 7",
+      "publisher": "Red Hat",
+      "family": "Red Hat Enterprise Linux",
+      "version": "7",
+      "type": "server",
+      "type_tr": "Sunucu",
+      "lifecycle": "rhel-7",
+      "count": 0,
+      "support": {
+       "state": "ended",
+       "state_tr": "Desteği bitti",
+       "end": "2024-06-30",
+       "product": "rhel-7"
+      },
+      "scope": "isletim-sistemi.rhel-7",
+      "spellings": 0,
+      "editions": [],
+      "family_only": false
+     },
+     {
+      "id": "rhel-8",
+      "label": "Red Hat Enterprise Linux 8",
+      "publisher": "Red Hat",
+      "family": "Red Hat Enterprise Linux",
+      "version": "8",
+      "type": "server",
+      "type_tr": "Sunucu",
+      "lifecycle": "rhel-8",
+      "count": 0,
+      "support": {
+       "state": "extended",
+       "state_tr": "Yalnız güvenlik desteği",
+       "end": "2029-05-31",
+       "product": "rhel-8"
+      },
+      "scope": "isletim-sistemi.rhel-8",
+      "spellings": 0,
+      "editions": [],
+      "family_only": false
+     },
+     {
+      "id": "rhel-10",
+      "label": "Red Hat Enterprise Linux 10",
+      "publisher": "Red Hat",
+      "family": "Red Hat Enterprise Linux",
+      "version": "10",
+      "type": "server",
+      "type_tr": "Sunucu",
+      "lifecycle": null,
+      "count": 0,
+      "support": {
+       "state": "unknown",
+       "state_tr": "Destek bitişi bilinmiyor",
+       "end": null,
+       "product": null
+      },
+      "scope": "isletim-sistemi.rhel-10",
+      "spellings": 0,
+      "editions": [],
+      "family_only": false
+     },
+     {
+      "id": "rhel",
+      "label": "Red Hat Enterprise Linux (sürüm belirsiz)",
+      "publisher": "Red Hat",
+      "family": "Red Hat Enterprise Linux",
+      "version": null,
+      "type": "server",
+      "type_tr": "Sunucu",
+      "lifecycle": null,
+      "count": 0,
+      "support": {
+       "state": "unknown",
+       "state_tr": "Destek bitişi bilinmiyor",
+       "end": null,
+       "product": null
+      },
+      "scope": "isletim-sistemi.rhel",
+      "spellings": 0,
+      "editions": [],
+      "family_only": true
+     }
+    ]
+   },
+   {
+    "family": "Windows Server",
+    "publisher": "Microsoft",
+    "type": "server",
+    "type_tr": "Sunucu",
+    "count": 17,
+    "entries": [
+     {
+      "id": "windows-server-2022",
+      "label": "Windows Server 2022",
+      "publisher": "Microsoft",
+      "family": "Windows Server",
+      "version": "2022",
+      "type": "server",
+      "type_tr": "Sunucu",
+      "lifecycle": "windows-server-2022",
+      "count": 17,
+      "support": {
+       "state": "extended",
+       "state_tr": "Yalnız güvenlik desteği",
+       "end": "2031-10-14",
+       "product": "windows-server-2022"
+      },
+      "scope": "isletim-sistemi.windows-server-2022",
+      "spellings": 2,
+      "editions": [
+       {
+        "edition": "Standard",
+        "count": 15
+       }
+      ],
+      "family_only": false
+     },
+     {
+      "id": "windows-server-2012-r2",
+      "label": "Windows Server 2012 R2",
+      "publisher": "Microsoft",
+      "family": "Windows Server",
+      "version": "2012 R2",
+      "type": "server",
+      "type_tr": "Sunucu",
+      "lifecycle": "windows-server-2012-r2",
+      "count": 0,
+      "support": {
+       "state": "ended",
+       "state_tr": "Desteği bitti",
+       "end": "2023-10-10",
+       "product": "windows-server-2012-r2"
+      },
+      "scope": "isletim-sistemi.windows-server-2012-r2",
+      "spellings": 0,
+      "editions": [],
+      "family_only": false
+     },
+     {
+      "id": "windows-server-2012",
+      "label": "Windows Server 2012",
+      "publisher": "Microsoft",
+      "family": "Windows Server",
+      "version": "2012",
+      "type": "server",
+      "type_tr": "Sunucu",
+      "lifecycle": "windows-server-2012",
+      "count": 0,
+      "support": {
+       "state": "ended",
+       "state_tr": "Desteği bitti",
+       "end": "2023-10-10",
+       "product": "windows-server-2012"
+      },
+      "scope": "isletim-sistemi.windows-server-2012",
+      "spellings": 0,
+      "editions": [],
+      "family_only": false
+     },
+     {
+      "id": "windows-server-2016",
+      "label": "Windows Server 2016",
+      "publisher": "Microsoft",
+      "family": "Windows Server",
+      "version": "2016",
+      "type": "server",
+      "type_tr": "Sunucu",
+      "lifecycle": "windows-server-2016",
+      "count": 0,
+      "support": {
+       "state": "ending",
+       "state_tr": "Desteği bitiyor",
+       "end": "2027-01-12",
+       "product": "windows-server-2016"
+      },
+      "scope": "isletim-sistemi.windows-server-2016",
+      "spellings": 0,
+      "editions": [],
+      "family_only": false
+     },
+     {
+      "id": "windows-server-2019",
+      "label": "Windows Server 2019",
+      "publisher": "Microsoft",
+      "family": "Windows Server",
+      "version": "2019",
+      "type": "server",
+      "type_tr": "Sunucu",
+      "lifecycle": "windows-server-2019",
+      "count": 0,
+      "support": {
+       "state": "extended",
+       "state_tr": "Yalnız güvenlik desteği",
+       "end": "2029-01-09",
+       "product": "windows-server-2019"
+      },
+      "scope": "isletim-sistemi.windows-server-2019",
+      "spellings": 0,
+      "editions": [],
+      "family_only": false
+     },
+     {
+      "id": "windows-server-2025",
+      "label": "Windows Server 2025",
+      "publisher": "Microsoft",
+      "family": "Windows Server",
+      "version": "2025",
+      "type": "server",
+      "type_tr": "Sunucu",
+      "lifecycle": null,
+      "count": 0,
+      "support": {
+       "state": "unknown",
+       "state_tr": "Destek bitişi bilinmiyor",
+       "end": null,
+       "product": null
+      },
+      "scope": "isletim-sistemi.windows-server-2025",
+      "spellings": 0,
+      "editions": [],
+      "family_only": false
+     },
+     {
+      "id": "windows-server-2008-r2",
+      "label": "Windows Server 2008 R2",
+      "publisher": "Microsoft",
+      "family": "Windows Server",
+      "version": "2008 R2",
+      "type": "server",
+      "type_tr": "Sunucu",
+      "lifecycle": null,
+      "count": 0,
+      "support": {
+       "state": "unknown",
+       "state_tr": "Destek bitişi bilinmiyor",
+       "end": null,
+       "product": null
+      },
+      "scope": "isletim-sistemi.windows-server-2008-r2",
+      "spellings": 0,
+      "editions": [],
+      "family_only": false
+     },
+     {
+      "id": "windows-server-2008",
+      "label": "Windows Server 2008",
+      "publisher": "Microsoft",
+      "family": "Windows Server",
+      "version": "2008",
+      "type": "server",
+      "type_tr": "Sunucu",
+      "lifecycle": null,
+      "count": 0,
+      "support": {
+       "state": "unknown",
+       "state_tr": "Destek bitişi bilinmiyor",
+       "end": null,
+       "product": null
+      },
+      "scope": "isletim-sistemi.windows-server-2008",
+      "spellings": 0,
+      "editions": [],
+      "family_only": false
+     },
+     {
+      "id": "windows-server",
+      "label": "Windows Server (sürüm belirsiz)",
+      "publisher": "Microsoft",
+      "family": "Windows Server",
+      "version": null,
+      "type": "server",
+      "type_tr": "Sunucu",
+      "lifecycle": null,
+      "count": 0,
+      "support": {
+       "state": "unknown",
+       "state_tr": "Destek bitişi bilinmiyor",
+       "end": null,
+       "product": null
+      },
+      "scope": "isletim-sistemi.windows-server",
+      "spellings": 0,
+      "editions": [],
+      "family_only": true
+     }
+    ]
+   },
+   {
+    "family": "CentOS",
+    "publisher": "CentOS Project",
+    "type": "server",
+    "type_tr": "Sunucu",
+    "count": 0,
+    "entries": [
+     {
+      "id": "centos-7",
+      "label": "CentOS Linux 7",
+      "publisher": "CentOS Project",
+      "family": "CentOS",
+      "version": "7",
+      "type": "server",
+      "type_tr": "Sunucu",
+      "lifecycle": null,
+      "count": 0,
+      "support": {
+       "state": "unknown",
+       "state_tr": "Destek bitişi bilinmiyor",
+       "end": null,
+       "product": null
+      },
+      "scope": "isletim-sistemi.centos-7",
+      "spellings": 0,
+      "editions": [],
+      "family_only": false
+     }
+    ]
+   },
+   {
+    "family": "Debian",
+    "publisher": "Debian",
+    "type": "server",
+    "type_tr": "Sunucu",
+    "count": 0,
+    "entries": [
+     {
+      "id": "debian-12",
+      "label": "Debian 12",
+      "publisher": "Debian",
+      "family": "Debian",
+      "version": "12",
+      "type": "server",
+      "type_tr": "Sunucu",
+      "lifecycle": null,
+      "count": 0,
+      "support": {
+       "state": "unknown",
+       "state_tr": "Destek bitişi bilinmiyor",
+       "end": null,
+       "product": null
+      },
+      "scope": "isletim-sistemi.debian-12",
+      "spellings": 0,
+      "editions": [],
+      "family_only": false
+     }
+    ]
+   },
+   {
+    "family": "Oracle Linux",
+    "publisher": "Oracle",
+    "type": "server",
+    "type_tr": "Sunucu",
+    "count": 0,
+    "entries": [
+     {
+      "id": "oracle-linux-9",
+      "label": "Oracle Linux 9",
+      "publisher": "Oracle",
+      "family": "Oracle Linux",
+      "version": "9",
+      "type": "server",
+      "type_tr": "Sunucu",
+      "lifecycle": null,
+      "count": 0,
+      "support": {
+       "state": "unknown",
+       "state_tr": "Destek bitişi bilinmiyor",
+       "end": null,
+       "product": null
+      },
+      "scope": "isletim-sistemi.oracle-linux-9",
+      "spellings": 0,
+      "editions": [],
+      "family_only": false
+     },
+     {
+      "id": "oracle-linux-8",
+      "label": "Oracle Linux 8",
+      "publisher": "Oracle",
+      "family": "Oracle Linux",
+      "version": "8",
+      "type": "server",
+      "type_tr": "Sunucu",
+      "lifecycle": null,
+      "count": 0,
+      "support": {
+       "state": "unknown",
+       "state_tr": "Destek bitişi bilinmiyor",
+       "end": null,
+       "product": null
+      },
+      "scope": "isletim-sistemi.oracle-linux-8",
+      "spellings": 0,
+      "editions": [],
+      "family_only": false
+     }
+    ]
+   },
+   {
+    "family": "SUSE Linux Enterprise Server",
+    "publisher": "SUSE",
+    "type": "server",
+    "type_tr": "Sunucu",
+    "count": 0,
+    "entries": [
+     {
+      "id": "sles-15",
+      "label": "SUSE Linux Enterprise Server 15",
+      "publisher": "SUSE",
+      "family": "SUSE Linux Enterprise Server",
+      "version": "15",
+      "type": "server",
+      "type_tr": "Sunucu",
+      "lifecycle": null,
+      "count": 0,
+      "support": {
+       "state": "unknown",
+       "state_tr": "Destek bitişi bilinmiyor",
+       "end": null,
+       "product": null
+      },
+      "scope": "isletim-sistemi.sles-15",
+      "spellings": 0,
+      "editions": [],
+      "family_only": false
+     },
+     {
+      "id": "sles-12",
+      "label": "SUSE Linux Enterprise Server 12",
+      "publisher": "SUSE",
+      "family": "SUSE Linux Enterprise Server",
+      "version": "12",
+      "type": "server",
+      "type_tr": "Sunucu",
+      "lifecycle": null,
+      "count": 0,
+      "support": {
+       "state": "unknown",
+       "state_tr": "Destek bitişi bilinmiyor",
+       "end": null,
+       "product": null
+      },
+      "scope": "isletim-sistemi.sles-12",
+      "spellings": 0,
+      "editions": [],
+      "family_only": false
+     }
+    ]
+   },
+   {
+    "family": "Ubuntu",
+    "publisher": "Canonical",
+    "type": "server",
+    "type_tr": "Sunucu",
+    "count": 0,
+    "entries": [
+     {
+      "id": "ubuntu-24-04",
+      "label": "Ubuntu 24.04 LTS",
+      "publisher": "Canonical",
+      "family": "Ubuntu",
+      "version": "24.04",
+      "type": "server",
+      "type_tr": "Sunucu",
+      "lifecycle": null,
+      "count": 0,
+      "support": {
+       "state": "unknown",
+       "state_tr": "Destek bitişi bilinmiyor",
+       "end": null,
+       "product": null
+      },
+      "scope": "isletim-sistemi.ubuntu-24-04",
+      "spellings": 0,
+      "editions": [],
+      "family_only": false
+     },
+     {
+      "id": "ubuntu-22-04",
+      "label": "Ubuntu 22.04 LTS",
+      "publisher": "Canonical",
+      "family": "Ubuntu",
+      "version": "22.04",
+      "type": "server",
+      "type_tr": "Sunucu",
+      "lifecycle": null,
+      "count": 0,
+      "support": {
+       "state": "unknown",
+       "state_tr": "Destek bitişi bilinmiyor",
+       "end": null,
+       "product": null
+      },
+      "scope": "isletim-sistemi.ubuntu-22-04",
+      "spellings": 0,
+      "editions": [],
+      "family_only": false
+     },
+     {
+      "id": "ubuntu-20-04",
+      "label": "Ubuntu 20.04 LTS",
+      "publisher": "Canonical",
+      "family": "Ubuntu",
+      "version": "20.04",
+      "type": "server",
+      "type_tr": "Sunucu",
+      "lifecycle": null,
+      "count": 0,
+      "support": {
+       "state": "unknown",
+       "state_tr": "Destek bitişi bilinmiyor",
+       "end": null,
+       "product": null
+      },
+      "scope": "isletim-sistemi.ubuntu-20-04",
+      "spellings": 0,
+      "editions": [],
+      "family_only": false
+     },
+     {
+      "id": "ubuntu",
+      "label": "Ubuntu (sürüm belirsiz)",
+      "publisher": "Canonical",
+      "family": "Ubuntu",
+      "version": null,
+      "type": "server",
+      "type_tr": "Sunucu",
+      "lifecycle": null,
+      "count": 0,
+      "support": {
+       "state": "unknown",
+       "state_tr": "Destek bitişi bilinmiyor",
+       "end": null,
+       "product": null
+      },
+      "scope": "isletim-sistemi.ubuntu",
+      "spellings": 0,
+      "editions": [],
+      "family_only": true
+     }
+    ]
+   },
+   {
+    "family": "VMware ESXi",
+    "publisher": "Broadcom",
+    "type": "hypervisor",
+    "type_tr": "Sanallaştırma",
+    "count": 0,
+    "entries": [
+     {
+      "id": "esxi-8",
+      "label": "VMware ESXi 8.0",
+      "publisher": "Broadcom",
+      "family": "VMware ESXi",
+      "version": "8.0",
+      "type": "hypervisor",
+      "type_tr": "Sanallaştırma",
+      "lifecycle": null,
+      "count": 0,
+      "support": {
+       "state": "unknown",
+       "state_tr": "Destek bitişi bilinmiyor",
+       "end": null,
+       "product": null
+      },
+      "scope": "isletim-sistemi.esxi-8",
+      "spellings": 0,
+      "editions": [],
+      "family_only": false
+     },
+     {
+      "id": "esxi-7",
+      "label": "VMware ESXi 7.0",
+      "publisher": "Broadcom",
+      "family": "VMware ESXi",
+      "version": "7.0",
+      "type": "hypervisor",
+      "type_tr": "Sanallaştırma",
+      "lifecycle": null,
+      "count": 0,
+      "support": {
+       "state": "unknown",
+       "state_tr": "Destek bitişi bilinmiyor",
+       "end": null,
+       "product": null
+      },
+      "scope": "isletim-sistemi.esxi-7",
+      "spellings": 0,
+      "editions": [],
+      "family_only": false
+     }
+    ]
+   },
+   {
+    "family": "Windows",
+    "publisher": "Microsoft",
+    "type": "client",
+    "type_tr": "İstemci",
+    "count": 0,
+    "entries": [
+     {
+      "id": "windows-11",
+      "label": "Windows 11",
+      "publisher": "Microsoft",
+      "family": "Windows",
+      "version": "11",
+      "type": "client",
+      "type_tr": "İstemci",
+      "lifecycle": null,
+      "count": 0,
+      "support": {
+       "state": "unknown",
+       "state_tr": "Destek bitişi bilinmiyor",
+       "end": null,
+       "product": null
+      },
+      "scope": "isletim-sistemi.windows-11",
+      "spellings": 0,
+      "editions": [],
+      "family_only": false
+     },
+     {
+      "id": "windows-10",
+      "label": "Windows 10",
+      "publisher": "Microsoft",
+      "family": "Windows",
+      "version": "10",
+      "type": "client",
+      "type_tr": "İstemci",
+      "lifecycle": null,
+      "count": 0,
+      "support": {
+       "state": "unknown",
+       "state_tr": "Destek bitişi bilinmiyor",
+       "end": null,
+       "product": null
+      },
+      "scope": "isletim-sistemi.windows-10",
+      "spellings": 0,
+      "editions": [],
+      "family_only": false
+     }
+    ]
+   }
+  ],
+  "unmatched": [],
+  "unmatched_more": 0,
+  "manufacturers": {
+   "resolved": [
+    {
+     "name": "VMware, Inc.",
+     "count": 29
+    },
+    {
+     "name": "Hewlett Packard Enterprise",
+     "count": 4
+    }
+   ],
+   "unresolved": [
+    {
+     "value": "Hewlett-Packard",
+     "count": 2,
+     "suggestion": null,
+     "reason": "Üretici adı şirket kaydına çözülemedi; Politikalar → Normalleştirme'de takma ad ekleyin"
+    }
+   ],
+   "unresolved_total": 2,
+   "aliases": 4
+  },
+  "support_tr": {
+   "ended": "Desteği bitti",
+   "ending": "Desteği bitiyor",
+   "extended": "Yalnız güvenlik desteği",
+   "supported": "Destekte",
+   "unknown": "Destek bitişi bilinmiyor"
+  },
+  "today": "2026-11-25",
+  "can": {
+   "policy": false
+  }
  }
 }

@@ -417,7 +417,7 @@ def test_mobile_layout_has_no_horizontal_overflow(browser, base_url):
     pg.on("pageerror", lambda e: errors.append(str(e)))
     for route in ("#/genel-bakis", "#/kuyruk", "#/ci", "#/kaynaklar", "#/kurallar", "#/kontroller", "#/golge-mod",
                   "#/sema", "#/veri-modeli", "#/veri-modeli/cmdb_ci_linux_server", "#/buyuk-resim", "#/yol-haritasi",
-                  "#/replika"):
+                  "#/replika", "#/cmdb", "#/isletim-sistemleri"):
         pg.goto(base_url + "/" + route)
         pg.wait_for_selector("#view > *")
         pg.wait_for_timeout(150)
@@ -455,8 +455,8 @@ def test_app_bar_hubs_tabs_and_account_panel_work_with_keyboard(page, base_url):
     page.keyboard.press("Enter")
     playwright.expect(page).to_have_url(base_url + "/#/cmdb")
     playwright.expect(page.locator("#subnav a.subtab")).to_have_text(["Başlangıç", "Öğeler", "İlişki haritası", "Değişiklikler",
-                                                                         "Senaryo", "Sağlık", "Eskime", "Yaşam sonu", "Maliyet",
-                                                                         "Veri modeli"])
+                                                                         "Senaryo", "Sağlık", "Eskime", "İşletim sistemleri",
+                                                                         "Yaşam sonu", "Maliyet", "Veri modeli"])
     playwright.expect(page.locator("#subnav a[data-route=cmdb]")).to_have_attribute("aria-current", "page")
     page.locator("#subnav a[data-route=eskime]").focus()
     page.keyboard.press("Enter")

@@ -20,6 +20,7 @@ from typing import Any
 
 from evren_core.controls import breaker_states
 from evren_core.metadata import CORE_COLUMNS
+from evren_core.normalization import company_key
 from evren_core.trust import Assessment, Observation, assess, meets
 
 from .deps import Ctx
@@ -67,6 +68,7 @@ def assess_cis(ctx: Ctx, docs: Mapping[str, Mapping[str, Any]], attributes: Mapp
                 records.setdefault(ci, []).append((ds, attrs or {}, seen, status))
     states = breaker_states(ctx.conn)
     now = datetime.now(UTC)
+    maker_key = _maker_keys(ctx, md, docs, records)
     out: dict[str, dict[str, Assessment]] = {}
     for ci, doc in docs.items():
         cls = str(doc.get("sys_class_name") or "cmdb_ci")
@@ -80,14 +82,37 @@ def assess_cis(ctx: Ctx, docs: Mapping[str, Mapping[str, Any]], attributes: Mapp
         res: dict[str, Assessment] = {}
         for attribute in attributes.get(ci, ()):
             auth = rec.authorized(cls, attribute)
-            obs = [Observation(ds, reg.role_of(ds), attrs.get(attribute), seen, status,
+            # Üretici (C1.4): golden record şirket kaydının kimliğini, kaynaklar adı taşır; ad anahtarıyla karşılaştırılır
+            conv = maker_key if attribute == "manufacturer" else (lambda v: v)
+            obs = [Observation(ds, reg.role_of(ds), conv(attrs.get(attribute)), seen, status,
                                healthy=states.get(ds, "ok") == "ok",
                                authorized=auth is None or reg.role_of(ds) in auth)
                    for ds, attrs, seen, status in records.get(ci, [])]
-            res[attribute] = assess(attribute, value_of(doc, attribute), win.get(attribute), obs, now=now,
+            res[attribute] = assess(attribute, conv(value_of(doc, attribute)), win.get(attribute), obs, now=now,
                                     policy=policy, fresh_days=fresh_days, attested=attested)
         out[ci] = res
     return out
+
+
+def _maker_keys(ctx: Ctx, md: Any, docs: Mapping[str, Mapping[str, Any]],
+                records: Mapping[str, list[tuple[str, dict[str, Any], datetime, str]]]) -> Any:
+    """Üretici değerinin karşılaştırma anahtarı (C1.4, ADR-0085): şirket kaydının kimliği adına çevrilir, ad takma ad
+    kataloğundan geçer ("HPE" = "Hewlett Packard Enterprise" = kaydın kimliği)."""
+    ids = {str(d.get("manufacturer")) for d in docs.values() if d.get("manufacturer")}
+    ids |= {str(a.get("manufacturer")) for rows in records.values() for _ds, a, _s, _st in rows
+            if isinstance(a.get("manufacturer"), str) and len(a["manufacturer"]) == 32}
+    names: dict[str, str] = {}
+    if ids:
+        names = dict(ctx.conn.execute("SELECT sys_id, name FROM ref.core_company WHERE sys_id = ANY(%s::bpchar[])",
+                                      (sorted(ids),)).fetchall())
+    pol = md.normalization_policy
+
+    def key(value: Any) -> Any:
+        if value is None or value == "":
+            return None
+        text = names.get(str(value), value)
+        return company_key(pol.manufacturer_name(text)) or None
+    return key
 
 
 def _id(value: Any) -> str:

@@ -165,6 +165,9 @@ def _resolve_form(md: Any, form: Any) -> Any:
             tasks = md.tasks
             return {**f, "type": "choice", "options": [[t, tasks.classes[t].label_tr if t in tasks.classes else t]
                                                        for t in md.sla_policy.tables]}
+        if f.get("type") == "lifecycle_os":   # işletim sistemi satırının destek bitişi: yaşam sonu kataloğundaki OS ürünleri
+            return {**f, "type": "choice", "options": [[pr.id, pr.label] for pr in md.lifecycle_policy.products
+                                                       if pr.kind == "os"]}
         if f.get("type") != "class":
             return f
         root = f.get("root") or "cmdb_ci"

@@ -30,6 +30,7 @@ from .exposure import ExposurePolicy, validate_exposure
 from .identity.rules import ATTRIBUTE_KEY_TYPES
 from .licensing import LicensingPolicy, load_licensing, validate_licensing
 from .lifecycle import LifecyclePolicy, load_lifecycle, validate_lifecycle
+from .normalization import Normalization, load_normalization, validate_normalization
 from .ops import validate_alerts
 from .priority import PriorityPolicy, validate_priority
 from .relations import ENFORCEMENT_MODES, RelationRules
@@ -150,6 +151,8 @@ class Metadata:
     ai_governance: dict[str, Any] = field(default_factory=dict)
     #: Lisans kataloğu (Z1.6, ADR-0071): ``metadata/licensing.yaml``
     licensing: dict[str, Any] = field(default_factory=dict)
+    #: Normalleştirme: işletim sistemi kataloğu ve üretici adları (C1.4, ADR-0085): ``metadata/normalization.yaml``
+    normalization: dict[str, Any] = field(default_factory=dict)
     #: ``load_metadata`` ile uygulanan değişiklik dosyaları (ad sırasıyla; K1.5 dağıtım sonrası uygulama)
     applied_changes: tuple[str, ...] = ()
     hierarchy: ClassHierarchy = field(init=False)
@@ -239,6 +242,11 @@ class Metadata:
         return load_licensing(self.licensing or None)
 
     @property
+    def normalization_policy(self) -> Normalization:
+        """Normalleştirme (C1.4): işletim sistemi kataloğu, sürüm türleri, üretici takma adları; dosya yoksa boş."""
+        return load_normalization(self.normalization or None)
+
+    @property
     def impact_directions(self) -> dict[str, str]:
         """İlişki tipi → bağımlı uç (ADR-0030): ``parent`` ebeveyn çocuğa bağımlı, ``child`` tersi, ``none`` yok."""
         return {str(t["name"]): str(t.get("impact") or "none") for t in self.relationship_types}
@@ -297,6 +305,11 @@ def load_metadata(directory: str | Path, *, apply_change_files: bool = True) -> 
     return md
 
 
+def _lifecycle_os_ids(md: Metadata) -> list[str]:
+    """İşletim sistemi kataloğunun bağlanabileceği yaşam sonu ürünleri (türü işletim sistemi olanlar)."""
+    return [p.get("id") for p in (md.lifecycle or {}).get("products") or [] if isinstance(p, dict) and p.get("kind") == "os"]
+
+
 def _load_base(d: Path) -> Metadata:
     classes = _read(d / "classes.yaml")
     sources = _read(d / "data_sources.yaml")
@@ -329,6 +342,7 @@ def _load_base(d: Path) -> Metadata:
         sla=_read(d / "sla.yaml") if (d / "sla.yaml").exists() else {},
         ai_governance=_read(d / "ai_governance.yaml") if (d / "ai_governance.yaml").exists() else {},
         licensing=_read(d / "licensing.yaml") if (d / "licensing.yaml").exists() else {},
+        normalization=_read(d / "normalization.yaml") if (d / "normalization.yaml").exists() else {},
     )
 
 
@@ -623,6 +637,7 @@ def validate(md: Metadata) -> ValidationReport:
     r.errors.extend(validate_change_risk(md.change_risk))
     r.errors.extend(validate_redundancy(md.redundancy, hierarchy=md.hierarchy))
     r.errors.extend(validate_lifecycle(md.lifecycle, hierarchy=md.hierarchy, fields_of=md.fields_of))
+    r.errors.extend(validate_normalization(md.normalization, lifecycle_ids=_lifecycle_os_ids(md)))
     r.errors.extend(validate_cost(md.cost, hierarchy=md.hierarchy))
     r.errors.extend(validate_trend(md.trend))
     r.errors.extend(validate_task_model(md.task_model))

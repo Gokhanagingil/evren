@@ -86,6 +86,12 @@ def _v_retention(doc: Mapping[str, Any], md: Any) -> list[str]:
     return validate_retention(doc)
 
 
+def _v_normalization(doc: Mapping[str, Any], md: Any) -> list[str]:
+    from .metadata import _lifecycle_os_ids
+    from .normalization import validate_normalization
+    return validate_normalization(doc, lifecycle_ids=_lifecycle_os_ids(md))
+
+
 def _v_lifecycle(doc: Mapping[str, Any], md: Any) -> list[str]:
     from .lifecycle import validate_lifecycle
     return validate_lifecycle(doc, hierarchy=md.hierarchy, fields_of=md.fields_of)
@@ -162,6 +168,11 @@ _AI_MODEL = [_text("Bildirilen model adının başı", 3, 60, "match"),
              _choice("İşleyebileceği en hassas veri", _AI_SENS, "max_sensitivity"),
              _text("GRC tedarikçi kodu", 0, 40, "supplier") | {"optional": True, "always": True},
              _text("Not", 0, 200, "source") | {"optional": True, "always": True}]
+
+# Normalleştirme (C1.4): işletim sistemi satırının yaşam sonu bağı, yürürlükteki katalogdan (API ``_resolve_form``)
+_OS_TYPE = [("server", "Sunucu"), ("client", "İstemci"), ("hypervisor", "Sanallaştırma")]
+_LIFE_OS = {"path": ["lifecycle"], "label": "Destek bitişi (yaşam sonu kataloğundaki ürün)", "type": "lifecycle_os",
+            "optional": True, "always": True}
 
 # İş süresi tanımı: takvim ve kayıt türü seçenekleri yürürlükteki belgeden çözülür (API ``_resolve_form``)
 _SLA_SCHEDULE = {"path": ["schedule"], "label": "Takvim", "type": "sla_schedule"}
@@ -274,6 +285,34 @@ POLICIES: dict[str, PolicySpec] = {
                           _date("Destek bitişi (üretici)", "support_end"),
                           _date("Ana destek bitişi", "mainstream_end") | {"optional": True},
                           _text("Bilginin kaynağı", 0, 200, "source") | {"optional": True}]}}}),
+    "normalization": PolicySpec(
+        "normalization", "Normalleştirme",
+        "Kaynakların serbest metinle yazdığı değerlerin kataloğa eşlenmesi: işletim sistemi (İşletim sistemleri sekmesi, "
+        "CI ayrıntısı; destek bitişi yaşam sonu kataloğundan) ve üretici adının şirket kaydına çözülmesi (uzlaştırıcı). "
+        "Yayınlanınca hemen geçerlidir; yeni takma ad daha önce çözülemeyen üreticilere de uygulanır.",
+        {"operating_systems": "İşletim sistemleri", "manufacturers": "Üretici takma adları", "editions": "Sürüm türleri"},
+        _v_normalization,
+        {"operating_systems": {
+            "kind": "rows", "key": "id", "label": "label", "per_row": True, "removable": True,
+            "fields": [_text("Yayıncı", 2, 80, "publisher"), _choice("Tür", _OS_TYPE, "type"), _LIFE_OS],
+            # Eşleme metni yalnız eklerken girilir (yaşam sonu kataloğundaki gibi); değiştirmek için satır kaldırılıp
+            # yeniden eklenir. Adda sürüm yazıyorsa ("Rocky Linux 9.3") aranan metin "rocky linux 9"; ad yalnız aileyse
+            # ("Rocky Linux") aranan metin "rocky linux", sürüm öneki "9".
+            "add": {"key_from": "label", "fields": [
+                _text("Ad (ör. Rocky Linux 9)", 2, 80, "label"),
+                _text("Yayıncı (ör. Rocky Enterprise Software Foundation)", 2, 80, "publisher"),
+                _text("Aile (ör. Rocky Linux)", 2, 60, "family"),
+                _text("Sürüm (boş bırakılırsa satır yalnız aileyi tanır)", 1, 30, "version") | {"optional": True},
+                _choice("Tür", _OS_TYPE, "type"),
+                _text("Aranan metin (ör. rocky linux 9)", 2, 80, "match", "0", "contains"),
+                _text("Sürüm öneki (yalnız adda sürüm yazmıyorsa; ör. 9)", 1, 20, "match", "0", "version_prefix")
+                | {"optional": True},
+                _LIFE_OS]}},
+         "manufacturers": {
+             "kind": "rows", "key": "alias", "label": "alias", "per_row": True, "removable": True,
+             "fields": [_text("Şirket kaydının adı", 2, 100, "name")],
+             "add": {"fields": [_text("Kaynağın yazdığı ad (ör. HPE)", 1, 100, "alias"),
+                                _text("Şirket kaydının adı (ör. Hewlett Packard Enterprise)", 2, 100, "name")]}}}),
     "cost": PolicySpec(
         "cost", "Maliyet",
         "CI maliyetinin anlamı ve hizmetlere dağıtımı (Maliyet sekmesi): para birimi, dönem ve kapsama oranında "
@@ -456,7 +495,7 @@ def _fmt(f: Mapping[str, Any], v: Any) -> str:
         return next((t for val, t in f["options"] if str(val) == str(v)), str(v))
     if f["type"] == "int":
         return f"{v} {f['unit']}".strip()
-    if str(f["type"]).startswith("sla_"):
+    if str(f["type"]).startswith("sla_") or f["type"] == "lifecycle_os":
         return str(v)
     if f["type"] == "date":
         text = str(v)
