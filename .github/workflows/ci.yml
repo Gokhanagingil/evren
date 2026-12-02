@@ -47,7 +47,8 @@ jobs:
   postgres:
     name: PostgreSQL entegrasyonu
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # Bütün servis sınamaları ve tarayıcı sınamaları bu işte (~14–16 dk); 15 dk sınırı tarayıcı aşamasını kesiyordu (C1.8)
+    timeout-minutes: 25
     services:
       postgres:
         # postgres:16 çok mimarili imaj dizini, digest ile sabit (25.11.2026). Güncellerken digest'i
