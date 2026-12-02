@@ -5100,6 +5100,8 @@ def test_ci_list_tools_condition_builder_columns_views_and_export(page, base_url
     expect(pg.locator("#ciFilterLine")).to_contain_text("10.20 ağında değil")
     rows = pg.locator("#view tbody tr")
     expect(rows.first).to_be_visible()
+    # Süzgeç satırı listeden önce güncellenir: süzülmüş liste gelene kadar bekle (eski satırlar okunmasın)
+    expect(pg.locator("#view tbody tr td:nth-child(3)", has_text=re.compile(r"^10\.20\."))).to_have_count(0)
     for ip in pg.locator("#view tbody tr td:nth-child(3)").all_inner_texts():
         assert not ip.startswith("10.20.")
     # Sütun ekle, sırala
