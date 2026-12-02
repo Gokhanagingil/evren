@@ -67,6 +67,18 @@ def test_worker_wakes_on_notify_and_stops_cleanly():
         started = time.monotonic()
         assert _until(lambda: _status(second) == "applied", 5), "bildirim (LISTEN/NOTIFY) çalışanı uyandırmalı"
         assert time.monotonic() - started < 5
+        # Referans verisi isteği de bildirimle uyandırır (göç 0089, ADR-0090)
+        with psycopg.connect(autocommit=True) as conn:
+            conn.execute("SET ROLE evren_app_api")
+            ref = conn.execute("""INSERT INTO ingest.reference_edit (table_name, ref_sys_id, action, values, reason,
+                                                                      requested_by)
+                                  VALUES ('cmn_location', %s, 'create', %s, 'Çalışan sınaması gerekçesi', 'calisan-testi')
+                                  RETURNING sys_id""", (uuid.uuid4().hex, Jsonb({"name": f"wk-konum-{tag}"}))).fetchone()[0]
+
+        def ref_status() -> str:
+            with psycopg.connect(autocommit=True) as c:
+                return c.execute("SELECT status FROM ingest.reference_edit WHERE sys_id = %s", (ref,)).fetchone()[0]
+        assert _until(lambda: ref_status() == "applied", 5), "referans isteği bildirimle uygulanmalı"
     finally:
         worker.stop.set()
         thread.join(timeout=5)
@@ -75,5 +87,5 @@ def test_worker_wakes_on_notify_and_stops_cleanly():
         row = conn.execute("SELECT processed, failed, stopped_at IS NOT NULL, poll_seconds FROM ingest.worker_heartbeat "
                            "WHERE worker_id = %s", (f"test-{tag}",)).fetchone()
         used_for = conn.execute("SELECT used_for FROM cmdb.cmdb_ci WHERE sys_id = %s", (ci,)).fetchone()[0]
-    assert row[0] >= 2 and row[1] == 0 and row[2] is True and row[3] == 600
+    assert row[0] >= 3 and row[1] == 0 and row[2] is True and row[3] == 600
     assert used_for == "Production"

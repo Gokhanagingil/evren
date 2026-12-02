@@ -154,13 +154,13 @@ class Worker:
         """Bekleyen tüm istekleri uygular (her tür ``batch`` kadar, iş kalmayana dek)."""
         store = ReconcilerStore(conn, self.policy_md(conn))
         totals = {"create": 0, "manual": 0, "relation": 0, "attest": 0, "retire": 0, "decision": 0, "split": 0,
-                  "exception": 0, "rollout": 0, "failed": 0, "runs_closed": 0, "published": 0, "config_changes": 0,
-                  "attestations_expired": 0, "staleness": 0}
+                  "exception": 0, "reference": 0, "rollout": 0, "failed": 0, "runs_closed": 0, "published": 0,
+                  "config_changes": 0, "attestations_expired": 0, "staleness": 0}
         while not self.stop.is_set():
             results = store.apply_requests(self.config.batch)
             done = 0
             for kind, items in results.items():
-                totals[kind] += len(items)
+                totals[kind] = totals.get(kind, 0) + len(items)  # yeni istek türü sayacı düşürmez
                 totals["failed"] += sum(1 for r in items if r.outcome.endswith("_failed"))
                 done += len(items)
             if not any(len(items) == self.config.batch for items in results.values()):
@@ -211,14 +211,14 @@ class Worker:
             # Konteyner sağlık denetimi: dosyanın değişme zamanı son turu gösterir (tools/../deploy/evren.py).
             Path(self.config.health_file).touch()
         handled = (totals["create"] + totals["manual"] + totals["relation"] + totals["attest"] + totals["retire"]
-                   + totals["decision"] + totals["split"])
+                   + totals["decision"] + totals["split"] + totals["exception"] + totals["reference"])
         self.processed += handled
         self.failed += totals["failed"]
         self._heartbeat(conn, failed_now=totals["failed"] > 0)
         if handled:
-            log.info("istekler uygulandı: oluşturma=%d elle=%d ilişki=%d onay=%d karar=%d ayırma=%d başarısız=%d",
-                     totals["create"], totals["manual"], totals["relation"], totals["attest"], totals["decision"],
-                     totals["split"], totals["failed"])
+            log.info("istekler uygulandı: oluşturma=%d elle=%d ilişki=%d onay=%d karar=%d ayırma=%d istisna=%d "
+                     "referans=%d başarısız=%d", totals["create"], totals["manual"], totals["relation"], totals["attest"],
+                     totals["decision"], totals["split"], totals["exception"], totals["reference"], totals["failed"])
         return totals
 
     def details(self) -> dict[str, Any]:

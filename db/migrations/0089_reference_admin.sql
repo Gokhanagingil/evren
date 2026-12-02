@@ -41,6 +41,9 @@ COMMENT ON TABLE ingest.reference_edit IS
   'Referans verisinin elle girişi (grup, konum, departman, maliyet merkezi, şirket): gerekçeli istek; uzlaştırıcı uygular';
 CREATE INDEX reference_edit_queue ON ingest.reference_edit (requested_at) WHERE status = 'pending';
 CREATE INDEX reference_edit_row ON ingest.reference_edit (table_name, ref_sys_id, requested_at DESC);
+-- Yeni istek uzlaştırıcıyı hemen uyandırır (göç 0009 kanalı); bildirim kaçsa da düzenli tarama yakalar
+CREATE TRIGGER reference_edit_notify AFTER INSERT ON ingest.reference_edit
+  FOR EACH STATEMENT EXECUTE FUNCTION ingest.notify_work();
 
 -- En az yetki: API isteği yazar (durumu değiştiremez); uzlaştırıcı uygular ve satırı Evren kaynağıyla yazar
 GRANT SELECT, INSERT (table_name, ref_sys_id, action, values, reason, batch_id, requested_by)
