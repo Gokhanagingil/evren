@@ -60,7 +60,7 @@ export async function renderRecords(view, param) {
         load();
       } }, l)));
   const slaFilter = h('div', { class: 'link-actions', role: 'group', 'aria-label': 'İş süresi süzgeci', id: 'recordSlaFilter' },
-    [['', 'Her süre'], ['breached', 'Aşılan'], ['warning', 'Dolmak üzere']].map(([v, l]) => h('button', { class: 'btn ghost small', type: 'button',
+    [['', 'Her süre'], ['breached', 'Aşılan'], ['warning', 'Dolmak üzere']].map(([v, l]) => h('button', { class: 'btn secondary small', type: 'button',
       dataset: { sla: v }, 'aria-pressed': v === state.sla ? 'true' : 'false', onclick: (ev) => {
         slaFilter.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b === ev.currentTarget ? 'true' : 'false'));
         state.sla = v;
