@@ -44,6 +44,18 @@ tables:
       ISO/IEC 27001:2022 A.5.33; ISO/IEC 20000-1 kayıt yükümlülükleri; KVKK md. 5/2-f (meşru menfaat). Arşiv süresi
       kurumun saklama ve imha politikasıyla teyit edilir.
 
+  - table: itsm.sys_audit
+    online_months: 36
+    archive_years: 10
+    personal_data: true    # değişikliği yapan, kişi başvuruları (bildiren, atanan), açıklama ve kapanış notu metni
+    purpose: >-
+      Süreç kayıtlarının (olay, problem, değişiklik, talep) alan geçmişi: kim, ne zaman, hangi alanı neden neye
+      değiştirdi; onay kararı ve iş süresi olayları; değişiklik denetimi ve hizmet yönetimi kanıtı (ADR-0082).
+    legal_basis: >-
+      ISO/IEC 20000-1:2018 7.5.3 (dokümante bilginin kontrolü) ve 8.5.1 (değişiklik yönetimi kayıtları); ISO/IEC
+      27001:2022 A.8.15 ve A.8.32; KVKK md. 5/2-ç ve 5/2-f. Çevrimiçi süre süreç kayıtlarının yeniden açılma ve
+      problem analizi ufkunu karşılar; arşiv süresi kurumun saklama ve imha politikasıyla teyit edilir.
+
   - table: events.outbox
     online_days: 30
     personal_data: true    # olay içeriği CI'ın sahip ve grup başvurularını taşıyabilir

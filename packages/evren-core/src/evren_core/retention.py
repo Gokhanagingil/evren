@@ -51,6 +51,7 @@ CATALOG: dict[str, TableSpec] = {
     "audit.ci_change": TableSpec("audit.ci_change", "changed_at", "CI değişim geçmişi", "ci", True),
     "audit.security_event": TableSpec("audit.security_event", "at", "Güvenlik ve yönetim olayları", "security", False),
     "gov.task_event": TableSpec("gov.task_event", "at", "Görev olayları", "task", False),
+    "itsm.sys_audit": TableSpec("itsm.sys_audit", "sys_created_on", "Süreç kaydı geçmişi", "itsm", False),
     "events.outbox": TableSpec("events.outbox", "created_at", "Olay kaydı (outbox)", None, False, derived=True),
     "events.webhook_delivery": TableSpec("events.webhook_delivery", "created_at", "Webhook teslim geçmişi", None, False,
                                          derived=True),

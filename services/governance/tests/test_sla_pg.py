@@ -79,6 +79,12 @@ def test_warning_breach_refresh_and_idempotence(tx):
     flag, breached_at, resumed, warned = tx.execute(
         "SELECT has_breached, breached_at, resumed_at, warned_at FROM itsm.task_sla WHERE sys_id = %s", (late,)).fetchone()
     assert flag and abs((breached_at - (resumed + timedelta(hours=8))).total_seconds()) < 2 and warned is None
+    # E1.5 (ADR-0082): uyarı ve ihlal süreç kaydının geçmişine tetikleyiciyle yazılır (görev çalışanı yazamaz)
+    hist = tx.execute("""SELECT documentkey, fieldname, newvalue, "user" FROM itsm.sys_audit
+                          WHERE documentkey = ANY(%s) AND reason = 'sla'""", ([near, late],)).fetchall()
+    assert (late, "has_breached", "true", "evren:is-suresi") in hist and (near, "has_breached", "true", "evren:is-suresi") \
+        not in hist
+    assert any(r[0] == near and r[1] == "warned_at" and r[3] == "evren:is-suresi" for r in hist)
     planned = tx.execute("SELECT planned_end_time, resumed_at FROM itsm.task_sla WHERE sys_id = %s", (stale,)).fetchone()
     assert abs((planned[0] - (planned[1] + timedelta(hours=8))).total_seconds()) < 2
     assert tx.execute("SELECT warned_at, has_breached, sys_updated_by FROM itsm.task_sla WHERE sys_id = %s",

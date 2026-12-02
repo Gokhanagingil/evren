@@ -52,6 +52,13 @@ Onaylayıcı (`evren_approver`, E1.3, ADR-0079):
 - Görev çalışanı yalnız uyarı ve ihlal işaretini ve hedef anlarını yazar; satır ekleyemez, aşamayı değiştiremez.
 - Süre tanımları kurum politikasıdır: Politika yöneticisi taslak açar, başkası onaylar.
 
+Değişiklik geçmişi (E1.5, ADR-0082; `itsm.sys_audit`):
+
+- Süreç kaydını okuyan (`task/read`: Süreç uzmanı, Denetçi) kayıt panelinde ve `/records/{numara}/history`'de okur.
+- Denetim İzi sayfasında `itsm` akışı `audit_read` ile görünür; süreç kaydı okuma izni yoksa değerler gizlenir.
+- Kimse yazamaz: satırları veritabanı tetikleyicileri yazar. API, görev çalışanı ve arşiv aracı yalnız okur; arşiv
+  aracı süresi dolan dönemi yalnız `audit.history_purge` ile kaldırır.
+
 Süreç tanımı (E1.4b, ADR-0081):
 
 - Süreç kayıtlarını okuyanlar (Süreç uzmanı, Denetçi) ve şema rolleri görür.

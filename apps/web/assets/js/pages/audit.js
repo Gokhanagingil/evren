@@ -193,7 +193,9 @@ async function eventsTab(body, { onRoute, pivot }) {
       onClose: () => { selected = null; list.querySelector('.tablewrap')?.refreshSelection?.(); onRoute(''); },
       body: [
         h('div', { class: 'pills' }, pill(e.outcome_label, OUTCOME_TONE[e.outcome]), e.masked ? pill('Değer gizli', 'neutral') : null),
-        e.masked ? h('p', { class: 'notice' }, 'Bu alanın hassasiyetini görme yetkiniz yok; eski ve yeni değer gizlendi.') : null,
+        e.masked ? h('p', { class: 'notice' }, e.source === 'itsm'
+          ? 'Süreç kayıtlarını okuma yetkiniz yok; kimin, ne zaman, hangi alanı değiştirdiği görünür, değerler gizlendi.'
+          : 'Bu alanın hassasiyetini görme yetkiniz yok; eski ve yeni değer gizlendi.') : null,
         section('Olay', kv([
           ['Zaman', `${formatDateTimeSec(e.at)} (İstanbul)`],
           ['Kim', h('span', {}, h('span', { class: 'mono' }, e.actor || '—'), ' ', e.actor ? link('Bu kişinin olayları', 'actor', e.actor) : null)],
@@ -428,7 +430,7 @@ export async function renderAudit(view, param) {
       return;
     }
     await show('events');
-    if (parts[0] === 'olay' && ['security', 'ci', 'task'].includes(parts[1]) && /^\d+$/.test(parts[2] || '')) {
+    if (parts[0] === 'olay' && ['security', 'ci', 'task', 'itsm'].includes(parts[1]) && /^\d+$/.test(parts[2] || '')) {
       await ctl?.open(parts[1], Number(parts[2]));
       return;
     }

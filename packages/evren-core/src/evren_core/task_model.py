@@ -77,6 +77,7 @@ class ApprovalSpec:
     """Bu duruma girince onay istenir (E1.3, ADR-0079)."""
     policy: str                         # kimin onaylayacağını belirleyen politika (change_risk)
     on_reject: int                      # reddedilen kaydın döneceği durum
+    review: tuple[str, ...] = ()        # onaylananın içeriği: onaydan sonra değişirse kayıtta gösterilir (E1.5)
 
 
 @dataclass(frozen=True)
@@ -197,6 +198,10 @@ class TaskModel:
             if (c, element) in self.choices:
                 return self.choices[(c, element)]
         return ()
+
+    def approval_review(self, cls: str) -> tuple[str, ...]:
+        """Onaylananın içeriği: sınıfın onay isteyen durumunun ``review`` alanları (E1.5)."""
+        return next((s.approval.review for s in self.states(cls) if s.approval is not None), ())
 
     def choice_label(self, cls: str, element: str, value: Any) -> str | None:
         if value is None:
@@ -440,7 +445,8 @@ def _ints(raw: Any) -> tuple[int, ...]:
 def _approval_spec(raw: Any) -> ApprovalSpec | None:
     if not isinstance(raw, Mapping):
         return None
-    return ApprovalSpec(str(raw.get("policy")), int(raw.get("on_reject")))
+    return ApprovalSpec(str(raw.get("policy")), int(raw.get("on_reject")),
+                        tuple(str(x) for x in raw.get("review") or []))
 
 
 def _transition(raw: Mapping[str, Any]) -> Transition:
@@ -512,10 +518,12 @@ def _validate_process(doc: Mapping[str, Any], model: TaskModel, w: str) -> list[
             ap = st.get("approval") if isinstance(st, Mapping) else None
             if ap is None:
                 continue
-            if not isinstance(ap, Mapping) or set(ap) != {"policy", "on_reject"} or ap.get("policy") not in APPROVAL_POLICIES \
-                    or not isinstance(ap.get("on_reject"), int) or isinstance(ap.get("on_reject"), bool):
-                errs.append(f"{at}: durumun onay tanımı {{policy: {'|'.join(sorted(APPROVAL_POLICIES))}, on_reject: <durum>}} "
-                            "olmalı")
+            if not isinstance(ap, Mapping) or not {"policy", "on_reject"} <= set(ap) <= {"policy", "on_reject", "review"} \
+                    or ap.get("policy") not in APPROVAL_POLICIES \
+                    or not isinstance(ap.get("on_reject"), int) or isinstance(ap.get("on_reject"), bool) \
+                    or not isinstance(ap.get("review", []), list) or not all(isinstance(x, str) for x in ap.get("review", [])):
+                errs.append(f"{at}: durumun onay tanımı {{policy: {'|'.join(sorted(APPROVAL_POLICIES))}, on_reject: <durum>, "
+                            "review: [alan, …]}} olmalı")
         for sec in c.get("form") or []:
             if not isinstance(sec, Mapping) or not str(sec.get("title") or "").strip() or not sec.get("fields"):
                 errs.append(f"{at}: form bölümünün başlığı ve alanları olmalı")
@@ -552,6 +560,11 @@ def _validate_process(doc: Mapping[str, Any], model: TaskModel, w: str) -> list[
                 continue
             if s.inactive:
                 errs.append(f"{at}: kapalı '{s.label_tr}' durumunda onay istenemez")
+            for n in s.approval.review:
+                f = fields.get(n)
+                if f is None or f.journal or n in ("state", "approval"):
+                    errs.append(f"{at}: '{s.label_tr}' onayında incelenen alan '{n}' kaydın alanı olmalı (günlük, durum ve "
+                                "onay alanı olamaz)")
             if not any(s.value in t.sources and t.approval for t in table):
                 errs.append(f"{at}: '{s.label_tr}' durumunda onay isteniyor ama buradan onaylı (approval) geçiş yok")
             if s.approval.on_reject not in states or not any(

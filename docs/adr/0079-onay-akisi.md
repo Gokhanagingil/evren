@@ -119,7 +119,7 @@ ServiceNow'daki etkin değişikliklerle çakışma. Sonuca göre:
 - **ServiceNow'a yazılmaz** (kural 11). Evren'in kendi değişiklik kayıtları içindir. ServiceNow kayıtlarının onayı Z1.3
   karşılaştırmasında kalır.
 - **Onaydan sonra kaydın değişmesi onayı geçersiz kılmıyor.** ServiceNow da varsayılan olarak bunu yapmaz. Önemli alan
-  değiştiğinde yeniden onay istemek, E1.5'in alan değişikliği geçmişiyle birlikte değerlendirilecek.
+  değiştiğinde yeniden onay istemek, E1.5'in alan değişikliği geçmişiyle birlikte değerlendirilecek. (Güncelleme 02.12.2026, E1.5: değerlendirildi — yeniden onay gerekir; E1.5 onaydan sonra değişen içeriği gösterir, zorunlu yeni tur E1.5b'de, F4-12; ADR-0082.)
 - **Gecikme yönetimi yok:** karar bekleyen onaya hatırlatma ve süre aşımında tırmanma yok. E1.4'ün iş süresi
   hedefleriyle gelecek.
 

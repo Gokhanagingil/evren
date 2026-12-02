@@ -14,7 +14,10 @@
 * İş süresi hedefleri (E1.4, ADR-0080): kayıt açılınca, değişince ve onay kararında koşullar değerlendirilir
   (``itsm_sla.sync``; bağlama, duraklatma, sürdürme, tamamlama, iptal yanıtta ``sla_events``). Ayrıntıda ``slas``
   (okuma anında ilerleme), listede ``sla=breached|warning`` süzgeci ve kayıt başına ``sla_mark``. İş notuna yazılmaz:
-  insanların notlarını gölgelemesin; süreç olaylarının denetim izi E1.5'te.
+  insanların notlarını gölgelemesin.
+* ``GET /api/v1/records/{number}/history``: değişiklik geçmişi (E1.5, ADR-0082). Satırları veritabanı tetikleyicileri
+  ``itsm.sys_audit``'e yazar (kayıt, onay, iş süresi, etkilenen CI, not); ortak denetim izinin ``itsm`` akışıdır ve
+  saatlik mühürlenir. Ayrıntıda ``after_approval``: onaydan sonra onaylananın içeriğinde değişenler.
 
 Yetki: ``task`` kaynağı (Süreç uzmanı okur ve yazar, Denetçi okur). CMDB okuyucusu süreç kayıtlarını görmez (kişisel
 veri). Kayıt silinmez. Kayıt numarası ServiceNow'daki ``sys_id`` yerine ``number`` ile adreslenir (INC0010001).
@@ -32,6 +35,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from evren_core.approval import MIN_REJECT_REASON, Line, actor_block, decide
 from evren_core.approval import STATE_TR as APPROVAL_TR
 from evren_core.change_risk import LEVEL_TR
+from evren_core.task_history import AuditRow, Lookup, after_approval, digest, history
 from evren_core.task_model import ApprovalRequired, ClosedRecord, TaskField, TaskModel, TaskModelError
 
 from .. import itsm_approval, itsm_sla
@@ -109,6 +113,59 @@ def list_records(ctx: Ctx = Depends(context), cls: str | None = Query(None, alia
             "can_write": ctx.grant("task", "write").allowed}
 
 
+def _refs() -> dict[str, set[str]]:
+    return {"sys_user_group": set(), "sys_user": set(), "ci": set(), "task": set()}
+
+
+def _add_ref(refs: dict[str, set[str]], f: TaskField | None, v: Any) -> None:
+    if f is not None and f.type == "reference" and v:
+        refs["sys_user_group" if f.reference == "sys_user_group" else "sys_user" if f.reference == "sys_user"
+             else "ci" if f.reference in ("cmdb_ci", "cmdb_ci_service") else "task"].add(v)
+
+
+def _names(ctx: Ctx, refs: dict[str, set[str]]) -> tuple[dict[str, str], set[str]]:
+    """Başvuruların adları ve okunabilen CI'lar (görülemeyen CI'ın adı gizli)."""
+    readable = ctx.readable_cis(refs["ci"]) if refs["ci"] else set()
+    names: dict[str, str] = {}
+    if refs["sys_user_group"]:
+        names.update(ctx.conn.execute("SELECT sys_id, name FROM ref.sys_user_group WHERE sys_id = ANY(%s::bpchar[])",
+                                      (sorted(refs["sys_user_group"]),)).fetchall())
+    if refs["sys_user"]:
+        names.update(ctx.conn.execute("SELECT sys_id, coalesce(name, user_name) FROM ref.sys_user "
+                                      "WHERE sys_id = ANY(%s::bpchar[])", (sorted(refs["sys_user"]),)).fetchall())
+    if refs["ci"]:
+        names.update((s, n if s in readable else HIDDEN) for s, n in ctx.conn.execute(
+            "SELECT sys_id, coalesce(name, '(adsız)') FROM cmdb.cmdb_ci WHERE sys_id = ANY(%s::bpchar[])",
+            (sorted(refs["ci"]),)).fetchall())
+    if refs["task"]:
+        names.update(ctx.conn.execute("SELECT sys_id, number FROM itsm.task WHERE sys_id = ANY(%s::bpchar[])",
+                                      (sorted(refs["task"]),)).fetchall())
+    return names, readable
+
+
+_AUDIT_COLS = ("id", "sys_created_on", "tablename", "documentkey", "fieldname", "oldvalue", "newvalue", '"user"', "reason",
+               "record_checkpoint", "value_digest")
+
+
+def _audit_rows(ctx: Ctx, task_id: str, *, since_approval: str | None = None, limit: int = 5000) -> list[AuditRow]:
+    """Kaydın geçmiş satırları (yeniden eskiye en çok ``limit``). ``since_approval`` verilirse (sınıf) yalnız son
+    onaydan bu yana olanlar (onay satırı dahil)."""
+    q = f"SELECT {', '.join(_AUDIT_COLS)} FROM itsm.sys_audit WHERE task = %s"  # noqa: S608  # nosec B608 - sütun adları sabit listeden
+    args: list[Any] = [task_id]
+    if since_approval is not None:
+        q += (" AND id >= coalesce((SELECT max(id) FROM itsm.sys_audit WHERE task = %s AND tablename = %s "
+              "AND fieldname = 'approval' AND newvalue = 'approved'), 9223372036854775807)")
+        args += [task_id, since_approval]
+    rows = ctx.conn.execute(q + " ORDER BY id DESC LIMIT %s", [*args, limit]).fetchall()
+    return [AuditRow(*r) for r in rows]
+
+
+def _after_approval(ctx: Ctx, model: TaskModel, cls: str, task_id: str, approval: Any) -> list[dict[str, Any]]:
+    if approval != "approved" or not model.approval_review(cls):
+        return []
+    return after_approval(model, cls, _audit_rows(ctx, task_id, since_approval=cls), approval)
+
+
 def _detail(ctx: Ctx, number: str) -> dict[str, Any]:
     model = _model(ctx)
     row = ctx.conn.execute(
@@ -126,29 +183,13 @@ def _detail(ctx: Ctx, number: str) -> dict[str, Any]:
     cls = rec["sys_class_name"]
     values = {**{k: rec[k] for k in keys if k not in ("class_attributes",)}, **(rec["class_attributes"] or {})}
     fields = model.fields(cls)
-    refs: dict[str, set[str]] = {"sys_user_group": set(), "sys_user": set(), "ci": set(), "task": set()}
+    refs = _refs()
     for f in fields.values():
-        v = values.get(f.name)
-        if f.type == "reference" and v:
-            refs["sys_user_group" if f.reference == "sys_user_group" else "sys_user" if f.reference == "sys_user"
-                 else "ci" if f.reference in ("cmdb_ci", "cmdb_ci_service") else "task"].add(v)
+        _add_ref(refs, f, values.get(f.name))
     cis = ctx.conn.execute("SELECT t.ci_item, c.name, c.sys_class_name FROM itsm.task_ci t JOIN cmdb.cmdb_ci c "
                            "ON c.sys_id = t.ci_item WHERE t.task = %s ORDER BY c.name", (rec["sys_id"],)).fetchall()
-    readable = ctx.readable_cis({*refs["ci"], *(r[0] for r in cis)})
-    names: dict[str, str] = {}
-    if refs["sys_user_group"]:
-        names.update(ctx.conn.execute("SELECT sys_id, name FROM ref.sys_user_group WHERE sys_id = ANY(%s::bpchar[])",
-                                      (sorted(refs["sys_user_group"]),)).fetchall())
-    if refs["sys_user"]:
-        names.update(ctx.conn.execute("SELECT sys_id, coalesce(name, user_name) FROM ref.sys_user "
-                                      "WHERE sys_id = ANY(%s::bpchar[])", (sorted(refs["sys_user"]),)).fetchall())
-    if refs["ci"]:
-        names.update((s, n if s in readable else HIDDEN) for s, n in ctx.conn.execute(
-            "SELECT sys_id, coalesce(name, '(adsız)') FROM cmdb.cmdb_ci WHERE sys_id = ANY(%s::bpchar[])",
-            (sorted(refs["ci"]),)).fetchall())
-    if refs["task"]:
-        names.update(ctx.conn.execute("SELECT sys_id, number FROM itsm.task WHERE sys_id = ANY(%s::bpchar[])",
-                                      (sorted(refs["task"]),)).fetchall())
+    refs["ci"].update(r[0] for r in cis)
+    names, readable = _names(ctx, refs)
     shown = []
     for f in fields.values():
         if f.journal:
@@ -196,7 +237,8 @@ def _detail(ctx: Ctx, number: str) -> dict[str, Any]:
             "editable": can_write and bool(rec["active"]),
             "approvals": _approvals(ctx, {"sys_id": rec["sys_id"], "opened_by": rec["opened_by"],
                                           "assigned_to": rec["assigned_to"]}),
-            "slas": itsm_sla.view(ctx, rec["sys_id"], datetime.now(UTC))}
+            "slas": itsm_sla.view(ctx, rec["sys_id"], datetime.now(UTC)),
+            "after_approval": _after_approval(ctx, model, cls, rec["sys_id"], values.get("approval"))}
 
 
 def _spec(model: TaskModel, cls: str, f: TaskField) -> dict[str, Any]:
@@ -235,6 +277,42 @@ def record_form(cls: str, ctx: Ctx = Depends(context)) -> dict[str, Any]:
 def record_detail(number: str, ctx: Ctx = Depends(context)) -> dict[str, Any]:
     ctx.require("task", "read")
     return _detail(ctx, _number(number))
+
+
+@router.get("/records/{number}/history")
+def record_history(number: str, ctx: Ctx = Depends(context),
+                   limit: int = Query(200, ge=1, le=1000)) -> dict[str, Any]:
+    """Kaydın değişiklik geçmişi (E1.5, ADR-0082): kim, ne zaman, hangi alan, önce → sonra; seçim ve başvurular adıyla.
+    Kapalı kayıtta da okunur. Satırları veritabanı yazar (itsm.sys_audit); geçmiş değiştirilemez ve silinemez."""
+    ctx.require("task", "read")
+    model = _model(ctx)
+    row = ctx.conn.execute("SELECT sys_id, sys_class_name, class_attributes ->> 'approval' FROM itsm.task "
+                           "WHERE number = %s", (_number(number),)).fetchone()
+    if row is None:
+        raise ApiError(404, "bulunamadi", "Kayıt bulunamadı.")
+    task_id, cls, approval = row
+    total = ctx.conn.execute("SELECT count(*) FROM itsm.sys_audit WHERE task = %s", (task_id,)).fetchone()[0]
+    rows = _audit_rows(ctx, task_id, limit=limit * 20)
+    fields = model.fields(cls)
+    refs = _refs()
+    for r in rows:
+        if r.table == cls:
+            _add_ref(refs, fields.get(r.field), r.old)
+            _add_ref(refs, fields.get(r.field), r.new)
+        elif r.table == "task_ci":
+            refs["ci"].update(v for v in (r.old, r.new) if v)
+    names, _readable = _names(ctx, refs)
+    approvals = dict(ctx.conn.execute(
+        """SELECT a.sys_id, g.name FROM itsm.sysapproval_approver a LEFT JOIN ref.sys_user_group g ON g.sys_id = a."group"
+            WHERE a.sysapproval = %s AND g.name IS NOT NULL""", (task_id,)).fetchall())
+    slas = dict(ctx.conn.execute("SELECT sys_id, sla_label FROM itsm.task_sla WHERE task = %s", (task_id,)).fetchall())
+    journal = {sid: digest(v) for sid, v in ctx.conn.execute(
+        "SELECT sys_id, value FROM itsm.sys_journal_field WHERE element_id = %s", (task_id,)).fetchall()}
+    changes = history(model, cls, rows, Lookup(names, approvals, slas, journal))
+    return {"number": number, "class": cls, "changes": changes[:limit], "rows": total,
+            "truncated": len(rows) < total or len(changes) > limit,
+            "after_approval": after_approval(model, cls, rows, approval) if len(rows) == total
+            else _after_approval(ctx, model, cls, task_id, approval)}
 
 
 class CreateBody(BaseModel):
@@ -298,6 +376,11 @@ def _check_refs(ctx: Ctx, model: TaskModel, cls: str, vals: dict[str, Any], cis:
 @router.post("/records", status_code=201, dependencies=[Depends(require_csrf)])
 def create_record(body: CreateBody, ctx: Ctx = Depends(context)) -> dict[str, Any]:
     ctx.require("task", "write")
+    with ctx.conn.transaction():     # kayıt, CI'lar, not ve iş süreleri birlikte yazılır ya da hiç yazılmaz
+        return _create_record(body, ctx)
+
+
+def _create_record(body: CreateBody, ctx: Ctx) -> dict[str, Any]:
     model = _model(ctx)
     me = ctx.principal.audit_id
     now = datetime.now(UTC)
@@ -339,6 +422,11 @@ class JournalBody(BaseModel):
 @router.post("/records/{number}/journal", status_code=201, dependencies=[Depends(require_csrf)])
 def add_journal(number: str, body: JournalBody, ctx: Ctx = Depends(context)) -> dict[str, Any]:
     ctx.require("task", "write")
+    with ctx.conn.transaction():
+        return _add_journal(number, body, ctx)
+
+
+def _add_journal(number: str, body: JournalBody, ctx: Ctx) -> dict[str, Any]:
     row = ctx.conn.execute("SELECT sys_id, sys_class_name FROM itsm.task WHERE number = %s",
                            (_number(number),)).fetchone()
     if row is None:
@@ -471,8 +559,14 @@ def _approval_effects(ctx: Ctx, model: TaskModel, rec: dict[str, Any], current: 
 
 @router.patch("/records/{number}", dependencies=[Depends(require_csrf)])
 def update_record(number: str, body: UpdateBody, ctx: Ctx = Depends(context)) -> dict[str, Any]:
-    """Kaydı günceller ve durumunu değiştirir (E1.2, ADR-0078; onay E1.3, ADR-0079)."""
+    """Kaydı günceller ve durumunu değiştirir (E1.2, ADR-0078; onay E1.3, ADR-0079). Tek işlemdir: kayıt satırı
+    okunurken kilitlenir; alanlar, onay turu, notlar ve iş süreleri birlikte yazılır ya da hiç yazılmaz (E1.5)."""
     ctx.require("task", "write")
+    with ctx.conn.transaction():
+        return _update_record(number, body, ctx)
+
+
+def _update_record(number: str, body: UpdateBody, ctx: Ctx) -> dict[str, Any]:
     model = _model(ctx)
     rec = _load(ctx, number)
     cls = rec["sys_class_name"]
@@ -565,6 +659,11 @@ def decide_approval(number: str, line_id: str, body: DecisionBody, ctx: Ctx = De
     ctx.require("approval", "write")
     if len(line_id) != 32 or any(x not in "0123456789abcdef" for x in line_id):
         raise ApiError(400, "gecersiz_sys_id", "Onay kimliği geçersiz.")
+    with ctx.conn.transaction():     # onay satırı ve kayıt kilitli; karar, ilerleme ve notlar birlikte
+        return _decide_approval(number, line_id, body, ctx)
+
+
+def _decide_approval(number: str, line_id: str, body: DecisionBody, ctx: Ctx) -> dict[str, Any]:
     model = _model(ctx)
     rec = _load(ctx, number)
     cls = rec["sys_class_name"]

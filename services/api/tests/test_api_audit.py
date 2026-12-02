@@ -127,7 +127,7 @@ def test_ci_changes_and_task_events_are_in_the_same_trail(auditor):
         assert e["category"] == "cmdb" and e["object"].startswith("ci:") and e["object_link"].startswith("#/ci/")
         assert "attribute" in e["detail"] and e["masked"] is False  # Denetçi kısıtlı alanları da görür
     s = auditor.get("/api/v1/audit/summary").json()
-    assert {x["value"] for x in s["by_source"]} == {"security", "ci", "task"} and s["events"] >= s["denied"]
+    assert {x["value"] for x in s["by_source"]} == {"security", "ci", "task", "itsm"} and s["events"] >= s["denied"]
 
 
 def test_invalid_ranges_are_rejected(auditor):
@@ -166,7 +166,7 @@ def test_integrity_lists_streams_and_last_seal(auditor, sealed):
     r = auditor.get("/api/v1/audit/integrity")
     assert r.status_code == 200
     streams = {s["stream"]: s for s in r.json()["streams"]}
-    assert set(streams) == {"security", "ci", "task"}
+    assert set(streams) == {"security", "ci", "task", "itsm"}     # E1.5: süreç kaydı geçmişi
     assert streams["security"]["seals"] >= 1 and streams["security"]["sealed_until"]
     seals = auditor.get("/api/v1/audit/seals", params={"stream": "security", "limit": 5}).json()["items"]
     assert seals and len(seals[0]["chain"]) == 64

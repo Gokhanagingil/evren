@@ -12,6 +12,7 @@ import pytest
 
 from evren_core.audit import (
     ACTIONS,
+    ARCHIVED_UNTIL_SQL,
     CATEGORIES,
     GENESIS,
     GRACE,
@@ -38,6 +39,10 @@ def test_catalog_is_consistent_and_turkish():
     for action, (label, category) in ACTIONS.items():
         assert category in CATEGORIES and label and label[0].isupper(), action
     assert "audit_review" in category_actions("audit") and "login" in category_actions("access")
+    # E1.5: süreç kaydı geçmişi dördüncü akış; mühür satırı ServiceNow sys_audit sütunlarını sabit sırayla taşır
+    assert STREAMS["itsm"] == "Süreç kayıtları" and "process" in CATEGORIES
+    assert "itsm.sys_audit" in SEAL_SQL["itsm"] and "ORDER BY id" in SEAL_SQL["itsm"]
+    assert "('itsm.sys_audit', 'itsm')" in ARCHIVED_UNTIL_SQL
 
 
 @pytest.mark.parametrize(("source", "action", "label", "category"), [
@@ -48,6 +53,9 @@ def test_catalog_is_consistent_and_turkish():
     ("ci", "ci_attribute_reconciliation", "CI özniteliği değişti (uzlaştırma)", "cmdb"),
     ("ci", "ci_attribute_manual", "CI özniteliği değişti (elle düzenleme)", "cmdb"),
     ("task", "task_delivered", "Görev kanala teslim edildi", "governance"),
+    ("itsm", "itsm_update", "Süreç kaydında alan değişti", "process"),
+    ("itsm", "itsm_journal", "Süreç kaydına not eklendi", "process"),
+    ("itsm", "itsm_bilinmeyen", "itsm_bilinmeyen", "process"),
 ])
 def test_action_info(source, action, label, category):
     assert action_info(source, action) == (label, category)

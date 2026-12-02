@@ -113,7 +113,7 @@ değişiklik "Planlandı" olarak açılıp onayı atlayamaz.
 - **Alan değişikliklerinin ayrı geçmişi bu adımda yok** (E1.5, ortak denetim izi). Şimdilik kim ve ne zaman bilgisi
   kayıttadır: `sys_updated_by/on`, `sys_mod_count`, çözülme ve kapanış damgaları, iş notları.
 - **Kapalı kaydın değişmezliği API'de zorlanır, veritabanında değil.** Veritabanı silmeyi, sınıf, numara ve açılış
-  değişikliğini zaten durdurur. Alan düzeyinde kapalı kayıt kilidi E1.5'in denetim iziyle birlikte değerlendirilecek.
+  değişikliğini zaten durdurur. Alan düzeyinde kapalı kayıt kilidi E1.5'in denetim iziyle birlikte değerlendirilecek. (Güncelleme 02.12.2026, E1.5: kilit veritabanına kondu — kapalı kayıtta yalnız yeniden açma ve not damgası geçer; alan geçmişi `itsm.sys_audit`'te; ADR-0082.)
 - **Etkilenen CI listesinin düzenlenmesi (ekleme, çıkarma) yok.** Ana CI değişince listeye eklenir; ayrı düzenleme pilot
   kapsamıyla (E1.7) gelir.
 

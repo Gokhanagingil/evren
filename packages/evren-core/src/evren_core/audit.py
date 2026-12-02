@@ -1,11 +1,14 @@
 """Denetim izi (U8.8, ADR-0039; F1-16): olay kataloğu ve değiştirilemezlik mühürleri.
 
-Denetim izi üç akıştan oluşur ve ileride süreç uygulamasının (olay, değişiklik, talep) olaylarıyla genişler:
+Denetim izi dört akıştan oluşur:
 
 * ``security`` — güvenlik ve yönetim olayları (``audit.security_event``): kim, ne, hangi nesne, izin/ret, kaynak IP,
   istek kimliği.
 * ``ci``       — CI öznitelik değişiklikleri (``audit.ci_change``): eski/yeni değer, kaynak, neden.
 * ``task``     — görev olayları (``gov.task_event``).
+* ``itsm``     — süreç kayıtlarının (olay, problem, değişiklik, talep) alan geçmişi (``itsm.sys_audit``; ServiceNow
+  ``sys_audit`` deseni, E1.5, ADR-0082): kayıt açma, alan değişikliği (önce → sonra), durum geçişi, onay isteği ve
+  kararı, iş süresi olayları, etkilenen CI, not ekleme (metin değil özeti). Satırları veritabanı tetikleyicileri yazar.
 
 **Mühür:** her akış saatlik dönemlere bölünür; dönemin kayıtları sabit sırayla (kimlik) ve sabit biçimle (anahtarları
 sıralı JSON) satır satır yazılır, SHA-256 özeti alınır. Mühür bir önceki mührün zincir değerini de içerir
@@ -25,15 +28,17 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-__all__ = ["ACTIONS", "ARCHIVED_UNTIL_SQL", "CATEGORIES", "FIRST_SQL", "GENESIS", "GRACE", "SEAL_SQL", "STREAMS", "WINDOW", "SealRecord",
+__all__ = ["ACTIONS", "ARCHIVED_UNTIL_SQL", "CATEGORIES", "FIRST_SQL", "GENESIS", "GRACE", "ITSM_TR", "SEAL_SQL", "STREAMS",
+           "WINDOW", "SealRecord",
            "action_info", "canonical_line", "category_actions", "chain_of", "check_seal", "digest_of", "floor_hour",
            "safe_cell", "seal_windows", "verify_chain"]
 
-STREAMS = {"security": "Güvenlik ve yönetim", "ci": "CI değişiklikleri", "task": "Görevler"}
+STREAMS = {"security": "Güvenlik ve yönetim", "ci": "CI değişiklikleri", "task": "Görevler",
+           "itsm": "Süreç kayıtları"}
 CATEGORIES = {
     "access": "Erişim ve oturum", "iam": "Kimlik ve yetki", "cmdb": "CMDB kayıtları", "schema": "Veri modeli",
-    "integration": "Entegrasyon", "governance": "Yönetişim", "audit": "Denetim", "ops": "İşletim ve bildirim",
-    "other": "Diğer",
+    "integration": "Entegrasyon", "governance": "Yönetişim", "process": "Süreç kayıtları", "audit": "Denetim",
+    "ops": "İşletim ve bildirim", "other": "Diğer",
 }
 #: Olay türü → (Türkçe ad, kategori). Yetki reddi ``<işlem>:<kaynak>`` biçimindedir (bkz. ``action_info``).
 ACTIONS: dict[str, tuple[str, str]] = {
@@ -104,6 +109,9 @@ _TASK_TR = {"created": "Görev açıldı", "delivered": "Görev kanala teslim ed
             "kept_in_evren": "Görev Evren'de tutuldu", "synced": "Görev eşitlendi", "external_closed": "Görev kanalda kapatıldı",
             "completed": "Görev kararı", "cancelled": "Görev iptal", "closed_sent": "Kanal kaydı kapatıldı",
             "reassigned": "Görev yeniden atandı", "reminded": "Görev hatırlatıldı", "overdue": "Görevin süresi geçti"}
+#: Süreç kaydı geçmişinin nedeni (itsm.sys_audit.reason) → olay adı
+ITSM_TR = {"create": "Süreç kaydı açıldı", "update": "Süreç kaydında alan değişti", "approval": "Onay istendi ya da karar",
+           "sla": "İş süresi olayı", "ci": "Etkilenen CI değişti", "journal": "Süreç kaydına not eklendi"}
 _CI_TR = {"reconciliation": "uzlaştırma", "manual": "elle düzenleme", "merge": "birleştirme", "split": "ayırma",
           "reclassification": "sınıf değişikliği", "staleness": "eskime", "import": "içe aktarma", "schema": "şema",
           "sn_pull": "ServiceNow'dan çekme", "attestation": "sahiplik onayı", "exception": "kural istisnası"}
@@ -124,6 +132,8 @@ def action_info(source: str, action: str) -> tuple[str, str]:
         return f"CI özniteliği değişti ({_CI_TR.get(reason, reason)})", "cmdb"
     if source == "task":
         return _TASK_TR.get(action.removeprefix("task_"), action), "governance"
+    if source == "itsm":
+        return ITSM_TR.get(action.removeprefix("itsm_"), action), "process"
     if action in ACTIONS:
         return ACTIONS[action]
     if ":" in action:  # yetki reddi: işlem:kaynak
@@ -156,12 +166,16 @@ SEAL_SQL = {
                     correlation
                FROM audit.ci_change WHERE changed_at >= %s AND changed_at < %s ORDER BY id""",
     "task": """SELECT id, at, task, actor, action, detail FROM gov.task_event WHERE at >= %s AND at < %s ORDER BY id""",
+    "itsm": """SELECT id, sys_created_on, task, tablename, documentkey, fieldname, oldvalue, newvalue, "user", reason,
+                      record_checkpoint, value_digest, request_id
+                 FROM itsm.sys_audit WHERE sys_created_on >= %s AND sys_created_on < %s ORDER BY id""",
 }
 #: Akışın ilk kaydının zamanı (ilk mühür, mühürleme başlamadan önceki bütün geçmişi tek dönemde kapsar)
 FIRST_SQL = {
     "security": "SELECT min(at) FROM audit.security_event",
     "ci": "SELECT min(changed_at) FROM audit.ci_change",
     "task": "SELECT min(at) FROM gov.task_event",
+    "itsm": "SELECT min(sys_created_on) FROM itsm.sys_audit",
 }
 WINDOW = timedelta(hours=1)
 #: Dönem bittikten sonra bu kadar beklenir (sonradan işlenen işlemlerin kaydı da girsin diye)
@@ -298,5 +312,6 @@ def verify_chain(seals: Sequence[SealRecord], previous: SealRecord | None,
 #: Akışın arşivlenmiş ufku: bu andan önceki kayıtlar çevrimiçi tablodan kaldırılmış, arşivdedir (ADR-0058)
 ARCHIVED_UNTIL_SQL = """SELECT p.stream, max(h.period_end) FROM audit.history_purge h
                           JOIN (VALUES ('audit.ci_change', 'ci'), ('audit.security_event', 'security'),
-                                       ('gov.task_event', 'task')) AS p(tbl, stream) ON p.tbl = h.tbl
+                                       ('gov.task_event', 'task'), ('itsm.sys_audit', 'itsm')) AS p(tbl, stream)
+                            ON p.tbl = h.tbl
                          GROUP BY p.stream"""

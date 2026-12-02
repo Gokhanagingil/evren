@@ -232,7 +232,7 @@ ADR-0015. `GET /api/v1/schema/catalog` (sınıflar ve kendi alanları, referans 
 
 ### Denetim izi (ADR-0039)
 
-Okuma `audit/audit_read`, doğrulama ve inceleme `audit/audit_review` ister (ikisi de Denetçi). Süzgeçler: `since`, `until` (en çok 366 gün; varsayılan son 7 gün), `source` (`security`/`ci`/`task`), `category`, `action`, `actor`, `outcome` (`allow`/`deny`), `object`, `request_id`, `ip`, `q`.
+Okuma `audit/audit_read`, doğrulama ve inceleme `audit/audit_review` ister (ikisi de Denetçi). Süzgeçler: `since`, `until` (en çok 366 gün; varsayılan son 7 gün), `source` (`security`/`ci`/`task`/`itsm`; `itsm` süreç kaydı geçmişi, ADR-0082), `category`, `action`, `actor`, `outcome` (`allow`/`deny`), `object`, `request_id`, `ip`, `q`.
 
 - `GET /api/v1/audit/catalog`: akışlar, kategoriler, bilinen olay türleri (Türkçe ad ve kategori).
 - `GET /api/v1/audit/events?…&cursor=&limit=` → `{items, next, total (ilk sayfada; 10.000 üstü "10.000+"), since, until}`. Olay: `key`, `source`, `id`, `at`, `actor`, `action`, `action_label`, `category`, `object`, `object_link`, `outcome`, `client_ip`, `request_id`, `detail`, `masked`.
@@ -569,6 +569,16 @@ Okumak için `task/read` gerekir (Süreç uzmanı, Denetçi); yazmak için `task
     states, payload: {value} | {remove: true}}]}` → doğrulama ve açık kayıtlara etki (`dry_run`: `classes`, `notes`,
     `affected`, `high`). Yazmaz; `schema_draft` gerekir.
   - Değişiklik `/api/v1/schema/change-sets` akışıyla yapılır; set onaya gönderilince etkide `process_dry_run` bulunur.
+- Değişiklik geçmişi (E1.5, ADR-0082)
+  - `GET /api/v1/records/{numara}/history?limit=200`: değişiklikler yeniden eskiye. Her değişiklik `at`, `user`,
+    `checkpoint`, `title` ve `lines` taşır. Satır: `kind` (`field` | `approval` | `sla` | `ci` | `journal`), `field`,
+    `label`, `old`, `new` (ham değer), `old_display`, `new_display` (seçim ve başvuru adıyla), `type` (`text` |
+    `datetime` | `multiline`); notta `integrity` (`uyuşuyor` | `uyuşmuyor` | `bulunamadı`). Ayrıca `rows`,
+    `truncated`, `after_approval`. `task/read` gerekir; kapalı kayıtta da okunur.
+  - Kayıt ayrıntısında `after_approval`: kayıt onaylıysa son onaydan sonra onaylananın içeriğinde değişen alanlar
+    (`field`, `label`, `at`, `by`; eklenen etkilenen CI `task_ci`).
+  - Denetim izinde (`/api/v1/audit/events`) `source=itsm`, `category=process`; nesne `record:<numara>`.
+  - Kayıt açma, güncelleme, not ve onay kararı tek veritabanı işlemidir: hata olursa hiçbir şey yazılmaz.
 - Table API'de task tabloları henüz yoktur.
 
 ## ServiceNow uyumlu Table API (ADR-0044)

@@ -152,7 +152,7 @@ Yeni bildirim türleri: `sla_warning`, `sla_breached` ve `approval_reminder`.
   tuttu" ya da "hedef aşıldı" der.
 - **Kayıtlar listesi:** İş süresi sütunu ve Aşılan / Dolmak üzere süzgeci; klavyeyle kullanılır.
 - **Bildirim:** kayıt açma ve güncellemeden sonraki bildirim, iş süresi olaylarını da söyler. Olaylar iş notuna
-  yazılmaz: insanların notlarını gölgelemesin. Süreç olaylarının denetim izi E1.5'te gelir.
+  yazılmaz: insanların notlarını gölgelemesin. Süreç olaylarının denetim izi E1.5'te gelir. (Güncelleme 02.12.2026, E1.5: iş süresi olayları — bağlama, aşama, uyarı, ihlal — `itsm.sys_audit`'e tetikleyiciyle yazılır ve kayıt panelindeki Değişiklik geçmişinde görünür; ADR-0082.)
 
 ## İtirazlar ve yapılmayanlar
 

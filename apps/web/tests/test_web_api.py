@@ -4611,6 +4611,67 @@ def test_record_slas_bar_filter_and_policy_panel(browser, itsm_agent_url, policy
     mobile.close()
 
 
+def test_record_history_and_changed_after_approval(browser, itsm_agent_url, approver_url):
+    """E1.5 (ADR-0082): kayıt panelinde "Değişiklik geçmişi" (kim, ne zaman, hangi alan, önce → sonra; seçim ve
+    başvurular adıyla; çok satırlı metin açılır bölümde, klavyeyle); onaydan sonra pencere kayınca Onaylar bölümünde
+    "Onaydan sonra değişti" uyarısı. Kapalı kayıtta da okunur. Mobilde yatay taşma yok."""
+    import uuid
+
+    tag = uuid.uuid4().hex[:6]
+    h_ = {"X-Evren-Request": "1"}
+    agent = browser.new_context(viewport={"width": 1440, "height": 900}, locale="tr-TR")
+    pg = agent.new_page()
+    problems: list[str] = []
+    pg.on("pageerror", lambda e: problems.append(str(e)))
+    try:
+        rec = pg.request.post(itsm_agent_url + "/api/v1/records", headers=h_, data={"class": "change_request", "values": {
+            "short_description": f"Çekirdek anahtar {tag}", "type": "normal", "start_date": "2027-01-09T20:00:00+00:00",
+            "end_date": "2027-01-09T22:00:00+00:00", "implementation_plan": "1. Yedek al\n2. Yükselt"}}).json()
+        for st in (-4, -3):
+            rec = pg.request.patch(itsm_agent_url + f"/api/v1/records/{rec['number']}", headers=h_,
+                                   data={"values": {"state": st}, "mod_count": rec["mod_count"]}).json()
+        approver = browser.new_context(viewport={"width": 1440, "height": 900}, locale="tr-TR")
+        line = rec["approvals"][0]["sys_id"]
+        r = approver.new_page().request.post(approver_url + f"/api/v1/records/{rec['number']}/approvals/{line}",
+                                             headers=h_, data={"decision": "approve", "comments": "Pencere uygun"})
+        assert r.status == 200, r.text()
+        rec = r.json()
+        approver.close()
+        rec = pg.request.patch(itsm_agent_url + f"/api/v1/records/{rec['number']}", headers=h_, data={
+            "values": {"start_date": "2027-01-10T02:00:00+00:00", "implementation_plan": "1. Yedek al\n2. Yükselt\n3. Sına"},
+            "mod_count": rec["mod_count"]}).json()
+        pg.goto(itsm_agent_url + f"/#/kayitlar/{rec['number']}")
+        expect(pg.locator("#recordAfterApproval")).to_contain_text("Onaydan sonra değişti")
+        expect(pg.locator("#recordAfterApproval")).to_contain_text("Uygulama planı, Planlanan başlangıç")
+        hist = pg.locator("#recordHistory")
+        expect(hist.locator("ol.history > li").first).to_contain_text("Güncellendi")
+        expect(hist).to_contain_text("Onay kararı: onaylandı")
+        expect(hist).to_contain_text("dev:onaylayici-arayuz")
+        expect(hist).to_contain_text("Onay (Onaylayıcı rolü): Bekliyor → Onaylandı")
+        expect(hist).to_contain_text("Durum: Değerlendirme → Yetkilendirme")
+        expect(hist).to_contain_text("Kayıt açıldı")
+        start = hist.locator('li[data-field="start_date"]').first
+        expect(start).to_contain_text("10.01.2027")
+        expect(start.locator(".hist-old")).to_contain_text("09.01.2027")
+        plan = hist.locator('li[data-field="implementation_plan"] summary').first
+        expect(plan).to_contain_text("Uygulama planı: değişti")
+        plan.focus()
+        pg.keyboard.press("Enter")
+        expect(hist.locator('li[data-field="implementation_plan"]').first).to_contain_text("3. Sına")
+        assert hist.locator("[style]").count() == 0
+        hist.scroll_into_view_if_needed()
+        shot(pg, "web_api_record_history")
+        assert not problems, problems
+    finally:
+        agent.close()
+    mobile = browser.new_context(viewport={"width": 390, "height": 844}, locale="tr-TR")
+    mp = mobile.new_page()
+    mp.goto(itsm_agent_url + f"/#/kayitlar/{rec['number']}")
+    expect(mp.locator("#recordHistory ol.history")).to_be_visible()
+    assert mp.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+    mobile.close()
+
+
 def test_process_definition_editor_preview_draft_and_guards(browser, base_url, itsm_agent_url):
     """E1.4b (ADR-0081): Yönetim → Süreç tanımı. Durum kuralı (zorunlu alan) klavyeyle düzenlenir, "Etkiyi gör" açık
     kayıtlara etkiyi söyler, "Taslak oluştur" şema seti açar ve sayfa bekleyen seti gösterir; geçişleri boşaltmak (mahsur

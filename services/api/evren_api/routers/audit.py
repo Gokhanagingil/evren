@@ -48,6 +48,7 @@ router = APIRouter(prefix="/api/v1/audit", tags=["denetim"])
 _KEY = r"^[A-Za-z0-9_.:-]{8,128}$"
 _RID = re.compile(r"^[0-9a-f]{32}$")
 _SYSID = re.compile(r"^[0-9a-f]{32}$")
+_NUMBER = re.compile(r"^[A-Z]{2,8}[0-9]{5,10}$")
 MAX_RANGE = timedelta(days=366)
 MAX_VERIFY_RANGE = timedelta(days=92)
 MAX_EXPORT = 50_000
@@ -89,6 +90,8 @@ def _category_cond(category: str) -> tuple[str, list[Any]]:
         return "(source = 'ci' OR (source = 'security' AND action = ANY(%s)))", [category_actions("cmdb")]
     if category == "governance":
         return "(source = 'task' OR (source = 'security' AND action = ANY(%s)))", [category_actions("governance")]
+    if category == "process":
+        return "(source = 'itsm')", []
     if category == "other":
         return "(source = 'security' AND NOT action = ANY(%s) AND action NOT LIKE '%%:%%')", [known]
     return "(source = 'security' AND action = ANY(%s))", [category_actions(category)]
@@ -99,9 +102,9 @@ class Filters:
 
     def __init__(self, since: datetime | None = Query(None, description="Başlangıç (ISO 8601); varsayılan 7 gün önce"),
                  until: datetime | None = Query(None, description="Bitiş (ISO 8601); varsayılan şimdi"),
-                 source: Literal["security", "ci", "task"] | None = Query(None),
-                 category: Literal["access", "iam", "cmdb", "schema", "integration", "governance", "audit", "ops",
-                                   "other"] | None = Query(None),
+                 source: Literal["security", "ci", "task", "itsm"] | None = Query(None),
+                 category: Literal["access", "iam", "cmdb", "schema", "integration", "governance", "process", "audit",
+                                   "ops", "other"] | None = Query(None),
                  action: str | None = Query(None, max_length=120),
                  actor: str | None = Query(None, max_length=200),
                  outcome: Literal["allow", "deny"] | None = Query(None),
@@ -173,15 +176,25 @@ def _object_link(obj: str | None) -> str | None:
         return f"#/gorevler/{ref}"
     if kind == "change_set":
         return "#/sema"
+    if kind == "record" and _NUMBER.match(ref):
+        return f"#/kayitlar/{ref}"
     return None
 
 
 class _Masker:
-    """CI değişikliğinde okuyanın göremediği alanın değerini gizler (CI geçmişiyle aynı ölçüt)."""
+    """CI değişikliğinde okuyanın göremediği alanın değerini gizler (CI geçmişiyle aynı ölçüt). Süreç kaydı geçmişinin
+    değerlerini (açıklama, kişi başvuruları) yalnız süreç kayıtlarını okuyabilen görür; öbürü kimin, ne zaman, hangi
+    alanı değiştirdiğini görür (ADR-0082)."""
 
     def __init__(self, ctx: Ctx) -> None:
         self.ctx = ctx
         self._grants: dict[str, Any] = {}
+        self._task: bool | None = None
+
+    def task_values(self) -> bool:
+        if self._task is None:
+            self._task = self.ctx.grant("task", "read").allowed
+        return self._task
 
     def visible(self, cls: str | None, attribute: str | None) -> bool:
         if not cls or attribute in (None, "sys_class_name", "relation"):
@@ -201,6 +214,9 @@ def _event(row: Sequence[Any], masker: _Masker) -> dict[str, Any]:
     detail = dict(detail or {})
     masked = False
     if source == "ci" and not masker.visible(detail.get("class"), detail.get("attribute")):
+        detail["old"] = detail["new"] = None
+        masked = True
+    elif source == "itsm" and not masker.task_values() and (detail.get("old") is not None or detail.get("new") is not None):
         detail["old"] = detail["new"] = None
         masked = True
     return {"key": f"{source}:{ident}", "source": source, "source_label": STREAMS[source], "id": ident,
@@ -251,7 +267,7 @@ def events(f: Filters = Depends(), ctx: Ctx = Depends(context), cursor: str | No
 
 
 @router.get("/events/{source}/{ident}")
-def event(source: Literal["security", "ci", "task"], ident: int = Path(ge=1, le=2**63 - 1),
+def event(source: Literal["security", "ci", "task", "itsm"], ident: int = Path(ge=1, le=2**63 - 1),
           ctx: Ctx = Depends(context)) -> dict[str, Any]:
     """Tek olay ve aynı istekteki diğer olaylar (istek kimliğiyle)."""
     ctx.require("audit", "audit_read")
@@ -389,7 +405,7 @@ def integrity(ctx: Ctx = Depends(context)) -> dict[str, Any]:
 
 
 @router.get("/seals")
-def seals(ctx: Ctx = Depends(context), stream: Literal["security", "ci", "task"] | None = Query(None),
+def seals(ctx: Ctx = Depends(context), stream: Literal["security", "ci", "task", "itsm"] | None = Query(None),
           limit: int = Query(48, ge=1, le=500)) -> dict[str, Any]:
     """Son mühürler ve her birinin son doğrulama sonucu."""
     ctx.require("audit", "audit_read")
@@ -433,7 +449,7 @@ def _verify(ctx: Ctx, start: datetime, end: datetime, streams: Sequence[str]) ->
 class VerifyIn(BaseModel):
     since: datetime
     until: datetime
-    stream: Literal["security", "ci", "task"] | None = None
+    stream: Literal["security", "ci", "task", "itsm"] | None = None
 
 
 @router.post("/seals/verify", dependencies=[Depends(require_csrf)])

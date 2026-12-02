@@ -3,11 +3,12 @@
 // CI'lar, günlük (iş notları ve yorumlar, yalnız eklenir). Süreç uygulaması (E1.2, ADR-0078): yeni kayıt ve düzenleme
 // formu metadata'dan, durum düğmeleri izinli geçişlerden (onaylı geçiş E1.3'te, kapalı kayıt yalnız yeniden açılır).
 // İş süresi hedefleri (E1.4, ADR-0080): panelde süre başına çubuk (<progress>), geçen/kalan iş süresi ve hedef anı;
-// listede aşılan ve dolmak üzere olan kayıt süzgeci ve işareti.
+// listede aşılan ve dolmak üzere olan kayıt süzgeci ve işareti. Değişiklik geçmişi (E1.5, ADR-0082): kim, ne zaman,
+// hangi alan, önce → sonra (seçim ve başvurular adıyla); onaydan sonra onaylananın içeriği değiştiyse uyarı.
 // Yetki: Süreç uzmanı okur ve yazar; Denetçi okur. Görülemeyen CI'ın adı yazılmaz.
 import { h, append, clear, dataTable, formatDateTime, kv, metric, pill, section, tabs } from '../lib/dom.js';
 import { closeDetail, openDetail, setHeader, toast } from '../lib/shell.js';
-import { addRecordJournal, backend, recordDetail, recordList } from '../lib/data.js';
+import { addRecordJournal, backend, recordDetail, recordHistory, recordList } from '../lib/data.js';
 import { decideRecordApproval, moveRecord, openCreateRecord, openEditRecord } from './record-form.js';
 
 const PRIO_TONE = { 1: 'bad', 2: 'bad', 3: 'warn', 4: 'neutral', 5: 'neutral' };
@@ -36,6 +37,60 @@ function slaSection(slas) {
         : `Hedef: ${formatDateTime(s.planned_end_time)} · ${s.schedule}`) : null);
   };
   return section('İş süreleri', h('ul', { class: 'mini slas', id: 'recordSlas' }, slas.map(item)));
+}
+
+const INTEGRITY = { uyuşmuyor: ['Metin değişmiş', 'bad'], bulunamadı: ['Not bulunamadı', 'bad'] };
+const SHOWN = 15;
+
+/** Geçmişte bir değer: tarih yerel biçimde; boş değer "—". */
+function shown(line, which) {
+  const v = line[`${which}_display`];
+  if (v == null || v === '') return h('span', { class: 'muted' }, '—');
+  return line.type === 'datetime' ? formatDateTime(v) : v;
+}
+
+/** Bir satır: "Alan: önce → sonra". Çok satırlı metin (açıklama, plan) açılır bölümde önce ve sonra. */
+function historyLine(line) {
+  const label = h('strong', {}, `${line.label}: `);
+  if (line.kind === 'journal') {
+    const bad = INTEGRITY[line.integrity];
+    return h('li', { dataset: { kind: line.kind } }, label, 'eklendi', bad ? h('span', {}, ' ', pill(bad[0], bad[1])) : null);
+  }
+  if (line.type === 'multiline') {
+    return h('li', { dataset: { kind: line.kind, field: line.field } }, h('details', {},
+      h('summary', {}, label, line.old == null ? 'yazıldı' : line.new == null ? 'silindi' : 'değişti'),
+      line.old != null ? h('div', { class: 'text-block' }, h('div', { class: 'cell-sub' }, 'Önce'), h('p', { class: 'pre' }, line.old_display)) : null,
+      line.new != null ? h('div', { class: 'text-block' }, h('div', { class: 'cell-sub' }, 'Sonra'), h('p', { class: 'pre' }, line.new_display)) : null));
+  }
+  const old = line.old == null ? null : h('span', { class: 'hist-old' }, shown(line, 'old'));
+  return h('li', { dataset: { kind: line.kind, field: line.field } }, label,
+    old, old ? ' → ' : null, h('span', { class: 'hist-new' }, shown(line, 'new')));
+}
+
+function historyChange(c) {
+  return h('li', {}, h('div', { class: 'hist-head' }, h('strong', {}, c.title),
+    h('span', { class: 'cell-sub' }, ` ${c.user} · ${formatDateTime(c.at)}`)),
+  h('ul', { class: 'hist-lines' }, c.lines.map(historyLine)));
+}
+
+/** Değişiklik geçmişi bölümü: panel açılınca ayrıca yüklenir; son değişiklikler önce, eskileri açılır bölümde. */
+function historySection(number) {
+  const box = h('div', { id: 'recordHistory', 'aria-busy': 'true' }, h('p', { class: 'muted small' }, 'Geçmiş yükleniyor…'));
+  recordHistory(number).then((hist) => {
+    box.removeAttribute('aria-busy');
+    if (!hist.changes.length) { clear(box).append(h('p', { class: 'muted' }, 'Geçmiş yok.')); return; }
+    const first = hist.changes.slice(0, SHOWN);
+    const rest = hist.changes.slice(SHOWN);
+    clear(box).append(
+      h('ol', { class: 'mini history', 'aria-label': 'Değişiklikler, yeniden eskiye' }, first.map(historyChange)),
+      rest.length ? h('details', {}, h('summary', {}, `Daha eski ${rest.length} değişiklik`),
+        h('ol', { class: 'mini history' }, rest.map(historyChange))) : null,
+      h('p', { class: 'muted small' }, 'Geçmişi sistem yazar; değiştirilemez ve silinemez, saatlik mühürlenir (Denetim izi → Süreç kayıtları).'));
+  }).catch((err) => {
+    box.removeAttribute('aria-busy');
+    clear(box).append(h('p', { class: 'muted' }, `Geçmiş yüklenemedi: ${err.message}`));
+  });
+  return section('Değişiklik geçmişi', box);
 }
 
 export async function renderRecords(view, param) {
@@ -155,7 +210,11 @@ export async function renderRecords(view, param) {
         h('button', { class: 'btn small', type: 'button', dataset: { decide: 'approve' }, onclick: () => decideRecordApproval(x, a, 'approve', refresh) }, 'Onayla'),
         h('button', { class: 'btn secondary small', type: 'button', dataset: { decide: 'reject' }, onclick: () => decideRecordApproval(x, a, 'reject', refresh) }, 'Reddet'))
         : (a.block && a.state === 'requested' ? h('div', { class: 'cell-sub' }, `Karar veremezsiniz: ${a.block}.`) : null));
+    const changed = x.after_approval || [];
     const approvals = x.approvals.length ? section('Onaylar',
+      changed.length ? h('div', { class: 'notice warn', role: 'note', id: 'recordAfterApproval' },
+        h('strong', {}, 'Onaydan sonra değişti: '), changed.map((c) => c.label).join(', '), '. ',
+        'Onaylayanlar bu hâli görmedi; ayrıntı Değişiklik geçmişinde.') : null,
       latest[0]?.reason ? h('p', { class: 'muted small' }, latest[0].reason) : null,
       h('ul', { class: 'mini approvals', id: 'recordApprovals' }, latest.map(apprItem)),
       older.length ? h('details', {}, h('summary', {}, `Önceki turlar (${older.length})`), h('ul', { class: 'mini approvals' }, older.map(apprItem))) : null) : null;
@@ -184,6 +243,7 @@ export async function renderRecords(view, param) {
             x.journal.map((j) => h('li', {}, h('div', { class: 'pills' }, pill(j.label, j.element === 'work_notes' ? 'info' : 'neutral')),
               h('p', { class: 'pre' }, j.value), h('div', { class: 'cell-sub' }, `${j.by} · ${formatDateTime(j.at)}`))))
             : h('p', { class: 'muted', id: 'recordJournal', tabindex: '-1' }, 'Henüz not yok.')),
+        historySection(number),
       ],
     });
     table?.refreshSelection();

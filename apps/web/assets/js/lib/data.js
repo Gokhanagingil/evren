@@ -470,6 +470,8 @@ export function recordList({ cls = '', view = 'active', q = '', sla = '' } = {})
   return api(`/api/v1/records?${p}`);
 }
 export const recordDetail = (number) => api(`/api/v1/records/${encodeURIComponent(number)}`);
+/** Değişiklik geçmişi (E1.5, ADR-0082): kim, ne zaman, hangi alan, önce → sonra (itsm.sys_audit). */
+export const recordHistory = (number) => api(`/api/v1/records/${encodeURIComponent(number)}/history`);
 export const addRecordJournal = (number, element, value) => api(`/api/v1/records/${encodeURIComponent(number)}/journal`,
   { method: 'POST', body: JSON.stringify({ element, value }) });
 /** Süreç uygulaması (E1.2, ADR-0078): sınıfın formu metadata'dan; kayıt açma ve güncelleme (okunan sürümle). */

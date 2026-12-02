@@ -43,10 +43,13 @@ def test_seals_are_contiguous_chained_and_not_repeated(tx):
     as_worker(tx)
     later = datetime.now(UTC) + timedelta(hours=5)
     n = seal_streams(tx, now=later)
-    assert n >= 3  # her akış en az bir dönem
+    assert n >= 3  # her akış en az bir dönem (süreç geçmişi boşsa itsm akışı henüz başlamamıştır)
     again = seal_streams(tx, now=later)
     assert again == 0  # aynı dönem iki kez mühürlenmez
-    for stream in ("security", "ci", "task"):
+    streams = ["security", "ci", "task"]
+    if tx.execute("SELECT EXISTS (SELECT 1 FROM itsm.sys_audit)").fetchone()[0]:
+        streams.append("itsm")       # E1.5: süreç kaydı geçmişi dördüncü akış
+    for stream in streams:
         rows = [SealRecord.from_row(r) for r in tx.execute(
             f"SELECT {SealRecord.SQL_COLUMNS} FROM audit.seal WHERE stream = %s ORDER BY period_start",
             (stream,)).fetchall()]

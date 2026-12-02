@@ -401,6 +401,18 @@ def test_segregation_of_duties_enforced():
         ("evren_app_governance", "UPDATE itsm.sysapproval_approver SET state = 'approved' WHERE false"),
         ("evren_app_reconciler", "SELECT count(*) FROM itsm.task_sla"),
         ("evren_readonly", "SELECT count(*) FROM itsm.task_sla"),
+        # 0079 (ADR-0082): süreç geçmişini yalnız tetikleyiciler yazar; uygulama rolleri satır ekleyemez, değiştiremez,
+        # silemez, yazan işlevi doğrudan çağıramaz; uzlaştırıcı ve salt okuyucu geçmişi görmez
+        ("evren_app_api", "INSERT INTO itsm.sys_audit (task, tablename, documentkey, fieldname, \"user\", reason) "
+                          "SELECT sys_id, 'incident', sys_id, 'state', 'x', 'update' FROM itsm.task WHERE false"),
+        ("evren_app_api", "UPDATE itsm.sys_audit SET newvalue = 'x' WHERE false"),
+        ("evren_app_api", "DELETE FROM itsm.sys_audit WHERE false"),
+        ("evren_app_governance", "INSERT INTO itsm.sys_audit (task, tablename, documentkey, fieldname, \"user\", reason) "
+                                 "SELECT sys_id, 'incident', sys_id, 'state', 'x', 'sla' FROM itsm.task WHERE false"),
+        ("evren_app_api", "SELECT itsm.audit_row('x', 'incident', 'x', 'state', NULL, '2', 'x', 'update', 0)"),
+        ("evren_app_archive", "DELETE FROM itsm.sys_audit WHERE false"),
+        ("evren_app_reconciler", "SELECT count(*) FROM itsm.sys_audit"),
+        ("evren_readonly", "SELECT count(*) FROM itsm.sys_audit"),
         ("evren_app_governance", "UPDATE gov.task SET outcome = 'confirmed' WHERE false"),
         ("evren_app_governance", "UPDATE cmdb.cmdb_ci SET name = 'x' WHERE false"),
         ("evren_app_governance", "UPDATE gov.task_channel SET is_default = true WHERE false"),
@@ -951,6 +963,11 @@ def test_least_privilege_boundaries(role, statement):
                                  "planned_end_time = now(), warn_time = now() WHERE false"),
         ("evren_app_governance", "SELECT sys_created_on, \"group\" FROM itsm.sysapproval_approver LIMIT 1"),
         ("evren_auditor_ro", "SELECT count(*) FROM itsm.task_sla"),
+        # 0079 (ADR-0082): geçmişi API (yetki denetimiyle), denetçi, mühürleyen görev çalışanı ve arşiv aracı okur
+        ("evren_app_api", "SELECT count(*) FROM itsm.sys_audit"),
+        ("evren_auditor_ro", "SELECT count(*) FROM audit.trail WHERE source = 'itsm'"),
+        ("evren_app_governance", "SELECT id, sys_created_on, value_digest FROM itsm.sys_audit LIMIT 1"),
+        ("evren_app_archive", "SELECT id, sys_created_on FROM itsm.sys_audit LIMIT 1"),
     ],
 )
 def test_allowed_paths_work(role, statement):
@@ -1298,7 +1315,8 @@ def test_policy_in_force_view_and_retention_apply_only_from_published_set():
                "SELECT count(*) FROM meta.policy_in_force WHERE change_set = '" + sid + "';"
                "SELECT meta.apply_published_retention(ARRAY[]::text[]); "
                "SELECT meta.apply_published_retention(ARRAY[]::text[]); RESET ROLE; " + read + " ROLLBACK;")
-    assert out.splitlines() == ["2", "6", "0", "30/10/6"]  # ikinci çağrı değiştirmez (aynı değer)
+    # Saklama satırları months_ahead ile değişir (E1.5'te süreç geçmişiyle bir satır arttı); ikinci çağrı değiştirmez
+    assert out.splitlines() == ["2", "7", "0", "30/10/6"]
     # Dağıtılmış sayılan set atlanır: dosyadaki değer kalır
     out = psql("BEGIN; " + ok + "SET ROLE evren_app_api; "
                "SELECT meta.apply_published_retention(ARRAY['202612010900-ab000000-saklama-sinama.yaml']); "
@@ -1332,6 +1350,14 @@ def test_task_record_and_journal_guards_hold_even_for_owner():
             psql(statement)
     psql("UPDATE itsm.task SET short_description = 'koruma 2' WHERE number = 'INC7300001'")
     assert psql("SELECT sys_mod_count > 0 FROM itsm.task WHERE number = 'INC7300001'").strip() == "t"
+    # 0079 (ADR-0082): kapalı kaydın alanları sahibi için de değişmez; yeniden açma ve not damgası geçer
+    psql("UPDATE itsm.task SET active = false, state = 7, closed_at = now(), closed_by = 'x' WHERE number = 'INC7300001'")
+    with pytest.raises(SqlError, match="kapalı kayıt değiştirilemez"):
+        psql("UPDATE itsm.task SET short_description = 'kapandıktan sonra' WHERE number = 'INC7300001'")
+    with pytest.raises(SqlError, match="kapalı kayıt değiştirilemez"):
+        psql("UPDATE itsm.task SET class_attributes = '{\"close_notes\": \"sonradan\"}' WHERE number = 'INC7300001'")
+    psql("UPDATE itsm.task SET sys_updated_on = now(), sys_updated_by = 'not' WHERE number = 'INC7300001'")
+    psql("UPDATE itsm.task SET active = true, state = 2, closed_at = NULL, closed_by = NULL WHERE number = 'INC7300001'")
 
 
 def test_approval_lines_cannot_be_deleted_or_changed_after_decision():
@@ -1383,3 +1409,59 @@ def test_task_sla_cannot_be_deleted_or_changed_after_it_ends():
          f"warn_time = NULL WHERE {row}")
     with pytest.raises(SqlError):
         psql(f"UPDATE itsm.task_sla SET business_elapsed = 1 WHERE {row}")
+
+
+def test_process_history_is_written_by_triggers_and_cannot_be_changed():
+    """0079 (ADR-0082): kayıt, onay satırı, iş süresi, etkilenen CI ve günlük değişiklikleri itsm.sys_audit'e
+    tetikleyiciyle yazılır (alan başına önce → sonra, kimin, hangi sürümde); günlük metni değil özeti yazılır; boş
+    değer ile alanın hiç olmaması aynıdır; satır sahibi için de değiştirilemez ve silinemez; ortak denetim izinde
+    'itsm' akışı olarak görünür."""
+    import hashlib
+    import uuid
+
+    task, line, sla, num = uuid.uuid4().hex, uuid.uuid4().hex, uuid.uuid4().hex, f"CHG{uuid.uuid4().int % 10**7:07d}"
+    psql("SELECT set_config('evren.request_id', 'e15e15e15e15e15e15e15e15e15e15e1', false); "
+         "INSERT INTO itsm.task (sys_id, sys_class_name, number, short_description, state, opened_by, sys_created_by, "
+         f"sys_updated_by, class_attributes) VALUES ('{task}', 'change_request', '{num}', 'geçmiş', -5, 'a', 'a', 'a', "
+         "'{\"type\": \"normal\", \"category\": null}')")
+    psql(f"SET ROLE evren_app_api; UPDATE itsm.task SET state = -3, class_attributes = '{{\"type\": \"normal\", "
+         f"\"start_date\": \"2026-12-05T20:00:00+00:00\"}}', sys_updated_by = 'b' WHERE sys_id = '{task}'")
+    psql("INSERT INTO itsm.sysapproval_approver (sys_id, sysapproval, source_table, requested_by, "
+         f"sys_created_by, sys_updated_by) VALUES ('{line}', '{task}', 'change_request', 'b', 'b', 'b')")
+    psql("SET ROLE evren_app_api; UPDATE itsm.sysapproval_approver SET state = 'approved', acted_by = 'c', "
+         f"acted_at = now(), sys_updated_by = 'c' WHERE sys_id = '{line}'")
+    psql("INSERT INTO itsm.task_sla (sys_id, task, sla, sla_label, kind, schedule, "
+         "duration_seconds, start_time, resumed_at, planned_end_time, warn_time, sys_created_by, sys_updated_by) "
+         f"VALUES ('{sla}', '{task}', 'x1', 'Deneme', 'response', '7x24', 60, now(), now(), now(), now(), 'b', 'b')")
+    psql("SET ROLE evren_app_governance; UPDATE itsm.task_sla SET has_breached = true, breached_at = now(), "
+         f"sys_updated_by = 'evren:is-suresi' WHERE sys_id = '{sla}'")
+    psql("SET ROLE evren_app_api; INSERT INTO itsm.sys_journal_field (name, element, element_id, value, sys_created_by) "
+         f"VALUES ('change_request', 'work_notes', '{task}', 'Gizli not metni', 'b')")
+    rows = psql("SELECT tablename || '|' || fieldname || '|' || coalesce(oldvalue, '-') || '|' || coalesce(newvalue, '-') "
+                f"|| '|' || \"user\" || '|' || reason || '|' || record_checkpoint FROM itsm.sys_audit WHERE task = '{task}' "
+                "ORDER BY id").splitlines()
+    assert "change_request|state|-|-5|a|create|0" in rows and "change_request|type|-|normal|a|create|0" in rows
+    assert not any("|category|" in r for r in rows)                     # boş değer yazılmaz
+    assert "change_request|state|-5|-3|b|update|1" in rows
+    assert "change_request|start_date|-|2026-12-05T20:00:00+00:00|b|update|1" in rows
+    assert not any(r.startswith("change_request|type|normal") for r in rows)  # değişmeyen alan yazılmaz
+    assert "sysapproval_approver|state|-|requested|b|approval|1" in rows
+    assert "sysapproval_approver|state|requested|approved|c|approval|1" in rows
+    assert "task_sla|stage|-|in_progress|b|sla|1" in rows and "task_sla|has_breached|false|true|evren:is-suresi|sla|1" in rows
+    journal = psql(f"SELECT value_digest || '|' || coalesce(newvalue, '-') FROM itsm.sys_audit WHERE task = '{task}' "
+                   "AND reason = 'journal'")
+    assert journal == hashlib.sha256(b"Gizli not metni").hexdigest() + "|-"   # metin değil özet
+    assert psql(f"SELECT request_id FROM itsm.sys_audit WHERE task = '{task}' ORDER BY id LIMIT 1") == \
+        "e15e15e15e15e15e15e15e15e15e15e1"
+    # Ortak denetim izi
+    assert psql(f"SELECT count(*) FROM audit.trail WHERE source = 'itsm' AND object = 'record:{num}'") == str(len(rows))
+    # Sahibi için de değişmez, silinmez, boşaltılamaz
+    for statement in (f"UPDATE itsm.sys_audit SET newvalue = 'x' WHERE task = '{task}'",
+                      f"DELETE FROM itsm.sys_audit WHERE task = '{task}'",
+                      "TRUNCATE itsm.sys_audit"):
+        with pytest.raises(SqlError, match=r"Denetim izi değiştirilemez|cannot truncate"):
+            psql(statement)
+    # Yalnız arşivlenmiş ve mühürlü dönem kaldırılır (doğrudan çağrı arşiv kaydı olmadan reddedilir)
+    with pytest.raises(SqlError, match=r"Saklama süresi dolmadı|arşiv|mühür"):
+        psql("SET ROLE evren_app_archive; SELECT audit.history_purge('itsm.sys_audit', now() - interval '2 hours', "
+             "now() - interval '1 hour', 1)")

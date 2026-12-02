@@ -158,6 +158,15 @@ Evren'in task tarafı ServiceNow'la aynı adlarla başlar. Model `metadata/task_
   süresi etkisi) panelden `set_process` şema işlemiyle değişir.
   - Şema değişiklik setidir: dört göz, değişiklik dosyası, dağıtımla yürürlük, tersi taslak.
   - Durum eklenip kaldırılmaz. Açık bir durumdan hiçbir geçiş kalmazsa doğrulayıcı reddeder.
+- **Değişiklik geçmişi (E1.5, ADR-0082):** alan geçmişi `itsm.sys_audit`'tedir (ServiceNow `sys_audit`: `tablename`,
+  `documentkey`, `fieldname`, `oldvalue`, `newvalue`, `user`, `reason`, `record_checkpoint`). `task` satırın ait
+  olduğu kayıttır.
+  - Satırları veritabanı tetikleyicileri yazar: kayıt (açılışta dolu alanlar, güncellemede değişen alanlar; sütunlar ve
+    `class_attributes` tek düzlemde), onay satırı (istek ve karar), iş süresi (bağlama, aşama, uyarı, ihlal), etkilenen
+    CI (ekleme, çıkarma), günlük (metin değil SHA-256 özeti, `value_digest`).
+  - Uygulama rolleri yazamaz; tablo salt eklemedir. Ortak denetim izinin `itsm` akışıdır: saatlik mühür, saklama 36 ay
+    çevrimiçi ve 10 yıl arşiv (`metadata/retention.yaml`).
+  - Onay durumunun `review` listesi onaylananın içeriğidir; onaydan sonra değişirse ayrıntıda `after_approval`.
 - **İlişkili tablolar:**
   - `itsm.task_ci (task, ci_item)`: etkilenen CI'lar;
   - `itsm.sys_journal_field`: `work_notes` ve `comments` günlüğü, yalnız eklenir.

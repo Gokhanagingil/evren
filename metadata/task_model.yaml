@@ -23,7 +23,8 @@
 # * durum: approval → bu duruma girince onay istenir (E1.3, ADR-0079). policy: kimin onaylayacağını belirleyen kurum
 #   politikası (change_risk: risk düzeyine göre gerekli mi ve hangi gruplar; Z1.3); on_reject: reddedilen kaydın döneceği
 #   durum. Onay gerekmiyorsa ya da hepsi onaylanınca kayıt bu durumdan çıkan onaylı (approval: true) geçişle kendiliğinden
-#   ilerler. Onay satırları itsm.sysapproval_approver'dadır (ServiceNow deseni).
+#   ilerler. Onay satırları itsm.sysapproval_approver'dadır (ServiceNow deseni). review: onaylananın içeriği (alanlar);
+#   onaydan sonra biri değişirse ya da etkilenen CI eklenirse kayıt "onaydan sonra değişti" der (E1.5, ADR-0082).
 #
 # * durum: sla → bu durumda kaydın iş süresine etkisi (E1.4, E1.4b; ADR-0080, ADR-0081): pause saat durur, stop süre
 #   tamamlanır, cancel süre iptal olur. Süre tanımları (hangi sınıf ve öncelikte ne kadar) kurum politikasıdır
@@ -195,7 +196,9 @@ classes:
     states:
       - {value: -5, label: New, label_tr: Yeni}
       - {value: -4, label: Assess, label_tr: Değerlendirme}
-      - {value: -3, label: Authorize, label_tr: Yetkilendirme, approval: {policy: change_risk, on_reject: -5}}
+      - {value: -3, label: Authorize, label_tr: Yetkilendirme, approval: {policy: change_risk, on_reject: -5,
+         review: [type, short_description, description, cmdb_ci, risk, impact, urgency, justification, implementation_plan,
+                  risk_impact_analysis, backout_plan, test_plan, start_date, end_date]}}
       - {value: -2, label: Scheduled, label_tr: Planlandı}
       - {value: -1, label: Implement, label_tr: Uygulama}
       - {value: 0, label: Review, label_tr: Gözden geçirme}

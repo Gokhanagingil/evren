@@ -225,6 +225,12 @@ def test_plan_update_stamps_reopen_priority_and_guards(md):
      "reddedilince dönülecek durum"),
     (lambda d: d["classes"][1]["states"][4].update(approval={"policy": "change_risk", "on_reject": 2}),
      "kapalı 'Kapandı' durumunda onay"),
+    # E1.5: onaylananın içeriği (review) kaydın alanı olmalı; günlük, durum ve onay alanı olamaz
+    (lambda d: d["classes"][3]["states"][2]["approval"].update(review=["yok_alan"]), "incelenen alan 'yok_alan'"),
+    (lambda d: d["classes"][3]["states"][2]["approval"].update(review=["work_notes"]), "incelenen alan 'work_notes'"),
+    (lambda d: d["classes"][3]["states"][2]["approval"].update(review=["approval"]), "incelenen alan 'approval'"),
+    (lambda d: d["classes"][3]["states"][2]["approval"].update(review="start_date"), "onay tanımı"),
+    (lambda d: d["classes"][3]["states"][2]["approval"].update(betik="x"), "onay tanımı"),
 ])
 def test_validator_rejects_bad_process(md, mutate, fragment):
     doc = copy.deepcopy(md.task_model)
