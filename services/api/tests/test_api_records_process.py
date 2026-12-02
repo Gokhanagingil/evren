@@ -58,6 +58,8 @@ def test_form_comes_from_metadata():
         assert [x["name"] for x in resolved["requires"]] == ["close_code", "close_notes"]
         chg = c.get("/api/v1/record-forms/change_request").json()
         assert chg["create_states"] == [-5, 4] and chg["sections"][0]["fields"][0]["name"] == "type"
+        assert [s["title"] for s in chg["sections"]] == ["Değişiklik", "Durum, risk ve atama", "Planlama", "Zamanlama",
+                                                         "Kapanış"]
         assert c.get("/api/v1/record-forms/task").status_code == 404  # soyut sınıf
         assert c.get("/api/v1/record-forms/cmdb_ci").status_code == 404
     with make_client(("evren_reader",), "okuyucu-form") as r:

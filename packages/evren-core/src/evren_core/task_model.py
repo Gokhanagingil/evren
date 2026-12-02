@@ -464,6 +464,10 @@ def _validate_process(doc: Mapping[str, Any], model: TaskModel, w: str) -> list[
         for sec in c.get("form") or []:
             if not isinstance(sec, Mapping) or not str(sec.get("title") or "").strip() or not sec.get("fields"):
                 errs.append(f"{at}: form bölümünün başlığı ve alanları olmalı")
+            elif set(sec) - {"title", "fields"}:
+                # YAML akış eşlemesinde tırnaksız virgüllü başlık bölünür: {title: Durum, risk ve atama, …}
+                errs.append(f"{at}: form bölümünde bilinmeyen anahtar {sorted(map(str, set(sec) - {'title', 'fields'}))} "
+                            "(virgüllü başlığı tırnak içine alın)")
     if errs:
         return errs
     for c in model.classes.values():

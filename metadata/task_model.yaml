@@ -202,7 +202,7 @@ classes:
       - {from: [-5, -4, -3, -2, -1], to: [4]}
     form:
       - {title: Değişiklik, fields: [type, category, short_description, description, cmdb_ci, requested_by, parent]}
-      - {title: Durum, risk ve atama, fields: [state, risk, impact, urgency, priority, approval, assignment_group, assigned_to]}
+      - {title: "Durum, risk ve atama", fields: [state, risk, impact, urgency, priority, approval, assignment_group, assigned_to]}
       - {title: Planlama, fields: [justification, implementation_plan, risk_impact_analysis, backout_plan, test_plan]}
       - {title: Zamanlama, fields: [start_date, end_date, work_start, work_end]}
       - {title: Kapanış, fields: [close_code, close_notes, closed_at, closed_by]}

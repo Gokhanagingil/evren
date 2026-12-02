@@ -207,6 +207,8 @@ def test_plan_update_stamps_reopen_priority_and_guards(md):
     (lambda d: d["classes"][1]["form"][0]["fields"].append("cmdb_ci"), "formda iki kez"),
     (lambda d: d["classes"][1]["form"][4]["fields"].remove("close_code"), "zorunlu 'close_code' alanı formda"),
     (lambda d: d["classes"][1]["form"].append({"title": "", "fields": []}), "başlığı ve alanları"),
+    (lambda d: d["classes"][1]["form"].append({"title": "Durum", "risk ve atama": None, "fields": ["state"]}),
+     "virgüllü başlığı tırnak"),
     (lambda d: d["classes"][1]["states"][3].update(requires=["resolved_at"]), "yazılabilir bir alan"),
     (lambda d: d["classes"][1]["states"][3].update(stamp=["close_notes"]), "salt okunur zaman ya da metin"),
 ])
