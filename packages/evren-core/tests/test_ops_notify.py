@@ -232,3 +232,24 @@ def test_rule_exception_drafts_go_to_the_rule_admin_role_once_per_state():
     assert e.kind == "exception_expired" and e.severity == "warning"
     assert len({p.dedup_key, s.dedup_key, e.dedup_key}) == 3
     assert exception_drafts(info("revoked")) == [] and exception_drafts(info("rejected")) == []
+
+
+def test_retirement_digest_only_with_new_candidates_once_a_day():
+    """C1.9b: özet yalnız yeni aday varsa, Veri sorumlusu rolüne, gün başına bir kez; Eskime sayfasına götürür."""
+    from evren_core.notify import STALENESS_ROLE, retirement_digest_drafts
+
+    assert retirement_digest_drafts("2026-12-02", 0, 7) == []
+    (d,) = retirement_digest_drafts("2026-12-02", 3, 3)
+    assert (d.kind, d.audience_kind, d.audience, d.link) == ("retirement_candidates", "role", STALENESS_ROLE, "#/eskime")
+    assert d.title == "3 CI emekliye ayırma adayı oldu" and d.dedup_key == "staleness:digest:2026-12-02"
+    assert "kendiliğinden emekliye ayrılmaz" in d.body
+    assert retirement_digest_drafts("2026-12-02", 2, 9)[0].title == "2 CI emekliye ayırma adayı oldu (açık aday 9)"
+
+
+def test_retirement_owner_notice_once_per_case_links_to_ci():
+    from evren_core.notify import StaleCandidate, retirement_owner_drafts, safe_link
+
+    (d,) = retirement_owner_drafts(StaleCandidate("c" * 32, "a" * 32, "ist-app-02", "Linux sunucu", 95, "u" * 32))
+    assert (d.kind, d.audience_kind, d.audience) == ("retirement_candidate_owner", "user", "u" * 32)
+    assert d.link == f"#/ci/{'a' * 32}" and safe_link(d.link) == d.link
+    assert d.dedup_key == f"staleness_case:{'c' * 32}:owner" and "Karar Veri sorumlusunundur" in d.body

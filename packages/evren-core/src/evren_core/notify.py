@@ -19,9 +19,10 @@ from datetime import datetime
 from typing import Any
 
 __all__ = ["APPROVER_ROLE", "EXCEPTION_NOTICE_DAYS", "EXCEPTION_ROLE", "KINDS", "PROCESS_ROLE", "SEVERITY_RANK",
-           "ApprovalWait", "Draft", "ExceptionInfo", "Recipient", "Route", "SlaInfo", "TaskInfo", "alert_drafts",
-           "approval_reminder_drafts", "delivery_targets", "email_message", "exception_drafts", "safe_link", "sla_drafts",
-           "task_drafts", "teams_card", "valid_email"]
+           "STALENESS_ROLE", "ApprovalWait", "Draft", "ExceptionInfo", "Recipient", "Route", "SlaInfo", "StaleCandidate",
+           "TaskInfo", "alert_drafts", "approval_reminder_drafts", "delivery_targets", "email_message", "exception_drafts",
+           "retirement_digest_drafts", "retirement_owner_drafts", "safe_link", "sla_drafts", "task_drafts", "teams_card",
+           "valid_email"]
 
 #: Tür → (Türkçe ad, varsayılan önem)
 KINDS: dict[str, tuple[str, str]] = {
@@ -39,6 +40,8 @@ KINDS: dict[str, tuple[str, str]] = {
     "sla_warning": ("İş süresi dolmak üzere", "warning"),
     "sla_breached": ("İş süresi aşıldı", "critical"),
     "approval_reminder": ("Karar bekleyen onay", "info"),
+    "retirement_candidates": ("Emekliye ayırma adayı CI'lar", "info"),
+    "retirement_candidate_owner": ("Sahibi olduğunuz CI görülmüyor", "info"),
     "test": ("Sınama bildirimi", "info"),
 }
 SEVERITY_RANK = {"info": 0, "warning": 1, "critical": 2}
@@ -50,6 +53,8 @@ EXCEPTION_NOTICE_DAYS = 7
 #: Süreç kayıtlarında atanan ve grup yoksa bildirim alan rol (E1.4); grupsuz onay satırının rolü (E1.3)
 PROCESS_ROLE = "evren_itsm_agent"
 APPROVER_ROLE = "evren_approver"
+#: Emekliye ayırma kararını veren rol (eskime, ADR-0028); aday özetleri bu role gider (C1.9b)
+STALENESS_ROLE = "evren_data_steward"
 _EMAIL = re.compile(r"^[^@\s<>\"',;]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
 _LINK = re.compile(r"^#/[A-Za-z0-9/_=.%-]{0,200}$")
 
@@ -183,6 +188,42 @@ def exception_drafts(x: ExceptionInfo) -> list[Draft]:
         return []
     return [Draft(kind, "role", EXCEPTION_ROLE, _trim(title, 200), _trim(body, 2000), "#/kurallar/istisnalar",
                   f"rule_exception:{x.sys_id}", f"rule_exception:{x.sys_id}:{kind}", KINDS[kind][1])]
+
+
+def retirement_digest_drafts(day: str, new: int, open_total: int) -> list[Draft]:
+    """Emekliye ayırma adaylarının günlük özeti Veri sorumlusu rolüne (C1.9b). Yalnız son bir günde yeni aday çıktıysa;
+    gün başına bir kez (``dedup_key``). Karar Eskime sayfasındadır; bildirim hiçbir CI'ı değiştirmez."""
+    if new <= 0:
+        return []
+    title = f"{new} CI emekliye ayırma adayı oldu" + (f" (açık aday {open_total})" if open_total > new else "")
+    body = ("Gözlemci kaynakların hiçbiri bu CI'ları uzun süredir görmüyor ve son çalışmaları sağlıklı. Eskime "
+            "sayfasında her birini inceleyin: kullanılmıyorsa gerekçeyle emekliye ayırın, kullanılıyorsa koruyun. CI "
+            "kendiliğinden emekliye ayrılmaz.")
+    return [Draft("retirement_candidates", "role", STALENESS_ROLE, _trim(title, 200), body, "#/eskime",
+                  f"staleness:digest:{day}", f"staleness:digest:{day}", KINDS["retirement_candidates"][1])]
+
+
+@dataclass(frozen=True)
+class StaleCandidate:
+    """Emekliye ayırma adayı CI (``case_id`` insight.staleness_case satırı) ve sahibi (sys_user)."""
+    case_id: str
+    ci_sys_id: str
+    ci_name: str
+    class_label: str
+    days_unseen: int
+    owner: str
+
+
+def retirement_owner_drafts(x: StaleCandidate) -> list[Draft]:
+    """CI sahibine bilgi (C1.9b): kaynaklar CI'ı görmüyor; hâlâ kullanılıyorsa Veri sorumlusuna haber versin. Öneri
+    başına bir kez (``dedup_key``). Sahip karar vermez; kararı Veri sorumlusu verir."""
+    title = f"Sahibi olduğunuz CI {x.days_unseen} gündür görülmüyor: {_trim(x.ci_name, 120)}"
+    body = (f"{x.class_label} kaynaklarda uzun süredir görünmüyor ve emekliye ayırma adayı oldu. Hâlâ kullanılıyorsa "
+            "Veri sorumlusuna bildirin (ör. ağdan kopmuş, izleme ajanı kaldırılmış olabilir); kullanılmıyorsa bir şey "
+            "yapmanız gerekmez. Karar Veri sorumlusunundur.")
+    return [Draft("retirement_candidate_owner", "user", x.owner, _trim(title, 200), body, f"#/ci/{x.ci_sys_id}",
+                  f"staleness_case:{x.case_id}", f"staleness_case:{x.case_id}:owner",
+                  KINDS["retirement_candidate_owner"][1])]
 
 
 @dataclass(frozen=True)

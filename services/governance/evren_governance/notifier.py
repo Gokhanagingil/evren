@@ -23,11 +23,14 @@ from evren_core.notify import (
     ExceptionInfo,
     Recipient,
     Route,
+    StaleCandidate,
     TaskInfo,
     alert_drafts,
     delivery_targets,
     email_message,
     exception_drafts,
+    retirement_digest_drafts,
+    retirement_owner_drafts,
     task_drafts,
     teams_card,
 )
@@ -100,6 +103,30 @@ class Notifier:
                       "no_merge": f"{ds} · {key} ↛ {ci}"}[kind]
             made += insert_drafts(conn, exception_drafts(ExceptionInfo(sid, EXCEPTION_KINDS[kind], target, status, by,
                                                                        days)))
+        return made
+
+    def from_staleness(self, conn: psycopg.Connection[Any]) -> int:
+        """Emekliye ayırma adayları (C1.9b): son bir günde aday olanlar varsa Veri sorumlusu rolüne günlük özet; adayın
+        etkin sahibi varsa sahibine bir kez bilgi. Aday aşamasına geçiş ``updated_at``'tadır (aşama yalnız değişince
+        güncellenir). Görev çalışanı öneriyi yalnız okur; karar Eskime sayfasındadır."""
+        new, open_total, day = conn.execute(
+            """SELECT count(*) FILTER (WHERE updated_at >= now() - interval '1 day'), count(*),
+                      to_char(now() AT TIME ZONE 'Europe/Istanbul', 'YYYY-MM-DD')
+                 FROM insight.staleness_case WHERE status = 'open' AND stage = 'candidate'""").fetchone()
+        made = insert_drafts(conn, retirement_digest_drafts(day, new, open_total))
+        rows = conn.execute(
+            """SELECT s.sys_id, c.sys_id, coalesce(c.name, '(adsız)'), coalesce(d.label_tr, c.sys_class_name),
+                      greatest(0, extract(day FROM now() - s.last_seen))::int, u.sys_id
+                 FROM insight.staleness_case s
+                 JOIN cmdb.cmdb_ci c ON c.sys_id = s.ci_sys_id
+                 JOIN ref.sys_user u ON u.sys_id = c.owned_by AND u.active
+                 LEFT JOIN meta.sys_db_object d ON d.name = c.sys_class_name
+                WHERE s.status = 'open' AND s.stage = 'candidate'
+                  AND NOT EXISTS (SELECT 1 FROM notify.notification n WHERE n.dedup_key = 'staleness_case:' || s.sys_id
+                                                                                     || ':owner')
+                ORDER BY s.updated_at LIMIT %s""", (self.batch,)).fetchall()
+        for case_id, ci, name, label, days, owner in rows:
+            made += insert_drafts(conn, retirement_owner_drafts(StaleCandidate(case_id, ci, name, label, days, owner)))
         return made
 
     def from_alerts(self, conn: psycopg.Connection[Any], transitions: Iterable[Transition]) -> int:

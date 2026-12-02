@@ -313,3 +313,37 @@ def test_history_keeper_opens_partitions_and_prunes_hourly_with_the_worker_role(
     ahead = tx.execute("SELECT ahead_until FROM audit.history_overview() WHERE tbl = 'audit.ci_change'").fetchone()[0]
     rule = next(r for r in load_rules(load_metadata(REPO / "metadata").alerts) if r.signal == "history_partition_missing")
     assert ahead is not None and watch(tx, [rule]) == []                         # uyarı koşulu yok
+
+
+def test_retirement_candidates_notify_steward_daily_and_owner_once(tx):
+    """C1.9b: son bir günde emekliye ayırma adayı olan CI varsa Veri sorumlusuna günde bir özet; adayın etkin sahibine
+    öneri başına bir bilgi. Eskiyen (henüz aday olmayan) ve eski aday özetin "yeni" sayısına girmez; görev çalışanı
+    öneriyi değiştiremez."""
+    tag = uuid.uuid4().hex[:6]
+    owner = person(tx, f"sahip.{tag}@ornek.local")
+    tx.execute("UPDATE insight.staleness_case SET status = 'dismissed', closed_at = now(), decided_by = 'test', "
+               "decision_note = 'sınama öncesi temizlik' WHERE status = 'open'")  # işlem sonunda geri alınır
+    cis = [tx.execute("""INSERT INTO cmdb.cmdb_ci (sys_class_name, name, owned_by) VALUES ('cmdb_ci_linux_server', %s, %s)
+                         RETURNING sys_id""", (f"eski-{tag}-{i}", owner if i == 0 else None)).fetchone()[0]
+           for i in range(3)]
+    cases = [tx.execute("""INSERT INTO insight.staleness_case (ci_sys_id, stage, rule_class, last_seen, opened_at, updated_at)
+                           VALUES (%s, %s, 'cmdb_ci_server', now() - make_interval(days => %s), now() - interval '30 days',
+                                   now() - make_interval(days => %s)) RETURNING sys_id""",
+                        (ci, stage, unseen, ago)).fetchone()[0]
+             for ci, stage, unseen, ago in ((cis[0], "candidate", 95, 0), (cis[1], "candidate", 120, 5),
+                                            (cis[2], "stale", 40, 0))]
+    as_worker(tx)
+    made = notifier().from_staleness(tx)
+    rows = tx.execute("""SELECT kind, audience_kind, audience, title, link FROM notify.notification
+                          WHERE dedup_key LIKE 'staleness%%' ORDER BY kind""").fetchall()
+    digest = [r for r in rows if r[0] == "retirement_candidates"]
+    assert len(digest) == 1 and digest[0][1:3] == ("role", "evren_data_steward") and digest[0][4] == "#/eskime"
+    assert digest[0][3] == "1 CI emekliye ayırma adayı oldu (açık aday 2)"
+    own = [r for r in rows if r[0] == "retirement_candidate_owner"]
+    assert own == [("retirement_candidate_owner", "user", owner, f"Sahibi olduğunuz CI 95 gündür görülmüyor: eski-{tag}-0",
+                    f"#/ci/{cis[0]}")]
+    assert made == 2 and notifier().from_staleness(tx) == 0  # aynı gün ve aynı öneri için ikinci bildirim yok
+    with pytest.raises(psycopg.errors.InsufficientPrivilege), tx.transaction():
+        tx.execute("UPDATE insight.staleness_case SET status = 'retired' WHERE sys_id = %s", (cases[0],))
+    with pytest.raises(psycopg.errors.InsufficientPrivilege), tx.transaction():
+        tx.execute("SELECT observations FROM insight.staleness_case LIMIT 1")

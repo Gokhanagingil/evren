@@ -603,6 +603,9 @@ def test_segregation_of_duties_enforced():
         ("evren_app_connector", "SELECT count(*) FROM ingest.rule_exception"),
         ("evren_app_mcp", "SELECT count(*) FROM ingest.rule_exception"),
         ("evren_auditor_ro", "UPDATE ingest.rule_exception SET status = 'revoked' WHERE false"),
+        # 0090 (C1.9b): görev çalışanı eskime önerisinin aşamasını okur; gözlemleri okuyamaz, öneriyi değiştiremez
+        ("evren_app_governance", "SELECT observations FROM insight.staleness_case"),
+        ("evren_app_governance", "UPDATE insight.staleness_case SET status = 'retired' WHERE false"),
         # 0089 (ADR-0090): API referans isteği yazar ama sonucunu değiştiremez ve satırı yazamaz; istek silinmez
         ("evren_app_api", "UPDATE ingest.reference_edit SET status = 'applied' WHERE false"),
         ("evren_app_api", "DELETE FROM ingest.reference_edit WHERE false"),
@@ -876,6 +879,8 @@ def test_least_privilege_boundaries(role, statement):
                           "remove_reason = 'yetki sınaması' WHERE false"),
         ("evren_app_governance", "SELECT licensed_by, allocated_to, quantity FROM sam.alm_entitlement_asset"),
         ("evren_auditor_ro", "SELECT licensed_by, allocated_to, quantity, state FROM sam.alm_entitlement_asset"),
+        # 0090 (C1.9b): emekliye ayırma adayı bildirimi için aşama ve zaman
+        ("evren_app_governance", "SELECT sys_id, ci_sys_id, status, stage, last_seen, updated_at FROM insight.staleness_case"),
         # 0089 (ADR-0090): API referans isteği yazar; uzlaştırıcı sonucunu işaretler ve satırı Evren kaynağıyla yazar
         ("evren_app_api", "BEGIN; INSERT INTO ingest.reference_edit (table_name, ref_sys_id, action, values, reason, "
                           "requested_by) VALUES ('cmn_location', repeat('a', 32), 'create', '{\"name\": \"x\"}', "
