@@ -275,3 +275,50 @@ def test_panel_shows_edits_previews_and_audits_conditions(world):
         o.execute("SET ROLE evren_app_api")
         o.execute("UPDATE iam.permission SET condition = %s WHERE role = 'evren_sn_sync' AND condition IS NOT NULL",
                   (Jsonb(OWN_GROUP),))
+
+
+def _searching(roles: tuple[str, ...], user: str, hits: list[dict]):
+    """Taklit arama istemcisiyle API (T1.5): sorgu gövdesi ``fake.calls``'da."""
+    from fastapi.testclient import TestClient
+
+    from evren_api import create_app
+    from evren_api.config import Settings
+
+    from .test_search_api import FakeSearch
+
+    fake = FakeSearch(hits)
+    env = {"EVREN_AUTH_MODE": "dev", "EVREN_DEV_ROLES": ",".join(roles), "EVREN_DEV_USER": user,
+           "EVREN_DB_POOL_SIZE": "2"}
+    return TestClient(create_app(Settings.from_env(env), search_client=fake)), fake
+
+
+def test_search_condition_reaches_the_index_or_falls_back(world):
+    """T1.5 (ADR-0102): koşul dizindeki bir alana bakıyorsa (destek grubu) dizin süzgecine iner, fazlası istenmez;
+    dizinde olmayan bir alana bakıyorsa (ad) fazlası istenir ve kayıt kayıt süzülür. İki yolda da dizinin döndürdüğü
+    görülemeyen isabet (dizin geride kalmış olabilir) yanıta girmez."""
+    hits = [{"sys_id": world[k], "name": f"{world['tag']}-{k}", "sys_class_name": "cmdb_ci_linux_server", "sources": []}
+            for k in ("b", "a")]
+    c, fake = _searching((world["read_role"],), f"{world['tag']}.sahip", hits)
+    with c:
+        items = c.get("/api/v1/search", params={"q": world["tag"]}).json()["items"]
+    assert [i["sys_id"] for i in items] == [world["a"]]
+    body = fake.calls[0][1]
+    assert body["size"] == 20
+    pushed = body["query"]["bool"]["filter"][1]
+    assert {"terms": {"support_group": [world["ga"]]}} in pushed["bool"]["should"][0]["bool"]["should"]
+    named = f"abac_ad_{world['tag']}"
+    with owner() as o:
+        o.execute("INSERT INTO iam.role (name, label_tr) VALUES (%s, %s) ON CONFLICT DO NOTHING", (named, "ABAC ad"))
+        o.execute("""INSERT INTO iam.permission (role, resource, operation, max_sensitivity, condition)
+                     VALUES (%s, 'cmdb_ci', 'read', 'internal', %s)""",
+                  (named, Jsonb({"field": "name", "op": "not_empty"})))
+    c, fake = _searching((named,), f"{world['tag']}.sahip", hits)
+    with c:
+        items = c.get("/api/v1/search", params={"q": world["tag"]}).json()["items"]
+    body = fake.calls[0][1]
+    assert body["size"] == 50 and len(body["query"]["bool"]["filter"]) == 1  # ad dizinde süzgeç değil: fazlası
+    assert {i["sys_id"] for i in items} == {world["a"], world["b"]}
+    c, fake = _searching(("evren_reader",), f"{world['tag']}.sahip", hits)
+    with c:
+        c.get("/api/v1/search", params={"q": world["tag"]})
+    assert fake.calls[0][1]["size"] == 20 and len(fake.calls[0][1]["query"]["bool"]["filter"]) == 1  # koşulsuz

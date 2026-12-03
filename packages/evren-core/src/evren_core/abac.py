@@ -17,8 +17,10 @@ Dil küçüktür ve güvenlidir:
 * **Güvenli varsayılan:** kişinin niteliği bilinmiyorsa (ör. Evren'de kişi kaydı yok) yaprak sağlanmaz; koşullu izin
   verilmez. Boş alan "eşittir" ile eşleşmez; ``ne`` ve ``not_in`` boş alanda sağlanır (değer listede değildir).
 
-İki değerlendirici aynı anlamı taşır ve testle karşılaştırılır: ``compile_sql`` listeleri süzer (satır koşulu,
-parametreli SQL), ``evaluate`` tek kaydın değerleriyle karar verir (yazmada değişiklikten önce ve sonra).
+Üç değerlendirici aynı anlamı taşır ve testle karşılaştırılır: ``compile_sql`` listeleri süzer (satır koşulu,
+parametreli SQL), ``evaluate`` tek kaydın değerleriyle karar verir (yazmada değişiklikten önce ve sonra),
+``compile_search`` arama dizininin süzgecini üretir (T1.5, ADR-0102). Dizin süzgeci yalnız dizinde anahtar sözcük
+olarak tutulan alanlarda kurulur; başka alana bakan koşul dizine inmez (``None``) ve arama eski yola döner.
 """
 from __future__ import annotations
 
@@ -26,8 +28,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-__all__ = ["OPS", "USER_VARS", "ConditionError", "UserAttributes", "any_match", "compile_sql", "describe", "evaluate",
-           "fields_of", "merged", "normalize", "values_from_row"]
+__all__ = ["OPS", "USER_VARS", "ConditionError", "UserAttributes", "any_match", "compile_search", "compile_sql", "describe",
+           "evaluate", "fields_of", "merged", "normalize", "values_from_row"]
 
 OPS = {"eq": "eşittir", "ne": "eşit değildir", "in": "şunlardan biridir", "not_in": "şunlardan biri değildir",
        "empty": "boştur", "not_empty": "doludur"}
@@ -209,6 +211,48 @@ def compile_sql(cond: Mapping[str, Any], resolve: Any, user: UserAttributes) -> 
         return ("false", []) if op == "in" else ("true", [])
     hit = f"({expr} IS NOT NULL AND {expr} = ANY(%s))"
     return (hit, [targets]) if op == "in" else (f"NOT {hit}", [targets])
+
+
+_NOTHING: dict[str, Any] = {"bool": {"must_not": [{"match_all": {}}]}}
+_EVERYTHING: dict[str, Any] = {"match_all": {}}
+
+
+def compile_search(cond: Mapping[str, Any], field_type: Any, user: UserAttributes) -> dict[str, Any] | None:
+    """Satır koşulunun arama dizini (OpenSearch) süzgeci; ``compile_sql`` ile aynı anlam. ``field_type(alan)``: alan
+    dizinde anahtar sözcük olarak süzülebiliyorsa sözlük türü, değilse ``None``. Belgede boş değer (``None``, ``""``)
+    tutulmaz: "boştur" alanın olmamasıdır. Dizine inemeyen koşulda (alan dizinde yok, ondalık ya da mantıksal tür)
+    ``None`` döner."""
+    if "all" in cond or "any" in cond:
+        key = "all" if "all" in cond else "any"
+        parts = [compile_search(x, field_type, user) for x in cond[key]]
+        if any(p is None for p in parts):
+            return None
+        return {"bool": {"filter": parts}} if key == "all" else {"bool": {"should": parts, "minimum_should_match": 1}}
+    name, op = cond["field"], cond["op"]
+    ftype = field_type(name)
+    if ftype is None or ftype in ("boolean", "decimal", "float"):
+        return None
+    ftype = "integer" if ftype == "integer" else "string"
+    if op == "empty":
+        return {"bool": {"must_not": [{"exists": {"field": name}}]}}
+    if op == "not_empty":
+        return {"exists": {"field": name}}
+    raw = cond["value"]
+    if isinstance(raw, str) and raw in USER_VARS:
+        raw = user.value(raw)
+        if raw is None or (isinstance(raw, tuple) and not raw):
+            return _NOTHING  # nitelik bilinmiyor: güvenli varsayılan
+    if op in ("eq", "ne"):
+        target = _coerce(raw, ftype)
+        if target is None:
+            return _NOTHING if op == "eq" else _EVERYTHING
+        hit: dict[str, Any] = {"term": {name: str(target)}}
+        return hit if op == "eq" else {"bool": {"must_not": [hit]}}
+    targets = sorted({str(t) for t in (_coerce(x, ftype) for x in raw) if t is not None})
+    if not targets:
+        return _NOTHING if op == "in" else _EVERYTHING
+    hit = {"terms": {name: targets}}
+    return hit if op == "in" else {"bool": {"must_not": [hit]}}
 
 
 def describe(cond: Mapping[str, Any], labels: Mapping[str, str], value_label: Any = None) -> str:

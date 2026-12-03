@@ -1,4 +1,5 @@
-"""Yetkide nitelik koşulları (ABAC; S1.6, ADR-0054): doğrulama, tek kayıt kararı, SQL derlemesi, Türkçe cümle.
+"""Yetkide nitelik koşulları (ABAC; S1.6, ADR-0054): doğrulama, tek kayıt kararı, SQL derlemesi, arama dizini süzgeci
+(T1.5, ADR-0102), Türkçe cümle.
 
 SQL derlemesi ile Python kararının aynı anlamı taşıdığı PostgreSQL'de ayrıca sınanır (services/api/tests/test_api_abac.py).
 """
@@ -9,6 +10,7 @@ import pytest
 from evren_core.abac import (
     ConditionError,
     UserAttributes,
+    compile_search,
     compile_sql,
     describe,
     evaluate,
@@ -56,7 +58,7 @@ def test_normalize_keeps_valid_conditions_and_lists_fields():
     assert fields_of(cond) == ["support_group", "used_for", "cpu_count"]
 
 
-@pytest.mark.parametrize(("cond", "values", "user", "expected"), [
+CASES = [
     (OWN_GROUP, {"support_group": "g2"}, ME, True),
     (OWN_GROUP, {"support_group": "g9"}, ME, False),
     (OWN_GROUP, {"support_group": None}, ME, False),
@@ -76,7 +78,10 @@ def test_normalize_keeps_valid_conditions_and_lists_fields():
      True),
     ({"all": [OWN_GROUP, {"field": "used_for", "op": "ne", "value": "Production"}]},
      {"support_group": "g1", "used_for": "Production"}, ME, False),
-])
+]
+
+
+@pytest.mark.parametrize(("cond", "values", "user", "expected"), CASES)
 def test_evaluate_single_record(cond, values, user, expected):
     assert evaluate(normalize(cond), values, TYPES, user) is expected
 
@@ -131,3 +136,54 @@ def test_customer_company_is_a_list_attribute():
     with pytest.raises(ConditionError, match="şirketi"):
         normalize({"field": "company", "op": "eq", "value": "$user.company"})
     assert "kişinin şirketi" in describe(cond, {"company": "Şirket"})
+
+
+# ------------------------------------------------------------------ arama dizini süzgeci (T1.5, ADR-0102)
+def _os_match(q, doc):
+    """OpenSearch süzgeç anlamının küçük karşılığı (term, terms, exists, bool, match_all; anahtar sözcük alanı)."""
+    if "match_all" in q:
+        return True
+    if "term" in q:
+        ((f, v),) = q["term"].items()
+        return doc.get(f) == v
+    if "terms" in q:
+        ((f, v),) = q["terms"].items()
+        return doc.get(f) in v
+    if "exists" in q:
+        return q["exists"]["field"] in doc
+    b = q["bool"]
+    ok = all(_os_match(x, doc) for x in b.get("filter", [])) and not any(_os_match(x, doc) for x in b.get("must_not", []))
+    if "should" in b:
+        ok = ok and sum(_os_match(x, doc) for x in b["should"]) >= b.get("minimum_should_match", 1)
+    return ok
+
+
+def _doc(values):
+    """Dizin belgesi gibi: boş değer tutulmaz, değer metne çevrilir (``search.ci_document``)."""
+    return {k: str(v) for k, v in values.items() if v not in (None, "")}
+
+
+def _indexed(name):
+    return TYPES.get(name, "string") if name in ("support_group", "assigned_to", "used_for", "cpu_count",
+                                                  "virtual", "company") else None
+
+
+@pytest.mark.parametrize(("cond", "values", "user", "expected"),
+                         [c for c in CASES if c[1] != {"used_for": "  "}])  # boşluk: SQL gibi boş sayılmaz
+def test_search_filter_means_the_same_as_the_record_decision(cond, values, user, expected):
+    q = compile_search(normalize(cond), _indexed, user)
+    if "virtual" in str(cond):
+        assert q is None  # mantıksal alan dizine inmez
+        return
+    assert q is not None and _os_match(q, _doc(values)) is expected
+
+
+def test_search_filter_needs_every_field_in_the_index_and_is_safe_by_default():
+    assert compile_search(normalize({"field": "os", "op": "eq", "value": "RHEL"}), _indexed, ME) is None
+    assert compile_search(normalize({"any": [OWN_GROUP, {"field": "os", "op": "empty"}]}), _indexed, ME) is None
+    assert compile_search(normalize(OWN_GROUP), _indexed, NOBODY) == {"bool": {"must_not": [{"match_all": {}}]}}
+    q = compile_search(normalize({"field": "company", "op": "in", "value": "$user.company"}), _indexed,
+                       UserAttributes("u1", (), None, ("c1", "c1alias")))
+    assert q == {"terms": {"company": ["c1", "c1alias"]}}
+    assert compile_search(normalize({"field": "cpu_count", "op": "in", "value": ["4", "x", 8]}), _indexed, ME) == {
+        "terms": {"cpu_count": ["4", "8"]}}

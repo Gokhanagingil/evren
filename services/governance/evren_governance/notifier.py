@@ -45,15 +45,27 @@ log = logging.getLogger("evren.governance.notify")
 TASK_ACTIONS = ("created", "reassigned", "transferred", "reminded", "overdue")
 
 
+#: Şirketi müşteri olan kişiye başka müşterinin (ya da sağlayıcının) CI'ı hakkında bildirim gitmez (T1.5, ADR-0102):
+#: CI'ın sahibi ya da görevin sorumlusu veri hatasıyla başka müşterinin personeli olabilir; ad ve görev metni sızmaz.
+_CROSS_CUSTOMER = """SELECT ref.customer_of(u.company::text) IS NOT NULL
+                            AND ref.customer_of(u.company::text) IS DISTINCT FROM ref.customer_of(c.company::text)
+                       FROM ref.sys_user u, cmdb.cmdb_ci c WHERE u.sys_id = %s AND c.sys_id = %s"""
+
+
 def insert_drafts(conn: psycopg.Connection[Any], drafts: Iterable[Draft], actor: str = "evren:bildirim") -> int:
     n = 0
     for d in drafts:
+        if d.audience_kind == "user" and d.ci:
+            cross = conn.execute(_CROSS_CUSTOMER, (d.audience, d.ci)).fetchone()
+            if cross and cross[0]:
+                log.warning("Bildirim üretilmedi: alıcı başka bir müşterinin personeli (%s, CI %s)", d.kind, d.ci)
+                continue
         row = conn.execute(
             """INSERT INTO notify.notification (kind, severity, audience_kind, audience, title, body, link, source,
-                                                dedup_key, created_by)
-               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (dedup_key) DO NOTHING RETURNING seq""",
+                                                dedup_key, created_by, ci)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (dedup_key) DO NOTHING RETURNING seq""",
             (d.kind, d.severity, d.audience_kind, d.audience, d.title, d.body, d.link, d.source, d.dedup_key,
-             actor)).fetchone()
+             actor, d.ci)).fetchone()
         n += row is not None
     return n
 
@@ -72,7 +84,7 @@ class Notifier:
             last = conn.execute("SELECT last_id FROM notify.cursor WHERE stream = 'task_event' FOR UPDATE").fetchone()[0]
             rows = conn.execute(
                 """SELECT e.id, e.action, t.sys_id, t.number, t.title, t.due_at, t.assignee_user, t.assignee_group,
-                          g.manager, c.name, to_char(t.due_at AT TIME ZONE 'Europe/Istanbul', 'DD.MM.YYYY')
+                          g.manager, c.name, c.sys_id, to_char(t.due_at AT TIME ZONE 'Europe/Istanbul', 'DD.MM.YYYY')
                      FROM gov.task_event e JOIN gov.task t ON t.sys_id = e.task
                      LEFT JOIN ref.sys_user_group g ON g.sys_id = t.assignee_group
                      LEFT JOIN cmdb.cmdb_ci c ON c.sys_id = t.ci_sys_id

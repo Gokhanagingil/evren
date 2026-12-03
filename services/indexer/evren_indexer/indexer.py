@@ -44,7 +44,9 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 _SYSID = re.compile(r"^[0-9a-f]{32}$")
 ROW_SQL = """SELECT ci.sys_id, ci.name, ci.sys_class_name, ci.ip_address, ci.fqdn, ci.mac_address, ci.serial_number,
                     ci.asset_tag, ci.class_attributes->>'os' AS os, ci.used_for, ci.install_status,
-                    ci.operational_status, ci.sys_updated_on AS updated_at,
+                    ci.operational_status, ci.company, ci.location, ci.department, ci.cost_center, ci.support_group,
+                    ci.assignment_group, ci.managed_by, ci.owned_by, ci.assigned_to, ci.life_cycle_stage,
+                    ci.life_cycle_stage_status, ci.sys_updated_on AS updated_at,
                     ARRAY(SELECT DISTINCT l.data_source FROM ingest.identity_link l
                            WHERE l.ci_sys_id = ci.sys_id AND l.active ORDER BY 1) AS sources
                FROM cmdb.cmdb_ci ci"""

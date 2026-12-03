@@ -645,8 +645,12 @@ def get_ci(sys_id: str, ctx: Ctx = Depends(context)) -> dict[str, Any]:
     # Komşu CI'ların adı yalnızca okunabiliyorsa gösterilir (sınıf izni veya koşulu sağlayan kayıt; ADR-0054)
     visible = ctx.readable_cis([r["target"] for r in relations] + [r["target"] for r in pending_relations]
                                + [r[0] for r in dep_rows] + [r[0] for r in parent_rows])
+    # Müşteri personeline paylaşılan altyapı yalnız adı, sınıfı ve durumuyla (T1.5, ADR-0102); bağlantı verilmez
+    shared = ctx.shared_infra([r["target"] for r in relations if r["target"] not in visible])
     for rel in relations + pending_relations:
-        if rel["target"] not in visible:
+        if rel["target"] in shared and "action" not in rel:
+            rel["target_name"], rel["hidden"], rel["shared"] = shared[rel["target"]]["name"], True, shared[rel["target"]]
+        elif rel["target"] not in visible:
             rel["target_name"], rel["hidden"] = "(görme yetkiniz olmayan CI)", True
     fields = md.fields_of(cls)
     values: dict[str, Any] = {}

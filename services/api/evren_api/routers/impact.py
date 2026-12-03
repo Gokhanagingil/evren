@@ -89,16 +89,24 @@ def _walk(ctx: Ctx, start: str, start_name: str, direction: Literal["up", "down"
     truncated = len(rows) > MAX_NODES
     rows = rows[:MAX_NODES]
     readable = readable_ids(ctx, rows)
+    # Müşteri personeline paylaşılan altyapı yalnız adı, sınıfı ve durumuyla (T1.5, ADR-0102); hizmet sayılmaz
+    shared = ctx.shared_infra([r[0] for r in rows if r[0] not in readable])
     hidden = 0
     services = [c for root in SERVICE_ROOTS if root in md.hierarchy for c in md.hierarchy.descendants(root)]
     nodes = []
     for ci, d, type_name, via, name, cls, used_for, retired, criticality in rows:
-        if ci not in readable:
+        if ci not in readable and ci not in shared:
             hidden += 1
             continue
         # Bağımlı ucun bakışından fiil: uygulama "Üzerinde çalışır" sunucu, veritabanı "İçinde" örnek
         parent_label, _, child_label = labels.get(type_name, type_name).partition("::")
         phrase = parent_label if kinds.get(type_name) == "parent" else (child_label or parent_label)
+        if ci in shared:
+            nodes.append({"sys_id": ci, "name": shared[ci]["name"], "class": cls, "class_label": pres.class_label(cls),
+                          "depth": d, "type": type_name, "phrase": phrase, "via": via, "service": False,
+                          "used_for": None, "production": False, "retired": bool(retired), "criticality": None,
+                          "shared": True, "operational_status": shared[ci]["operational_status"]})
+            continue
         nodes.append({"sys_id": ci, "name": name or "(adsız)", "class": cls, "class_label": pres.class_label(cls),
                       "depth": d, "type": type_name, "phrase": phrase, "via": via, "service": cls in services,
                       "used_for": used_for, "production": used_for == "Production", "retired": bool(retired),

@@ -1,10 +1,12 @@
 """Müşteri yalıtımı (T1.4, F1-47, ADR-0102): Müşteri görüntüleyici rolü.
 
 Müşteri A'nın personeli yalnız şirketi A (ya da A'nın takma adı) olan CI'ları görür. Müşteri B'nin ve sağlayıcının
-CI'ları hiçbir yolda görünmez: liste, ayrıntı, dışa aktarma, müşteri listesi, arama, Table API, MCP; adı, kimliği ve
-şirketi yanıtta geçmez. Bütün GET uçları taranır: yeni bir uç eklendiğinde test onu kendiliğinden kapsar. Kişinin
-şirketi müşteri değilse hiç CI görmez. Müşteri rolü kurum personeli rolüyle birleşemez (görevler ayrılığı) ve izni
-panelden değiştirilemez. Veriler sentetiktir.
+CI'ları hiçbir yolda görünmez: liste, ayrıntı, dışa aktarma, müşteri listesi, arama (dizin süzgeci dahil, T1.5), Table
+API; adı, kimliği ve şirketi yanıtta geçmez. MCP müşteri personeline kapalıdır (T1.5: kurumun asistanı içindir).
+Paylaşılan altyapı (sağlayıcının CI'ı) yalnız komşu olarak, adı, sınıfı ve durumuyla görünür (T1.5). Bütün GET uçları
+taranır: yeni bir uç eklendiğinde test onu kendiliğinden kapsar. Kişinin şirketi müşteri değilse hiç CI görmez.
+Müşteri rolü kurum personeli rolüyle birleşemez (görevler ayrılığı) ve izni panelden değiştirilemez. Veriler
+sentetiktir.
 """
 from __future__ import annotations
 
@@ -17,7 +19,6 @@ import pytest
 from fastapi.routing import APIRoute
 
 from .conftest import CSRF, make_client
-from .test_api_mcp import call, data
 
 ROLE = "evren_customer_viewer"
 CLS = "cmdb_ci_linux_server"
@@ -27,7 +28,7 @@ CLS = "cmdb_ci_linux_server"
 def world():
     tag = f"iz{uuid.uuid4().hex[:6]}"
     ids = {k: uuid.uuid4().hex for k in ("a", "a_alias", "b", "vendor", "pa", "pb", "pv", "ci_a1", "ci_a2", "ci_b",
-                                         "ci_p")}
+                                         "ci_p", "ci_s")}
     with psycopg.connect(autocommit=True) as conn:
         conn.execute("""INSERT INTO ref.core_company (sys_id, name, customer) VALUES
                         (%s, %s, true), (%s, %s, true), (%s, %s, false)""",
@@ -37,7 +38,9 @@ def world():
         for key, company in (("pa", ids["a"]), ("pb", ids["b"]), ("pv", ids["vendor"])):
             conn.execute("INSERT INTO ref.sys_user (sys_id, user_name, name, company, source) "
                          "VALUES (%s, %s, %s, %s, 'evren')", (ids[key], f"{tag}.{key}", f"Kişi {key}", company))
-        for key, company in (("ci_a1", ids["a"]), ("ci_a2", ids["a_alias"]), ("ci_b", ids["b"]), ("ci_p", None)):
+        # ci_p: şirketi boş (kime ait bilinmez, gizli); ci_s: sağlayıcının paylaşılan altyapısı (T1.5)
+        for key, company in (("ci_a1", ids["a"]), ("ci_a2", ids["a_alias"]), ("ci_b", ids["b"]), ("ci_p", None),
+                             ("ci_s", ids["vendor"])):
             conn.execute("""INSERT INTO cmdb.cmdb_ci (sys_id, sys_class_name, name, company, ip_address, owned_by)
                             VALUES (%s, %s, %s, %s, '10.250.250.7', %s)""",
                          (ids[key], CLS, f"{tag}-{key.replace('_', '-')}", company,
@@ -46,10 +49,12 @@ def world():
                          (ids[key], CLS))
             conn.execute("INSERT INTO ingest.identity_key (key_type, family, value, ci_sys_id) "
                          "VALUES ('name', 'computer', %s, %s)", (f"{tag}-ortak", ids[key]))
-        # A'nın CI'ı B'nin CI'ına bağlı (ilişkide komşunun adı gizlenmeli)
-        conn.execute("""INSERT INTO cmdb.cmdb_rel_ci (parent, child, type)
-                        SELECT %s, %s, sys_id FROM cmdb.cmdb_rel_type WHERE name = 'Runs on::Runs'""",
-                     (ids["ci_a1"], ids["ci_b"]))
+        # A'nın CI'ı B'nin CI'ına ve şirketi boş CI'a bağlı (adları gizlenmeli); A'nın ve B'nin CI'ı paylaşılan
+        # altyapı üzerinde (A'ya adı, sınıfı ve durumuyla görünür; üzerinden B'ye genişlenmez)
+        for parent, child in (("ci_a1", "ci_b"), ("ci_a1", "ci_p"), ("ci_a1", "ci_s"), ("ci_b", "ci_s")):
+            conn.execute("""INSERT INTO cmdb.cmdb_rel_ci (parent, child, type)
+                            SELECT %s, %s, sys_id FROM cmdb.cmdb_rel_type WHERE name = 'Runs on::Runs'""",
+                         (ids[parent], ids[child]))
     ids["tag"] = tag
     return ids
 
@@ -82,8 +87,32 @@ def test_customer_sees_only_own_company_including_alias(world):
         assert {x["name"] for x in res} == own
         assert c.get(f"/api/now/table/cmdb_ci/{world['ci_b']}").status_code == 404
         assert {i["name"] for i in c.get("/api/v1/search", params={"q": tag}).json()["items"]} == own
-        assert {h["name"] for h in data(call(c, "search_ci", {"query": tag}))["items"]} == own
-        assert call(c, "get_ci", {"sys_id": world["ci_b"]})["isError"] is True
+        mcp = c.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, headers=CSRF)
+        assert mcp.status_code == 403 and mcp.json()["error"]["code"] == "musteri_kapsami_disi"
+
+
+def test_customer_search_filter_reaches_the_index(world):
+    """T1.5: müşterinin okuma koşulu (şirketi ve takma adları) arama dizinine iner; başka müşterinin isabetleri sonuçları
+    doldurup kendi CI'larını dışarıda bırakamaz. Dizin geride kalıp B'nin CI'ını döndürse de yanıta girmez."""
+    from fastapi.testclient import TestClient
+
+    from evren_api import create_app
+    from evren_api.config import Settings
+
+    from .test_search_api import FakeSearch
+
+    hits = [{"sys_id": world[k], "name": f"{world['tag']}-{k}", "sys_class_name": CLS, "sources": []}
+            for k in ("ci_b", "ci_p", "ci_a1")]
+    fake = FakeSearch(hits)
+    env = {"EVREN_AUTH_MODE": "dev", "EVREN_DEV_ROLES": ROLE, "EVREN_DEV_USER": f"{world['tag']}.pa",
+           "EVREN_DB_POOL_SIZE": "2"}
+    with TestClient(create_app(Settings.from_env(env), search_client=fake)) as c:
+        body = c.get("/api/v1/search", params={"q": world["tag"]})
+    assert body.status_code == 200 and [i["sys_id"] for i in body.json()["items"]] == [world["ci_a1"]]
+    query = fake.calls[0][1]
+    assert query["size"] == 20
+    pushed = json.dumps(query["query"]["bool"]["filter"][1])
+    assert world["a"] in pushed and world["a_alias"] in pushed and world["b"] not in pushed
 
 
 def test_customer_of_a_non_customer_company_sees_nothing(world):
@@ -187,7 +216,7 @@ def test_customer_reaches_only_the_allowlisted_endpoints(world):
     with customer(world) as c:
         for url in ("/api/v1/docs", "/api/v1/policies", "/api/v1/sources", "/api/v1/match-queue", "/api/v1/audit/events",
                     "/api/v1/admin/readiness", "/api/v1/ai/governance", "/api/v1/lifecycle", "/api/v1/tasks",
-                    f"/api/v1/ci/{world['ci_a1']}/impact", f"/api/v1/ci/{world['ci_a1']}/timeline"):
+                    f"/api/v1/ci/{world['ci_a1']}/timeline", f"/api/v1/ci/{world['ci_a1']}/spof"):
             r = c.get(url)
             assert r.status_code == 403 and r.json()["error"]["code"] == "musteri_kapsami_disi", (url, r.text)
         for table in ("sys_user", "core_company", "cmdb_rel_ci"):
@@ -196,3 +225,57 @@ def test_customer_reaches_only_the_allowlisted_endpoints(world):
         assert all(not v["shared"] for v in c.get("/api/v1/list-views").json()["items"])
         mine = c.post("/api/v1/list-views", headers=CSRF, json={"name": f"Benim {world['tag']}", "definition": {}})
         assert mine.status_code == 201 and mine.json()["mine"] is True
+
+
+def test_customer_sees_only_own_notifications_about_readable_cis(world):
+    """T1.5: müşteri personeli yalnız kendisine gönderilen ve okuyabildiği CI'la ilgili bildirimi görür; başka müşterinin
+    CI'ı, CI'sız (kurum içi) bildirim ve grup ya da rol yayını görünmez. Sayı listeyle aynıdır; okundu işareti de aynı
+    süzgeçle sınırlıdır."""
+    tag = world["tag"]
+    rows = [("user", world["pa"], world["ci_a1"], "kendi"), ("user", world["pa"], world["ci_b"], "baska"),
+            ("user", world["pa"], None, "cisiz"), ("role", ROLE, world["ci_a1"], "rol")]
+    with psycopg.connect(autocommit=True) as conn:
+        ids = {t: conn.execute("""INSERT INTO notify.notification (kind, audience_kind, audience, title, source, dedup_key,
+                                                                    ci)
+                                  VALUES ('task_assigned', %s, %s, %s, 'sinama', %s, %s) RETURNING sys_id""",
+                               (kind, aud, f"Bildirim {t} {tag}", f"sinama:{tag}:{t}", ci)).fetchone()[0]
+               for kind, aud, ci, t in rows}
+        with pytest.raises(psycopg.errors.CheckViolation):
+            conn.execute("UPDATE iam.role SET machine = true WHERE name = %s", (ROLE,))
+    with customer(world) as c:
+        body = c.get("/api/v1/notifications").json()
+        assert [i["title"] for i in body["items"] if tag in i["title"]] == [f"Bildirim kendi {tag}"]
+        assert body["unread"] == c.get("/api/v1/notifications/count").json()["unread"] == len(body["items"])
+        marked = c.post("/api/v1/notifications/read", headers=CSRF, json={"ids": list(ids.values())}).json()
+        assert marked["marked"] == 1
+
+
+def test_shared_infrastructure_is_visible_in_limited_form(world):
+    """T1.5: A'nın CI'ının komşusu olan sağlayıcı CI'ı (paylaşılan altyapı) A'nın personeline yalnız adı, sınıfı ve
+    operasyonel durumuyla görünür; ayrıntısı açılmaz, haritada üzerinden genişlenmez (B'nin aynı altyapıdaki CI'ı sayı
+    olarak bile görünmez). Başka müşterinin ve şirketi boş CI gizli kalır. Kurum personeli aynı CI'ı tam görür."""
+    tag, shared_name = world["tag"], f"{world['tag']}-ci-s"
+    with customer(world) as c:
+        rels = {r["target"]: r for r in c.get(f"/api/v1/ci/{world['ci_a1']}").json()["relations"]}
+        s = rels[world["ci_s"]]
+        assert s["hidden"] is True and s["target_name"] == shared_name
+        assert set(s["shared"]) == {"name", "class", "class_label", "operational_status"}
+        for other in ("ci_b", "ci_p"):
+            assert rels[world[other]]["target_name"] == "(görme yetkiniz olmayan CI)" and "shared" not in rels[world[other]]
+        assert c.get(f"/api/v1/ci/{world['ci_s']}").status_code in (403, 404)
+        assert c.get(f"/api/v1/ci/{world['ci_s']}/graph").status_code in (403, 404)
+        graph = c.get(f"/api/v1/ci/{world['ci_a1']}/graph", params={"depth": 3}).json()
+        nodes = {n["name"]: n for n in graph["nodes"]}
+        assert set(nodes) == {f"{tag}-ci-a1", shared_name} and nodes[shared_name]["shared"] is True
+        assert graph["hidden"] == 2 and nodes[shared_name]["production"] is False
+        assert all(e["sources"] == [] for e in graph["edges"])
+        impact = c.get(f"/api/v1/ci/{world['ci_a1']}/impact").json()
+        down = {n["sys_id"]: n for n in impact["downstream"]["nodes"]}
+        assert set(down) == {world["ci_s"]} and down[world["ci_s"]]["shared"] is True
+        assert down[world["ci_s"]]["criticality"] is None and impact["downstream"]["hidden"] == 2
+        for body in (json.dumps(graph), json.dumps(impact)):
+            assert world["ci_b"] not in body and world["ci_p"] not in body and f"{tag}-ci-b" not in body
+    with make_client(("evren_reader",), "salt-okuyucu") as staff:
+        graph = staff.get(f"/api/v1/ci/{world['ci_a1']}/graph", params={"depth": 2}).json()
+        assert {n["name"] for n in graph["nodes"]} >= {shared_name, f"{tag}-ci-b"}
+        assert not any(n.get("shared") for n in graph["nodes"])

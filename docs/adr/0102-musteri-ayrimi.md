@@ -110,7 +110,7 @@ CI'ın şirketi ServiceNow'a `company` alanıyla gider. Şirketin ServiceNow kar
    - uzlaştırıcı ve kuru çalıştırma testleri.
 4. **T1.4** müşteri rolü:
    - `$user.company`, `evren_customer_viewer`, alan sınırı, görevler ayrılığı;
-   - API, Table API, MCP ve dışa aktarmada süzgeç;
+   - API, Table API ve dışa aktarmada süzgeç (MCP T1.5'te müşteriye kapatıldı);
    - iki müşterili yalıtım testleri.
 5. **T1.5** arama dizini, olay aboneliği, bildirimler; paylaşılan altyapının hizmet zincirinde sınırlı alanla
    görünmesi.
@@ -187,15 +187,54 @@ CI'ın şirketi ServiceNow'a `company` alanıyla gider. Şirketin ServiceNow kar
   - izin panelden değişmez (tetikleyici ve API).
 - **İzin listesi:** müşteri rolü yalnız `CUSTOMER_PATHS`'teki uçlara erişir. Bunlar: kişinin kendisi, sınıf kataloğu,
   CI listesi, ayrıntı, sütunlar, müşteri listesi, dışa aktarma, arama, CMDB özeti, bildirimler, kendi liste görünümleri,
-  Table API okuma ve MCP. Geri kalan her uç (sonradan eklenenler dahil) 403 `musteri_kapsami_disi`. Kurum içi paylaşılan
+  Table API okuma ve (T1.5'e kadar) MCP. Geri kalan her uç (sonradan eklenenler dahil) 403 `musteri_kapsami_disi`. Kurum içi paylaşılan
   liste görünümleri müşteriye gösterilmez.
 - **Yalıtım testi:** iki müşteri, takma ad, sağlayıcı CI'ı ve sağlayıcı şirketin personeli ile kurulur. Bütün GET uçları
   müşteri A'nın personeliyle taranır; B'nin ve sağlayıcının CI'ı, adı, kimliği ve B'nin şirketi hiçbir yanıtta geçmez.
 - **Bu adımda bilinçli olarak kapalı** (sonraki adımlar):
   - ilişki haritası, etki, senaryo ve zaman çizelgesi: paylaşılan altyapının sınırlı alanla görünmesiyle birlikte T1.5;
   - sahiplik teyidi: teyit listesi koşullu okumaya göre süzülünce, arayüzle T1.6;
-  - müşteri personelinin arayüzü: bugünkü ekranlar kapalı uçları çağırır, sade görünüm T1.6. Bugün müşteri API, Table
-    API ve MCP ile okuyabilir.
+  - müşteri personelinin arayüzü: bugünkü ekranlar kapalı uçları çağırır, sade görünüm T1.6. Bugün müşteri API ve
+    Table API ile okuyabilir (MCP T1.5'te kapatıldı).
+
+## Uygulama notu: T1.5 arama, olay, bildirim ve paylaşılan altyapı (03.12.2026)
+
+- **Arama dizini koşulu bilir.** Önceden dizin koşullu okumayı bilmiyordu: en çok 50 isabet getirilip kayıt kayıt
+  süzülüyordu. Müşteri personeli, başka müşterilerin isabetleri listeyi doldurduğunda kendi CI'larını bulamıyordu.
+  - Dizin belgesine yönetişim başvuruları eklendi: şirket, konum, departman, maliyet merkezi, destek ve atama grubu,
+    yöneten, sahip, atanan, yaşam döngüsü. Yalnız süzgeç içindir: aranmaz, yanıtta dönmez. Eşleme sürümü 2 olduğundan
+    dizinleyici açılışta yeniden dizinler.
+  - Okuma koşulu `abac.compile_search` ile dizin süzgecine çevrilir. SQL süzgeci ve tek kayıt kararıyla aynı anlamı
+    taşıdığı testle karşılaştırılır.
+  - Koşul dizinde olmayan bir alana bakıyorsa (ör. sınıf özniteliği) arama eski yola döner: fazlası getirilir, kayıt
+    kayıt süzülür. Bu genel bir düzeltmedir; destek grubu koşullu CI sahibi de yararlanır.
+  - Dönen isabet her durumda kayıt kayıt denetlenir, çünkü dizin kayıt sisteminin gerisinde kalabilir.
+- **MCP müşteri personeline kapalı.** MCP araçları yönlendirici işlevlerini doğrudan çağırır, yol düzeyindeki izin
+  listesini atlar. Bu yolla anomali listesi, değişiklik riski ve "ya şöyle olursa?" müşteriye açık kalıyordu.
+  - Kapsam süzgecinin sonucu: MCP kurumun kendi asistanı içindir (kural 9). Müşteri personelinin işi değildir.
+  - `POST /mcp` izin listesinden çıkarıldı.
+- **Olay aboneliği:** abonelik zaten yalnız makine rolüne bağlanıyordu (tetikleyici). Koşullu izinli rol olay almıyordu.
+  Göç 0102 ayrıca bir rolün hem makine hem müşteri olmasını yasaklar (`role_machine_or_customer`). Müşteriye olay akışı
+  yoktur; gerekirse ayrı karar.
+- **Bildirimler:** bildirimin ilgili olduğu CI yazılır (`notify.notification.ci`).
+  - Müşteri personeli yalnız kendisine gönderilen ve okuyabildiği bir CI'la ilgili bildirimi görür. Grup ve rol
+    yayınları gösterilmez, çünkü Entra grupları kurumlar arası paylaşılabilir. CI'sız bildirim kurum içidir.
+  - Görev çalışanı, şirketi müşteri olan kişiye başka müşterinin ya da sağlayıcının CI'ı hakkında bildirim üretmez.
+    Kişi veri hatasıyla sahip ya da sorumlu olmuş olabilir; o durumda bildirim üretilmez ve günlüğe yazılır.
+- **Paylaşılan altyapı.** Paylaşılan CI, sağlayıcının CI'ıdır: şirketi dolu ve müşteri bayraklı değil
+  (`ref.customer_of` boş).
+  - Müşteri personeli, kendi CI'ının komşusu olan paylaşılan CI'ı CI ayrıntısının ilişkilerinde, ilişki haritasında ve
+    etki analizinde görür. Görünen yalnız adı, sınıfı ve operasyonel durumudur (`Ctx.shared_infra`).
+  - Paylaşılan CI'ın ayrıntısı açılmaz. Haritada üzerinden genişlenmez: paylaşılan sunucudaki öteki müşterilerin CI'ları
+    sayı olarak bile görünmez. Kenarda bildiren kaynak yazılmaz. Etkide hizmet sayılmaz, kritikliği gösterilmez.
+  - Şirketi boş CI (kime ait olduğu bilinmez) ve başka müşterinin CI'ı gizli kalır.
+- **Genel düzeltme:** ilişki haritası artık kayıt düzeyinde okur, etki analizinin önceden yaptığı gibi. Merkez CI
+  kaydın koşuluyla denetlenir, komşular `readable_cis` ile. Önceden koşullu okuyan herkes haritada 403 alıyordu.
+- **İzin listesine eklenenler:** `/api/v1/ci/{id}/graph` ve `/api/v1/ci/{id}/impact`. Senaryo ("ya şöyle olursa?"), tek
+  hata noktası ve zaman çizelgesi kapalı kaldı. Bunlar sağlayıcının planlama araçlarıdır; müşteriye gerekirse ayrı karar.
+- **Bilinen sınır:** bağımlı CI'ların (ağ adaptörü, disk, arayüz) şirketi çoğu zaman boştur. Bu yüzden müşteri
+  personeli kendi sunucusunun bağımlılarını göremez. Çözüm, bağımlının şirketi ana CI'dan türetmesidir (Platform türetmesi,
+  kural 5'e uygun). T1.6'da ele alınacak.
 
 ## Değerlendirilen seçenekler
 

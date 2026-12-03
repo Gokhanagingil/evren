@@ -6,6 +6,10 @@
   tam kimlikler (sys_id, ad, IP, seri, MAC) en yüksek ağırlıkla eşleşir.
 * Dizin kayıt sistemi değildir: belge PostgreSQL'den üretilir, gizli hassasiyetteki alanlar dizine hiç girmez.
   Sorguda kullanıcının okuyabildiği sınıflar süzgeç olarak, görebildiği alanlar arama alanı olarak verilir.
+* Koşullu okuma (ADR-0054) dizine iner (T1.5, ADR-0102): yönetişim başvuruları (şirket, destek grubu, sahip…) ve durum
+  alanları belgede anahtar sözcük olarak tutulur (``FILTER_FIELDS``); okuma koşulu ``abac.compile_search`` ile dizin
+  süzgecine çevrilir. Böylece müşteri personeli yalnız kendi CI'ları arasında arar; başka müşterinin isabetleri
+  sonuçları doldurup kendi CI'larını dışarıda bırakmaz. API dönen isabeti yine kayıt kayıt denetler (dizin geride kalabilir).
 """
 from __future__ import annotations
 
@@ -14,17 +18,22 @@ from collections.abc import Iterable, Mapping
 from datetime import datetime
 from typing import Any
 
-__all__ = ["ALIAS", "DOC_FIELDS", "HIDDEN_SENSITIVITY", "INDEX_BODY", "MAPPING_VERSION", "SEARCH_FIELDS", "build_query",
-           "ci_document", "current_version", "hidden_fields", "index_name"]
+__all__ = ["ALIAS", "DOC_FIELDS", "FILTERABLE", "FILTER_FIELDS", "HIDDEN_SENSITIVITY", "INDEX_BODY", "MAPPING_VERSION",
+           "SEARCH_FIELDS", "build_query", "ci_document", "current_version", "hidden_fields", "index_name"]
 
 ALIAS = "evren-cmdb-ci"
 #: Eşleme (INDEX_BODY) değişince artırılır: dizinleyici açılışta takma adın eski sürümü gösterdiğini görür ve
 #: yeniden dizinler (kesintisiz: yeni dizin dolunca takma ad atomik olarak taşınır).
-MAPPING_VERSION = 1
+MAPPING_VERSION = 2
 HIDDEN_SENSITIVITY = frozenset({"confidential", "restricted"})
 #: Dizine giren CI alanları (``cmdb_ci`` sütunları ve sınıf öznitelikleri). Hassasiyeti gizli olan dizine girmez.
+#: Yalnız süzgeç için tutulan başvuru alanları (sys_id; aranmaz, yanıtta dönmez): okuma koşulunun dizine inmesi
+FILTER_FIELDS = ("company", "location", "department", "cost_center", "support_group", "assignment_group", "managed_by",
+                 "owned_by", "assigned_to", "life_cycle_stage", "life_cycle_stage_status")
 DOC_FIELDS = ("name", "fqdn", "ip_address", "mac_address", "serial_number", "asset_tag", "os", "used_for",
-              "install_status", "operational_status")
+              "install_status", "operational_status", *FILTER_FIELDS)
+#: Okuma koşulunun dizinde süzülebildiği alanlar (belgede anahtar sözcük); öteki alana bakan koşul dizine inmez
+FILTERABLE = frozenset({"sys_class_name", "used_for", "install_status", "operational_status", *FILTER_FIELDS})
 #: Aranabilir alanlar ve ağırlıkları (kullanıcının göremediği alan sorgudan çıkarılır).
 SEARCH_FIELDS = {"name": 4, "fqdn": 3, "ip_address": 2, "serial_number": 2, "asset_tag": 2, "mac_address": 2, "os": 1}
 _EXACT = ("name", "fqdn", "ip_address", "serial_number", "asset_tag", "mac_address")
@@ -66,6 +75,7 @@ INDEX_BODY: dict[str, Any] = {
             "used_for": {"type": "keyword"},
             "install_status": {"type": "keyword"},
             "operational_status": {"type": "keyword"},
+            **{f: {"type": "keyword"} for f in FILTER_FIELDS},
             "sources": {"type": "keyword"},
             "updated_at": {"type": "date"},
             "indexed_at": {"type": "date"},
@@ -109,9 +119,11 @@ def ci_document(row: Mapping[str, Any], *, class_label: str, hidden: Iterable[st
     return doc
 
 
-def build_query(q: str, *, classes: Iterable[str], fields: Iterable[str] | None = None, limit: int = 20) -> dict[str, Any]:
+def build_query(q: str, *, classes: Iterable[str], fields: Iterable[str] | None = None, limit: int = 20,
+                filters: Iterable[Mapping[str, Any]] = ()) -> dict[str, Any]:
     """Arama sorgusu. ``classes``: kullanıcının okuyabildiği sınıflar (boşsa hiçbir şey dönmez);
-    ``fields``: kullanıcının görebildiği aranabilir alanlar (varsayılan: tümü)."""
+    ``fields``: kullanıcının görebildiği aranabilir alanlar (varsayılan: tümü); ``filters``: ek dizin süzgeçleri
+    (koşullu okumanın karşılığı, ``abac.compile_search``)."""
     q = q.strip()[:200]
     allowed = sorted(set(classes))
     usable = [f for f in (fields if fields is not None else SEARCH_FIELDS) if f in SEARCH_FIELDS]
@@ -133,6 +145,6 @@ def build_query(q: str, *, classes: Iterable[str], fields: Iterable[str] | None 
         "size": max(1, min(limit, 50)),
         "track_total_hits": False,
         "_source": ["sys_id", "name", "sys_class_name", "class_label", "ip_address", "fqdn", "os", "sources"],
-        "query": {"bool": {"filter": [{"terms": {"sys_class_name": allowed}}], "should": should,
+        "query": {"bool": {"filter": [{"terms": {"sys_class_name": allowed}}, *filters], "should": should,
                            "minimum_should_match": 1}},
     }

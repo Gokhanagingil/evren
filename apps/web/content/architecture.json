@@ -871,7 +871,7 @@
       "kind_label": "Evren bileşeni",
       "chapter": "consume",
       "phase": "F0",
-      "text": "Yerel REST API. OpenAPI 3.1 ile belgelenir. Yeniden denemeler idempotency_key ile güvenlidir; kaynak bilgisi provenance ile taşınır. GRC Platformu ile aynı sözleşme ilkelerini kullanır. Golden record'a yazmaz; kuyruk kararlarını kaydeder, uzlaştırıcı uygular (ADR-0010). Self-service gibi uygulamalar kişi adına Entra belirteciyle okur; Talep eden rolüyle yalnız kişinin CI'ları görünür. Ad ve IP çakışma denetimi kimlik motorunun normalleştirmesini kullanır; etki yanıtı en kritik hizmeti söyler (ADR-0064). Listeler sözlükten sütun, ServiceNow sorgu diliyle süzgeç (ağ bloğu eki), kayıtlı görünüm ve CSV dışa aktarma sunar (ADR-0084).",
+      "text": "Yerel REST API. OpenAPI 3.1 ile belgelenir. Yeniden denemeler idempotency_key ile güvenlidir; kaynak bilgisi provenance ile taşınır. GRC Platformu ile aynı sözleşme ilkelerini kullanır. Golden record'a yazmaz; kuyruk kararlarını kaydeder, uzlaştırıcı uygular (ADR-0010). Self-service gibi uygulamalar kişi adına Entra belirteciyle okur; Talep eden rolüyle yalnız kişinin CI'ları görünür. Ad ve IP çakışma denetimi kimlik motorunun normalleştirmesini kullanır; etki yanıtı en kritik hizmeti söyler (ADR-0064). Listeler sözlükten sütun, ServiceNow sorgu diliyle süzgeç (ağ bloğu eki), kayıtlı görünüm ve CSV dışa aktarma sunar (ADR-0084). Müşteri personeli Entra ile girer ve Müşteri görüntüleyici rolüyle yalnız kendi şirketinin CI'larını görür (izin listesindeki uçlar, her okuma yolunda (arama dizini dahil) aynı satır süzgeci, paylaşılan altyapı yalnız komşu olarak ad, sınıf ve durumla; MCP müşteriye kapalı; ADR-0102).",
       "tech": [
         "Python 3.12",
         "FastAPI",
@@ -886,7 +886,8 @@
         "Yetki dışı alanlar yanıta konmaz",
         "Taşıyıcı belirteçle yalnız okuma (GET)",
         "Kimlik başına istek sınırı (429, Retry-After)",
-        "Çakışma denetiminde görülemeyen CI yalnız sayıyla"
+        "Çakışma denetiminde görülemeyen CI yalnız sayıyla",
+        "Müşteri rolü: izin listesi, görevler ayrılığı, panelden değişmeyen koşul"
       ]
     },
     "sn_compat_api": {

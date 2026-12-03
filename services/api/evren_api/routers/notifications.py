@@ -43,17 +43,31 @@ def _audience(ctx: Ctx) -> tuple[str | None, list[str], list[str]]:
 
 _MINE = """((n.audience_kind = 'user' AND n.audience = %(uid)s) OR (n.audience_kind = 'group' AND n.audience = ANY(%(groups)s))
             OR (n.audience_kind = 'role' AND n.audience = ANY(%(roles)s)))"""
+#: Müşteri personeli (T1.5, ADR-0102): yalnız kendisine gönderilen ve okuyabildiği bir CI'la ilgili bildirim. Grup ve rol
+#: yayınları gösterilmez (Entra grupları kurumlar arası paylaşılabilir); CI'sız bildirim kurum içidir.
+_MINE_CUSTOMER = """(n.audience_kind = 'user' AND n.audience = %(uid)s AND n.ci = ANY(%(cis)s))"""
+
+
+def _mine(p: dict[str, Any]) -> str:
+    return _MINE_CUSTOMER if "cis" in p else _MINE
 
 
 def _params(ctx: Ctx) -> dict[str, Any]:
     uid, groups, roles = _audience(ctx)
-    return {"uid": uid or "", "groups": groups, "roles": roles, "me": ctx.principal.audit_id}
+    p: dict[str, Any] = {"uid": uid or "", "groups": groups, "roles": roles, "me": ctx.principal.audit_id}
+    if ctx.customer:
+        about = [r[0] for r in ctx.conn.execute(
+            """SELECT DISTINCT n.ci FROM notify.notification n
+                WHERE n.audience_kind = 'user' AND n.audience = %s AND n.ci IS NOT NULL
+                  AND n.created_at > now() - interval '90 days' LIMIT 2000""", (p["uid"],)).fetchall()]
+        p["cis"] = sorted(ctx.readable_cis(about))
+    return p
 
 
 def _unread(ctx: Ctx, p: dict[str, Any]) -> tuple[int, int]:
     row = ctx.conn.execute(
         f"""SELECT count(*), count(*) FILTER (WHERE n.severity = 'critical') FROM notify.notification n
-             WHERE {_MINE} AND n.created_at > now() - interval '90 days'
+             WHERE {_mine(p)} AND n.created_at > now() - interval '90 days'
                AND NOT EXISTS (SELECT 1 FROM notify.receipt r WHERE r.notification = n.sys_id AND r.principal = %(me)s)""",  # noqa: S608
         p).fetchone()
     return row[0], row[1]
@@ -71,7 +85,7 @@ def notifications(ctx: Ctx = Depends(context), unread_only: bool = Query(False),
                    r.read_at
               FROM notify.notification n
               LEFT JOIN notify.receipt r ON r.notification = n.sys_id AND r.principal = %(me)s
-             WHERE {_MINE} AND n.created_at > now() - interval '90 days' AND n.seq < %(before)s {cond}
+             WHERE {_mine(p)} AND n.created_at > now() - interval '90 days' AND n.seq < %(before)s {cond}
              ORDER BY n.seq DESC LIMIT %(limit)s""", p).fetchall()  # noqa: S608 — sabit parçalar
     items = [{"seq": seq, "sys_id": sid, "created_at": at.isoformat(), "kind": kind,
               "kind_label": KINDS.get(kind, (kind, ""))[0], "severity": sev, "severity_label": SEVERITY_TR[sev],
@@ -100,7 +114,7 @@ def mark_read(body: ReadIn, ctx: Ctx = Depends(context)) -> dict[str, int]:
     p = {**_params(ctx), "ids": ids}
     n = ctx.conn.execute(
         f"""INSERT INTO notify.receipt (notification, principal)
-            SELECT n.sys_id, %(me)s FROM notify.notification n WHERE n.sys_id = ANY(%(ids)s) AND {_MINE}
+            SELECT n.sys_id, %(me)s FROM notify.notification n WHERE n.sys_id = ANY(%(ids)s) AND {_mine(p)}
             ON CONFLICT DO NOTHING""", p).rowcount  # noqa: S608
     return {"marked": n, "unread": _unread(ctx, p)[0]}
 
@@ -111,7 +125,7 @@ def mark_all_read(ctx: Ctx = Depends(context)) -> dict[str, int]:
     n = ctx.conn.execute(
         f"""INSERT INTO notify.receipt (notification, principal)
             SELECT n.sys_id, %(me)s FROM notify.notification n
-             WHERE {_MINE} AND n.created_at > now() - interval '90 days' ON CONFLICT DO NOTHING""", p).rowcount  # noqa: S608
+             WHERE {_mine(p)} AND n.created_at > now() - interval '90 days' ON CONFLICT DO NOTHING""", p).rowcount  # noqa: S608
     return {"marked": n, "unread": 0}
 
 

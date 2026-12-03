@@ -79,6 +79,7 @@ class Draft:
     source: str
     dedup_key: str
     severity: str = "info"
+    ci: str | None = None     # ilgili CI (T1.5): müşteri personeli yalnız okuyabildiği CI'ın bildirimini görür
 
 
 @dataclass(frozen=True)
@@ -91,6 +92,7 @@ class TaskInfo:
     assignee_group: str | None
     group_manager: str | None = None   # grubun yöneticisi (sys_user) — tırmanma
     ci_name: str | None = None
+    ci_sys_id: str | None = None
 
 
 def _trim(text: str, n: int) -> str:
@@ -121,7 +123,7 @@ def task_drafts(event_id: int, action: str, task: TaskInfo, *, due_text: str = "
 
     def add(kind: str, aud: tuple[str, str], title: str, body: str, sev: str | None = None) -> None:
         out.append(Draft(kind, aud[0], aud[1], _trim(title, 200), _trim(body, 2000), link, f"task:{task.sys_id}",
-                         f"{base}:{kind}:{aud[0]}:{aud[1]}", sev or KINDS[kind][1]))
+                         f"{base}:{kind}:{aud[0]}:{aud[1]}", sev or KINDS[kind][1], task.ci_sys_id))
 
     if action in ("created", "reassigned"):
         if who:
@@ -223,7 +225,7 @@ def retirement_owner_drafts(x: StaleCandidate) -> list[Draft]:
             "yapmanız gerekmez. Karar Veri sorumlusunundur.")
     return [Draft("retirement_candidate_owner", "user", x.owner, _trim(title, 200), body, f"#/ci/{x.ci_sys_id}",
                   f"staleness_case:{x.case_id}", f"staleness_case:{x.case_id}:owner",
-                  KINDS["retirement_candidate_owner"][1])]
+                  KINDS["retirement_candidate_owner"][1], x.ci_sys_id)]
 
 
 @dataclass(frozen=True)

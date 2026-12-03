@@ -12,7 +12,16 @@ import psycopg
 from fastapi import Depends, Request
 from psycopg.types.json import Jsonb
 
-from evren_core.abac import ConditionError, UserAttributes, compile_sql, evaluate, merged, normalize, values_from_row
+from evren_core.abac import (
+    ConditionError,
+    UserAttributes,
+    compile_search,
+    compile_sql,
+    evaluate,
+    merged,
+    normalize,
+    values_from_row,
+)
 from evren_core.encoded_query import QueryError
 from evren_core.metadata import metadata_field_resolver
 
@@ -143,11 +152,28 @@ class Ctx:
                 out.add(sid)
         return out
 
-    def read_filter(self, resource: str, alias: str = "ci") -> tuple[str, list[Any]] | None:
-        """Liste ve sorgular için okuma süzgeci (sınıf ve koşul birlikte): kaynak ve bütün alt sınıfları koşulsuz
-        okunuyorsa ``None``. Yoksa: koşulsuz okunan alt sınıflar olduğu gibi, koşullu okunan sınıflar koşulların
-        VEYA'sıyla, reddedilen alt sınıflar hiç (parametreli SQL; alanlar sözlükten, ``metadata_field_resolver``).
-        Hiç okuma yoksa 403. (S1.7'de bulundu: kök sınıf okunurken alt sınıfta ``deny`` listede uygulanmıyordu.)"""
+    def shared_infra(self, ids: Any) -> dict[str, dict[str, Any]]:
+        """Müşteri personeline paylaşılan altyapı (T1.5, ADR-0102): okuyamadığı komşulardan sağlayıcının CI'ları
+        (şirketi dolu ve müşteri değil, ``ref.customer_of`` boş) yalnız adı, sınıfı ve operasyonel durumuyla. Başka
+        müşterinin CI'ı ve şirketi boş CI (kime ait olduğu bilinmez) gizli kalır. Müşteri dışındaki oturumda boştur.
+        Çağıran yalnız okuyabildiği bir CI'ın komşularını verir; ayrıntı, liste ve arama paylaşılan CI'ı göstermez."""
+        wanted = sorted({i for i in ids if isinstance(i, str) and i})
+        if not wanted or not self.customer:
+            return {}
+        rows = self.conn.execute(
+            """SELECT c.sys_id, c.name, c.sys_class_name, c.operational_status
+                 FROM cmdb.cmdb_ci c JOIN ref.core_company k ON k.sys_id = c.company
+                WHERE c.sys_id = ANY(%s::bpchar[]) AND ref.customer_of(c.company::text) IS NULL""",
+            (wanted,)).fetchall()
+        pres = self.state.presenter
+        return {sid: {"name": name or "(adsız)", "class": cls, "class_label": pres.class_label(cls),
+                      "operational_status": pres.display("operational_status", status, {})}
+                for sid, name, cls, status in rows}
+
+    def _read_plan(self, resource: str) -> tuple[list[str], list[tuple[list[str], list[Conditional]]]] | None:
+        """Okuma planı: koşulsuz okunan alt sınıflar ve koşullu okunan sınıf grupları (aynı koşul kümesi). Kaynak ve
+        bütün alt sınıfları koşulsuz okunuyorsa ``None``; hiç okuma yoksa 403. SQL süzgeci (``read_filter``) ve arama
+        dizini süzgeci (``search_filter``) aynı planı derler."""
         g = self.grant(resource, "read")
         if not g.allowed and not g.conditional:
             self.require(resource, "read")
@@ -155,7 +181,6 @@ class Ctx:
         classes = sorted(md.hierarchy.descendants(resource) | {resource}) if resource in md.hierarchy else [resource]
         if g.allowed and all(self.grant(c, "read").allowed for c in classes):
             return None  # bütün alt sınıflar koşulsuz okunur: süzgeç yok
-        user = self.user_attributes()
         plain: list[str] = []
         groups: dict[tuple[int, ...], list[str]] = {}
         conds: list[Conditional] = []
@@ -170,20 +195,32 @@ class Ctx:
                         conds.append(c)
                     key.append(conds.index(c))
                 groups.setdefault(tuple(sorted(key)), []).append(cls)
-        compiled: dict[int, tuple[str, list[Any]]] = {}
-        for i, c in enumerate(conds):
-            base = c.resource if c.resource in md.hierarchy else "cmdb_ci"
-            try:
-                compiled[i] = compile_sql(normalize(c.condition), metadata_field_resolver(md, base, alias), user)
-            except (ConditionError, QueryError):
-                continue  # bozuk koşul izin vermez
+        return plain, [(members, [conds[i] for i in key]) for key, members in groups.items()]
+
+    def read_filter(self, resource: str, alias: str = "ci") -> tuple[str, list[Any]] | None:
+        """Liste ve sorgular için okuma süzgeci (sınıf ve koşul birlikte): kaynak ve bütün alt sınıfları koşulsuz
+        okunuyorsa ``None``. Yoksa: koşulsuz okunan alt sınıflar olduğu gibi, koşullu okunan sınıflar koşulların
+        VEYA'sıyla, reddedilen alt sınıflar hiç (parametreli SQL; alanlar sözlükten, ``metadata_field_resolver``).
+        Hiç okuma yoksa 403. (S1.7'de bulundu: kök sınıf okunurken alt sınıfta ``deny`` listede uygulanmıyordu.)"""
+        plan = self._read_plan(resource)
+        if plan is None:
+            return None
+        plain, groups = plan
+        md = self.state.metadata
+        user = self.user_attributes()
         parts: list[str] = []
         params: list[Any] = []
         if plain:
             parts.append(f"{alias}.sys_class_name = ANY(%s)")
             params.append(plain)
-        for key, members in groups.items():
-            usable = [compiled[i] for i in key if i in compiled]
+        for members, conds in groups:
+            usable = []
+            for c in conds:
+                base = c.resource if c.resource in md.hierarchy else "cmdb_ci"
+                try:
+                    usable.append(compile_sql(normalize(c.condition), metadata_field_resolver(md, base, alias), user))
+                except (ConditionError, QueryError):
+                    continue  # bozuk koşul izin vermez
             if not usable:
                 continue
             parts.append(f"({alias}.sys_class_name = ANY(%s) AND (" + " OR ".join(u[0] for u in usable) + "))")
@@ -191,6 +228,48 @@ class Ctx:
             for u in usable:
                 params += u[1]
         return ("(" + " OR ".join(parts) + ")" if parts else "false"), params
+
+    def search_filter(self, resource: str = "cmdb_ci") -> dict[str, Any] | None:
+        """Okuma süzgecinin arama dizini karşılığı (T1.5, ADR-0102): ``read_filter`` ile aynı plan, koşullar
+        ``abac.compile_search`` ile. Koşulsuz okumada her şey; bir koşul dizinde tutulmayan (ya da gizli hassasiyetteki)
+        bir alana bakıyorsa ``None``: arama fazlasını getirip kayıt kayıt süzer. Bozuk koşul SQL'deki gibi izin vermez."""
+        from evren_core.search import FILTERABLE, hidden_fields
+
+        plan = self._read_plan(resource)
+        if plan is None:
+            return {"match_all": {}}
+        plain, groups = plan
+        md = self.state.metadata
+        user = self.user_attributes()
+        hidden = hidden_fields(md)
+        parts: list[dict[str, Any]] = []
+        if plain:
+            parts.append({"terms": {"sys_class_name": plain}})
+        for members, conds in groups:
+            usable = []
+            for c in conds:
+                base = c.resource if c.resource in md.hierarchy else "cmdb_ci"
+                resolve = metadata_field_resolver(md, base, "ci")
+
+                def field_type(name: str, resolve: Any = resolve) -> str | None:
+                    if name not in FILTERABLE or name in hidden:
+                        return None
+                    ref = resolve(name)
+                    if name != "sys_class_name" and ref.sql != f'ci."{name}"':
+                        return None  # sınıf özniteliği: dizinde yok
+                    return "string" if ref.type == "sys_class_name" else ref.type
+                try:
+                    q = compile_search(normalize(c.condition), field_type, user)
+                except (ConditionError, QueryError):
+                    continue  # bozuk koşul izin vermez
+                if q is None:
+                    return None
+                usable.append(q)
+            if usable:
+                parts.append({"bool": {"filter": [{"terms": {"sys_class_name": members}}],
+                                       "should": usable, "minimum_should_match": 1}})
+        return {"bool": {"should": parts, "minimum_should_match": 1}} if parts else {
+            "bool": {"must_not": [{"match_all": {}}]}}
 
     def listing_grant(self, resource: str, alias: str = "ci") -> tuple[Grant, tuple[str, list[Any]] | None]:
         """Liste/sorgu için alan görünürlüğü ve satır süzgeci. Koşullu okumada görünür alanlar koşullu izinlerin en
@@ -483,6 +562,7 @@ CUSTOMER_PATHS: tuple[tuple[str, re.Pattern[str]], ...] = tuple((m, re.compile(p
     ("GET", r"/api/v1/ci"),
     ("GET", r"/api/v1/ci/(columns|customers|export)"),
     ("GET", r"/api/v1/ci/[0-9a-f]{32}"),
+    ("GET", r"/api/v1/ci/[0-9a-f]{32}/(graph|impact)"),  # T1.5: paylaşılan altyapı sınırlı görünür
     ("GET", r"/api/v1/search"),
     ("GET", r"/api/v1/cmdb/overview"),
     ("GET", r"/api/v1/notifications(/count)?"),
@@ -492,7 +572,6 @@ CUSTOMER_PATHS: tuple[tuple[str, re.Pattern[str]], ...] = tuple((m, re.compile(p
     ("PATCH", r"/api/v1/list-views/[0-9a-f]{32}"),
     ("DELETE", r"/api/v1/list-views/[0-9a-f]{32}"),
     ("GET", r"/api/now(/v2)?/table/[a-z0-9_]+(/[0-9a-f]{32})?"),
-    ("POST", r"/mcp"),
 ))
 
 

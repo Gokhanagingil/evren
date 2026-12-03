@@ -177,14 +177,17 @@ export async function renderGraph(view, param) {
       h('h2', {}, n.name),
       h('div', { class: 'meta' }, n.center ? pill('Merkez', 'info') : null, n.service ? pill('Hizmet katmanı', 'neutral') : null,
         n.production ? pill('Üretim', 'good') : null, n.retired ? pill('Emekli', 'warn') : null,
+        n.shared ? pill(`Paylaşılan altyapı · ${n.operational_status}`, 'neutral') : null,
         n.depth ? h('span', { class: 'muted small' }, `${n.depth}. adım`) : null),
       h('h3', {}, 'İlişkileri (haritada)'),
       h('ul', { id: 'graphNodeRels' }, relationsOf(id, edges, byId).map((r) => h('li', {}, `${r.phrase} `,
         h('strong', {}, r.other.name), r.e.sources.length ? h('span', { class: 'cell-sub' }, `Bildiren: ${r.e.sources.join(', ')}`) : null))),
-      h('div', { class: 'link-actions' },
-        n.center ? null : h('a', { class: 'btn secondary small', id: 'graphRecenter',
-          href: `#/iliski-haritasi/${n.sys_id}${state.at ? `@${state.at}` : ''}` }, 'Merkeze al'),
-        h('a', { class: 'btn ghost small', href: `#/ci/${n.sys_id}` }, 'CI ayrıntısı')));
+      // Paylaşılan altyapı (T1.5): müşteri personeli yalnız adını, sınıfını ve durumunu görür; merkeze alınamaz
+      n.shared ? h('p', { class: 'small muted' }, 'Sağlayıcının paylaşılan altyapısı; ayrıntısı size açık değil.')
+        : h('div', { class: 'link-actions' },
+          n.center ? null : h('a', { class: 'btn secondary small', id: 'graphRecenter',
+            href: `#/iliski-haritasi/${n.sys_id}${state.at ? `@${state.at}` : ''}` }, 'Merkeze al'),
+          h('a', { class: 'btn ghost small', href: `#/ci/${n.sys_id}` }, 'CI ayrıntısı')));
   }
 
   function paint() {
@@ -212,7 +215,7 @@ export async function renderGraph(view, param) {
     const sorted = [...nodes].sort((a, b) => (pos.get(a.sys_id).y - pos.get(b.sys_id).y) || (pos.get(a.sys_id).x - pos.get(b.sys_id).x));
     for (const n of sorted) {
       const { x, y } = pos.get(n.sys_id);
-      const cls = ['gnode', n.center && 'center', n.service && 'service', n.retired && 'retired'].filter(Boolean).join(' ');
+      const cls = ['gnode', n.center && 'center', n.service && 'service', n.retired && 'retired', n.shared && 'shared'].filter(Boolean).join(' ');
       const g = s('g', { class: cls, transform: `translate(${x} ${y})`, tabindex: '0', role: 'button', 'data-id': n.sys_id,
         'aria-label': `${n.name}, ${n.class_label}${n.center ? ', merkez' : ''}${n.production ? ', üretim' : ''}${n.retired ? ', emekli' : ''}` },
       s('title', {}, `${n.name} · ${n.class_label}`),

@@ -40,11 +40,15 @@ def search(ctx: Ctx = Depends(context), q: str = Query(..., min_length=1, max_le
     fields = [f for f in SEARCH_FIELDS if root.can_see(_sensitivity(md, "cmdb_ci", f))]
     client = ctx.state.search
     engine, degraded, hits = "postgresql", False, None
-    # Dizin koşulu bilmez: koşullu okumada fazlası istenir, sonra kayıt kayıt süzülür (sonuç sayısı azalabilir)
-    fetch = min(limit * 5, 250) if row_filter is not None else limit
+    # Koşullu okuma dizine iner (T1.5, ADR-0102): koşul dizindeki alanlara bakıyorsa süzgeç sorguya eklenir. İnemezse
+    # (koşul dizinde olmayan bir alana bakıyor) fazlası istenir ve kayıt kayıt süzülür (sonuç sayısı azalabilir).
+    # İki durumda da dönen isabet kayıt kayıt denetlenir: dizin kayıt sisteminin gerisinde kalabilir.
+    pushed = ctx.search_filter("cmdb_ci") if row_filter is not None and client is not None else None
+    fetch = min(limit * 5, 250) if row_filter is not None and pushed is None else limit
     if client is not None:
         try:
-            res = client.search(ALIAS, build_query(q, classes=classes, fields=fields, limit=fetch))
+            res = client.search(ALIAS, build_query(q, classes=classes, fields=fields, limit=fetch,
+                                                   filters=[pushed] if pushed is not None else ()))
             hits = [h["_source"] for h in res.get("hits", {}).get("hits", [])]
             engine = "opensearch"
         except OpenSearchError as exc:

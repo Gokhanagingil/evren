@@ -8,7 +8,7 @@ Evren'e kurum hesabınızla (Entra ID) girersiniz. Entra bağlanmadan önceki ku
 | --- | --- |
 | Okuyucu | CI'ları ve ilişkileri okur (gizli ve kısıtlı alanlar hariç). |
 | Talep eden | Self-service gibi uygulamalarda kişinin kendi CI'larını, seçim listelerini ve ad/IP çakışmasını görür. |
-| Müşteri görüntüleyici | Müşteri personeli: yalnız kendi şirketinin CI'larını, iç ve genel alanlarla görür. Yönetim, kural, kuyruk, kaynak ve denetim ekranlarına erişemez. |
+| Müşteri görüntüleyici | Müşteri personeli: yalnız kendi şirketinin CI'larını, iç ve genel alanlarla görür. CI'larının üzerinde çalıştığı paylaşılan altyapıyı yalnız adı, sınıfı ve durumuyla görür. Yönetim, kural, kuyruk, kaynak ve denetim ekranlarına erişemez. |
 | CI sahibi | Sorumlu olduğu CI'ları onaylar; destek grubunda olduğu CI'ların yönetişim alanlarını düzenler. |
 | Konfigürasyon analisti | CI ekler, düzeltir, ilişki kurar. |
 | Eşleştirme analisti | Eşleştirme kuyruğunu karara bağlar; birleştirir, ayırır. |

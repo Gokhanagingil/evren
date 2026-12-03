@@ -586,6 +586,7 @@ label.check input { width: 16px; height: 16px; min-height: 16px; accent-color: v
 .gnode.center rect:first-of-type { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 2.5; }
 .gnode.retired { opacity: .55; }
 .gnode.retired rect:first-of-type { stroke-dasharray: 4 3; }
+.gnode.shared rect:first-of-type { stroke-dasharray: 2 2; fill: var(--bg); } /* paylaşılan altyapı (T1.5) */
 .gnode:hover rect:first-of-type { stroke-width: 2.5; }
 .gnode:focus { outline: none; }
 .gnode:focus-visible rect:first-of-type, .gnode.selected rect:first-of-type { stroke: var(--accent); stroke-width: 3.5; }

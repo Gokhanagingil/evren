@@ -355,3 +355,31 @@ def test_retirement_candidates_notify_steward_daily_and_owner_once(tx):
         tx.execute("UPDATE insight.staleness_case SET status = 'retired' WHERE sys_id = %s", (cases[0],))
     with pytest.raises(psycopg.errors.InsufficientPrivilege), tx.transaction():
         tx.execute("SELECT observations FROM insight.staleness_case LIMIT 1")
+
+
+def test_customer_staff_gets_no_notification_about_another_customers_ci(tx):
+    """T1.5 (ADR-0102): şirketi müşteri olan kişiye başka müşterinin ya da sağlayıcının CI'ı hakkında bildirim
+    üretilmez (veri hatasıyla sahip ya da sorumlu olmuş olabilir); kendi müşterisinin CI'ı ve sağlayıcı personeli
+    bildirim alır. Bildirimde ilgili CI yazılır."""
+    from evren_core.notify import Draft
+    from evren_governance.notifier import insert_drafts
+
+    tag = uuid.uuid4().hex[:6]
+    a, b, vendor = (tx.execute("INSERT INTO ref.core_company (sys_id, name, customer) VALUES (%s, %s, %s) RETURNING sys_id",
+                               (uuid.uuid4().hex, f"{n} {tag}", flag)).fetchone()[0]
+                    for n, flag in (("Anadolu", True), ("Bora", True), ("Tedarik", False)))
+    pa, pv = person(tx, f"a.{tag}@ornek.local"), person(tx, f"v.{tag}@ornek.local")
+    tx.execute("UPDATE ref.sys_user SET company = %s WHERE sys_id = %s", (a, pa))
+    tx.execute("UPDATE ref.sys_user SET company = %s WHERE sys_id = %s", (vendor, pv))
+    ci = {k: tx.execute("INSERT INTO cmdb.cmdb_ci (sys_class_name, name, company) VALUES ('cmdb_ci_linux_server', %s, %s) "
+                        "RETURNING sys_id", (f"bil-{k}-{tag}", co)).fetchone()[0]
+          for k, co in (("a", a), ("b", b), ("p", vendor))}
+    as_worker(tx)
+
+    def draft(who, key):
+        return Draft("retirement_candidate_owner", "user", who, f"Sınama {key}", "", f"#/ci/{ci[key]}", "sinama",
+                     f"sinama:{tag}:{who}:{key}", "info", ci[key])
+    made = insert_drafts(tx, [draft(pa, "a"), draft(pa, "b"), draft(pa, "p"), draft(pv, "b")])
+    rows = tx.execute("SELECT audience, ci FROM notify.notification WHERE dedup_key LIKE %s ORDER BY title",
+                      (f"sinama:{tag}:%",)).fetchall()
+    assert made == 2 and set(rows) == {(pa, ci["a"]), (pv, ci["b"])}

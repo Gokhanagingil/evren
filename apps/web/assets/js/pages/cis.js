@@ -461,6 +461,8 @@ export async function renderCis(view, param) {
       c.relations.length ? h('ul', { class: 'mini', id: 'ciRelations' }, c.relations.map((r) => h('li', {},
         h('span', { class: 'muted' }, `${verb(r)} · `),
         r.hidden ? h('span', { class: 'muted' }, r.target_name) : h('a', { href: `#/ci/${r.target}` }, r.target_name), ' ',
+        r.shared ? [pill('Paylaşılan altyapı', 'neutral'), h('span', { class: 'cell-sub' },
+          `${r.shared.class_label} · ${r.shared.operational_status}`), ' '] : null,
         r.source ? srcChip(r.source, roleOf[r.source] || (r.source === 'Manual' ? 'Manual' : null)) : null,
         r.manual && r.source !== 'Manual' ? pill('elle de girildi', 'neutral') : null,
         mode === 'api' && c.can_unrelate && r.manual ? h('button', { class: 'btn ghost small', type: 'button',
@@ -512,8 +514,10 @@ export async function renderCis(view, param) {
     const LIMIT = 15;
     const item = (n) => h('li', { class: `depth-${Math.min(n.depth, 4)}` },
       h('div', { class: 'pills' }, pill(n.class_label, n.service ? 'info' : 'neutral'), n.production ? pill('Üretim', 'good') : null,
-        n.retired ? pill('Emekli', 'warn') : null, n.depth > 1 ? pill(`${n.depth}. düzey`, 'neutral') : null),
-      h('a', { href: `#/ci/${n.sys_id}` }, n.name),
+        n.retired ? pill('Emekli', 'warn') : null, n.depth > 1 ? pill(`${n.depth}. düzey`, 'neutral') : null,
+        n.shared ? pill(`Paylaşılan altyapı · ${n.operational_status}`, 'neutral') : null),
+      // Paylaşılan altyapı (T1.5): müşteri personeli ayrıntısını açamaz; bağlantı verilmez
+      n.shared ? h('span', {}, n.name) : h('a', { href: `#/ci/${n.sys_id}` }, n.name),
       h('div', { class: 'cell-sub' }, up ? `${n.phrase} → ${n.via_name}` : `${n.via_name} → ${n.phrase} → ${n.name}`));
     const list = h('ul', { class: 'mini', id, 'aria-label': label }, nodes.slice(0, LIMIT).map(item));
     if (nodes.length <= LIMIT) return list;
