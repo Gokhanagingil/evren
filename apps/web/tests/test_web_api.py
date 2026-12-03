@@ -3239,7 +3239,7 @@ def test_reference_data_is_entered_by_hand_and_csv_with_keyboard(page, base_url,
         expect(row).to_contain_text("ServiceNow")
         row.focus()
         page.keyboard.press("Enter")
-        expect(page.locator("#refReadOnly")).to_contain_text("yetkili kaynağı Entra ID")
+        expect(page.locator("#refReadOnly")).to_contain_text("yetkili kaynağı Kurum dizini (Entra ID")
         expect(page.locator("#refEdit")).to_have_count(0)
         expect(page.locator("#refActive")).to_have_count(0)
         page.keyboard.press("Escape")
