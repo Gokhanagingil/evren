@@ -303,7 +303,7 @@ def build() -> str:
     # 1 kaynaklar -----------------------------------------------------------
     roles = [("role", "src_discovery", "Keşif"), ("role", "src_virtualization", "Sanallaştırma"),
              ("role", "src_network", "Ağ keşfi"), ("role", "src_monitoring", "İzleme"),
-             ("role", "src_endpoint", "Uç nokta güvenliği"), ("role_sn", "src_itsm", "ITSM / mevcut CMDB"),
+             ("role", "src_endpoint", "Uç nokta güvenliği"), ("role_sn", "src_itsm", "ITSM ve ana veri"),
              ("role_sn", "src_change", "Değişiklik kayıtları"), ("role", "src_provisioning", "Hazırlama"),
              ("human", "manual_input", "Elle girdi (Manual)"), ("new", "src_new", "+ Yeni rol veya ürün")]
     r_items = [(k, item(c, lbl)) for k, c, lbl in roles]
@@ -315,13 +315,13 @@ def build() -> str:
     # 2 alım ------------------------------------------------------------------
     steps = [("engine", "connector_runtime", "Bağlayıcı"), ("engine", "mapping", "YAML eşleme"),
              ("security", "gateway", "Alım geçidi"), ("store2", "kafka", "Kafka olay omurgası"),
-             ("cache", "raw_archive", "Ham yük arşivi")]
+             ("cache", "raw_archive", "Ham arşiv, gözlemler")]
     s_items = [(k, item(c, lbl)) for k, c, lbl in steps]
     bw2 = w2 - 28
     rh2 = uniform(bw2, [i for _, i in s_items])
 
     # 3 akıl katmanı ----------------------------------------------------------
-    grid = {(0, 0): ("engine", "change_filter", "Değişim süzgeci"), (1, 0): ("engine", "normalize", "Normalizasyon"),
+    grid = {(0, 0): ("engine", "change_filter", "Süzgeç ve alma"), (1, 0): ("engine", "normalize", "Normalizasyon"),
             (2, 0): ("engine", "identity", "Kimlik çözümleme"), (0, 1): ("security", "breaker", "Devre kesici"),
             (1, 1): ("human", "match_queue", "Eşleştirme kuyruğu"), (2, 1): ("engine", "reconcile", "Uzlaştırma"),
             (0, 2): ("engine", "quality", "Kalite ve kapsam"), (1, 2): ("human", "ai_suggest", "Yapay zekâ önerisi"),
@@ -336,7 +336,7 @@ def build() -> str:
     # 4 CMDB ------------------------------------------------------------------
     stores = [("store2", "data_model", "Veri modeli"), ("store2", "relations", "İlişkiler"),
               ("store2", "dictionary", "Metadata sözlüğü"), ("store2", "provenance", "Kaynak bilgisi"),
-              ("store2", "audit", "Denetim izi"), ("store2", "outbox", "Outbox"),
+              ("store2", "audit", "Geçmiş ve taban"), ("store2", "outbox", "Outbox"),
               ("cache", "search", "OpenSearch arama"), ("cache", "backup", "Felaket kurtarma")]
     d_items = [(k, item(c, lbl)) for k, c, lbl in stores]
     dcw = (w4 - 32 - 12) / 2
@@ -464,7 +464,8 @@ def build() -> str:
 
     # fazlar ------------------------------------------------------------------
     ft = gt + gh + 12
-    current = next((p for p in roadmap["phases"] if any(i["status"] != "done" for i in p["items"])), roadmap["phases"][-1])
+    current = next((p for p in roadmap["phases"] if any(i["status"] not in ("done", "handed_over") for i in p["items"])),
+                   roadmap["phases"][-1])
     cv.add(txt(M, ft + 15, "YOL HARİTASI", 13, C["accent"], weight=700))
     note = ("Yüzde = hedef kapsamın çalışır ve testli kısmı (sentetik veriyle). Her eksik bir plan maddesine bağlı; "
             "kanıt ve eksikler Büyük Resim sayfasındaki tabloda (components.json).")
@@ -476,12 +477,13 @@ def build() -> str:
         px = M + i * (pw + 18)
         on = p is current
         done = sum(1 for it in p["items"] if it["status"] == "done")
+        own = sum(1 for it in p["items"] if it["status"] != "handed_over")  # devredilen (ADR-0095) sayılmaz
         cv.add(f'<rect x="{px:.1f}" y="{ft + 24}" width="{pw:.1f}" height="54" rx="8" fill="{"#fdeef1" if on else C["panel"]}" '
                f'stroke="{C["accent"] if on else C["line"]}" stroke-width="{1.8 if on else 1.2}"/>')
         title = f"{p['id']} · {p['title']}".replace("ServiceNow", "SN")
         cv.fit(title, 13.5, pw - 22, True, "faz")
         cv.add(txt(px + 12, ft + 46, title, 13.5, C["text"], weight=700))
-        meta = f"{p['window'].split('·')[0].strip()} · {done}/{len(p['items'])} iş" + (" · şu an" if on else "")
+        meta = f"{p['window'].split('·')[0].strip()} · {done}/{own} iş" + (" · şu an" if on else "")
         cv.add(txt(px + 12, ft + 66, meta, 12, C["accent"] if on else C["muted"], weight=600 if on else 400))
         if i < len(phases) - 1:
             cv.arrow([(px + pw + 2, ft + 51), (px + pw + 16, ft + 51)])

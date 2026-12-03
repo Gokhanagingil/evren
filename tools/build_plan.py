@@ -17,7 +17,9 @@ from _bootstrap import REPO_ROOT
 
 SOURCE = REPO_ROOT / "apps" / "web" / "content" / "roadmap.json"
 OUT = REPO_ROOT / "docs" / "PROJE-PLANI.md"
-MARK = {"done": "x", "in_progress": " ", "planned": " ", "blocked": " ", "at_risk": " "}
+MARK = {"done": "x", "in_progress": " ", "planned": " ", "blocked": " ", "at_risk": " ", "handed_over": "-"}
+#: Devredilen madde (ADR-0095) başka uygulamanın işidir; Evren'in ilerleme hesabına girmez
+OWN = frozenset(MARK) - {"handed_over"}
 
 
 def date_tr(iso: str) -> str:
@@ -27,10 +29,12 @@ def date_tr(iso: str) -> str:
 
 def render(rm: dict) -> str:
     labels = rm["statuses"]
-    items = [i for p in rm["phases"] for i in p["items"]]
+    items = [i for p in rm["phases"] for i in p["items"] if i["status"] in OWN]
+    handed = sum(1 for p in rm["phases"] for i in p["items"] if i["status"] == "handed_over")
     done = sum(1 for i in items if i["status"] == "done")
-    current = next((p for p in rm["phases"] if any(i["status"] != "done" for i in p["items"])), rm["phases"][-1])
-    nxt = [i for i in current["items"] if i["status"] != "done"]
+    current = next((p for p in rm["phases"] if any(i["status"] not in ("done", "handed_over") for i in p["items"])),
+                   rm["phases"][-1])
+    nxt = [i for i in current["items"] if i["status"] not in ("done", "handed_over")]
     out = [
         "# Evren CMDB — proje planı",
         "",
@@ -39,7 +43,8 @@ def render(rm: dict) -> str:
         "Harita** sayfalarındadır.",
         "",
         f"**Son güncelleme:** {date_tr(rm['updated_at'])} · **Etkin faz:** {current['id']} — {current['title']} · "
-        f"**İlerleme:** {done}/{len(items)} adım tamamlandı",
+        f"**İlerleme:** {done}/{len(items)} adım tamamlandı" + (f" · {handed} adım başka uygulamaya devredildi "
+                                                               "(ADR-0095)" if handed else ""),
         "",
         "## Nasıl izlenir",
         "",
@@ -53,8 +58,9 @@ def render(rm: dict) -> str:
     track = rm.get("track")
     if track:
         tdone = sum(1 for i in track["items"] if i["status"] == "done")
+        town = sum(1 for i in track["items"] if i["status"] != "handed_over")
         out += [f"## {track['title']}", "", f"> {track['note']}", "",
-                f"**İzlek ilerlemesi:** {tdone}/{len(track['items'])} adım tamamlandı", ""]
+                f"**İzlek ilerlemesi:** {tdone}/{town} adım tamamlandı", ""]
         for i in track["items"]:
             mark = "x" if i["status"] == "done" else " "
             refs = f" (ilgili: {', '.join(i['refs'])})" if i.get("refs") else ""
@@ -75,13 +81,14 @@ def render(rm: dict) -> str:
     out += ["", "## Sizden gerekenler (karar ve erişim)", "", "| Adım | Gereken | Durum |", "| --- | --- | --- |"]
     for p in rm["phases"]:
         for i in p["items"]:
-            if i.get("needs") and i["status"] != "done":
+            if i.get("needs") and i["status"] not in ("done", "handed_over"):
                 out.append(f"| {i['id']} | {i['needs']} | {labels[i['status']]} |")
     out += ["", "### Açık sorular", ""] + [f"- {q}" for q in rm["open_questions"]]
     for p in rm["phases"]:
         pdone = sum(1 for i in p["items"] if i["status"] == "done")
+        pown = sum(1 for i in p["items"] if i["status"] != "handed_over")
         out += ["", f"## {p['id']} · {p['title']}", "",
-                f"_{p['window']}_ · {pdone}/{len(p['items'])} adım", "", p["goal"], ""]
+                f"_{p['window']}_ · {pdone}/{pown} adım", "", p["goal"], ""]
         for i in p["items"]:
             line = f"- [{MARK[i['status']]}] **{i['id']}** {i['title']}"
             if i["status"] != "done":

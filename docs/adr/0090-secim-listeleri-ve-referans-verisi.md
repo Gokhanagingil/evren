@@ -1,6 +1,6 @@
 # ADR-0090: Seçim listelerinin ve referans verisinin panelden yönetimi
 
-- Durum: Kabul edildi
+- Durum: Kabul edildi; referans verisinin elle girilmesi bölümü ADR-0095 ile kalktı (referans verisi yalnız yetkili kaynaktan, Evren'de salt okunur; uygulama izlek M1). Seçim listesi yönetimi geçerli.
 - Tarih: 02.12.2026
 - Karar verenler: Mimari (C1.8b; plan F1-41). Kişi ve grubun kurum dizininden gelmesi (F1-42) kurumun kararını bekler.
 

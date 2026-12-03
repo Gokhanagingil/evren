@@ -2,9 +2,12 @@
 import { h, clear, loadJSON, metric, statusChip, formatDate } from '../lib/dom.js';
 import { setHeader } from '../lib/shell.js';
 
-const ORDER = ['done', 'in_progress', 'at_risk', 'blocked', 'planned'];
+const ORDER = ['done', 'in_progress', 'at_risk', 'blocked', 'planned', 'handed_over'];
+// Devredilen madde (ADR-0095) başka uygulamanın işidir: Evren'in ilerleme hesabına girmez
+const own = (items) => items.filter((i) => i.status !== 'handed_over');
 
-function progress(items) {
+function progress(all) {
+  const items = own(all);
   const total = items.length || 1;
   const count = (s) => items.filter((i) => i.status === s).length;
   return { total: items.length, done: count('done'), prog: count('in_progress'), blocked: count('blocked') + count('at_risk'),
@@ -27,7 +30,7 @@ export async function renderRoadmap(view, param) {
   const labels = rm.statuses;
   const all = rm.phases.flatMap((p) => p.items);
   const overall = progress(all);
-  const current = rm.phases.find((p) => p.items.some((i) => i.status !== 'done')) || rm.phases.at(-1);
+  const current = rm.phases.find((p) => own(p.items).some((i) => i.status !== 'done')) || rm.phases.at(-1);
   let statusFilter = 'all';
   let query = '';
 
@@ -129,7 +132,7 @@ export async function renderRoadmap(view, param) {
     rm.track ? h('section', { class: 'panel track', id: 'track', 'aria-labelledby': 'trackTitle' },
       h('div', { class: 'panel-title' }, h('h2', { id: 'trackTitle' }, rm.track.title),
         h('span', { class: 'pills' }, h('span', { class: 'pill info' },
-          `${rm.track.items.filter((i) => i.status === 'done').length}/${rm.track.items.length} tamamlandı`))),
+          `${rm.track.items.filter((i) => i.status === 'done').length}/${own(rm.track.items).length} tamamlandı`))),
       h('p', { class: 'intro' }, rm.track.note),
       h('ol', { class: 'track-list' }, rm.track.items.map((i) => h('li', { class: `track-item s-${i.status}` },
         h('b', { class: 'n' }, i.id),

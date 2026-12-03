@@ -85,6 +85,7 @@ export const STATUS = {
   planned: 'Planlandı',
   blocked: 'Engelli',
   at_risk: 'Riskli',
+  handed_over: 'Devredildi',
 };
 
 export function statusChip(status, labels = STATUS) {

@@ -5,7 +5,7 @@ import sys
 
 from evren_core.web import CONTENT_SECURITY_POLICY, SECURITY_HEADERS
 
-STATUSES = {"done", "in_progress", "planned", "blocked", "at_risk"}
+STATUSES = {"done", "in_progress", "planned", "blocked", "at_risk", "handed_over"}
 
 
 def test_architecture_outputs_are_up_to_date(repo_root):
@@ -39,7 +39,7 @@ def test_roadmap_structure_and_component_links(repo_root):
             assert item["id"] not in ids
             ids.add(item["id"])
             assert item["status"] in STATUSES
-            if item["status"] in ("blocked", "at_risk", "in_progress"):
+            if item["status"] in ("blocked", "at_risk", "in_progress", "handed_over"):
                 assert item.get("note"), f"{item['id']}: durum için açıklama (note) zorunlu"
             for c in item.get("components", []):
                 assert c in arch["nodes"], f"{item['id']}: haritada olmayan bileşen {c}"

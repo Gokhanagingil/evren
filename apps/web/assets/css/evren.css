@@ -339,6 +339,8 @@ fieldset.section { border: 0; padding: 0; margin-inline: 0; min-width: 0; }
 .track-item.s-in_progress { border-color: var(--accent); }
 .track-item.s-in_progress .n { background: var(--accent); color: #fff; }
 .track-item.s-done .n { background: var(--good); color: #fff; }
+.track-item.s-handed_over { opacity: .72; }
+.track-item.s-handed_over .n { background: #6b7280; color: #fff; }
 .drill { margin-top: 16px; }
 .drill h3 { margin: 18px 0 8px; font-size: 13.5px; }
 .drill .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -402,7 +404,7 @@ fieldset.section { border: 0; padding: 0; margin-inline: 0; min-width: 0; }
 .chip.link { background: #f0f1f3; color: var(--text2); font-weight: 600; text-decoration: none; border: 1px solid transparent; }
 .chip.link:hover { border-color: var(--stroke2); background: #fff; color: var(--accent-dark); }
 .phase-F0 { background: var(--f0); } .phase-F1 { background: var(--f1); } .phase-F2 { background: var(--f2); } .phase-F3 { background: var(--f3); } .phase-F4 { background: var(--f4); }
-.st-done { background: var(--good); } .st-in_progress { background: var(--info); } .st-planned { background: #9aa3af; } .st-blocked { background: var(--bad); } .st-at_risk { background: #e0a020; }
+.st-done { background: var(--good); } .st-in_progress { background: var(--info); } .st-planned { background: #9aa3af; } .st-blocked { background: var(--bad); } .st-at_risk { background: #e0a020; } .st-handed_over { background: #6b7280; }
 .stepper { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin: 0 0 18px; }
 .step { background: #fff; border: 1px solid var(--stroke); border-radius: 10px; padding: 12px 14px; text-align: left; color: var(--text); box-shadow: var(--shadow); }
 .step:hover { border-color: #b9bec7; }
