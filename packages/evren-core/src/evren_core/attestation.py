@@ -27,7 +27,7 @@ STATE_TR = {"out_of_scope": "Kapsam dışı", "not_reviewed": "Henüz incelenmed
 #: Ret nedenleri (ADR-0027 §3)
 REASONS_TR = {"not_owner": "Bu CI'ın sorumlusu ben değilim", "not_exists": "Bu CI artık yok",
               "data_wrong": "Kayıttaki bilgiler yanlış"}
-_IDENT = re.compile(r"^[a-z_][a-z0-9_]{0,79}$")
+_IDENT = re.compile(r"^[a-z_][a-z0-9_]{0,79}\Z")
 _KEYS = {"version", "owner_fields", "reminder_days", "policies"}
 _POLICY_KEYS = {"name", "label_tr", "applies_to", "where", "period_days"}
 

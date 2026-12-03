@@ -358,16 +358,68 @@ Yeni iç arayüz, dış değil: `GET /api/v1/rules/impact` (yalnızca sayı) ve 
   - `.gitleaks.toml` istisnası yalnızca genel anahtar kuralı ve sentetik `source_key` değerleriyle sınırlıdır; iş akışındaki olumsuz test, istisnanın gerçek bir belirteci gizlemediğini her çalıştırmada doğrular (yol bazlı istisna bu nedenle reddedildi).
   - Bağımlılıklar hash'li ve 14 günlük tedarik zinciri bekleme süresiyle kilitlenir (ADR-0005).
 - API (`services/api`, ADR-0010): her bağlantı `evren_app_api` rolüne geçer; sorgu zaman aşımı; tüm dinamik SQL `psycopg.sql` ile kurulur; Swagger/ReDoc (dış CDN) kapalı.
-  - `services/api/tests`: 68 test — yetki reddi ve denetimi, CSRF, idempotency, sütun düzeyi yetki, Entra akışının olumsuz senaryoları (tekrar, MFA bağlamı yok, yanlış kiracı/düzenleyen/hedef kitle, sahte imza, HS256'ya algoritma değişimi, kurcalanmış çerez, SoD).
+  - `services/api/tests` (yaklaşık 500 test, 03.12.2026): yetki reddi ve denetimi, CSRF, idempotency, sütun düzeyi yetki, Entra akışının olumsuz senaryoları (tekrar, MFA bağlamı yok, yanlış kiracı/düzenleyen/hedef kitle, sahte imza, HS256'ya algoritma değişimi, kurcalanmış çerez, SoD).
+  - Yüzey testi (`test_api_surface.py`, ADR-0097): uygulamadaki her API ucu kimliksiz çağrılır ve 401 beklenir; bilinçli açık uçlar gerekçesiyle listededir. Kayıtsız tüketici belirteciyle hiçbir uç veri dönmez. Yeni uç kendiliğinden kapsanır.
 - Uzlaştırıcı (`services/reconciler`): `evren_app_reconciler` rolüyle; denetim izini okuyamaz, CI ve kimlik anahtarı silemez (testli).
 - Alım geçidi (`services/ingest-gateway`, ADR-0017): `evren_app_ingest` rolüyle; kaynak kaydına erişemez, çalışmayı kapatamaz, kimlik bilgisini iptal edemez (testli). `services/ingest-gateway/tests`: 20 test (kimlik, kaynak yetkisi, emekli kaynak, ya hep ya hiç, boyut/hız sınırı, Kafka kesintisi, sayı uyumu, başka kaynağın çalışması görünmez).
 - Bağlayıcı çalıştırıcı servisi (`services/connector-runner`, ADR-0021): ayrı rol `evren_app_connector` (CMDB yetkisi yok), her çalışma ayrı alt süreç (süre sınırı, iptal, en az ortam). `services/connector-runner/tests` (33 test: yapılandırmada sır değeri reddi, https, gerçek alt süreçle uçtan uca, not temizliği, süre aşımı, iptal, zamanlama tekrarı, kurtarma, emekli kaynak).
 - Bağlayıcı çalıştırıcı (`evren_core/connectors`, ADR-0020): veritabanı erişimi yoktur, tek çıkışı alım geçididir. `tests/test_connector_runtime.py` (30 test: sızıntısız hata, yeniden deneme sınırları, sırların dosyadan okunması, kayıt/oynatma, tamamlanma kuralı, yapılandırma hataları) ve `services/ingest-gateway/tests/test_connector_e2e.py` (gerçek geçitle: Kafka teslimi, yarıda kalan çekme, reddedilen gönderim, başka kaynağın kimliği).
 - Yığın (`.github/workflows/ci.yml` → "Yığın", ADR-0016): imaj derlenir, compose yığını açılır, uçtan uca duman testi (API → uzlaştırıcı → golden record, Kafka konuları, OpenSearch) ve konteyner sıkılaştırması (uid, salt okunur kök, yetenekler, port bağlama) ve Trivy imaj taraması her değişiklikte çalışır.
 
+## Son güvenlik gözden geçirmesi (D1.3, 03.12.2026, ADR-0097)
+
+Yayın öncesi bütün yüzey `.claude/commands/guvenlik-gozden-gecir.md` listesiyle gözden geçirildi. Bulgular ve sonuçları:
+
+| # | Bulgu | Düzey | Sonuç |
+| --- | --- | --- | --- |
+| 1 | Göç aracı servis rolü parolasını düz metin DDL ile gönderiyordu (`log_statement=ddl` açıksa günlüğe düşer) | Orta | Düzeltildi: istemcide SCRAM-SHA-256 doğrulayıcısı; test düz parolanın gitmediğini ve girişin çalıştığını sınar |
+| 2 | Belirteçle girilen kapılar (REST okuma, Table API, MCP) istemci uygulamasını denetlemiyordu: Entra'da rolü olan her uygulama girebiliyordu | Orta | Düzeltildi: adı konmuş tüketici kaydı (`azp`), öntanımlı kapalı, ret denetim izinde |
+| 3 | Seed üreticisi tanımlama önceliğini ham yazıyordu; literal kaçışı sunucunun `standard_conforming_strings` ayarına bağlıydı | Düşük (depo yazma yetkisi ya da dört göz + PR gerekir) | Düzeltildi: tamsayı denetimi, ayar betikte açılır |
+| 4 | Kampanya ve kalite kuralı güncellemesinde sütun adları Pydantic'in öntanımlısına (fazla anahtarı yok sayma) dayanıyordu | Düşük | Düzeltildi: modelin kodda tanımlı alanlarıyla açık süzgeç |
+| 5 | SQL tanımlayıcısına giren adların düzenli ifadeleri (`$`) sondaki satır sonunu kabul ediyordu | Bilgi | Düzeltildi: `\Z` |
+| 6 | bandit B608: metinle kurulan 102 SQL noktası | Bilgi | Hepsi kaynağına kadar izlendi: sabit parça, kodda izin listesi ya da metadata sözlüğü; değerler parametre |
+| 7 | bandit B104/B108 (ön denetim kataloğundaki örnek değerler), B113 (`requests` adlı yerel sözlük), B311 (yük testi aracı), B404/B603 (kabuksuz sabit argümanlı alt süreç) | Bilgi | Yanlış alarm ya da gerekçeli; değişiklik yok |
+| 8 | pip-audit (iki kilit dosyası), gitleaks (geçmiş ve çalışma ağacı), Trivy (CI, yüksek/kritik) | — | Temiz; bağımlılıkların hepsi hash kilitli |
+| 9 | Yüzey: 242 API ucu | — | 230'u kimlik ister; 12'si bilinçli açık (giriş, sağlık, arayüz işareti, statik dosya, çıkış); teste bağlandı |
+
+### Entegrasyon kapıları (ADR-0097)
+
+Belirteçle girilen kapı yalnız tüketici kaydında adıyla bağlı istemci uygulamasına açılır. Kayıt yoksa kapılar
+kapalıdır; sistem durumu hangi kapının kime açık olduğunu gösterir.
+
+| Tehdit | Senaryo | Denetim | Nerede |
+| --- | --- | --- | --- |
+| S | Kiracıdaki başka bir uygulama, kullanıcı adına ya da kendi adına Evren belirteci alıp veri okur | Belirtecin `azp` değeri tüketici kaydında o kapıya bağlı olmalı; değilse 403 `kapi_kapali` | `deps.bearer_principal`, `gates.Registry.allowed`, `test_api_gates.py` |
+| E | Yanlış yazılmış kayıt satırı bir kapıyı sessizce açar | Bilinmeyen kapı, yinelenen ad/istemci, bozuk GUID açılışta hata; ön denetim önceden söyler | `gates.parse_consumers`, `preflight._consumer_findings` |
+| R | Kayıtsız uygulamanın denemeleri görünmez | Her (istemci, kapı) çiftinin ilk reddi `gate_denied` olarak denetim izinde (kaynak IP, istek kimliği) | `deps._deny_gate` |
+| D | Kayıtsız uygulama denemeleriyle denetim izini şişirmek | Çift başına bir kayıt; süreç belleğinde en çok 1000 çift | `deps._GATE_DENIALS` |
+| I | Kapı açık olmak yetki sanılır | Kapı yalnız girişi açar; roller belirteçten, yazma yine yok, istek sınırı yine var | `test_registered_consumer_still_needs_roles_and_cannot_write` |
+
+## ASVS 4.0.3 Seviye 2 durumu (D1.3, 03.12.2026)
+
+"Karşılanıyor" bu depoda kodla ve testle karşılanan; "kurumda" kurum altyapısının ya da kararının işi olan; "kısmi"
+eksiği yazılı olandır. Sentetik veriyle yapılan testler canlı kabul sayılmaz; sızma testi yapılmadı.
+
+| Bölüm | Durum | Kanıt | Eksik ya da kurumda |
+| --- | --- | --- | --- |
+| V1 Mimari ve tehdit modeli | Karşılanıyor | Bu belge (STRIDE), ADR'ler, en az yetkili veritabanı rolleri, golden record'a tek yazan uzlaştırıcı | Ağ bölütleme kurumda (docs/17) |
+| V2 Kimlik doğrulama | Kısmi | Entra ID OIDC + PKCE, koşullu erişim bağlamı (MFA); yerel parolada scrypt, en az 12 karakter, istek sınırı, sabit maliyetli sahte doğrulama (ADR-0083) | Yerel giriş MFA'sız ve geçici: üretimde Entra (ön denetim uyarır) |
+| V3 Oturum yönetimi | Karşılanıyor | Şifreli `__Host-` çerez (Secure, HttpOnly, SameSite), süre sınırı, oturum sürümüyle iptal, çıkış; durum değiştiren isteklerde `X-Evren-Request` | — |
+| V4 Erişim kontrolü | Karşılanıyor | Sunucu tarafında RBAC + ABAC, alan hassasiyeti, SoD, veritabanı rolleri; yüzey testi; tüketici kaydı | Rol–yetki matrisinin süreç sahiplerince onayı (U10) |
+| V5 Doğrulama ve kodlama | Karşılanıyor | Pydantic, parametreli SQL, alan adları sözlükten, encoded query operatör izin listesi, CSV formül koruması, DOM API (HTML dizgesi yok), webhook SSRF koruması, MCP içeriği veri olarak | — |
+| V6 Saklanan kriptografi | Karşılanıyor | Fernet (oturum, ham yük arşivi, webhook sırları), AES-256-GCM yedek, scrypt, belirteçlerin yalnız SHA-256 özeti; anahtarlar dosyadan, yedek anahtarı döndürülebilir | Sır kasası entegrasyonu kurumda (açık iş) |
+| V7 Hata ve günlük | Kısmi | Türkçe genel hata ve başvuru numarası (yığın izi yok); zincirli mühürlü denetim izi; günlüğe sır yazılmaz | SIEM ürününe teslim açık (konu sözleşmesi hazır) |
+| V8 Veri koruma | Karşılanıyor | Kısıtlı veri ayrı tabloda, `Cache-Control: no-store`, KVKK'da en az veri, değişim geçmişi saklama politikası | Disk şifreleme kurumda |
+| V9 İletişim | Karşılanıyor | TLS ters vekil, HSTS (iki yıl, alt alan adları), PostgreSQL TLS (`verify-full` önerilir), Kafka `SASL_SSL`, dış adresler https (ön denetim) | Servisler arası karşılıklı TLS isteğe bağlı |
+| V10 Kötü amaçlı kod | Karşılanıyor | Hash kilitli bağımlılıklar ve 14 gün bekleme, SBOM, SHA ile sabitlenmiş eylemler, gitleaks, bandit | — |
+| V11 İş mantığı | Karşılanıyor | İstek sınırı, devre kesici, toplu değişiklik freni, dört göz, işlem anahtarı (idempotency) | — |
+| V12 Dosya ve kaynak | Karşılanıyor | CSV boyut ve satır sınırı, yalnız izinli uzantılı statik dosyalar ve yol geçişi denetimi, yedekte tar yolu denetimi | — |
+| V13 API ve web servisi | Karşılanıyor | JSON, CSRF başlığı, belirteçle yalnız okuma, istek ve gövde boyutu sınırı (413), CORS yok, adı konmuş tüketici kapıları | — |
+| V14 Yapılandırma | Karşılanıyor | Üretim ön denetimi ve açılış kapısı, yasak ayarlar, sıkılaştırılmış konteyner, güvenlik başlıkları (CSP), Swagger kapalı | — |
+
 ## Ağ ve platform
 
-- Servisler arası mTLS; bağlayıcı, uygulama ve veri bölütleri ayrı.
+- Servisler arası mTLS hedeftir (alım geçidinde isteğe bağlı, ADR-0093); bağlayıcı, uygulama ve veri bölütleri ayrı.
 - ServiceNow'a giden trafik ayrı çıkış kuralı; SN'den gelen geri çağrılar DMZ ağ geçidi veya MID Server üzerinden.
 - Konteynerler root olmayan kullanıcıyla, salt okunur kök dosya sistemiyle, `cap_drop: ALL` ve `no-new-privileges` ile çalışır.
 - PostgreSQL: TLS zorunlu, `scram-sha-256`, disk şifreleme, şifreli PITR yedekleri, düzenli geri yükleme tatbikatı.
@@ -691,4 +743,5 @@ etkilenmez.
 - Kurum sır kasası entegrasyonu ve SIEM ürününe özgü teslim (konu sözleşmesi hazır: `evren.audit.v1`; HEC veya Syslog/CEF ürün seçilince) — açık soru.
 - Denetim kaydı saklama ve arşivleme politikası (mühürle birlikte soğuk depolama) ve harici zaman damgası (RFC 3161).
 - Dağıtım ortamına göre ağ politikaları (Kubernetes NetworkPolicy veya güvenlik duvarı kuralları).
-- Sızma testi: F2 öncesi, ServiceNow replikası etkin moda alınmadan (U10).
+- Sızma testi: ServiceNow replikası etkin moda alınmadan ve canlı yazıma geçmeden (U10). D1.3 kodu gözden geçirdi; dış test yerine geçmez.
+- Yerel girişte MFA yok: yalnız Entra bağlanana kadar (test sunucusu).

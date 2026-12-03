@@ -25,7 +25,7 @@ __all__ = ["DIMENSIONS", "STRONG_KEY_TYPES", "Ratio", "ReferenceCheck", "attesta
 
 #: Mükerrer adayında sayılan güçlü kimlik anahtarları (ad, kısa ad ve IP tek başına kimlik değildir; kural 7)
 STRONG_KEY_TYPES = ("serial", "uuid", "fqdn", "mac", "ext")
-_ALIAS = re.compile(r"^[a-z][a-z0-9_]{0,15}$")
+_ALIAS = re.compile(r"^[a-z][a-z0-9_]{0,15}\Z")
 
 DIMENSIONS = ("completeness", "correctness", "compliance", "coverage")
 DIMENSION_TR = {"completeness": "Tamlık", "correctness": "Doğruluk", "compliance": "Uyum", "coverage": "Kapsam"}

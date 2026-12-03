@@ -130,6 +130,10 @@ SETTINGS: tuple[Setting, ...] = (
        "Koşullu erişim kimlik doğrulama bağlamı (c1…c99): yükseltilmiş işlemlerde MFA ister.", "c1"),
     _s("EVREN_ENTRA_CLIENT_SECRET", G_DEV, A, "value", "forbidden",
        "İstemci sırrı ortam değişkeninde verilmez; EVREN_ENTRA_CLIENT_SECRET_FILE."),
+    _s("EVREN_INTEGRATION_CONSUMERS_FILE", G_AUTH, A, "file", "optional",
+       "Entegrasyon kapılarının adı konmuş tüketicileri: satır başına 'ad istemci-kimliği kapı[,kapı]' (kapılar: rest, "
+       "table_api, mcp). Yoksa belirteçle girilen kapıların hepsi kapalı (ADR-0097). Sır değildir.",
+       f"{C}/integration_consumers"),
     _s("EVREN_COOKIE_SECURE", G_AUTH, A, "value", "required",
        "Oturum çerezi yalnız HTTPS'te (__Host- öneki). Üretimde 1.", "1"),
     _s("EVREN_SESSION_KEY_FILE", G_AUTH, A, "secret", "required",
@@ -507,6 +511,23 @@ def _connector_findings(path: str, stat_fn: StatFn, read: Callable[[str], str]) 
     return out
 
 
+def _consumer_findings(path: str, read: Callable[[str], str]) -> list[Finding]:
+    """Tüketici kaydı biçimce doğru mu (API açılışta da reddeder; ön denetim önceden söyler)."""
+    from .gates import ConsumerError, parse_consumers
+
+    try:
+        consumers = parse_consumers(read(path))
+    except OSError:
+        return [Finding("hata", "tuketici_dosyasi", "api", "EVREN_INTEGRATION_CONSUMERS_FILE",
+                        "Tüketici kaydı okunamadı")]
+    except ConsumerError as exc:
+        return [Finding("hata", "tuketici_dosyasi", "api", "EVREN_INTEGRATION_CONSUMERS_FILE", str(exc))]
+    if not consumers:
+        return [Finding("bilgi", "kapilar_kapali", "api", "EVREN_INTEGRATION_CONSUMERS_FILE",
+                        "Tüketici kaydı boş: belirteçle girilen kapılar kapalı (ADR-0097)")]
+    return []
+
+
 def check(env: Mapping[str, str], services: Iterable[str] = SERVICES, *, files: bool = True,
           stat_fn: StatFn = os.stat, read: Callable[[str], str] | None = None) -> list[Finding]:
     """Üretim kuralları. ``env`` servisin göreceği ortam (şablon + servis başına sabitler); ``files``: dosya varlığı ve
@@ -613,6 +634,9 @@ def check(env: Mapping[str, str], services: Iterable[str] = SERVICES, *, files: 
         add("bilgi", "replika_kapali", "EVREN_SN_REPLICA_URL", "ServiceNow replikası kapalı", "sn-sync")
     if "api" in services and not _set(env, "EVREN_METRICS_TOKEN_FILE"):
         add("bilgi", "metrik_kapali", "EVREN_METRICS_TOKEN_FILE", "/metrics kapalı (belirteç tanımlı değil)", "api")
+    if "api" in services and entra and not _set(env, "EVREN_INTEGRATION_CONSUMERS_FILE"):
+        add("bilgi", "kapilar_kapali", "EVREN_INTEGRATION_CONSUMERS_FILE",
+            "Belirteçle girilen kapılar (REST okuma, Table API, MCP) kapalı: kayıtlı tüketici yok (ADR-0097)", "api")
 
     # Dosyalar
     if files:
@@ -632,6 +656,8 @@ def check(env: Mapping[str, str], services: Iterable[str] = SERVICES, *, files: 
                 out.extend(_dsn_findings(value, svc, reader))
             if s.name == "EVREN_CONNECTORS_FILE" and not found:
                 out.extend(_connector_findings(value, stat_fn, reader))
+            if s.name == "EVREN_INTEGRATION_CONSUMERS_FILE" and not found:
+                out.extend(_consumer_findings(value, reader))
     order = {lvl: i for i, lvl in enumerate(LEVELS)}
     return sorted(out, key=lambda f: (order[f.level], f.service or "", f.setting or "", f.code))
 

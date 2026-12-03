@@ -118,6 +118,19 @@ def seed(conn: psycopg.Connection) -> None:
     conn.execute(generate_seed_sql(md))
 
 
+def scram_verifier(conn: psycopg.Connection, login: str, password: str) -> str:
+    """Parolanın SCRAM-SHA-256 doğrulayıcısı, istemci tarafında (libpq ``PQencryptPasswordConn``; D1.3, ADR-0097).
+
+    Sunucuya düz parola gitmez: ``log_statement=ddl`` ya da ``pg_stat_statements`` açıkken bile günlükte yalnız
+    tuzlanmış doğrulayıcı görünür. Algoritma açıkça verilir; sunucunun ``password_encryption`` ayarı md5 olsa bile
+    md5 üretilmez."""
+    verifier = conn.pgconn.encrypt_password(password.encode("utf-8"), login.encode("utf-8"),
+                                            b"scram-sha-256").decode("ascii")
+    if not verifier.startswith("SCRAM-SHA-256$"):  # pragma: no cover - libpq sözleşmesi
+        raise MigrationError(f"{login}: SCRAM doğrulayıcısı üretilemedi")
+    return verifier
+
+
 def service_roles(conn: psycopg.Connection, secret_dir: Path) -> list[str]:
     """Parola dosyası olan her servis için LOGIN rolü oluşturur/günceller ve grup rolünü verir."""
     created = []
@@ -128,11 +141,12 @@ def service_roles(conn: psycopg.Connection, secret_dir: Path) -> list[str]:
         password = pfile.read_text(encoding="utf-8").strip()
         if len(password) < 24:
             raise MigrationError(f"{login}: parola en az 24 karakter olmalı")
+        verifier = scram_verifier(conn, login, password)
         with conn.transaction():
             exists = conn.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (login,)).fetchone()
             verb = "ALTER" if exists else "CREATE"
             conn.execute(sql.SQL(verb + " ROLE {} LOGIN NOINHERIT NOCREATEDB NOCREATEROLE NOREPLICATION "
-                                 "CONNECTION LIMIT 50 PASSWORD {}").format(sql.Identifier(login), sql.Literal(password)))
+                                 "CONNECTION LIMIT 50 PASSWORD {}").format(sql.Identifier(login), sql.Literal(verifier)))
             conn.execute(sql.SQL("GRANT {} TO {}").format(sql.Identifier(group), sql.Identifier(login)))
             dbname = conn.info.dbname
             conn.execute(sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(sql.Identifier(dbname),

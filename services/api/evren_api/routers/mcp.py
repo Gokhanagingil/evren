@@ -461,7 +461,7 @@ def _principal(request: Request) -> Principal:
     origin = request.headers.get("origin")
     if origin and urlsplit(origin).netloc != request.headers.get("host", ""):
         raise ApiError(403, "koken", "İstek başka bir kökenden geldi.")
-    return bearer_principal(request, purpose="MCP")
+    return bearer_principal(request, purpose="MCP", gate="mcp")
 
 
 def _rpc_error(rid: Any, code: int, message: str, status: int = 200) -> JSONResponse:

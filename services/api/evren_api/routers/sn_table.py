@@ -120,7 +120,7 @@ def sn_context(request: Request) -> Iterator[Ctx]:
     """Oturum çerezi veya taşıyıcı belirteç: makine entegrasyonları ServiceNow'daki gibi ``Authorization`` başlığıyla
     gelir. Çerezle gelen istek yalnızca okur (GET); başka kökenin okuması tarayıcının aynı köken kuralıyla engellenir."""
     if request.headers.get("authorization", "").lower().startswith("bearer "):
-        principal = bearer_principal(request, purpose="ServiceNow uyumlu API")
+        principal = bearer_principal(request, purpose="ServiceNow uyumlu API", gate="table_api")
     else:
         principal = principal_from_request(request)
     yield from context_for(request, principal)

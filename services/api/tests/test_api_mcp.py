@@ -217,21 +217,32 @@ def test_rest_proposal_is_idempotent_and_reject_is_recorded():
 
 
 # ------------------------------------------------------------------------------------------ Entra taşıyıcı belirteci
+#: Sınamadaki tüketici uygulaması (belirtecin azp değeri) ve kaydı: üç belirteçli kapının hepsine bağlı (ADR-0097)
+CONSUMER = "0c0c0c0c-1111-4222-8333-444444444444"
+
+
+def consumers_file(tmp_path_factory, text: str | None = None) -> str:
+    path = tmp_path_factory.mktemp("tuketiciler") / "integration_consumers"
+    path.write_text(text if text is not None else f"sinama-ajani {CONSUMER} rest,table_api,mcp\n", encoding="utf-8")
+    return str(path)
+
+
 def access_token(**override):
     now = int(time.time())
     claims = {"iss": CONFIG.issuer, "aud": f"api://{CLIENT}", "sub": "s", "tid": TENANT, "oid": OID, "ver": "2.0",
-              "iat": now, "nbf": now, "exp": now + 600, "name": "Ajan Kullanıcısı", "roles": ["Evren.Reader"]}
+              "iat": now, "nbf": now, "exp": now + 600, "name": "Ajan Kullanıcısı", "roles": ["Evren.Reader"],
+              "azp": CONSUMER}
     claims.update(override)
     claims = {k: v for k, v in claims.items() if v is not None}
     return jwt.encode(claims, KEY, algorithm="RS256", headers={"kid": "k1"})
 
 
 @pytest.fixture(scope="module")
-def entra_app():
+def entra_app(tmp_path_factory):
     env = {"EVREN_AUTH_MODE": "entra", "EVREN_COOKIE_SECURE": "1", "EVREN_SESSION_KEY": Fernet.generate_key().decode(),
            "EVREN_ENTRA_TENANT_ID": TENANT, "EVREN_ENTRA_CLIENT_ID": CLIENT, "EVREN_ENTRA_AUTH_CONTEXT": "c1",
            "EVREN_ENTRA_REDIRECT_URI": CONFIG.redirect, "EVREN_ENTRA_CLIENT_SECRET": "x" * 32, "EVREN_DB_POOL_SIZE": "2",
-           "EVREN_ENABLE_HANDOVER": "all"}
+           "EVREN_ENABLE_HANDOVER": "all", "EVREN_INTEGRATION_CONSUMERS_FILE": consumers_file(tmp_path_factory)}
     settings = Settings.from_env(env)
     with TestClient(create_app(settings, entra=Entra(settings.entra, jwks=FakeJwks())),
                     base_url="https://evren.ornek.test") as c:

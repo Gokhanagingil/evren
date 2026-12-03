@@ -92,3 +92,20 @@ def test_envelope_example_validates_against_schema(repo_root):
         pass
     else:  # pragma: no cover
         raise AssertionError("Bilinmeyen alan reddedilmeli (extra=forbid)")
+
+
+def test_seed_sql_literals_are_safe_by_construction(metadata):
+    """D1.3: tanımlama önceliği tamsayı olmalı (seed betiğine ham yazılmaz); betik literal kaçışının doğru olduğu
+    standard_conforming_strings=on ayarını kendisi açar, sunucu ayarına bırakmaz."""
+    import copy
+
+    from evren_core.metadata import generate_seed_sql, validate
+
+    sql_text = generate_seed_sql(metadata)
+    lines = sql_text.splitlines()
+    assert lines[1] == "BEGIN;" and lines[2] == "SET LOCAL standard_conforming_strings = on;"
+    md = copy.deepcopy(metadata)
+    md.identification[0]["entries"][0]["priority"] = "100); DROP TABLE cmdb.cmdb_ci; --"
+    assert any("öncelik 1–9999" in e for e in validate(md).errors)
+    md.identification[0]["entries"][0]["priority"] = 0
+    assert any("öncelik 1–9999" in e for e in validate(md).errors)

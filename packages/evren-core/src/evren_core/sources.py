@@ -41,7 +41,7 @@ ROLE_KINDS = frozenset({"discovery", "monitoring", "security", "itsm", "provisio
 OBSERVER_KINDS = frozenset({"discovery", "monitoring", "security"})
 LIFECYCLES = ("active", "shadow", "retiring", "retired")
 LIFECYCLE_TR = {"active": "Etkin", "shadow": "Gölge", "retiring": "Devrediliyor", "retired": "Emekli"}
-_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{1,63}$")
+_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{1,63}\Z")
 
 
 class SourceRegistryError(ValueError):

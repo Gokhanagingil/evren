@@ -424,8 +424,8 @@ details:
     security: [Süreç uzmanı rolü, Onaylayıcı rolü ve dört göz, CMDB okuyucusu görmez, Kayıt silinmez, Geçmişi yalnız tetikleyici yazar]
   entra:
     phase: F0
-    text: Kimlik doğrulama Entra ID ile yapılır (OIDC, PKCE). Roller Entra uygulama rollerinden ve grup atamalarından eşlenir; birleşik rol kümesi girişte görevler ayrılığı kurallarıyla denetlenir. GRC Platformu ile aynı kimlik altyapısı kullanılır. Entra bağlanmadan önceki kurulumlarda (test sunucusu) yerel kullanıcı girişi açılır; hesabı yetki yöneticisi açar, roller aynı tablodadır (ADR-0083).
-    tech: [Entra ID, "evren_api/entra.py", "yerel giriş: iam.local_account, evren_core/passwords.py (scrypt)"]
+    text: Kimlik doğrulama Entra ID ile yapılır (OIDC, PKCE). Roller Entra uygulama rollerinden ve grup atamalarından eşlenir; birleşik rol kümesi girişte görevler ayrılığı kurallarıyla denetlenir. GRC Platformu ile aynı kimlik altyapısı kullanılır. Entra bağlanmadan önceki kurulumlarda (test sunucusu) yerel kullanıcı girişi açılır; hesabı yetki yöneticisi açar, roller aynı tablodadır (ADR-0083). Makine ve başka uygulamalar belirteçle yalnız adı konmuş tüketici olarak girer; REST okuma, Table API ve MCP kapıları belirteçteki istemci uygulamasını (azp) tüketici kaydıyla eşler; kayıt yoksa kapalıdır, ret denetim izine yazılır (ADR-0097).
+    tech: [Entra ID, "evren_api/entra.py", "yerel giriş: iam.local_account, evren_core/passwords.py (scrypt)", "tüketici kaydı: evren_core/gates.py"]
     security: [Koşullu erişim, MFA kimlik doğrulama bağlamı, "PKCE + nonce, tekrar koruması", Şifreli kısa ömürlü oturum çerezi, "Yerel girişte: tek genel ret iletisi, 5 hatada kilit, IP başına sınır, ilk girişte parola değişimi, oturum sürümüyle iptal"]
   rbac_abac:
     phase: F1

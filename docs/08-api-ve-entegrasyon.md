@@ -16,6 +16,10 @@ Hepsi aynı yetki modelinden (docs/07) ve aynı golden record'dan geçer.
 
 - `/api/v1` insan oturumuyla (çerez) okunur ve yazılır.
 - Makine ve kişi adına çalışan uygulamalar Entra erişim belirteciyle (`Authorization: Bearer`) **yalnız okur** (GET, HEAD). Belirteçle yazma isteği 403 `belirtecle_yazma_yok` döner. Makine yazımları kendi yollarındadır: alım geçidi, IRE uyumlu alım ucu, MCP öneri araçları.
+- **Adı konmuş tüketici (ADR-0097):** belirteçle girilen üç kapı (`/api/v1` okuma, `/api/now/table`, `/mcp`) yalnız
+  tüketici kaydında (`EVREN_INTEGRATION_CONSUMERS_FILE`) o kapıya bağlı istemci uygulamasına açılır. Eşleşme
+  belirtecin `azp` değeriyledir. Kayıtsız uygulamaya, belirteç geçerli olsa da 403 `kapi_kapali` döner; ret denetim
+  izine `gate_denied` olarak yazılır. Kayıt yoksa üç kapı da kapalıdır. Kapı yetki vermez: roller belirteçten gelir.
 - Belirteçli istemciye kimlik başına istek sınırı uygulanır (`/api/v1`, `/api/now`, `/mcp`): varsayılan dakikada 600 istek, en çok 120 birikim. Ad/IP çakışma denetiminin herkese ayrı, daha dar bir sınırı vardır: dakikada 30 denetlenen değer (beş IP'lik istek beş jeton harcar), en çok 10.
 - Aşımda 429 ve `Retry-After` döner; Table API'de hata ServiceNow biçimindedir. Her aşımın ilk reddi denetim izine `rate_limited` olarak yazılır.
 - Ayarlar: `EVREN_RATE_LIMIT_PER_MINUTE`, `EVREN_RATE_LIMIT_BURST`, `EVREN_NAME_CHECK_PER_MINUTE`, `EVREN_NAME_CHECK_BURST`; 0 kapatır. Sınır API sürecinin belleğindedir; birden çok örnekte çarpılır.

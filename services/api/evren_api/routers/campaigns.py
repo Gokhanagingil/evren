@@ -295,8 +295,9 @@ def update_campaign(sys_id: str, body: CampaignPatch, ctx: Ctx = Depends(context
         if row is None:
             raise ApiError(404, "bulunamadi", "Kampanya bulunamadı.")
         state, scope_class, scope_query, schedule, tz = row
+        # Sütun adları yalnız modelin kodda tanımlı alanlarından (istekteki fazla anahtar SQL'e giremez; D1.3)
         edits: dict[str, Any] = {k: v for k, v in body.model_dump(exclude={"state", "reason", "frequency", "schedule"}).items()
-                                 if v is not None}
+                                 if v is not None and k in CampaignPatch.model_fields}
         if body.frequency or body.schedule:
             edits["schedule"] = _schedule(body.frequency, body.schedule)
         if body.checklist is not None:

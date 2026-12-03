@@ -19,7 +19,7 @@ from evren_core.opensearch_client import OpenSearchError
 
 from .conftest import make_client
 
-COMPONENTS = {"api", "database", "migrations", "kafka", "opensearch", "svc_requests", "svc_ingest", "svc_indexer",
+COMPONENTS = {"api", "gates", "database", "migrations", "kafka", "opensearch", "svc_requests", "svc_ingest", "svc_indexer",
               "svc_connector", "svc_gateway", "svc_governance", "svc_sn_sync", "outbox", "webhooks", "grc", "queues", "sources",
               "backup", "history", "audit_seals"}
 
@@ -324,7 +324,7 @@ def test_platform_components_are_shared_with_the_smoke_check_and_auth_is_labelle
     with psycopg.connect() as c, c.cursor() as cur:
         cur.execute("SELECT now()")
         ids = {x["id"] for x in platform_components(cur, cur.fetchone()[0])}
-    assert ids == COMPONENTS - {"api", "opensearch"}
+    assert ids == COMPONENTS - {"api", "gates", "opensearch"}  # kapılar API ayarından (veritabanında değil)
     api = status(operator)["by_id"]["api"]
     assert {"label": "Kimlik doğrulama", "value": "geliştirme (dev)"} in api["items"]
     assert AUTH_LABEL["local"] == "yerel hesap (parola)" and AUTH_LABEL["entra"] == "Entra ID"

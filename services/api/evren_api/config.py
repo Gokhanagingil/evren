@@ -17,6 +17,7 @@ from pathlib import Path
 
 from cryptography.fernet import Fernet
 
+from evren_core.gates import ConsumerError, Registry
 from evren_core.handover import Handover, HandoverError
 from evren_core.opensearch_client import OpenSearchConfigError, OpenSearchSettings
 
@@ -105,6 +106,14 @@ class AiModelSettings:
     allow_http: bool = False
 
 
+def _consumers(env: Mapping[str, str]) -> Registry:
+    """Entegrasyon kapılarının adı konmuş tüketicileri (D1.3, ADR-0097). Dosya yoksa belirteçli kapılar kapalı."""
+    try:
+        return Registry.load(env.get("EVREN_INTEGRATION_CONSUMERS_FILE") or None)
+    except ConsumerError as exc:
+        raise ConfigError(str(exc)) from None
+
+
 def _handover(env: Mapping[str, str]) -> Handover:
     try:
         return Handover.from_env(env)
@@ -169,6 +178,7 @@ class Settings:
     ai_model: AiModelSettings | None = None
     #: Devredilen modüller (O1, ADR-0096): öntanımlı hepsi donmuş; EVREN_ENABLE_HANDOVER yalnız test ve geçiş denemesi
     handover: Handover = field(default_factory=Handover)
+    consumers: Registry = field(default_factory=Registry)  # entegrasyon kapılarının tüketicileri (ADR-0097)
 
     @property
     def session_cookie(self) -> str:
@@ -238,4 +248,5 @@ class Settings:
             name_check_burst=_count(env, "EVREN_NAME_CHECK_BURST", 10),
             ai_model=_ai_model(env),
             handover=_handover(env),
+            consumers=_consumers(env),
         )

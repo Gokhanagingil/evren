@@ -81,8 +81,9 @@ MAX_CHOICE_ALIASES = 100
 FIELD_FORMATS = frozenset({"currency"})  # metin biçimi: ISO 4217 para birimi kodu (Z1.4b)
 VALID_TYPES = {"string", "integer", "decimal", "boolean", "glide_date_time", "glide_date", "reference"}
 VALID_SENSITIVITY = {"public", "internal", "confidential", "restricted"}
-_NAME = re.compile(r"^[a-z][a-z0-9_]{1,79}$")
-_ELEMENT = re.compile(r"^[a-z][a-z0-9_]{0,79}$")
+# \Z: "$" sondaki satır sonunu da kabul ederdi; bu adlar SQL tanımlayıcısına girer (D1.3)
+_NAME = re.compile(r"^[a-z][a-z0-9_]{1,79}\Z")
+_ELEMENT = re.compile(r"^[a-z][a-z0-9_]{0,79}\Z")
 
 _CASTS = {
     "integer": "::bigint",
@@ -595,6 +596,8 @@ def validate(md: Metadata) -> ValidationReport:
         prios = [e["priority"] for e in rule["entries"]]
         if len(prios) != len(set(prios)):
             r.errors.append(f"{where}: tekrarlanan öncelik")
+        if any(type(p) is not int or not 1 <= p <= 9999 for p in prios):
+            r.errors.append(f"{where}: öncelik 1–9999 arasında tamsayı olmalı")
         cls_fields = md.fields_of(rule["applies_to"]) if rule["applies_to"] in known else {}
         for e in rule["entries"]:
             for a in e["attributes"]:
@@ -845,7 +848,10 @@ def generate_seed_sql(md: Metadata) -> str:
     report = validate(md)
     if not report.ok:
         raise ValueError("Metadata doğrulaması başarısız:\n- " + "\n- ".join(report.errors))
+    # Literaller _q ile tek tırnak çiftlenerek yazılır; bu yalnız standard_conforming_strings açıkken doğrudur.
+    # Sunucu ayarına bırakılmaz (D1.3, ADR-0097).
     out: list[str] = ["-- Bu dosya tools/load_metadata.py tarafından üretilir. Elle düzenlemeyin.", "BEGIN;",
+                      "SET LOCAL standard_conforming_strings = on;",
                       "SET LOCAL client_min_messages = warning;", "SET CONSTRAINTS ALL DEFERRED;"]
 
     out.append("\n-- Kaynak rolleri (ADR-0009)")
@@ -971,7 +977,7 @@ def generate_seed_sql(md: Metadata) -> str:
             out.append(
                 "INSERT INTO meta.cmdb_identifier_entry (sys_id, identifier, priority, search_table, attributes, evren_extension) "
                 f"VALUES ({_q(sys_id_for('cmdb_identifier_entry', rule['applies_to'], str(e['priority'])))}, {_q(ident)}, "
-                f"{e['priority']}, {_q(e.get('search_table'))}, {_arr(e['attributes'])}, {_q(bool(e.get('evren_extension')))});"
+                f"{int(e['priority'])}, {_q(e.get('search_table'))}, {_arr(e['attributes'])}, {_q(bool(e.get('evren_extension')))});"
             )
 
     out.append("\n-- Uzlaştırma, veri tazeleme ve eskime kuralları")

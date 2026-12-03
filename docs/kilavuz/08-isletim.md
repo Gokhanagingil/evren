@@ -17,6 +17,7 @@
 - **Devre kesici açık:** bir kaynağın son çalışması eksik veya şüpheli. O çalışmada yıkıcı işlem yapılmadı; [kaynağı](#/kaynaklar) inceleyin.
 - **Yedek eskidi veya tatbikat başarısız:** "Yedekleme ve kurtarma" kutusu son yedeği, WAL arşivini ve son geri yükleme tatbikatını gösterir. Başarısız tatbikatta hangi denetimin geçmediği yazar. Veritabanı yöneticisiyle yedek aracının günlüğüne bakın.
 - **Gelecek ayın bölümü yok:** "Değişim geçmişi ve saklama" kutusu bölümleri, çevrimiçi geçmişin başladığı tarihi ve saklama sürelerini gösterir. Bölümleri görev çalışanı saatte bir açar; çalışmıyorsa başlatın.
+- **Entegrasyon kapıları kapalı:** başka bir uygulama (GRC Platformu, kurum MCP uygulaması, self-service) Evren'e belirteçle bağlanamıyorsa önce bu kutuya bakın. Kapı yalnız kurulumda adıyla kaydedilmiş uygulamaya açılır; kayıtsız uygulamanın denemesi denetim izinde "Entegrasyon kapısı reddi" olarak görünür. Kaydı kurulum ekibi yapar.
 - **Etkin örnek yok:** görev çalışanı ve ServiceNow replikası aynı anda tek örnekle çalışır, diğerleri bekler. Hepsi bekliyorsa eski bir bağlantı kilidi tutuyordur.
 
 Bu durumlar için Evren kendiliğinden **uyarı** açar ve ilgili rollere bildirir: [Bildirimler ve uyarılar](kilavuz:bildirimler).
@@ -27,3 +28,4 @@ Bu durumlar için Evren kendiliğinden **uyarı** açar ve ilgili rollere bildir
 - [Sistem durumu (karar kaydı)](belge:adr/0032-sistem-durumu)
 - [Yedekleme ve kurtarma (karar kaydı)](belge:adr/0057-yedekleme-kurtarma-ve-yuksek-erisilebilirlik)
 - [Değişim geçmişinin saklanması (karar kaydı)](belge:adr/0058-degisim-gecmisi-saklama-ve-arsiv)
+- [Entegrasyon kapıları ve son güvenlik gözden geçirmesi (karar kaydı)](belge:adr/0097-son-guvenlik-gozden-gecirmesi-ve-entegrasyon-kapilari)

@@ -370,7 +370,9 @@ def update_rule(sys_id: str, body: RulePatch, ctx: Ctx = Depends(context)) -> di
         if row is None:
             raise ApiError(404, "bulunamadi", "Kural bulunamadı.")
         state, kind, params, scope_class, scope_query = row
-        edits = {k: v for k, v in body.model_dump(exclude={"state", "reason"}).items() if v is not None}
+        # Sütun adları yalnız modelin kodda tanımlı alanlarından (istekteki fazla anahtar SQL'e giremez; D1.3)
+        edits = {k: v for k, v in body.model_dump(exclude={"state", "reason"}).items()
+                 if v is not None and k in RulePatch.model_fields}
         if edits and state not in ("draft", "paused"):
             raise ApiError(409, "duzenlenemez", "Yalnızca taslak veya duraklatılmış kural düzenlenir; önce duraklatın.")
         _validate(ctx, kind, edits.get("params", params), edits.get("scope_class", scope_class),

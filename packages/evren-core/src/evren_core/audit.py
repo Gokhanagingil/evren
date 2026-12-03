@@ -45,6 +45,7 @@ ACTIONS: dict[str, tuple[str, str]] = {
     "login": ("Oturum açma", "access"), "logout": ("Oturum kapatma", "access"),
     "restricted_read": ("Kısıtlı veri okundu", "access"),
     "rate_limited": ("İstek sınırı aşıldı", "access"),
+    "gate_denied": ("Entegrasyon kapısı reddi (kayıtsız tüketici)", "access"),
     "password_change": ("Parola değişimi", "access"),
     "local_account_create": ("Yerel giriş hesabı açıldı", "iam"),
     "local_account_reset": ("Yerel parola sıfırlandı", "iam"),

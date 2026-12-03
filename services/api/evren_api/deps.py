@@ -267,11 +267,40 @@ def field_visible(ctx: Ctx, cls: str, field_name: str) -> bool:
     return top is not None and SENSITIVITY_RANK.get(sens, 3) <= SENSITIVITY_RANK[top]
 
 
-def bearer_principal(request: Request, *, purpose: str) -> Principal:
+#: Kapı reddinin denetim izine bir kez yazıldığı (istemci, kapı) çiftleri; süreç belleğinde, sınırlı
+_GATE_DENIALS: set[tuple[str, str]] = set()
+_GATE_DENIALS_MAX = 1000
+
+
+def _deny_gate(request: Request, ident: Any, gate: str) -> None:
+    """Belirteç geçerli ama istemci uygulaması bu kapıya bağlı bir tüketici değil (ADR-0097): 403. Her (istemci,
+    kapı) çiftinin ilk reddi denetim izine yazılır; aynı istemcinin tekrarı izi şişirmez."""
+    from evren_core.gates import GATES
+
+    key = (ident.client or "-", gate)
+    if key not in _GATE_DENIALS and len(_GATE_DENIALS) < _GATE_DENIALS_MAX:
+        _GATE_DENIALS.add(key)
+        rid, ip = request_origin(request)
+        with request.app.state.pool.connection() as conn:
+            conn.execute("""INSERT INTO audit.security_event (principal, action, resource, decision, detail, client_ip,
+                                                                request_id)
+                            VALUES (%s, 'gate_denied', %s, 'deny', %s, %s, %s)""",
+                         (f"entra:{ident.oid}", gate, Jsonb({"gate": gate, "client": ident.client or None,
+                                                             "path": request.url.path[:200]}),
+                          ip or None, rid or None))
+    raise ApiError(403, "kapi_kapali", f"{GATES[gate].label} kapısı bu istemci uygulamasına açık değil: kapı yalnız "
+                                       "adıyla kaydedilmiş tüketicilere açılır (ADR-0097). Kayıt için Evren "
+                                       "yöneticisine başvurun.")
+
+
+def bearer_principal(request: Request, *, purpose: str, gate: str) -> Principal:
     """Makine ve kullanıcı adına çalışan istemciler: Entra erişim belirteci (``Authorization: Bearer``); geliştirme
     kurulumunda geliştirme kimliği. Roller belirtecin uygulama rolleridir; veritabanı atamaları ``context_for`` içinde
     eklenir. MCP, ServiceNow uyumlu Table API ve ``/api/v1`` okumaları ortak kullanır (ADR-0043, ADR-0044, ADR-0064).
-    Belirteçle gelen istek ``request.state.bearer`` ile işaretlenir: istek sınırı bu istemcilere uygulanır."""
+    Belirteçle gelen istek ``request.state.bearer`` ile işaretlenir: istek sınırı bu istemcilere uygulanır.
+
+    ``gate``: girilen entegrasyon kapısı (``rest``, ``table_api``, ``mcp``). Belirtecin istemci uygulaması (``azp``)
+    tüketici kaydında bu kapıya bağlı değilse 403 ``kapi_kapali`` (ADR-0097); kayıt yoksa kapılar kapalıdır."""
     from .entra import ENTRA_ROLE_MAP, Denied, Unavailable
 
     settings = request.app.state.settings
@@ -287,6 +316,8 @@ def bearer_principal(request: Request, *, purpose: str) -> Principal:
         raise ApiError(401, "belirtec_gecersiz", "Erişim belirteci geçersiz veya süresi dolmuş.") from None
     except Unavailable:
         raise ApiError(503, "kimlik_saglayici", "Kimlik sağlayıcının imza anahtarlarına şu an ulaşılamıyor.") from None
+    if request.app.state.settings.consumers.allowed(ident.client, gate) is None:
+        _deny_gate(request, ident, gate)
     request.state.bearer = True
     base = frozenset(ENTRA_ROLE_MAP[r] for r in ident.app_roles if r in ENTRA_ROLE_MAP)
     return Principal(ident.oid, ident.name, base, "entra", ident.groups, base)
@@ -303,7 +334,7 @@ def principal_from_request(request: Request) -> Principal:
         if request.method not in SAFE_METHODS:
             raise ApiError(403, "belirtecle_yazma_yok", "Erişim belirteciyle yalnız okuma yapılır; değişiklik "
                                                         "oturum açmış bir kişiyle yapılır.")
-        return bearer_principal(request, purpose="REST API okuması")
+        return bearer_principal(request, purpose="REST API okuması", gate="rest")
     principal = request.app.state.sessions.decode(request.cookies.get(settings.session_cookie))
     if principal is None:
         raise ApiError(401, "oturum_gerekli", "Oturum açmanız gerekiyor.")

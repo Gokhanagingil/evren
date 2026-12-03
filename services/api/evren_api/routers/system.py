@@ -534,6 +534,24 @@ def platform_components(cur: Any, now: datetime) -> list[dict[str, Any]]:
 AUTH_LABEL = {"entra": "Entra ID", "local": "yerel hesap (parola)", "dev": "geliştirme (dev)"}
 
 
+def _gates(settings: Any) -> dict[str, Any]:
+    """Entegrasyon kapıları (D1.3, ADR-0097): belirteçle girilen kapıların açık/kapalı durumu ve adı konmuş tüketiciler.
+    Kapalı kapı sorun değildir (öntanımlı); tüketici bağlanınca açılır."""
+    status = settings.consumers.status()
+    items = [(g["label"], ("açık: " + ", ".join(g["consumers"])) if g["open"] else "kapalı") for g in status]
+    opened = sum(1 for g in status if g["open"])
+    if settings.auth_mode != "entra":
+        why = ("Geliştirme girişi: belirteç ve tüketici denetimi uygulanmaz" if settings.auth_mode == "dev"
+               else "Entra bağlı değil: belirteçle giriş yok, kapılar kapalı")
+        return _component("gates", "Entegrasyon kapıları", "off", why, items)
+    if not opened:
+        return _component("gates", "Entegrasyon kapıları", "off",
+                          "Belirteçle girilen kapılar kapalı: kayıtlı tüketici yok", items,
+                          "Tüketici kaydı: EVREN_INTEGRATION_CONSUMERS_FILE (ADR-0097).")
+    return _component("gates", "Entegrasyon kapıları", "ok", f"{opened} kapı adı konmuş tüketicilere açık", items,
+                      "Alım geçidi bağlayıcı belirteciyle, olay aboneliği adlı abonelikle açılır.")
+
+
 @router.get("/system/status")
 def system_status(ctx: Ctx = Depends(context)) -> dict[str, Any]:
     """Platformun bütün parçalarının durumu (yalnızca ``platform`` okuma izniyle)."""
@@ -546,6 +564,7 @@ def system_status(ctx: Ctx = Depends(context)) -> dict[str, Any]:
         components = [
             _component("api", "Evren API", "ok", "Bu yanıtı veren örnek",
                        [("Kimlik doğrulama", AUTH_LABEL.get(settings.auth_mode, settings.auth_mode))]),
+            _gates(settings),
             *rest[:3],
             _opensearch(ctx, cur),
             *rest[3:],

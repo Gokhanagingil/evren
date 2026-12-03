@@ -270,6 +270,10 @@ packages/evren-core/      Saf alan mantığı + testler
                           rotalar, politikalar, şema işlemleri, MCP araç ve şablonları, kontroller); öntanımlı kapalı,
                           EVREN_ENABLE_HANDOVER yalnız sınamada (üretimde yasak); API 410 devredildi (deps.module_gate),
                           /me frozen, görev çalışanı atlar, arayüz gizler
+  gates.py                entegrasyon kapıları (D1.3, ADR-0097): belirteçle girilen üç kapı (rest, table_api, mcp) yalnız
+                          adı konmuş tüketiciye (EVREN_INTEGRATION_CONSUMERS_FILE: ad istemci-kimliği kapılar; belirteçteki
+                          azp); kayıt yoksa kapalı, biçim hatası servisi durdurur; öteki kapıların adlı kimlikleri
+                          (NAMED_ELSEWHERE); API deps.bearer_principal(gate=…) uygular, ret gate_denied, sistem durumunda görünür
   match_explain.py        eşleşme açıklaması: kuyruk kaydı ile adayların kimlik bilgisi karşılaştırması (uyuşan, çelişen, tek
                           taraflı), gerekçeli önerilen karar (modelsiz), model istemi ve yanıt sınırı (yalnız adaylar; ADR-0072)
   anomaly_explain.py      anomali açıklamaları: tür başına kurallı ve ilişkilendirmeli olası nedenler (toplu işlem, ortak

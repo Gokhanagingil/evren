@@ -93,3 +93,36 @@ def test_service_login_roles_get_only_their_group_role(scratch, tmp_path):
         inherit = dict(c.execute("SELECT rolname, rolinherit FROM pg_roles WHERE rolname LIKE 'evren_%_svc'").fetchall())
     assert rows == {"evren_api_svc": "evren_app_api", "evren_worker_svc": "evren_app_reconciler"}
     assert inherit["evren_api_svc"] is False  # yetki yalnız SET ROLE ile (uygulama bağlantıda rolüne geçer)
+
+
+class _Spy:
+    """Bağlantının yürüttüğü SQL metnini kaydeder (gerçek bağlantıya iletir)."""
+
+    def __init__(self, conn):
+        self._conn, self.statements = conn, []
+
+    def execute(self, query, params=None):
+        self.statements.append(query.as_string(self._conn) if hasattr(query, "as_string") else str(query))
+        return self._conn.execute(query, params)
+
+    def __getattr__(self, name):
+        return getattr(self._conn, name)
+
+
+def test_service_role_password_is_sent_as_scram_verifier_and_login_works(scratch, tmp_path):
+    """D1.3 (ADR-0097): parola sunucuya düz metin gitmez (log_statement=ddl açıkken günlüğe düşmesin); giden yalnız
+    istemcide üretilmiş SCRAM-SHA-256 doğrulayıcısıdır ve rol bu parolayla gerçekten girebilir."""
+    assert migrate.main(["--no-seed"]) == 0
+    pw = secrets.token_urlsafe(32)
+    (tmp_path / "evren_api_svc").write_text(pw, encoding="utf-8")
+    with psycopg.connect(dbname=scratch, autocommit=True) as c:
+        spy = _Spy(c)
+        assert migrate.service_roles(spy, tmp_path) == ["evren_api_svc"]
+        assert migrate.service_roles(spy, tmp_path) == ["evren_api_svc"]  # ALTER yolu da aynı
+    ddl = [s for s in spy.statements if "ROLE" in s and "PASSWORD" in s]
+    assert len(ddl) == 2 and all("PASSWORD 'SCRAM-SHA-256$4096:" in s for s in ddl)
+    assert not any(pw in s for s in spy.statements)
+    with psycopg.connect(dbname=scratch, user="evren_api_svc", password=pw) as login:
+        assert login.execute("SELECT current_user").fetchone()[0] == "evren_api_svc"
+    with pytest.raises(psycopg.OperationalError):
+        psycopg.connect(dbname=scratch, user="evren_api_svc", password=pw + "x").close()

@@ -1206,11 +1206,12 @@
       "kind_label": "Güvenlik denetimi",
       "chapter": "security",
       "phase": "F0",
-      "text": "Kimlik doğrulama Entra ID ile yapılır (OIDC, PKCE). Roller Entra uygulama rollerinden ve grup atamalarından eşlenir; birleşik rol kümesi girişte görevler ayrılığı kurallarıyla denetlenir. GRC Platformu ile aynı kimlik altyapısı kullanılır. Entra bağlanmadan önceki kurulumlarda (test sunucusu) yerel kullanıcı girişi açılır; hesabı yetki yöneticisi açar, roller aynı tablodadır (ADR-0083).",
+      "text": "Kimlik doğrulama Entra ID ile yapılır (OIDC, PKCE). Roller Entra uygulama rollerinden ve grup atamalarından eşlenir; birleşik rol kümesi girişte görevler ayrılığı kurallarıyla denetlenir. GRC Platformu ile aynı kimlik altyapısı kullanılır. Entra bağlanmadan önceki kurulumlarda (test sunucusu) yerel kullanıcı girişi açılır; hesabı yetki yöneticisi açar, roller aynı tablodadır (ADR-0083). Makine ve başka uygulamalar belirteçle yalnız adı konmuş tüketici olarak girer; REST okuma, Table API ve MCP kapıları belirteçteki istemci uygulamasını (azp) tüketici kaydıyla eşler; kayıt yoksa kapalıdır, ret denetim izine yazılır (ADR-0097).",
       "tech": [
         "Entra ID",
         "evren_api/entra.py",
-        "yerel giriş: iam.local_account, evren_core/passwords.py (scrypt)"
+        "yerel giriş: iam.local_account, evren_core/passwords.py (scrypt)",
+        "tüketici kaydı: evren_core/gates.py"
       ],
       "security": [
         "Koşullu erişim",

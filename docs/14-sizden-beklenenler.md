@@ -60,6 +60,7 @@ Ayrıntılar ve komutlar [docs/17](17-kurulum-ve-yukseltme.md)'dedir; "Not" süt
 | K10 | Sır kasası (Vault, CyberArk …) ya da dosya tabanlı yöntem kararı | Güvenlik | Sırlar kasadan dosya olarak gelir; ortam değişkenine yazılmaz |
 | K11 | Entra uygulama kaydı: kiracı ve istemci kimliği, uygulama rolleri, rol grupları, MFA koşullu erişim; GRC Platformu'nun kaydı mı genişletilecek, ayrı kayıt mı | Kimlik ekibi | Dönüş adresi `https://<ad>/auth/entra/callback`; [docs/07](07-yetkilendirme.md); F0-09. Gelmezse geçici yerel giriş (docs/17 4.8) |
 | K12 | Yedek deposu: yedeklerin başka siteye şifreli kopyası (nesne deposu ya da paylaşım) | Altyapı | docs/12; F2-09 |
+| K13 | Evren'e makine olarak bağlanacak her uygulamanın Entra istemci kimliği ve hangi kapıyı kullanacağı (GRC Platformu'nun CMDB modülü: Table API; kurum MCP uygulaması: MCP; self-service: REST okuma) | Kimlik ekibi + uygulama sahipleri | `config/integration_consumers` (docs/17 4.5); kayıtsız uygulamaya kapı kapalıdır (ADR-0097) |
 
 ## 3. İlk veri: kaynak hesapları ve kanallar (hepsi salt okunur)
 

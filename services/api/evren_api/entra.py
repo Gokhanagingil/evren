@@ -98,6 +98,7 @@ class EntraIdentity:
     app_roles: tuple[str, ...]
     groups: tuple[str, ...]
     exp: int
+    client: str = ""  # belirteci alan istemci uygulaması (azp); entegrasyon kapısı denetimi için (ADR-0097)
 
 
 def configure_entra(env: Mapping[str, str]) -> EntraConfig:
@@ -232,8 +233,11 @@ class Entra:
             raise Denied("invalid_claims")
         name = claims.get("name") or claims.get("app_displayname")
         display = name.strip()[:160] if isinstance(name, str) and name.strip() else claims["oid"]
+        azp = claims.get("azp")
+        client = azp.lower() if isinstance(azp, str) and GUID.fullmatch(azp.lower()) else ""
         return EntraIdentity(claims["oid"], display, tuple(r for r in roles if isinstance(r, str)),
-                             tuple(g for g in groups if isinstance(g, str) and GUID.fullmatch(g)), claims["exp"])
+                             tuple(g for g in groups if isinstance(g, str) and GUID.fullmatch(g)), claims["exp"],
+                             client)
 
     def verify(self, token: Any, nonce: str) -> EntraIdentity:
         if not isinstance(token, str) or len(token) > 65536:

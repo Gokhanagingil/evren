@@ -40,6 +40,7 @@ girişle yapılabilir (4.8).
   config/                                   → konteynerde /etc/evren (salt okunur, sır yok)
     ca/kurum-ca.pem
     connectors.yaml
+    integration_consumers                   adı konmuş tüketiciler (sır değil; ADR-0097)
   secrets/                                  0700, sahibi root
     <servis>/                               0500, sahibi 10001 → konteynerde /run/secrets
       database_url …                        0400, sahibi 10001
@@ -97,7 +98,8 @@ kullanılmaz. Kurumsal vekil arkasında derlemede CA paketi derleme sırrı olar
    Ön denetim yerel olmayan sunucuda doğrulamasız bağlantıyı uyarıyla bildirir.
 3. Servis giriş rolleri iki yoldan açılır:
    - **Göç açar:** `secrets/migrate/evren_api_svc` … dosyalarına parolalar konur; göç `LOGIN NOINHERIT` rolleri açar
-     ve yalnız kendi grup rolünü verir.
+     ve yalnız kendi grup rolünü verir. Parola sunucuya düz metin gitmez: göç aracı istemcide SCRAM-SHA-256
+     doğrulayıcısını üretir ve onu gönderir (`log_statement=ddl` açıkken de günlükte parola görünmez; ADR-0097).
    - **DBA açar:** aynı adlarla ve aynı özelliklerle (`docs/12`, ADR-0016 madde 4). O zaman `migrate/` altında parola
      dosyası olmaz.
 4. Her servisin `database_url` dosyası **kendi giriş rolüyle** yazılır. Sahip rolüyle bağlanan servisi ön denetim
@@ -142,6 +144,11 @@ cp compose.env.example .env             # EVREN_IMAGE, EVREN_SITE
 - `EVREN_PUBLIC_URL` ile `.env`'deki `EVREN_SITE` aynı adı gösterir.
 - `connectors.yaml` Yönetim → Entegrasyonlar sihirbazının ürettiği bloklarla doldurulur. Sır değerleri değil, sır
   dosyalarının yolları yazılır (`/run/secrets/…`). `simulate` taşıyan örnek üretimde reddedilir.
+- `integration_consumers` Evren'e belirteçle bağlanacak uygulamaları adıyla açar (ADR-0097). Satır başına
+  `ad istemci-kimliği kapı[,kapı]`; kapılar `rest` (REST okuma), `table_api` (ServiceNow uyumlu Table API), `mcp`.
+  Örnek: `grc-platformu 11111111-2222-4333-8444-555555555555 table_api`. Dosya yoksa ya da boşsa üç kapı da kapalıdır;
+  ön denetim bunu bilgi olarak yazar, bozuk satırı hata olarak. `EVREN_INTEGRATION_CONSUMERS_FILE=/etc/evren/integration_consumers`.
+  Sistem durumunda "Entegrasyon kapıları" hangi kapının kime açık olduğunu gösterir.
 
 ### 4.6 Ön denetim
 

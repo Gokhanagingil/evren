@@ -26,7 +26,7 @@ from evren_api.config import Settings
 from evren_api.entra import Entra
 
 from .conftest import CSRF, make_client
-from .test_api_mcp import access_token
+from .test_api_mcp import access_token, consumers_file
 from .test_entra import CLIENT, CONFIG, TENANT, FakeJwks
 
 REQUESTER = ("evren_requester",)
@@ -226,11 +226,12 @@ def test_name_check_has_its_own_narrow_limit_and_logs_each_excess_once(world):
 
 # ------------------------------------------------------------------------------------------ Entra taşıyıcı belirteci
 @pytest.fixture(scope="module")
-def entra_limited():
+def entra_limited(tmp_path_factory):
     env = {"EVREN_AUTH_MODE": "entra", "EVREN_COOKIE_SECURE": "1", "EVREN_SESSION_KEY": Fernet.generate_key().decode(),
            "EVREN_ENTRA_TENANT_ID": TENANT, "EVREN_ENTRA_CLIENT_ID": CLIENT, "EVREN_ENTRA_AUTH_CONTEXT": "c1",
            "EVREN_ENTRA_REDIRECT_URI": CONFIG.redirect, "EVREN_ENTRA_CLIENT_SECRET": "x" * 32, "EVREN_DB_POOL_SIZE": "2",
-           "EVREN_RATE_LIMIT_PER_MINUTE": "6", "EVREN_RATE_LIMIT_BURST": "4"}
+           "EVREN_RATE_LIMIT_PER_MINUTE": "6", "EVREN_RATE_LIMIT_BURST": "4",
+           "EVREN_INTEGRATION_CONSUMERS_FILE": consumers_file(tmp_path_factory)}
     settings = Settings.from_env(env)
     with TestClient(create_app(settings, entra=Entra(settings.entra, jwks=FakeJwks())),
                     base_url="https://evren.ornek.test") as c:
