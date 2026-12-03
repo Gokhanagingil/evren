@@ -2790,7 +2790,8 @@ def test_rule_center_lists_records_not_admitted_with_reasons_by_keyboard(page, b
         conn.execute("DELETE FROM ingest.admission_hold WHERE source_key = %s", (key,))
     # Politika sayfası: kurallar okunur özetle (değiştirmek Politika yöneticisinindir)
     page.locator("#admissionPolicyLink").click()
-    expect(page.locator("#pageTitle")).to_contain_text("Politikalar")
+    expect(page.locator('#subnav a[data-route="politikalar"]')).to_have_attribute("aria-current", "page")
+    expect(page.locator("#pageTitle")).to_have_text("CMDB'ye alma")  # ayrıntı yüklenince başlık politikanın adı
     expect(page.locator("#view")).to_contain_text("CMDB'ye alma")
     expect(page.locator("#view")).to_contain_text("Kısa ömürlü konteyner")
 
