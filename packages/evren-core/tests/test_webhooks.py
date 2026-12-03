@@ -162,7 +162,8 @@ def test_role_view_keeps_only_what_the_role_may_see():
 def test_batches_backoff_and_catalog():
     assert [len(c) for c in chunk_events(list(range(250)))] == [100, 100, 50]
     assert [next_delay(a).total_seconds() / 60 for a in (1, 2, 3, 7, 8, 20)] == [1, 2, 4, 60, 60, 60]
-    assert set(EVENT_TYPES) == {"cmdb.ci.created.v1", "cmdb.ci.changed.v1", "evren.ci.split.v1"}
+    assert set(EVENT_TYPES) == {"cmdb.ci.created.v1", "cmdb.ci.changed.v1", "evren.ci.split.v1",
+                                "evren.ci.merged.v1", "evren.ci.unmerged.v1"}
     assert json.loads(batch_body([EVENT]))[0]["id"] == "outbox-9"
 
 

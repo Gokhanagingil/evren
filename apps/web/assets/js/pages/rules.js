@@ -114,7 +114,7 @@ export async function renderRules(view, param) {
         class: 'notice warn', role: 'status', id: 'rekeyConflicts' },
       h('strong', {}, 'Bağımlı kimlik çakışması: '),
       `${n(x.conflicts)} bağımlı CI yeni girdilerle aynı üst CI içindeki başka bir CI'la aynı anahtarı alıyor; yeni kural `
-        + 'bunları ayırt edemiyor. Girdiye ayırt edici bir alan ekleyin ya da mükerrerleri eşleştirme kuyruğunda birleştirin.'))[0] || null,
+        + 'bunları ayırt edemiyor. Girdiye ayırt edici bir alan ekleyin ya da mükerrer CI\'ları CI panelindeki Mükerrer giderme ile birleştirin.'))[0] || null,
       items.length
         ? h('ul', { class: 'mini' }, items.map((r) => h('li', {},
           h('a', { href: `#/sema/${r.id}` }, r.name), ' ',

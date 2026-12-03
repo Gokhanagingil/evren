@@ -441,11 +441,13 @@
       "kind_label": "İnsan kararı / arayüz",
       "chapter": "sense",
       "phase": "F0",
-      "text": "Emin olunamayan eşleşmeler insana sorulur. Adaylar yan yana karşılaştırılır, kanıtlar Türkçe açıklanır. Yanlış birleştirme CI panelinden ayrılır (split); kimlik profili yeniden kurulur, iki CI yeniden uzlaştırılır. Benzer kayıtlara önizlemeli ve gerekçeli toplu karar verilir (zayıf veya birbirine yakın adaylar atlanır); kayıt kişiye veya gruba atanır (ADR-0049). Skor ağırlıkları bu kararlarla kalibre edilir. Z1.7 (ADR-0072) ile her kayıt kendini açıklar — uyuşan, çelişen ve tek taraflı kimlik bilgileri, neden kuyrukta ve gerekçeli önerilen karar (modelsiz; ad tek başına kimlik değil). Onaylı model varsa analist yapay zekâdan ikinci görüş ister; yanıt yalnız adaylardan birini seçebilir, öneri kaydı olur ve kararı analist verir.",
+      "text": "Emin olunamayan eşleşmeler insana sorulur. Adaylar yan yana karşılaştırılır, kanıtlar Türkçe açıklanır. Yanlış birleştirme CI panelinden ayrılır (split); kimlik profili yeniden kurulur, iki CI yeniden uzlaştırılır. Tersi de vardır; aynı nesnenin iki CI'ı panelden birleştirilir (D1.2b, ADR-0094) — Evren ana CI'ı gerekçesiyle önerir, insan seçer; mükerrerin kaynak kayıtları, ilişkileri, bağımlıları ve açık süreç kayıtları ana CI'a geçer, mükerrer emekliye ayrılır ve duplicate_of'la işaretlenir (silinmez); seri/UUID çelişkisi ve tür farkı birleştirmeyi engeller, her birleştirme geri alınır. Benzer kayıtlara önizlemeli ve gerekçeli toplu karar verilir (zayıf veya birbirine yakın adaylar atlanır); kayıt kişiye veya gruba atanır (ADR-0049). Skor ağırlıkları bu kararlarla kalibre edilir. Z1.7 (ADR-0072) ile her kayıt kendini açıklar — uyuşan, çelişen ve tek taraflı kimlik bilgileri, neden kuyrukta ve gerekçeli önerilen karar (modelsiz; ad tek başına kimlik değil). Onaylı model varsa analist yapay zekâdan ikinci görüş ister; yanıt yalnız adaylardan birini seçebilir, öneri kaydı olur ve kararı analist verir.",
       "tech": [
         "ingest.match_candidate",
         "ingest.split_request",
-        "evren_core.match_explain"
+        "ingest.merge_request",
+        "evren_core.match_explain",
+        "evren_core.dedup"
       ],
       "security": [
         "Eşleştirme analisti rolü",

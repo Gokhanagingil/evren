@@ -50,6 +50,7 @@ En üstte sınıf, kullanım amacı ve durumun yanında işletim sistemi, ağ, s
 - **Kalite bulguları**, **Talep**, **ServiceNow'da elle değişiklikler** (varsa).
 - **Etki:** bu CI düşerse hangi hizmetlerin etkileneceği ve bunların en kritiği. Hizmetlerde **Tek hata noktaları**.
 - **Eskime**, **Sahiplik onayı**, **İlişkiler**, **Bağımlı CI'lar**.
+- **Mükerrer giderme:** aynı nesnenin öteki kaydı olabilecek CI'lar; **Birleştir…** ve birleştirme geçmişi ([Eşleştirme kararları](kilavuz:eslestirme)).
 - **Kaynak kayıtları ve kimlik kararı:** CI'ı oluşturan kaynak kayıtları; yanlış birleştirmede **Ayır…**.
 - **Geçmiş bir an** ve **Zaman çizelgesi:** CI'ın seçtiğiniz tarihteki hâli; ne zaman, hangi kaynaktan, neyin değiştiği.
 

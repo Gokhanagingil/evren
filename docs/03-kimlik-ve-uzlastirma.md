@@ -107,6 +107,22 @@ Ağırlıklar başlangıç değeridir. Eşleştirme kuyruğundaki insan kararlar
   - Bağ kalıcıdır: kayıt sonraki çalışmalarda asıl CI ile otomatik yeniden birleşmez.
   - Ayrılamayanlar: CI'ın tek kaynak kaydı; ServiceNow ilk yükleme kaydı (CI'ın sys_id'si ondan gelir — diğer kayıtlar ayrılır); gölge/devir kaynağının kaydı (hedef CI seçilmeden, çünkü yeni CI açamaz).
   - Asıl CI'da ayrılan kayıttan türemiş ilişki satırları silinmez; yıkıcı işlem olduğu için eskime kuralına bırakılır (kural 4).
+- **Mükerrer CI giderme** (merge, ADR-0094): iki ayrı CI aynı nesneyse insan birini **ana CI** seçer (Evren önerir:
+  ServiceNow'daki kayıt, en çok ilişki, en eski). API isteği `ingest.merge_request`'e yazar (yetki iki sınıfta
+  `cmdb_ci/merge`); uzlaştırıcı uygular:
+  1. Engelleri yeniden denetler (`evren_core.dedup.blockers`: tür ailesi, seri/UUID çelişkisi, ana CI emekli ya da
+     mükerrer, zaten birleştirilmiş) ve birleştirme yasağı istisnasını.
+  2. İlişkileri bildirenleriyle ana CI'a taşır; iki CI arasındaki ilişki kalkar.
+  3. Mükerrerin kaynak kayıtlarını ana CI'a `merge` yöntemiyle, isteyenin adıyla bağlar; mükerrerin kimlik profili
+     boşalır; bağımlı CI'lar ana CI'a geçer; ana CI kaynak önceliğiyle yeniden uzlaştırılır (alan alan seçim yoktur).
+  4. Yalnız mükerrerde elle girilmiş ve ana CI'da boş değerleri ana CI'ın Manual kaydına aktarır; elle ilişkiler ana
+     CI'a geçer.
+  5. Mükerreri emekliye ayırır (Manual kaydında yaşam döngüsü) ve `duplicate_of`'u yazar. CI silinmez.
+  6. Açık süreç kayıtlarının CI alanını ve etkilenen CI satırlarını ana CI'a taşır (`itsm.merge_move_records`;
+     uzlaştırıcının süreç tablolarına yazma yetkisi yoktur, işlev bekleyen istekle çalışır). Kapanmış kayıtlar kalır.
+  - Ne taşındığı isteğin `details` alanındadır. **Geri alma** (`unmerge`) buna göre tersini yapar; birleştirmeden
+    sonra başka karar verilmiş bağa dokunmaz.
+  - Mükerrere sonradan gelen kaynak kaydı ve kuyruk kararı ana CI'a yönlenir (`_merged_into`).
 
 ## 4. Uzlaştırma
 

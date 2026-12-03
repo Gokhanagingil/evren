@@ -15,6 +15,7 @@ import { openBulkEditDialog } from './bulk-edit.js';
 import { confirmRemoveRelation, openAddRelationDialog } from './ci-relations.js';
 import { ciExceptionList, openExceptionDialog } from './rule-exceptions.js';
 import { coverageFileSection } from './coverage-file.js';
+import { dedupSection, duplicateBanner, openMergeDialog, openPickDialog, openUndoDialog } from './ci-merge.js';
 
 // KISITLI güvenlik duruşu (ADR-0023): API yalnızca Güvenlik okuyucu/Denetçi rolüne döndürür; her gösterim denetim izinde.
 const POSTURE_TONE = { None: 'good', Informational: 'good', Low: 'good', Medium: 'warn', High: 'bad' };
@@ -348,15 +349,60 @@ export async function renderCis(view, param) {
             opener: ev.currentTarget, onDone: () => open(c.sys_id, opener) }) }, 'İstisna aç…')) : null));
   }
 
-  /** Ayırma onayı: hangi değerlerin etkileneceği önceden gösterilir; gerekçe denetim izine yazılır. */
+  /** Ayırma onayı: hangi değerlerin etkileneceği önceden gösterilir; gerekçe denetim izine yazılır. Kayıt yeni bir CI'a
+   *  ya da (birleştirme yetkisiyle) var olan bir CI'a taşınır (D1.2b); hedefte olası mükerrerler önce listelenir. */
   function confirmSplit(c, l, opener) {
     const own = c.attributes.filter((a) => a.source === l.data_source);
+    const canTarget = Boolean(c.dedup?.can_merge);
     const note = h('input', { type: 'text', id: 'splitNote', maxlength: '2000', placeholder: 'Ör. seri numarası başka sunucuya ait',
       'aria-describedby': 'splitHelp' });
+    const q = h('input', { type: 'search', id: 'splitSearch', placeholder: 'Hedef CI ara (ad, FQDN, IP)', 'aria-controls': 'splitTarget' });
+    const target = h('select', { id: 'splitTarget', size: '5', 'aria-label': 'Hedef CI' });
+    const pickBox = h('div', { id: 'splitPick', hidden: true }, h('label', { class: 'field', for: 'splitSearch' }, 'Hedef CI'), q, target);
+    const lead = h('span', {}, 'yeni bir CI\'a');
+    let toExisting = false;
+    let seq = 0;
+    let timer = null;
+    const fill = (items) => {
+      clear(target);
+      items.filter((x) => x.sys_id !== c.sys_id).forEach((x) => target.append(
+        h('option', { value: x.sys_id }, `${x.name || '(adsız)'} · ${x.class_label}${x.reasons ? ` · ${x.reasons.join(', ')}` : ''}`)));
+      if (!target.options.length) target.append(h('option', { value: '', disabled: true }, 'Eşleşen CI yok'));
+      else target.selectedIndex = 0;
+    };
+    async function search() {
+      const my = ++seq;
+      const text = q.value.trim();
+      if (!text) { fill(c.dedup?.candidates || []); return; }
+      try {
+        const res = await ciSearch({ q: text, limit: 30 });
+        if (my === seq) fill(res.items);
+      } catch (err) {
+        toast(`Arama yapılamadı: ${err.message}`);
+      }
+    }
+    q.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(search, 250); });
+    q.addEventListener('keydown', (ev) => { if (ev.key === 'ArrowDown') { ev.preventDefault(); target.focus(); } });
+    const choose = (existing) => {
+      toExisting = existing;
+      pickBox.hidden = !existing;
+      lead.textContent = existing ? 'seçtiğiniz var olan CI\'a' : 'yeni bir CI\'a';
+      if (existing) search();
+    };
+    const targetChoice = canTarget ? h('fieldset', { class: 'split-target', id: 'splitWhere' }, h('legend', {}, 'Kayıt nereye taşınsın?'),
+      h('label', { class: 'choice' }, h('input', { type: 'radio', name: 'splitWhere', value: 'new', checked: true, onchange: () => choose(false) }),
+        h('span', {}, 'Yeni bir CI\'a (kaynak yeni CI açabiliyorsa)')),
+      h('label', { class: 'choice' }, h('input', { type: 'radio', name: 'splitWhere', value: 'existing', onchange: () => choose(true) }),
+        h('span', {}, 'Var olan bir CI\'a (kayıt aslında başka bir CI\'ın)'))) : null;
     const confirm = h('button', { class: 'btn danger', type: 'button', id: 'splitConfirm', onclick: async () => {
+      if (toExisting && !target.value) {
+        toast('Hedef CI\'ı seçin.');
+        q.focus();
+        return;
+      }
       confirm.disabled = true;
       try {
-        const res = await splitCi(c.sys_id, l.id, note.value.trim());
+        const res = await splitCi(c.sys_id, l.id, note.value.trim(), toExisting ? target.value : null);
         closeOverlay();
         toast(res.message);
         await open(c.sys_id, opener);
@@ -368,18 +414,30 @@ export async function renderCis(view, param) {
     dialog({
       title: 'Kaynak kaydını ayır',
       body: [
-        h('p', {}, h('strong', {}, `${l.data_source} · ${l.source_key}`), ` kaydı "${c.name}" CI'ından ayrılır ve yeni bir CI'a bağlanır. `,
+        h('p', {}, h('strong', {}, `${l.data_source} · ${l.source_key}`), ` kaydı "${c.name}" CI'ından ayrılır ve `, lead, ' bağlanır. ',
           'Bağ kalıcıdır: sonraki çalışmalarda kayıt bu CI ile otomatik olarak yeniden birleşmez.'),
         own.length ? h('div', { class: 'notice warn' }, h('strong', {}, 'Bu CI\'da etkilenecek değerler'),
           h('ul', {}, own.map((a) => h('li', {}, `${a.label}: ${shown(a)} → `,
             a.overridden.length ? `${a.overridden[0].source} değeri geçer (${a.overridden[0].display})` : 'temizlenir'))))
           : h('p', { class: 'muted' }, 'Bu kaynak bu CI\'da hiçbir özniteliğin kazananı değil; değerler değişmez.'),
+        targetChoice, pickBox,
         h('p', { class: 'muted small', id: 'splitHelp' }, 'CI silinmez; bağ geçmişi korunur. İstek uzlaştırıcı tarafından uygulanır ve sizin adınızla denetim izine yazılır.'),
         h('label', { class: 'field', for: 'splitNote' }, 'Gerekçe'), note,
       ],
       footer: [h('button', { class: 'btn secondary', type: 'button', onclick: closeOverlay }, 'Vazgeç'), confirm],
       focus: note,
     });
+  }
+
+  /** Mükerrer giderme (D1.2b): olası mükerrerden ya da aranan CI'dan birleştirme önizlemesi; geri alma. */
+  function mergeActions(c, opener) {
+    if (mode !== 'api') return null;
+    const reopen = () => open(c.sys_id, opener);
+    return {
+      merge: (other) => openMergeDialog(c, other, reopen),
+      pick: () => openPickDialog(c, (other) => openMergeDialog(c, other, reopen)),
+      undo: (item) => openUndoDialog(c, item, reopen),
+    };
   }
 
   /** İlişkiler: kaynağı görünür; API modunda izinli kural varsa elle ilişki eklenir, elle girilmiş olan kaldırılır (U6.2). */
@@ -778,6 +836,7 @@ export async function renderCis(view, param) {
           h('a', { class: 'btn ghost small', id: 'ciMap', href: `#/iliski-haritasi/${c.sys_id}` }, 'İlişki haritası'),
           h('a', { class: 'btn ghost small', id: 'ciScenario', href: `#/senaryo/${c.sys_id}` }, 'Ya şöyle olursa?'),
           h('a', { class: 'btn ghost small', id: 'ciChangePlan', href: `#/degisiklik-plani/${c.sys_id}` }, 'Değişiklik planı')) : null,
+        duplicateBanner(c, mergeActions(c, opener)?.undo),
         h('div', { class: 'pills' }, pill(c.class_label, 'neutral'), c.used_for ? pill(c.used_for_label || c.used_for, c.used_for === 'Production' ? 'good' : 'neutral') : null,
           c.operational_status ? pill(c.operational_status, 'info') : null),
         osLine(c.os_catalog),
@@ -809,6 +868,7 @@ export async function renderCis(view, param) {
         attestationSection(c, opener),
         relationSection(c, opener),
         dependentSection(c),
+        dedupSection(c, mergeActions(c, opener)),
         section('Kaynak kayıtları ve kimlik kararı', h('ul', { class: 'mini', id: 'ciLinks' }, c.links.map((l) => linkItem(c, l))),
           mode === 'api' && c.can_split && c.links.length > 1
             ? h('p', { class: 'muted small' }, 'Yanlış birleştirilmiş bir kaynak kaydını "Ayır" ile bu CI\'dan ayırabilirsiniz.') : null),

@@ -1094,3 +1094,9 @@ body.login-page { display: block; min-height: 100vh; background: var(--bg, #f4f5
   .os-row { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .os-support { padding-left: 8px; }
 }
+/* Mükerrer giderme (D1.2b): ana CI seçimi */
+fieldset.merge-main { border: 0; padding: 0; margin: 0 0 10px; min-width: 0; }
+fieldset.merge-main legend { padding: 0; margin-bottom: 6px; font-weight: 600; }
+fieldset.merge-main .choice span, fieldset.split-target .choice span { min-width: 0; overflow-wrap: anywhere; }
+fieldset.split-target { border: 0; padding: 0; margin: 8px 0 10px; min-width: 0; }
+fieldset.split-target legend { padding: 0; margin-bottom: 6px; font-weight: 600; }

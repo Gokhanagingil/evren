@@ -45,6 +45,7 @@ from .lifecycle import SCOPES as LIFECYCLE_SCOPES
 from .lifecycle import ci_lifecycle
 from .lifecycle import scope_sql as lifecycle_scope
 from .manual import manual_relation_keys
+from .merge import ci_merges
 from .os_catalog import SCOPES as OS_SCOPES
 from .os_catalog import ci_os
 from .os_catalog import scope_sql as os_scope
@@ -718,6 +719,7 @@ def get_ci(sys_id: str, ctx: Ctx = Depends(context)) -> dict[str, Any]:
         "depends_on": [{"sys_id": d, "name": n or "(adsız)", "class": c, "class_label": pres.class_label(c)}
                        for d, n, c in parent_rows if d in visible],
         "staleness": ci_staleness(ctx, sys_id, cls),
+        "dedup": ci_merges(ctx, sys_id, cls, doc),  # mükerrer giderme: ana CI, olası mükerrerler, geçmiş (D1.2b)
         "findings": ci_findings(ctx, sys_id),
         "sn_edits": _sn_edits(ctx, sys_id),
         "intent": _intent(ctx, sys_id, doc.get("install_status")),

@@ -51,7 +51,8 @@ def test_create_shows_the_secret_once_and_list_never_does(operator):
     assert secret not in str(listing) and listing["configured"] and listing["can_manage"]
     assert any(i["sys_id"] == item["sys_id"] for i in listing["items"])
     assert {t["id"] for t in listing["event_types"]} == {"cmdb.ci.created.v1", "cmdb.ci.changed.v1",
-                                                         "evren.ci.split.v1"}
+                                                         "evren.ci.split.v1", "evren.ci.merged.v1",
+                                                         "evren.ci.unmerged.v1"}
     assert [r["name"] for r in listing["roles"]] == ["evren_integration"]       # yalnız makine rolleri
     with psycopg.connect() as c:
         enc = c.execute("SELECT secret_enc FROM events.webhook_subscription WHERE sys_id = %s",

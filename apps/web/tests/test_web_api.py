@@ -190,6 +190,76 @@ def test_split_from_ci_panel_end_to_end(page, base_url):
     shot(page, "api_split_applied")
 
 
+def test_duplicate_merge_from_ci_panel_and_undo_with_keyboard(page, base_url, browser):
+    """Mükerrer CI giderme (D1.2b): olası mükerrerden birleştirme önizlemesi (önerilen ana CI gerekçesiyle, insan
+    değiştirebilir), kısa gerekçe reddi, uzlaştırıcı uygular, mükerrerde şerit ve geçmiş; geri alma; mobilde taşma yok."""
+    from scenarios import apply_pending_merges, make_duplicate_pair
+
+    main, dup, tag = make_duplicate_pair()
+    page.goto(base_url + f"/#/ci/{dup}")
+    page.wait_for_selector("#detail.open #ciDuplicates")
+    expect(page.locator("#ciDuplicates")).to_contain_text("Aynı dış kimlik")
+    button = page.locator(f"button[data-merge='{main}']")
+    button.focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("#mergeNote")).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(page.locator(".dialog")).to_have_count(0)
+    expect(button).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(page.locator("#mergeEffects")).to_contain_text(f"1 kaynak kaydı dp-{tag} CI'ına taşınır")
+    expect(page.locator(f"#mergeMain input[value='{main}']")).to_be_checked()
+    expect(page.locator("#mergeMain")).to_contain_text("Önerilen: En eski oluşturulan CI")
+    # İnsan öneriyi değiştirebilir (klavyeyle); önizleme yeni ana CI'a göre yenilenir, odak seçimde kalır
+    page.locator(f"#mergeMain input[value='{main}']").focus()
+    page.keyboard.press("ArrowDown")
+    expect(page.locator("#mergeEffects")).to_contain_text("CI'ına taşınır")
+    expect(page.locator("#mergeEffects")).to_contain_text(f"dp-{tag} emekliye ayrılır")
+    expect(page.locator(f"#mergeMain input[value='{dup}']")).to_be_focused()
+    page.keyboard.press("ArrowUp")
+    expect(page.locator("#mergeEffects")).to_contain_text(f"dp-{tag}-eski emekliye ayrılır")
+    page.fill("#mergeNote", "kısa")
+    page.locator("#mergeNote").press("Enter")
+    expect(page.locator("#mergeNote")).to_have_attribute("aria-invalid", "true")
+    expect(page.locator("#toast")).to_contain_text("en az 10 karakter")
+    page.fill("#mergeNote", "Aynı sunucu; vCenter eski adla ikinci kayıt açmış")
+    expect(page.locator("#mergeNote")).not_to_have_attribute("aria-invalid", "true")  # geçerli gerekçe işareti kaldırır
+    expect(page.locator("#mergePreview")).not_to_contain_text("null")  # boş bölümler yazı olarak eklenmez
+    shot(page, "api_merge_dialog")
+    page.locator("#mergeNote").press("Enter")
+    expect(page.locator("#toast")).to_contain_text("Birleştirme isteği kaydedildi")
+    assert apply_pending_merges() == ["merge"]
+    expect(page.locator("#toast")).to_contain_text("emekliye ayrıldı", timeout=15000)
+    expect(page.locator("#ciMergedBanner")).to_contain_text("Mükerrer kayıt")
+    expect(page.locator("#ciMergedBanner a")).to_have_text(f"dp-{tag}")
+    expect(page.locator("#ciMerges")).to_contain_text("Uygulandı")
+    shot(page, "api_merge_applied")
+
+    page.locator("#mergeUndoBanner").focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("#undoNote")).to_be_focused()
+    page.keyboard.type("İki ayrı sunucu çıktı, seri farklı")
+    page.keyboard.press("Enter")
+    expect(page.locator("#toast")).to_contain_text("Geri alma isteği kaydedildi")
+    assert apply_pending_merges() == ["unmerge"]
+    expect(page.locator("#ciMergedBanner")).to_have_count(0, timeout=15000)
+    expect(page.locator("#ciMerges")).to_contain_text("Geri alındı")
+    expect(page.locator("#ciLinks")).to_contain_text("vCenter")
+
+    # Geri alma mükerrerin kimlik profilini kendi kaynak kayıtlarından kurar; senaryonun elle eklediği ortak anahtar
+    # dönmez. Mobil denetim yeni bir çiftle yapılır.
+    main2, dup2, _ = make_duplicate_pair()
+    context = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True)
+    pg = context.new_page()
+    pg.goto(base_url + f"/#/ci/{main2}")
+    pg.wait_for_selector(f"#detail.open button[data-merge='{dup2}']")
+    pg.locator(f"button[data-merge='{dup2}']").click()
+    pg.wait_for_selector("#mergeEffects")
+    assert pg.evaluate("document.scrollingElement.scrollWidth - window.innerWidth") <= 1
+    assert pg.evaluate("document.querySelector('.dialog').scrollWidth - document.querySelector('.dialog').clientWidth") <= 1
+    context.close()
+
+
 def test_manual_edit_from_ci_panel(page, base_url):
     """Elle düzenleme: yalnızca değişen alanlar gönderilir; uzlaştırıcı uyguladıktan sonra değer Manual kaynaklıdır."""
     from scenarios import apply_pending_edits, make_ci

@@ -4,7 +4,7 @@
 
 [Gölge Mod Raporu](#/golge-mod), mevcut CMDB (ServiceNow) ile Evren'in gözlemlerini karşılaştırır: keşfin görmediği kayıtlar, CMDB'de olmayan keşif kayıtları, olası mükerrerler. Rapor değiştirilemez kanıt olarak kaydedilebilir.
 
-Olası mükerrerler CI listesinde **Mükerrer adayı** kapsamında da görünür. Bugün Evren iki CI'ı birleştiremez; yanlış birleştirilmiş kaydı ise CI panelindeki **Ayır…** ile ayırabilirsiniz ([Eşleştirme kararları](kilavuz:eslestirme)).
+Olası mükerrerler CI listesinde **Mükerrer adayı** kapsamında da görünür. Raporda bir kayda tıklayınca CI paneli açılır; iki CI'ı oradaki **Mükerrer giderme** bölümünden birleştirirsiniz. Yanlış birleştirilmiş kaydı ise **Ayır…** ile ayırırsınız ([Eşleştirme kararları](kilavuz:eslestirme)).
 
 ## GRC kontrolleri
 

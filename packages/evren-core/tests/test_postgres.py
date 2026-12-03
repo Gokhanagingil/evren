@@ -227,6 +227,28 @@ def test_segregation_of_duties_enforced():
                           "VALUES ('X', 'y', 'eeee0000000000000000000000000004', 'split', 't')"),
         ("evren_app_ingest", "SELECT count(*) FROM ingest.split_request"),
         ("evren_app_mcp", "SELECT count(*) FROM ingest.split_request"),
+        # 0094 (F1-43): birleştirme isteğini API yalnız istek sütunlarıyla yazar; sonucu ve ayrıntıyı uzlaştırıcı yazar
+        ("evren_app_api", "UPDATE ingest.merge_request SET status = 'applied' WHERE false"),
+        ("evren_app_api", "UPDATE ingest.merge_request SET details = '{}'::jsonb WHERE false"),
+        ("evren_app_api", "INSERT INTO ingest.merge_request (action, main_ci, duplicate_ci, note, requested_by, status) "
+                          "SELECT 'merge', a.sys_id, b.sys_id, 'x', 'x', 'applied' FROM cmdb.cmdb_ci a, cmdb.cmdb_ci b "
+                          "WHERE false"),
+        ("evren_app_api", "DELETE FROM ingest.merge_request WHERE false"),
+        ("evren_app_reconciler", "UPDATE ingest.merge_request SET requested_by = 'x' WHERE false"),
+        ("evren_app_reconciler", "UPDATE ingest.merge_request SET main_ci = duplicate_ci WHERE false"),
+        ("evren_app_reconciler", "INSERT INTO ingest.merge_request (action, main_ci, duplicate_ci, note, requested_by) "
+                                 "SELECT 'merge', a.sys_id, b.sys_id, 'x', 'x' FROM cmdb.cmdb_ci a, cmdb.cmdb_ci b "
+                                 "WHERE false"),
+        ("evren_app_reconciler", "DELETE FROM ingest.merge_request WHERE false"),
+        ("evren_app_ingest", "SELECT count(*) FROM ingest.merge_request"),
+        ("evren_app_mcp", "SELECT count(*) FROM ingest.merge_request"),
+        ("evren_app_sync", "SELECT count(*) FROM ingest.merge_request"),
+        # Açık süreç kayıtlarını ana CI'a taşıyan işlevi yalnız uzlaştırıcı çağırır; uzlaştırıcı süreç tablolarına
+        # doğrudan yazamaz
+        ("evren_app_api", "SELECT itsm.merge_move_records('x')"),
+        ("evren_app_governance", "SELECT itsm.merge_move_records('x')"),
+        ("evren_app_reconciler", "UPDATE itsm.task SET cmdb_ci = cmdb_ci WHERE false"),
+        ("evren_app_reconciler", "DELETE FROM itsm.task_ci WHERE false"),
         # 0012 (U2): geçit kaynak kaydına erişemez, çalışmayı kapatamaz, kimlik bilgisini iptal edemez;
         # kimlik bilgisini yalnızca geçit (ve denetçi, özet hariç) görür
         ("evren_app_ingest", "SELECT count(*) FROM ingest.source_record"),
@@ -778,6 +800,12 @@ def test_least_privilege_boundaries(role, statement):
         ("evren_app_ingest", "SELECT role, lifecycle FROM ingest.data_source"),
         ("evren_app_api", "SELECT count(*) FROM ingest.split_request"),
         ("evren_auditor_ro", "SELECT count(*) FROM ingest.split_request"),
+        ("evren_app_api", "SELECT count(*) FROM ingest.merge_request"),
+        ("evren_auditor_ro", "SELECT count(*) FROM ingest.merge_request"),
+        ("evren_app_reconciler", "UPDATE ingest.merge_request SET status = status, result_note = result_note, "
+                                 "details = details, applied_at = applied_at WHERE false"),
+        ("evren_app_api", "INSERT INTO ingest.merge_request (action, main_ci, duplicate_ci, note, requested_by) "
+                          "SELECT 'merge', a.sys_id, b.sys_id, 'x', 'x' FROM cmdb.cmdb_ci a, cmdb.cmdb_ci b WHERE false"),
         ("evren_app_ingest", "SELECT count(*) FROM ingest.connector_credential"),
         ("evren_app_ingest", "UPDATE ingest.source_run SET accepted_count = accepted_count WHERE false"),
         ("evren_auditor_ro", "SELECT name, token_hint, last_used_at FROM ingest.connector_credential"),

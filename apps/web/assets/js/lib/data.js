@@ -18,7 +18,7 @@ export const CONTROL = { pass: ['Başarılı', 'good'], fail: ['Başarısız', '
 export const OUTCOME = {
   linked: 'Bağlı', rule_match: 'Kuralla eşleşti', score_match: 'Skorla eşleşti', new: 'Yeni CI', review: 'İncelemede',
   insufficient: 'Kimlik yetersiz', import: 'İlk yükleme', manual: 'İnsan kararı', rule: 'Kural', score: 'Skor',
-  split: 'Ayrıldı (insan kararı)',
+  split: 'Ayrıldı (insan kararı)', merge: 'Birleştirildi (insan kararı)',
 };
 
 /** Kaynak rozeti: renk rolü, metin veri kaynağını gösterir (ürün değişse de renk aynı kalır). */
@@ -354,9 +354,27 @@ export async function revokeCredential(name) {
 }
 
 /** Birleştirmeyi ayırma isteği (yalnızca API modu): uzlaştırıcı uygular; yanıt 202 + istek kimliği. */
-export async function splitCi(ciId, linkId, note) {
+export async function splitCi(ciId, linkId, note, targetCi = null) {
   return api(`/api/v1/ci/${encodeURIComponent(ciId)}/split`, {
-    method: 'POST', body: JSON.stringify({ link_id: linkId, note: note || null, idempotency_key: `ui-${crypto.randomUUID()}` }),
+    method: 'POST', body: JSON.stringify({ link_id: linkId, target_ci: targetCi || null, note: note || null,
+      idempotency_key: `ui-${crypto.randomUUID()}` }),
+  });
+}
+
+/** Mükerrer CI giderme (D1.2b, ADR-0094): önizleme (önerilen ana CI, engeller, taşınacaklar), birleştirme, geri alma. */
+export function mergePreview(ciId, other, main = null) {
+  const p = new URLSearchParams({ other });
+  if (main) p.set('main', main);
+  return api(`/api/v1/ci/${encodeURIComponent(ciId)}/merge-preview?${p}`);
+}
+export function mergeCis(mainId, duplicateId, note) {
+  return api(`/api/v1/ci/${encodeURIComponent(mainId)}/merge`, {
+    method: 'POST', body: JSON.stringify({ duplicate_ci: duplicateId, note, idempotency_key: `ui-${crypto.randomUUID()}` }),
+  });
+}
+export function undoMerge(mergeId, note) {
+  return api(`/api/v1/merges/${encodeURIComponent(mergeId)}/undo`, {
+    method: 'POST', body: JSON.stringify({ note, idempotency_key: `ui-${crypto.randomUUID()}` }),
   });
 }
 

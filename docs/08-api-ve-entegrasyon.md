@@ -162,6 +162,25 @@ ADR-0015. `GET /api/v1/schema/catalog` (sınıflar ve kendi alanları, referans 
 - Yanıt `202`: `{"id", "status": "pending", …}`; olay `evren.ci.split.requested.v1`. Uygulandığında `evren.ci.split.v1`.
 - `409 tek_kaynak` (elle giriş kaydı sayılmaz), `409 bekleyen_ayirma`, `422 elle_giris_bagi`, `422 ilk_yukleme_bagi`, `422 kaynak_ci_acamaz`, `422 bag_yok`, `422 hedef_yok`, `422 sinif_uyumsuz`, `403 yetki_yok`.
 
+### Mükerrer CI giderme (ADR-0094)
+
+- `GET /api/v1/ci/{sys_id}` yanıtında `dedup`: `duplicate_of` (mükerrerse ana CI), `candidates` (olası mükerrerler,
+  gerekçeleriyle; mükerrer adayı görünümüyle aynı ölçüt, yalnız okunabilenler), `history` (birleştirme ve geri alma
+  istekleri; `can_undo`), `can_merge`, `pending`.
+- `GET /api/v1/ci/{sys_id}/merge-preview?other=<sys_id>[&main=<sys_id>]`: yazmaz. `recommended` (`sys_id`,
+  `criterion`: `servicenow | relations | oldest | first`, `reason`), seçilen `main` ve `duplicate`, `sides`,
+  `blockers` (`{code, message}`), `warnings`, `moves` (`links`, `relations`, `between`, `dependents`, `records`: ana
+  CI'a taşınacak açık süreç kaydı sayısı, `carried`, `kept`: yalnız alan adları), `can_merge`, `allowed`. İki CI'ı da okuma izni gerekir.
+- `POST /api/v1/ci/{ana_ci}/merge` (CSRF, `idempotency_key`): `{"duplicate_ci": "…", "note": "en az 10 karakter"}` →
+  `202 {"id", "action": "merge", "status": "pending", …}`; olay `evren.ci.merge.requested.v1`, uygulanınca
+  `evren.ci.merged.v1`. İki CI'ın sınıfında `merge` izni (koşullu izin kayda göre).
+- `POST /api/v1/merges/{birleştirme isteği}/undo` (CSRF, `idempotency_key`): `{"note": "…"}` → `202`; olay
+  `evren.ci.unmerge.requested.v1`, uygulanınca `evren.ci.unmerged.v1`.
+- Hatalar: `409 ayni_ci`, `409 zaten_birlestirildi`, `409 ana_ci_mukerrer`, `409 ana_ci_emekli`, `409 tur_farkli`,
+  `409 serial_celiski`, `409 uuid_celiski`, `409 birlestirme_yasagi`, `409 bekleyen_istek`, `409 uygulanmamis`,
+  `409 birlestirme_degisti`, `422 gerekce_kisa`, `422 mukerrer_yok`, `422 ana_ci_gecersiz`, `403 yetki_yok`,
+  `404 bulunamadi`. Uzlaştırıcı engelleri uygulama anında yeniden denetler; geçmezse istek `rejected` olur.
+
 ### Elle CI oluşturma (ADR-0026)
 
 - `GET /api/v1/meta/creatable-classes`: kişinin CI açabileceği sınıflar (`create` izni, kök hariç). `GET /api/v1/me` → `can.create_ci`.

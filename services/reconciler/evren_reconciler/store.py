@@ -37,6 +37,16 @@ from psycopg.types.json import Jsonb
 from evren_core.attestation import ATTESTED, NOT_REVIEWED, REASONS_TR, REJECTED
 from evren_core.change_control import LOCAL_TZ, ChangeRecord, evaluate
 from evren_core.circuit_breaker import BreakerState, BreakerVerdict, evaluate_run
+from evren_core.dedup import (
+    SIDE_SQL,
+    blockers,
+    manual_carry,
+    manual_kept,
+    prior_lifecycle,
+    restore_lifecycle,
+    side_from_row,
+    summary_tr,
+)
 from evren_core.envelope import IngestRecord, RelationRef
 from evren_core.governance import not_retired_sql
 from evren_core.identity import IdentityResolver, Outcome, Resolution, RuleSet, dependent_keys, extract_keys
@@ -221,6 +231,14 @@ def _jsonable(value: Any) -> Any:
     if isinstance(value, Decimal):
         return int(value) if value == value.to_integral_value() else float(value)
     return value
+
+
+def _record_count(records: Mapping[str, Any]) -> int:
+    """Taşınan süreç kaydı sayısı: CI alanı ya da etkilenen CI satırı değişen ayrı kayıtlar."""
+    tasks = set(records.get("tasks") or [])
+    for x in records.get("task_ci") or []:
+        tasks.add(x["task"] if isinstance(x, Mapping) else x)
+    return len(tasks)
 
 
 class ReconcilerStore:
@@ -701,6 +719,10 @@ class ReconcilerStore:
             if not linked and method != "manual":
                 self._lock_identity(cur, keys, resolver.family(record.class_hint))
 
+            if attach_to is not None and method == "import":
+                # İlk yükleme mükerrer olarak birleştirilmiş bir CI'ın sys_id'siyle yeniden gelirse kayıt ana CI'a bağlanır
+                # (birleştirme geri alınmadıkça mükerrere dönmez; ADR-0094)
+                attach_to = self._merged_into(cur, attach_to)
             if attach_to is not None:
                 created = self._ensure_ci(cur, attach_to, record) if method == "import" else False
                 self._attach(cur, index, resolver, record, keys, attach_to, method=method, rule="import" if created
@@ -768,13 +790,15 @@ class ReconcilerStore:
 
     def _process_dependent(self, cur: psycopg.Cursor[Any], record: IngestRecord, rule: IdentificationRule,
                            digest: str, links: PostgresLinkStore, linked: str | None,
-                           row: tuple[Any, ...] | None, *, split_ref: str | None = None) -> ApplyResult:
+                           row: tuple[Any, ...] | None, *, split_ref: str | None = None,
+                           move_kind: str = "split") -> ApplyResult:
         """Bağımlı sınıfın kaydı (ADR-0029): ana CI bulunur, yerel anahtar ana CI bağlamında aranır; eşleşme yoksa CI
         açılır. Ana kayıt henüz bağlı değilse kayıt saklanır ve çalışma sonunda yeniden denenir (``deferred``).
         Anahtarlar küresel kimlik dizinine girmez; ana CI ile ilişki veya başvuru alanı kaynak kaydına eklenir.
 
         ``split_ref``: ana kaydı ayrıldığı için yeniden çözülen kayıt (ADR-0050): bağ ``split`` yöntemiyle, uzlaştırma
-        girdi özeti değişmese de (başvuru alanı yeni ana CI) zorla ve ``split`` nedeniyle yapılır."""
+        girdi özeti değişmese de (başvuru alanı yeni ana CI) zorla ve ``split`` nedeniyle yapılır. ``move_kind``
+        ``merge`` ise (ana CI mükerrer olarak birleştirildi, ADR-0094) bağ ``merge`` yöntemiyle, neden ``merge``."""
         src = self.registry.source(record.data_source)
         if record.parent is None:
             self._upsert_source_record(cur, record, digest)
@@ -830,20 +854,22 @@ class ReconcilerStore:
                 return ApplyResult(kind, None, [], note)
             ci, how, outcome = self._create_ci(cur, stored), "yeni bağımlı CI", "new"
         if not linked:
-            self._attach(cur, index, resolver, stored, empty, ci, method="split" if split_ref else "rule",
-                         rule=f"ana CI ayrıldı:{split_ref}" if split_ref else how, resolution=None)
+            moved_how = "ana CI birleştirildi" if move_kind == "merge" else "ana CI ayrıldı"
+            self._attach(cur, index, resolver, stored, empty, ci, method=move_kind if split_ref else "rule",
+                         rule=f"{moved_how}:{split_ref}" if split_ref else how, resolution=None)
         for signature, value in keys:
             cur.execute("""INSERT INTO ingest.dependent_key (parent_ci_sys_id, family, signature, value, ci_sys_id,
                                                              data_source)
                            VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING""",
                         (parent_ci, family, signature, value, ci, record.data_source))
         self._close_open_candidates(cur, record, "Bağımlı kimlik çözüldü")
-        changes = (self._reconcile(cur, ci, None, force=True, reason="split") if split_ref
+        changes = (self._reconcile(cur, ci, None, force=True, reason=move_kind) if split_ref
                    else self._reconcile(cur, ci, record.run_id))
         return ApplyResult(outcome, ci, changes, f"Bağımlı CI: ana CI bağlamında {how}")
 
     def _move_dependents(self, cur: psycopg.Cursor[Any], data_source: str, source_key: str, old_parent: str,
-                         new_parent: str, ref: str, *, depth: int = 0) -> tuple[int, list[dict[str, Any]]]:
+                         new_parent: str, ref: str, *, depth: int = 0,
+                         move_kind: str = "split") -> tuple[int, list[dict[str, Any]]]:
         """Ana kayıt başka bir CI'a ayrılınca (split) onu ana kaydı olarak bildiren bağımlı kayıtları yeni ana CI'a
         taşır (F1-23, ADR-0050). Ayrılan kayıt başka bir makineyi anlatıyorsa onun yazılımı ve dosya sistemleri de o
         makineye aittir.
@@ -858,6 +884,7 @@ class ReconcilerStore:
         * Yeniden çözülen kaydın kendi bağımlıları (ör. veritabanı örneği → veritabanı) aynı yolla izler.
 
         Eski ana CI'daki ilişki satırı silinmez; kaynağın sonraki tam çalışmasında bildirilmediği için biter (ADR-0031).
+        Mükerrer birleştirmede (``move_kind="merge"``, ADR-0094) aynı yol ana CI'a taşır; geri alma ``split`` ile döner.
         Dönen değer: taşınan bağımlı kayıt sayısı ve CI değişiklikleri."""
         if depth > 3:  # veritabanı → örnek → sunucu zincirinden derini beklenmez
             return 0, []
@@ -899,15 +926,16 @@ class ReconcilerStore:
                 if not whole:
                     cur.execute("""UPDATE ingest.identity_link SET active = false, ended_at = now(), end_reason = %s
                                     WHERE data_source = %s AND source_key = %s AND active""",
-                                (f"ana CI ayrıldı: {ref}"[:500], record.data_source, record.source_key))
+                                (f"{'ana CI birleştirildi' if move_kind == 'merge' else 'ana CI ayrıldı'}: {ref}"[:500],
+                                 record.data_source, record.source_key))
                 res = self._process_dependent(cur, record, rule, r["content_hash"], links, dep_ci if whole else None,
-                                              None, split_ref=ref)
+                                              None, split_ref=ref, move_kind=move_kind)
                 moved += 1
                 changes += res.changes
                 self._resolve_relations_of(cur, record.data_source, record.source_key)
                 if not whole and res.ci_sys_id and res.ci_sys_id != dep_ci:
                     m, c = self._move_dependents(cur, record.data_source, record.source_key, dep_ci, res.ci_sys_id,
-                                                 ref, depth=depth + 1)
+                                                 ref, depth=depth + 1, move_kind=move_kind)
                     moved, changes = moved + m, changes + c
             if not whole:
                 cur.execute("SELECT 1 FROM ingest.identity_link WHERE ci_sys_id = %s AND active LIMIT 1", (dep_ci,))
@@ -1341,13 +1369,14 @@ class ReconcilerStore:
         return aliases.get(ascii_fold(value).strip().lower(), value)
 
     def _reconcile(self, cur: psycopg.Cursor[Any], ci: str, run_id: UUID | None, *,
-                   released: str | None = None, reason: str = "reconciliation",
+                   released: str | Iterable[str] | None = None, reason: str = "reconciliation",
                    force: bool = False, observed: Observation | None = None) -> list[dict[str, Any]]:
         """CI'ın etkin bağlı kaynak kayıtlarını uzlaştırır.
 
-        ``released``: CI'dan değer çekilen veri kaynağı — ayırmada ayrılan kaynak, elle düzenlemede değeri kaldırılan
-        Manual. Önceki kazananı bu kaynak olan ve artık hiçbir kaynağın bildirmediği öznitelikler temizlenir;
-        denetimde neden ayırmada ``split``, elle düzenlemede ``manual``.
+        ``released``: CI'dan değer çekilen veri kaynağı (veya kaynakları) — ayırmada ayrılan kaynak, elle düzenlemede
+        değeri kaldırılan Manual, birleştirmenin geri alınmasında mükerrere dönen kaynaklar. Önceki kazananı bu kaynak
+        olan ve artık hiçbir kaynağın bildirmediği öznitelikler temizlenir; denetimde neden ayırmada ``split``, elle
+        düzenlemede ``manual``.
 
         ``observed``: kaydı yeni işlenen kaynağın kendi kaydında değişen öznitelikler (ADR-0025). Bu kaynağın kazandığı
         ve izlenen özniteliklerdeki golden record değişimi ``insight.config_change``'e gözlem olarak yazılır.
@@ -1418,9 +1447,10 @@ class ReconcilerStore:
                     columns[name] = value
                 else:
                     attrs[name] = value
-        if released and state:
+        released_set = {released} if isinstance(released, str) else set(released or ())
+        if released_set and state:
             for name, prev in (state["winners"] or {}).items():
-                if prev.get("source") != released or name in report.decisions:
+                if prev.get("source") not in released_set or name in report.decisions:
                     continue
                 in_column = name in CORE_COLUMNS
                 old = current.get(name) if in_column else attrs.get(name)
@@ -1430,7 +1460,7 @@ class ReconcilerStore:
                     columns[name] = None
                 else:
                     attrs.pop(name, None)
-                changes.append({"attribute": name, "old": _jsonable(old), "new": None, "source": released,
+                changes.append({"attribute": name, "old": _jsonable(old), "new": None, "source": prev.get("source"),
                                 "reason": "split" if reason == "reconciliation" else reason})
         if cls != current["sys_class_name"]:
             columns["sys_class_name"] = cls
@@ -1556,8 +1586,9 @@ class ReconcilerStore:
             self._relation_events(cur, added, data_source, added=True,
                                   correlation={"run_id": str(run) if run else None})
 
-    def _relation_events(self, cur: psycopg.Cursor[Any], relations: Sequence[tuple[str, str, str]], data_source: str,
-                         *, added: bool, correlation: dict[str, Any], reason: str = "reconciliation") -> None:
+    def _relation_events(self, cur: psycopg.Cursor[Any], relations: Sequence[tuple[str, str, str]],
+                         data_source: str | None, *, added: bool, correlation: dict[str, Any],
+                         reason: str = "reconciliation") -> None:
         """İlişkilerin açılması veya kalkması, toplu: her ilişkinin iki ucuna ``relation`` değişim kaydı ve CI olayı
         (ilişki başına yazımla aynı satırlar; tek sorguda uçların sınıfı, iki toplu ekleme)."""
         if not relations:
@@ -1668,7 +1699,9 @@ class ReconcilerStore:
                         cur, row["data_source"], row["source_key"]):
                     raise ExceptionBlocked("Birleştirme yasağı istisnası bu CI'a bağlamayı engelliyor")
                 if row["status"] in ("accepted", "created_new"):
-                    ci = row["decision_ci"] if row["status"] == "accepted" else self._create_ci(cur, record)
+                    # Seçilen CI karardan sonra mükerrer olarak birleştirildiyse kayıt ana CI'a bağlanır (ADR-0094)
+                    ci = (self._merged_into(cur, row["decision_ci"]) if row["status"] == "accepted"
+                          else self._create_ci(cur, record))
                     index = PostgresCandidateIndex(cur)
                     resolver = IdentityResolver(self.rules, index, PostgresLinkStore(cur))
                     keys = extract_keys(source_record_from_ingest(record))
@@ -2067,6 +2100,443 @@ class ReconcilerStore:
             SELECT sys_id, link_sys_id, ci_sys_id, data_source, source_key, target_ci, requested_by, note
               FROM ingest.split_request WHERE status = 'pending'
              ORDER BY requested_at, sys_id LIMIT 1 FOR UPDATE SKIP LOCKED""", handle, fail, limit)
+
+    # ------------------------------------------------------------------ mükerrer birleştirme (D1.2b, F1-43, ADR-0094)
+    def apply_merges(self, limit: int = 100) -> list[ApplyResult]:
+        """API'nin kaydettiği mükerrer birleştirme ve geri alma isteklerini uygular (CLAUDE.md kural 1 ve 3).
+
+        Birleştirme (ServiceNow'daki Remediate Duplicate Task deseni; ana CI insanın seçimidir):
+
+        1. Engeller uygulama anında yeniden denetlenir (``evren_core.dedup.blockers``; birleştirme yasağı istisnası).
+        2. İlişkiler bildirenleriyle birlikte ana CI'a taşınır; iki CI arasındaki ilişki kalkar.
+        3. Mükerrerin kaynak kayıtları ana CI'a ``merge`` yöntemiyle, isteyenin adıyla bağlanır; mükerrerin kimlik
+           profili boşalır (yeni kayıt artık ona eşleşmez); bağımlı CI'lar (yazılım, dosya sistemi…) ana CI'a geçer.
+        4. Yalnız mükerrerde elle girilmiş ve ana CI'da boş olan değerler ana CI'ın Manual kaydına aktarılır; elle
+           ilişkiler ana CI'a geçer, başka CI'ların mükerrere elle ilişkisi ana CI'ı gösterir.
+        5. Mükerrer emekliye ayrılır (Manual kaydına yaşam döngüsü), ``duplicate_of`` ana CI'ı gösterir. Silinmez.
+
+        Ne yapıldıysa ``details``'e yazılır; geri alma (``unmerge``) buna göre tersini yapar. Birleştirmeden sonra
+        değişen bağlara dokunulmaz (sonuç notunda sayısı yazar)."""
+        def handle(req: dict[str, Any]) -> ApplyResult:
+            return self._merge(req) if req["action"] == "merge" else self._unmerge(req)
+
+        def fail(cur: psycopg.Cursor[Any], req: dict[str, Any], note: str) -> None:
+            self._finish_merge(cur, req["sys_id"], "rejected", note)
+
+        return self._drain("merge", """
+            SELECT sys_id, action, main_ci, duplicate_ci, undo_of, note, requested_by FROM ingest.merge_request
+             WHERE status = 'pending' ORDER BY requested_at, sys_id LIMIT 1 FOR UPDATE SKIP LOCKED""", handle, fail, limit)
+
+    @staticmethod
+    def _finish_merge(cur: psycopg.Cursor[Any], sys_id: str, status: str, note: str,
+                      details: dict[str, Any] | None = None) -> None:
+        cur.execute("""UPDATE ingest.merge_request SET status = %s, result_note = %s, applied_at = now(),
+                              details = coalesce(%s, details)
+                        WHERE sys_id = %s""",
+                    (status, note[:2000], Jsonb(details) if details is not None else None, sys_id))
+
+    def _merge_rejected(self, cur: psycopg.Cursor[Any], req: dict[str, Any], note: str) -> ApplyResult:
+        self._finish_merge(cur, req["sys_id"], "rejected", note)
+        return ApplyResult(f"{req['action']}_rejected", req["duplicate_ci"], [], note)
+
+    @staticmethod
+    def _merged_into(cur: psycopg.Cursor[Any], ci: str) -> str:
+        """Mükerrer olarak birleştirilmiş CI'ın ana CI'ı (zincir izlenir); birleştirilmemişse kendisi."""
+        seen = {ci}
+        for _ in range(8):
+            cur.execute("SELECT duplicate_of FROM cmdb.cmdb_ci WHERE sys_id = %s", (ci,))
+            row = cur.fetchone()
+            if not row or not row[0] or row[0] in seen:
+                return ci
+            ci = row[0]
+            seen.add(ci)
+        return ci
+
+    @staticmethod
+    def _lock_merge(cur: psycopg.Cursor[Any], records: Iterable[tuple[str, str]], cis: Iterable[str]) -> None:
+        """Önce kaynak kayıtları (alımla aynı danışma kilidi, sıralı), sonra iki CI satırı (sys_id sırasıyla)."""
+        _advisory_locks(cur, sorted({f"{ds}:{key}" for ds, key in records}))
+        cur.execute("SELECT sys_id FROM cmdb.cmdb_ci WHERE sys_id = ANY(%s::bpchar[]) ORDER BY sys_id FOR UPDATE",
+                    (sorted(set(cis)),))
+
+    def _active_links(self, ci: str) -> list[dict[str, Any]]:
+        with self.conn.cursor(row_factory=dict_row) as dcur:
+            dcur.execute("""SELECT sys_id, data_source, source_key, method, rule_ref FROM ingest.identity_link
+                             WHERE ci_sys_id = %s AND active AND data_source <> 'Manual'
+                             ORDER BY data_source, source_key""", (ci,))
+            return dcur.fetchall()
+
+    def _source_record(self, data_source: str, source_key: str) -> IngestRecord:
+        with self.conn.cursor(row_factory=dict_row) as dcur:
+            dcur.execute(
+                """SELECT data_source, source_key, class_hint, attributes, lookup, external_ids, context, relations,
+                          last_seen, last_run
+                     FROM ingest.source_record WHERE data_source = %s AND source_key = %s""", (data_source, source_key))
+            return _record_from_row(dcur.fetchone())  # type: ignore[arg-type]
+
+    def _relink(self, cur: psycopg.Cursor[Any], index: PostgresCandidateIndex, resolver: IdentityResolver,
+                link: Mapping[str, Any], target: str, *, method: str, rule: str, end_reason: str) -> str:
+        """Etkin bağı sonlandırıp kaynak kaydını ``target``'a bağlar; yeni bağın sys_id'si."""
+        record = self._source_record(link["data_source"], link["source_key"])
+        cur.execute("""UPDATE ingest.identity_link SET active = false, ended_at = now(), end_reason = %s
+                        WHERE sys_id = %s""", (end_reason[:500], link["sys_id"]))
+        self._attach(cur, index, resolver, record, extract_keys(source_record_from_ingest(record)), target,
+                     method=method, rule=rule, resolution=None)
+        cur.execute("SELECT sys_id FROM ingest.identity_link WHERE data_source = %s AND source_key = %s AND active",
+                    (link["data_source"], link["source_key"]))
+        return cur.fetchone()[0]  # type: ignore[index]
+
+    def _set_duplicate_of(self, cur: psycopg.Cursor[Any], ci: str, cls: str, old: str | None, new: str | None,
+                          reason: str, ref: str) -> dict[str, Any]:
+        cur.execute("UPDATE cmdb.cmdb_ci SET duplicate_of = %s, sys_updated_by = %s WHERE sys_id = %s",
+                    (new, self.actor, ci))
+        change = {"attribute": "duplicate_of", "old": old, "new": new, "source": None, "reason": reason}
+        cur.execute("""INSERT INTO audit.ci_change (ci_sys_id, sys_class_name, attribute, old_value, new_value, data_source,
+                                                   actor, reason, correlation)
+                       VALUES (%s, %s, 'duplicate_of', %s, %s, NULL, %s, %s, %s)""",
+                    (ci, cls, Jsonb(old), Jsonb(new), self.actor, reason, Jsonb({"merge_request": ref})))
+        self._outbox(cur, ci, "cmdb.ci.changed.v1", {"sys_id": ci, "class": cls, "run_id": None,
+                                                     "changes": [{k: change[k] for k in ("attribute", "old", "new",
+                                                                                         "source")}]})
+        return change
+
+    def _repoint_relations(self, cur: psycopg.Cursor[Any], old: str, new: str, ref: str) -> list[dict[str, Any]]:
+        """Mükerrerin ilişkilerini bildirenleriyle birlikte ana CI'a taşır. Bu, kaynağın bir sonraki çalışmasının
+        türeteceği sonuçla aynıdır: bildiren kayıt ana CI'a bağlıdır ya da hedefi ana CI'a bağlı kayıttır. Mükerrerin
+        elle ilişki bildirimi (Manual, mükerrer) ana CI'ın Manual bildirimi olur (ilişki listesi oraya taşınır). İki CI
+        arasındaki ilişki kendine ilişki olacağından kalkar. Her ilişki için eski satır, bildirenler ve sonuç döner."""
+        with self.conn.cursor(row_factory=dict_row) as dcur:
+            dcur.execute(
+                """SELECT r.sys_id, r.parent, r.child, r.type, t.name AS type_name, r.discovery_source,
+                          r.first_discovered, r.last_discovered,
+                          coalesce((SELECT jsonb_agg(jsonb_build_object(
+                                        'data_source', s.data_source, 'source_key', s.source_key,
+                                        'first_reported', s.first_reported, 'last_reported', s.last_reported,
+                                        'last_run', s.last_run) ORDER BY s.data_source, s.source_key)
+                                      FROM cmdb.cmdb_rel_ci_source s WHERE s.rel_sys_id = r.sys_id), '[]'::jsonb)
+                            AS reporters
+                     FROM cmdb.cmdb_rel_ci r JOIN cmdb.cmdb_rel_type t ON t.sys_id = r.type
+                    WHERE r.parent = %s OR r.child = %s ORDER BY r.sys_id FOR UPDATE OF r""", (old, old))
+            rels = dcur.fetchall()
+        out: list[dict[str, Any]] = []
+        ended: list[tuple[str, str, str]] = []
+        added: list[tuple[str, str, str]] = []
+        for r in rels:
+            entry = {"sys_id": r["sys_id"], "parent": r["parent"], "child": r["child"], "type": r["type"],
+                     "type_name": r["type_name"], "discovery_source": r["discovery_source"],
+                     "first_discovered": _jsonable(r["first_discovered"]),
+                     "last_discovered": _jsonable(r["last_discovered"]), "reporters": r["reporters"]}
+            cur.execute("DELETE FROM cmdb.cmdb_rel_ci_source WHERE rel_sys_id = %s", (r["sys_id"],))
+            cur.execute("DELETE FROM cmdb.cmdb_rel_ci WHERE sys_id = %s", (r["sys_id"],))
+            ended.append((r["type_name"], r["parent"], r["child"]))
+            parent = new if r["parent"] == old else r["parent"]
+            child = new if r["child"] == old else r["child"]
+            if parent == child:
+                entry["dropped"] = True
+                out.append(entry)
+                continue
+            cur.execute(
+                """INSERT INTO cmdb.cmdb_rel_ci (parent, child, type, discovery_source, first_discovered, last_discovered)
+                   VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (parent, child, type) DO NOTHING RETURNING sys_id""",
+                (parent, child, r["type"], r["discovery_source"], r["first_discovered"], r["last_discovered"]))
+            row = cur.fetchone()
+            created = row is not None
+            if row is None:
+                cur.execute("SELECT sys_id FROM cmdb.cmdb_rel_ci WHERE parent = %s AND child = %s AND type = %s",
+                            (parent, child, r["type"]))
+                row = cur.fetchone()
+            reporters = [{**x, "source_key": new if (x["data_source"], x["source_key"]) == ("Manual", old)
+                          else x["source_key"]} for x in r["reporters"]]
+            cur.execute(
+                """INSERT INTO cmdb.cmdb_rel_ci_source (rel_sys_id, data_source, source_key, first_reported, last_reported,
+                                                       last_run)
+                   SELECT %s, x.data_source, x.source_key, x.first_reported, x.last_reported, x.last_run
+                     FROM jsonb_to_recordset(%s) AS x(data_source text, source_key text, first_reported timestamptz,
+                                                     last_reported timestamptz, last_run uuid)
+                   ON CONFLICT (rel_sys_id, data_source, source_key) DO NOTHING
+                RETURNING data_source, source_key""", (row[0], Jsonb(reporters)))  # type: ignore[index]
+            entry.update(new=row[0], created=created, copied=[list(c) for c in cur.fetchall()])  # type: ignore[index]
+            if created:
+                added.append((r["type_name"], parent, child))
+            out.append(entry)
+        correlation = {"merge_request": ref}
+        self._relation_events(cur, ended, None, added=False, correlation=correlation, reason="merge")
+        self._relation_events(cur, added, None, added=True, correlation=correlation, reason="merge")
+        return out
+
+    def _restore_relations(self, cur: psycopg.Cursor[Any], entries: list[dict[str, Any]], ref: str) -> int:
+        """``_repoint_relations``'ın tersi: eski ilişki satırı kendi sys_id'siyle ve bildirenleriyle geri gelir;
+        birleştirmenin ana CI'a kopyaladığı bildirimler kalkar, ana CI'da yalnız birleştirmenin açtığı ve başka
+        bildireni kalmayan ilişki biter. Birleştirmeden sonra başka kaynağın bildirdiği ilişkiye dokunulmaz."""
+        ended: list[tuple[str, str, str]] = []
+        added: list[tuple[str, str, str]] = []
+        for e in reversed(entries):
+            cur.execute(
+                """INSERT INTO cmdb.cmdb_rel_ci (sys_id, parent, child, type, discovery_source, first_discovered,
+                                                last_discovered)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING RETURNING sys_id""",
+                (e["sys_id"], e["parent"], e["child"], e["type"], e["discovery_source"], e["first_discovered"],
+                 e["last_discovered"]))
+            row = cur.fetchone()
+            if row is None:
+                cur.execute("SELECT sys_id FROM cmdb.cmdb_rel_ci WHERE parent = %s AND child = %s AND type = %s",
+                            (e["parent"], e["child"], e["type"]))
+                row = cur.fetchone()
+                if row is None:  # pragma: no cover - sys_id başka ilişkide (beklenmez)
+                    continue
+            else:
+                added.append((e["type_name"], e["parent"], e["child"]))
+            cur.execute(
+                """INSERT INTO cmdb.cmdb_rel_ci_source (rel_sys_id, data_source, source_key, first_reported, last_reported,
+                                                       last_run)
+                   SELECT %s, x.data_source, x.source_key, x.first_reported, x.last_reported, x.last_run
+                     FROM jsonb_to_recordset(%s) AS x(data_source text, source_key text, first_reported timestamptz,
+                                                     last_reported timestamptz, last_run uuid)
+                   ON CONFLICT (rel_sys_id, data_source, source_key) DO NOTHING""", (row[0], Jsonb(e["reporters"])))
+            if e.get("dropped") or not e.get("new"):
+                continue
+            copied = e.get("copied") or []
+            if copied:
+                cur.execute("""DELETE FROM cmdb.cmdb_rel_ci_source
+                                WHERE rel_sys_id = %s AND (data_source, source_key) IN (
+                                      SELECT * FROM unnest(%s::text[], %s::text[]))""",
+                            (e["new"], [c[0] for c in copied], [c[1] for c in copied]))
+            if e.get("created"):
+                cur.execute(
+                    """DELETE FROM cmdb.cmdb_rel_ci r USING cmdb.cmdb_rel_type t
+                        WHERE t.sys_id = r.type AND r.sys_id = %s
+                          AND NOT EXISTS (SELECT 1 FROM cmdb.cmdb_rel_ci_source s WHERE s.rel_sys_id = r.sys_id)
+                    RETURNING t.name, r.parent, r.child""", (e["new"],))
+                ended += [(x[0], x[1], x[2]) for x in cur.fetchall()]
+        correlation = {"merge_request": ref, "undo": True}
+        self._relation_events(cur, ended, None, added=False, correlation=correlation, reason="split")
+        self._relation_events(cur, added, None, added=True, correlation=correlation, reason="split")
+        return len(added)
+
+    def _merge(self, req: dict[str, Any]) -> ApplyResult:
+        main, dup, by, ref = req["main_ci"], req["duplicate_ci"], req["requested_by"], str(req["sys_id"])
+        links = self._active_links(dup)
+        with self.conn.cursor() as cur, self.conn.cursor(row_factory=dict_row) as dcur:
+            self._lock_merge(cur, [(ln["data_source"], ln["source_key"]) for ln in links]
+                             + [("Manual", main), ("Manual", dup)], [main, dup])
+            links = self._active_links(dup)  # kilitten sonra yeniden (arada bağlanan kayıt da taşınır)
+            dcur.execute(SIDE_SQL, ([main, dup],))
+            sides = {r["sys_id"]: side_from_row(r) for r in dcur.fetchall()}
+            if len(sides) != 2:
+                return self._merge_rejected(cur, req, "CI bulunamadı; birleştirme uygulanmadı")
+            found = blockers(sides[main], sides[dup])
+            if found:
+                return self._merge_rejected(cur, req, "Birleştirilemez: " + " ".join(b.message for b in found))
+            for ln in links:
+                if main in self._no_merge(cur, ln["data_source"], ln["source_key"]):
+                    return self._merge_rejected(
+                        cur, req, f"Birleştirme yasağı istisnası var: {ln['data_source']} kaydı "
+                                  f"({ln['source_key']}) ana CI'a bağlanamaz. Önce istisnayı kaldırın.")
+            cls_main, cls_dup = sides[main].sys_class_name, sides[dup].sys_class_name
+            main_name, dup_name = sides[main].name or main, sides[dup].name or dup
+            dcur.execute("SELECT * FROM cmdb.cmdb_ci WHERE sys_id = %s", (main,))
+            mrow = dcur.fetchone() or {}
+            main_values = {**{k: v for k, v in mrow.items() if k != "class_attributes"},
+                           **(mrow.get("class_attributes") or {})}
+            dup_attrs, dup_rels = self._manual_record(cur, dup)
+            main_attrs, main_rels = self._manual_record(cur, main)
+            carried = manual_carry(dup_attrs, main_values)
+            actor = self.actor
+            self.actor = by  # bağların, ilişkilerin ve CI değişiminin karar vereni insan
+            moved: list[dict[str, Any]] = []
+            changes: list[dict[str, Any]] = []
+            dependents = 0
+            try:
+                relations = self._repoint_relations(cur, dup, main, ref)
+                index = PostgresCandidateIndex(cur)
+                resolver = IdentityResolver(self.rules, index, PostgresLinkStore(cur))
+                for ln in links:
+                    new_link = self._relink(cur, index, resolver, ln, main, method="merge", rule=f"birleştirme:{ref}",
+                                            end_reason=f"mükerrer birleştirildi: {by}")
+                    moved.append({"data_source": ln["data_source"], "source_key": ln["source_key"],
+                                  "old_link": ln["sys_id"], "new_link": new_link, "method": ln["method"],
+                                  "rule": ln["rule_ref"]})
+                # Mükerrer artık kimlik adayı değildir: profili boşalır (elle kaydının adı da aday üretmez)
+                index.replace(CandidateProfile(dup, cls_dup, resolver.family(cls_dup), keys_from_json({})))
+                for m in moved:
+                    n, dep_changes = self._move_dependents(cur, m["data_source"], m["source_key"], dup, main, ref,
+                                                           move_kind="merge")
+                    dependents += n
+                    changes += dep_changes
+                changes += self._reconcile(cur, main, None, reason="merge", force=True)
+
+                # Elle ilişkiler: mükerrerinkiler ana CI'a; ana CI'ın mükerrere ilişkisi kendine ilişki olur, kalkar
+                moved_rels = [r for r in dup_rels if r.get("target_source_key") != main and r not in main_rels]
+                main_dropped = [r for r in main_rels if r.get("target_source_key") == dup]
+                new_main_rels = [r for r in main_rels if r not in main_dropped] + moved_rels
+                if carried or moved_rels or main_dropped:
+                    changes += self._set_manual(main, cls_main, {**main_attrs, **carried}, new_main_rels, by, "merge")
+                others = self._retarget_manual_relations(dup, main, cls_main, by)
+                changes += self._set_manual(dup, cls_dup, {**dup_attrs, **RETIRED_VALUES}, [], by, "merge")
+                changes.append(self._set_duplicate_of(cur, dup, cls_dup, None, main, "merge", ref))
+                records = self._move_task_records(cur, ref)
+            finally:
+                self.actor = actor
+            note = summary_tr(main=main_name, duplicate=dup_name, links=len(moved),
+                              relations=sum(1 for r in relations if not r.get("dropped")), dependents=dependents,
+                              carried=len(carried), records=_record_count(records))
+            details = {"links": moved, "relations": relations, "carried": carried, "dependents": dependents,
+                       "records": records,
+                       "prior_lifecycle": prior_lifecycle(dup_attrs),
+                       "manual": {"dup_relations": dup_rels, "moved_to_main": moved_rels, "main_dropped": main_dropped,
+                                  "others": others},
+                       "kept": manual_kept(dup_attrs, main_values), "main_name": main_name, "dup_name": dup_name}
+            self._outbox(cur, dup, "evren.ci.merged.v1", {
+                "sys_id": dup, "main_ci": main, "by": by, "request": ref, "links": len(moved),
+                "relations": len(relations), "dependents_moved": dependents, "carried": sorted(carried)})
+            self._finish_merge(cur, ref, "applied", note, details)
+        return ApplyResult("merge", main, changes, note)
+
+    @staticmethod
+    def _move_task_records(cur: psycopg.Cursor[Any], ref: str) -> dict[str, Any]:
+        """Açık süreç kayıtlarının CI'ını taşır (birleştirmede mükerrerden ana CI'a, geri almada geri). Uzlaştırıcının süreç
+        tablolarına yazma yetkisi yoktur; işlev kaynağı, hedefi ve kişiyi bekleyen istekten okur (göç 0094)."""
+        cur.execute("SELECT itsm.merge_move_records(%s)", (ref,))
+        return dict(cur.fetchone()[0] or {})  # type: ignore[index]
+
+    def _retarget_manual_relations(self, old: str, new: str, new_cls: str, actor: str) -> list[dict[str, Any]]:
+        """Başka CI'ların mükerrere elle ilişkisi ana CI'ı gösterir (aynısı zaten varsa yinelenmez); geri alma için
+        her CI'ın değişen kayıtları (önceki, sonraki; yinelenen için sonraki yok) döner."""
+        with self.conn.cursor(row_factory=dict_row) as dcur:
+            dcur.execute(
+                """SELECT sr.source_key, sr.attributes, sr.relations, c.sys_class_name
+                     FROM ingest.source_record sr JOIN cmdb.cmdb_ci c ON c.sys_id = sr.source_key
+                    WHERE sr.data_source = 'Manual' AND sr.source_key <> ALL(%s::text[])
+                      AND jsonb_typeof(sr.relations) = 'array' AND sr.relations @> %s
+                    ORDER BY sr.source_key""", ([old, new], Jsonb([{"target_source_key": old}])))
+            rows = dcur.fetchall()
+        out: list[dict[str, Any]] = []
+        for row in rows:
+            rels = list(row["relations"] or [])
+            pairs: list[list[Any]] = []
+            result: list[Any] = []
+            for r in rels:
+                if r.get("target_source_key") != old:
+                    result.append(r)
+                    continue
+                after = {**r, "target_source_key": new, "target_class_hint": new_cls}
+                if after in rels or after in result:
+                    pairs.append([r, None])
+                else:
+                    pairs.append([r, after])
+                    result.append(after)
+            self._set_manual(row["source_key"], row["sys_class_name"], dict(row["attributes"] or {}), result, actor,
+                             "merge")
+            out.append({"ci": row["source_key"], "pairs": pairs})
+        return out
+
+    def _unmerge(self, req: dict[str, Any]) -> ApplyResult:
+        main, dup, by, ref = req["main_ci"], req["duplicate_ci"], req["requested_by"], str(req["sys_id"])
+        with self.conn.cursor() as cur, self.conn.cursor(row_factory=dict_row) as dcur:
+            dcur.execute("""SELECT sys_id, action, status, main_ci, duplicate_ci, details FROM ingest.merge_request
+                             WHERE sys_id = %s""", (req["undo_of"],))
+            orig = dcur.fetchone()
+            if (orig is None or orig["action"] != "merge" or orig["status"] != "applied"
+                    or (orig["main_ci"], orig["duplicate_ci"]) != (main, dup)):
+                return self._merge_rejected(cur, req, "Geri alınacak uygulanmış birleştirme bulunamadı")
+            details = orig["details"] or {}
+            moved = details.get("links") or []
+            self._lock_merge(cur, [(m["data_source"], m["source_key"]) for m in moved]
+                             + [("Manual", main), ("Manual", dup)], [main, dup])
+            dcur.execute(SIDE_SQL, ([main, dup],))
+            sides = {r["sys_id"]: side_from_row(r) for r in dcur.fetchall()}
+            if len(sides) != 2 or sides[dup].duplicate_of != main:
+                return self._merge_rejected(cur, req, "Mükerrer artık bu ana CI'a birleştirilmiş görünmüyor; geri alma "
+                                                      "uygulanmadı")
+            if sides[main].duplicate_of:
+                return self._merge_rejected(cur, req, "Ana CI da sonradan başka bir CI ile birleştirilmiş; önce o "
+                                                      "birleştirmeyi geri alın")
+            cls_main, cls_dup = sides[main].sys_class_name, sides[dup].sys_class_name
+            index = PostgresCandidateIndex(cur)
+            resolver = IdentityResolver(self.rules, index, PostgresLinkStore(cur))
+            actor = self.actor
+            self.actor = by
+            back: list[dict[str, Any]] = []
+            changes: list[dict[str, Any]] = []
+            dependents = 0
+            try:
+                for m in moved:
+                    dcur.execute("""SELECT sys_id, data_source, source_key FROM ingest.identity_link
+                                     WHERE data_source = %s AND source_key = %s AND active""",
+                                 (m["data_source"], m["source_key"]))
+                    link = dcur.fetchone()
+                    if link is None or link["sys_id"] != m["new_link"]:
+                        continue  # birleştirmeden sonra bağ değişti (ayrıldı, başka karar): dokunulmaz
+                    self._relink(cur, index, resolver, link, dup, method=m.get("method") or "merge",
+                                 rule=m.get("rule") or f"birleştirme geri:{ref}",
+                                 end_reason=f"birleştirme geri alındı: {by}")
+                    back.append(m)
+                self._rebuild_profile(cur, index, resolver, main)
+                # Ana CI'da yalnız dönen kaynakların verdiği değerler temizlenir (ayırmadaki gibi)
+                changes += self._reconcile(cur, main, None, released={m["data_source"] for m in back},
+                                           reason="split", force=True)
+                self._restore_relations(cur, details.get("relations") or [], ref)
+                for m in back:
+                    n, dep_changes = self._move_dependents(cur, m["data_source"], m["source_key"], main, dup, ref)
+                    dependents += n
+                    changes += dep_changes
+                    self._resolve_relations_of(cur, m["data_source"], m["source_key"])
+                # Elle değerler ve elle ilişkiler: birleştirmenin yaptığı geri alınır (sonradan değişene dokunulmaz)
+                manual = details.get("manual") or {}
+                main_attrs, main_rels = self._manual_record(cur, main)
+                carried = details.get("carried") or {}
+                restored_attrs = {k: v for k, v in main_attrs.items() if not (k in carried and carried[k] == v)}
+                moved_rels = manual.get("moved_to_main") or []
+                restored_rels = [r for r in main_rels if r not in moved_rels]
+                restored_rels += [r for r in manual.get("main_dropped") or [] if r not in restored_rels]
+                if restored_attrs != main_attrs or restored_rels != main_rels:
+                    changes += self._set_manual(main, cls_main, restored_attrs, restored_rels, by, "split")
+                for other in manual.get("others") or []:
+                    self._restore_manual_relations(other, by)
+                dup_attrs, dup_rels = self._manual_record(cur, dup)
+                dup_rels += [r for r in manual.get("dup_relations") or [] if r not in dup_rels]
+                changes += self._set_manual(dup, cls_dup, restore_lifecycle(dup_attrs, details.get("prior_lifecycle")
+                                                                            or {}), dup_rels, by, "split")
+                changes.append(self._set_duplicate_of(cur, dup, cls_dup, main, None, "split", ref))
+                changes += self._reconcile(cur, dup, None, reason="split", force=True)
+                records = self._move_task_records(cur, ref)
+            finally:
+                self.actor = actor
+            skipped = len(moved) - len(back)
+            dup_name = details.get("dup_name") or dup
+            note = (f"Birleştirme geri alındı: {len(back)} kaynak kaydı {dup_name} CI'ına döndü, ilişkiler ve elle "
+                    "değerler eski yerine kondu; CI yeniden etkin")
+            if dependents:
+                note += f"; {dependents} bağımlı kayıt geri taşındı"
+            returned = _record_count(records)
+            if returned:
+                note += f"; {returned} açık süreç kaydı yeniden {dup_name} CI'ını gösteriyor"
+            if skipped:
+                note += f". {skipped} kaynak kaydının bağı birleştirmeden sonra değiştiği için olduğu yerde bırakıldı"
+            self._outbox(cur, dup, "evren.ci.unmerged.v1", {
+                "sys_id": dup, "main_ci": main, "by": by, "request": ref, "undo_of": str(req["undo_of"]),
+                "links": len(back), "skipped": skipped})
+            self._finish_merge(cur, ref, "applied", note, {"links": back, "skipped": skipped,
+                                                            "dependents": dependents, "records": records})
+        return ApplyResult("unmerge", dup, changes, note)
+
+    def _restore_manual_relations(self, other: Mapping[str, Any], actor: str) -> None:
+        with self.conn.cursor(row_factory=dict_row) as dcur:
+            dcur.execute("""SELECT sr.attributes, sr.relations, c.sys_class_name FROM ingest.source_record sr
+                              JOIN cmdb.cmdb_ci c ON c.sys_id = sr.source_key
+                             WHERE sr.data_source = 'Manual' AND sr.source_key = %s""", (other["ci"],))
+            row = dcur.fetchone()
+        if row is None:
+            return
+        rels = list(row["relations"] or [])
+        result = list(rels)
+        for before, after in other.get("pairs") or []:
+            if after is not None and after in result:
+                result.remove(after)
+            if before not in result:
+                result.append(before)
+        if result != rels:
+            self._set_manual(other["ci"], row["sys_class_name"], dict(row["attributes"] or {}), result, actor, "split")
 
     def rereconcile_source(self, data_source: str, *, batch: int = 500) -> dict[str, int]:
         """Veri kaynağının yaşam döngüsü veya rol sırası değişince (ADR-0009) bağlı CI'ları yeniden uzlaştırır.
@@ -2471,11 +2941,12 @@ class ReconcilerStore:
 
     def apply_requests(self, limit: int = 100) -> dict[str, list[ApplyResult]]:
         """Tüm insan isteklerini bir tur uygular: elle oluşturma, elle düzenleme, elle ilişki, sahiplik onayı, eskime
-        kararı, kuyruk kararı, ayırma (bu sırayla)."""
+        kararı, kuyruk kararı, ayırma, mükerrer birleştirme (bu sırayla)."""
         return {"create": self.apply_manual_creates(limit), "manual": self.apply_manual_edits(limit),
                 "relation": self.apply_manual_relations(limit), "attest": self.apply_attestations(limit),
                 "retire": self.apply_retirements(limit), "decision": self.apply_decisions(limit),
-                "split": self.apply_splits(limit), "exception": self.apply_exceptions(limit),
+                "split": self.apply_splits(limit), "merge": self.apply_merges(limit),
+                "exception": self.apply_exceptions(limit),
                 "reference": self.apply_reference_edits(limit)}
 
     # ------------------------------------------------------------------ eskime işletimi (ADR-0028)
@@ -2636,12 +3107,15 @@ class ReconcilerStore:
         """Sistem akışının (sahiplik onayı, eskime kararı) değerlerini CI'ın Manual kaynak kaydına yazar ve uzlaştırır;
         değişim nedeni ``reason``. Diğer elle değerler ve elle ilişkiler korunur."""
         with self.conn.cursor() as tcur:  # çağıranın imleci dict_row olabilir
-            tcur.execute("SELECT attributes, relations FROM ingest.source_record WHERE data_source = 'Manual' "
-                         "AND source_key = %s", (ci,))
-            prev = tcur.fetchone()
-        merged = {**(dict(prev[0]) if prev else {}), **values}
-        record = IngestRecord(data_source="Manual", run_id=uuid4(), source_key=ci, class_hint=cls, attributes=merged,
-                              relations=list(prev[1] or []) if prev else [], observed_at=self.clock())
+            attrs, rels = self._manual_record(tcur, ci)
+        return self._set_manual(ci, cls, {**attrs, **values}, rels, actor, reason)
+
+    def _set_manual(self, ci: str, cls: str, attributes: dict[str, Any], relations: list[Any], actor: str,
+                    reason: str) -> list[Any]:
+        """CI'ın Manual kaynak kaydını verilen değerler ve elle ilişkilerle yeniden yazar ve uzlaştırır (karar veren
+        ``actor``, değişim nedeni ``reason``)."""
+        record = IngestRecord(data_source="Manual", run_id=uuid4(), source_key=ci, class_hint=cls,
+                              attributes=attributes, relations=relations, observed_at=self.clock())
         saved = self.actor
         self.actor = actor
         try:

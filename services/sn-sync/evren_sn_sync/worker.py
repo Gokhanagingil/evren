@@ -201,9 +201,11 @@ class ReplicaWorker:
     _SCOPE = """WITH scope AS (SELECT DISTINCT cc.descendant AS cls FROM sync.sn_sync_scope s
                                  JOIN meta.class_closure cc ON cc.ancestor = s.sys_class_name
                                 WHERE s.enabled AND (s.include_descendants OR cc.depth = 0))"""
+    # Mükerrer (duplicate_of dolu) ServiceNow'da yeni kayıt olarak açılmaz; ama ServiceNow'da zaten kaydı varsa
+    # birleştirmeyle gelen emekliliği oraya da gider (D1.2b, ADR-0094). duplicate_of alanı gönderilmez (iç iz).
     _BASE = """ FROM cmdb.cmdb_ci c JOIN scope ON scope.cls = c.sys_class_name
                 LEFT JOIN sync.sn_ci_map m ON m.evren_sys_id = c.sys_id
-               WHERE c.duplicate_of IS NULL
+               WHERE (c.duplicate_of IS NULL OR m.sn_sys_id IS NOT NULL)
                  AND coalesce(m.state, 'pending_push') NOT IN ('excluded', 'conflict')
                  AND (m.next_try_at IS NULL OR m.next_try_at <= now())"""
     # Değişiklik CI'ın sürümüyle (golden_version) izlenir: zaman damgası karşılaştırmasındaki yarış (itme sırasında

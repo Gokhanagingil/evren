@@ -324,3 +324,37 @@ def ensure_archive_horizon() -> datetime:
                                                       purged_by)
                      VALUES ('audit.ci_change', %s, %s, 0, %s, 'delete', 'test:ufuk')""", (start, ARCHIVE_HORIZON, aid))
     return ARCHIVE_HORIZON
+
+
+def make_duplicate_pair() -> tuple[str, str, str]:
+    """Mükerrer CI senaryosu (D1.2b): keşif kaydı (seri ve işletim sistemiyle) ve sanallaştırma kaydı (başka adla, serisiz,
+    bellekle) iki ayrı CI açar; ikisi aynı dış kimliği paylaşır (mükerrer adayı). Döner: (ana, mükerrer, etiket)."""
+    md = load_metadata(REPO / "metadata")
+    tag = uuid.uuid4().hex[:8]
+    now = datetime.now(UTC)
+    with psycopg.connect(autocommit=True) as conn:
+        conn.execute("SET ROLE evren_app_reconciler")
+        store = ReconcilerStore(conn, md)
+        bmc = store.start_run(uuid.uuid4(), "BMC")
+        main = store.apply(IngestRecord(data_source="BMC", run_id=bmc, source_key=f"dp-b-{tag}",
+                                        class_hint="cmdb_ci_linux_server", observed_at=now,
+                                        attributes={"name": f"dp-{tag}", "serial_number": f"DP{tag}",
+                                                    "os": "RHEL 9.4"})).ci_sys_id
+        vc = store.start_run(uuid.uuid4(), "vCenter")
+        dup = store.apply(IngestRecord(data_source="vCenter", run_id=vc, source_key=f"dp-v-{tag}",
+                                       class_hint="cmdb_ci_linux_server", observed_at=now + timedelta(seconds=1),
+                                       attributes={"name": f"dp-{tag}-eski", "ram": 8192})).ci_sys_id
+        assert main != dup
+        conn.execute("RESET ROLE")
+        conn.execute("""INSERT INTO ingest.identity_key (key_type, family, value, ci_sys_id)
+                        SELECT 'ext', p.family, %s, p.ci_sys_id FROM ingest.identity_profile p
+                         WHERE p.ci_sys_id IN (%s, %s)""", (f"ortak-{tag}", main, dup))
+    return main, dup, tag
+
+
+def apply_pending_merges() -> list[str]:
+    """Uzlaştırıcıyı bir tur çalıştırır (mükerrer birleştirme ve geri alma istekleri, D1.2b); sonuç türlerini döner."""
+    md = load_metadata(REPO / "metadata")
+    with psycopg.connect(autocommit=True) as conn:
+        conn.execute("SET ROLE evren_app_reconciler")
+        return [r.outcome for r in ReconcilerStore(conn, md).apply_merges()]

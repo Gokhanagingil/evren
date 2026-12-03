@@ -68,6 +68,7 @@ ACTIONS: dict[str, tuple[str, str]] = {
     "ai_output_rejected": ("Yapay zekâ yanıtı reddedildi", "governance"),
     "ai_model_error": ("Dil modeline ulaşılamadı", "ops"),
     "ci_split": ("Birleştirme ayırma", "cmdb"), "ci_retire_decision": ("Emekliye ayırma / koruma kararı", "cmdb"),
+    "ci_merge": ("Mükerrer CI birleştirme", "cmdb"), "ci_unmerge": ("Mükerrer birleştirmesi geri alındı", "cmdb"),
     "ci_attest": ("Sahiplik onayı", "cmdb"), "match_decision": ("Eşleştirme kararı", "cmdb"),
     "match_bulk_decision": ("Toplu eşleştirme kararı", "cmdb"), "match_assign": ("Eşleştirme kaydı atandı", "cmdb"),
     "anomaly_review": ("Yetkisiz değişiklik kararı", "cmdb"), "evidence_snapshot": ("Kanıt anlık görüntüsü", "cmdb"),

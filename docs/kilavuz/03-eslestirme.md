@@ -37,8 +37,25 @@ Aynı nedenle bekleyen birçok kayıt için:
 
 Verilen kararlar **Karar verilenler** sekmesinde kim, ne zaman ve gerekçesiyle durur.
 
-- **Yanlış birleştirme:** CI panelinin **Kaynak kayıtları ve kimlik kararı** bölümünde kaydın yanındaki **Ayır…** ile geri alınır; kaynak kaydı ayrı bir CI'a taşınır. Kaydın getirdiği yazılım ve dosya sistemleri gibi bağımlı CI'lar da onunla birlikte yeni CI'a geçer.
-- **Yanlışlıkla yeni CI açıldıysa:** iki CI aynı şeyse CI listesinin **Mükerrer adayı** kapsamında görünür. Bugün iki CI birleştirilemez ve bir kaynak kaydı var olan başka bir CI'a taşınamaz; ikisi de silinmez. Hiçbir kaynağın görmediği kopya eskimeyle emekliye ayırma adayı olur. Mükerrer CI'ı gidermek plandadır.
+- **Yanlış birleştirme:** CI panelinin **Kaynak kayıtları ve kimlik kararı** bölümünde kaydın yanındaki **Ayır…** ile geri alınır. Kayıt **yeni bir CI'a** ya da kaydın asıl ait olduğu **var olan bir CI'a** taşınır. Kaydın getirdiği yazılım ve dosya sistemleri gibi bağımlı CI'lar da onunla birlikte geçer.
+- **Yanlışlıkla yeni CI açıldıysa:** iki CI aynı şeydir; aşağıdaki gibi birleştirin.
+
+## Mükerrer CI'ı gidermek
+
+Aynı sunucu iki CI olarak kayıtlıysa (ör. vCenter eski adla ikinci kayıt açmış) iki CI'ı birleştirirsiniz. Mükerrer adayları CI listesinin **Mükerrer adayı** kapsamında, sağlık panosunda ve gölge mod raporunda görünür.
+
+1. CI panelinde **Mükerrer giderme** bölümünü açın. **Olası mükerrerler** aynı seri, UUID, FQDN, MAC veya dış kimliği taşıyan ya da kuyrukta aynı kaydın adayı olan CI'lardır. Listede olmayan bir CI için **Başka bir CI ile birleştir…**.
+2. **Birleştir…** önizlemeyi açar. **Ana CI** kalır; öteki mükerrer olur. Evren birini önerir ve nedenini yazar: ServiceNow'da kaydı olan, en çok ilişkisi olan ya da en eski CI. Öneriyi değiştirebilirsiniz.
+3. **Ne olacak** listesini okuyun: hangi kaynak kayıtları, ilişkiler, bağımlı kayıtlar ve açık süreç kayıtları (olay, problem, değişiklik, talep) ana CI'a taşınır, hangi elle girilmiş alanlar aktarılır. Kapanmış süreç kayıtları olduğu gibi kalır.
+4. Gerekçe yazın ve **Birleştir**.
+
+Değerler alan alan seçilmez. Mükerrerin kaynak kayıtları ana CI'a taşınır, değeri kaynak önceliği belirler. Mükerrerde elle girilmiş bir değer yalnız ana CI'da o alan boşsa aktarılır. Mükerrer **silinmez**: emekliye ayrılır ve panelinde ana CI'ı gösteren bir şerit görünür.
+
+Evren şu durumlarda birleştirmez ve nedenini yazar: iki CI farklı türde (fiziksel sunucu ile sanal makine), seri numaraları ya da UUID'ler farklı (bunlar iki ayrı nesnedir; yanlış bağlanmış kaydı önce **Ayır…** ile ayırın), ana CI emekli ya da bir birleştirme yasağı istisnası var.
+
+**Geri almak için:** birleştirme geçmişinde ya da mükerrerin şeridinde **Geri al…**. Taşınan kayıtlar ve hâlâ açık süreç kayıtları mükerrere döner, mükerrer yeniden etkin olur. Birleştirmeden sonra başka bir CI'a taşınmış kayda dokunulmaz.
+
+> ServiceNow'da mükerrerin kaydı varsa orada da emekliye ayrılır. Ona bağlı olay ve değişiklik kayıtları ServiceNow'da kalır; gerekirse orada ana CI'a taşıyın.
 
 > **İpucu:** Ad tek başına kanıt değildir. Seri numarası, UUID veya işletim sistemi çelişiyorsa birleştirmeyin.
 
@@ -46,6 +63,7 @@ Verilen kararlar **Karar verilenler** sekmesinde kim, ne zaman ve gerekçesiyle 
 
 - [Kimlik çözümleme](belge:03-kimlik-ve-uzlastirma)
 - [Birleştirmeyi ayırma (karar kaydı)](belge:adr/0011-birlestirmeyi-ayirma)
+- [Mükerrer CI giderme (karar kaydı)](belge:adr/0094-mukerrer-ci-giderme)
 - [Bağımlı CI kapsamı ve ayırmada taşınması (karar kaydı)](belge:adr/0050-bagimli-ci-kapsami)
 - [Toplu karar ve atama (karar kaydı)](belge:adr/0049-toplu-kuyruk-karari-ve-iliski-modeli)
 - [Eşleşme açıklama asistanı (karar kaydı)](belge:adr/0072-eslesme-aciklama-asistani)

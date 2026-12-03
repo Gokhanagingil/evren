@@ -47,6 +47,8 @@ EVENT_TYPES: dict[str, str] = {
     "cmdb.ci.created.v1": "CI oluşturuldu",
     "cmdb.ci.changed.v1": "CI değişti (öznitelik, ilişki, yaşam döngüsü)",
     "evren.ci.split.v1": "Birleştirme ayrıldı",
+    "evren.ci.merged.v1": "Mükerrer CI ana CI ile birleştirildi",
+    "evren.ci.unmerged.v1": "Mükerrer CI birleştirmesi geri alındı",
 }
 PING_TYPE = "evren.webhook.ping.v1"
 BATCH_CONTENT_TYPE = "application/cloudevents-batch+json"

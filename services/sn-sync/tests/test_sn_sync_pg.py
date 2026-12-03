@@ -157,6 +157,29 @@ def test_unchanged_content_is_not_resent_and_changes_are(tx):
     assert row(tx, b)[7] == "UPDATE"
 
 
+def test_merged_duplicate_is_retired_in_servicenow_but_never_created_there(tx):
+    """D1.2b (ADR-0094): ServiceNow'da kaydı olan mükerrerin emekliliği gider; hiç gönderilmemiş mükerrer açılmaz."""
+    mode(tx, "active")
+    main = ci(tx, "ana-01", serial="S-M1")
+    dup = ci(tx, "mukerrer-01", serial="S-M2")
+    sim = IreSimulator()
+    w = worker(sim)
+    cycle(tx, w)
+    state, sn_dup = row(tx, dup)[:2]
+    assert state == "in_sync" and sn_dup in sim.cis
+    tx.execute("""UPDATE cmdb.cmdb_ci SET duplicate_of = %s, install_status = 7, operational_status = 6,
+                         life_cycle_stage = 'End of Life', life_cycle_stage_status = 'Retired' WHERE sys_id = %s""",
+               (main, dup))
+    cycle(tx, w)
+    values = sim.cis[sn_dup].values
+    assert str(values["install_status"]) == "7" and "duplicate_of" not in values
+    assert row(tx, dup)[0] == "in_sync"
+    never = ci(tx, "mukerrer-02", serial="S-M3", duplicate_of=main, install_status=7)
+    commits = sim.commits
+    cycle(tx, w)
+    assert row(tx, never) is None and sim.commits == commits
+
+
 def test_mass_change_waits_for_approval(tx):
     mode(tx, "active", max_changes=2)
     ids = [ci(tx, f"toplu-{i}", serial=f"S-T{i}") for i in range(3)]

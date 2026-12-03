@@ -196,10 +196,12 @@ def _duplicates(ctx: Ctx, classes: list[str]) -> dict[str, Any]:
         if verdict == "çelişkili":
             advice = "Kayıtları birleştirmeyin; ad çakışmasını ServiceNow'da ad düzeltmesiyle giderin."
         elif seen and unseen:
-            advice = (f"Keşfin görmediği {len(unseen)} kayıt eski olabilir: ServiceNow'da emekliye ayırma adayı "
-                      f"({', '.join(r['sys_id'][:8] for r in unseen)}…); keşfin gördüğü kayıt korunur.")
+            advice = (f"Keşfin görmediği {len(unseen)} kayıt eski olabilir: emekliye ayırma adayı "
+                      f"({', '.join(r['sys_id'][:8] for r in unseen)}…); keşfin gördüğü kayıt korunur. Aynı nesneyse "
+                      "CI panelindeki Mükerrer giderme ile keşfin gördüğü kayda birleştirin (D1.2b).")
         else:
-            advice = "Kayıtları karşılaştırıp birini koruyun, diğerlerini ServiceNow'da emekliye ayırın."
+            advice = ("Kayıtları karşılaştırın; aynı nesneyse CI panelindeki Mükerrer giderme ile birleştirin: ana CI "
+                      "kalır, öteki emekliye ayrılır ve ServiceNow'a da yansır.")
         out.append({"verdict": verdict, "verdict_label": VERDICT[verdict], "evidence": evidence,
                     "hardware_conflict": conflict, "advice": advice, "cis": rows})
     order = {"kesin": 0, "güçlü": 1, "olası": 2, "çelişkili": 3}
