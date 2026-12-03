@@ -40,6 +40,9 @@ topics:
      summary: "Sistem durumu sayfasını okumak ve sorun gidermek.", routes: [sistem-durumu]}
   - {id: raporlar, file: 09-raporlar.md, title: "Raporlar ve kontroller",
      summary: "Gölge mod raporu, GRC kontrolleri ve yetkisiz değişiklikler.", routes: [golge-mod, kontroller]}
+  - {id: taban, file: 34-taban-cizgisi.md, title: "Taban çizgileri",
+     summary: "Bir kapsamın onaylanmış hâlini almak, onaylamak ve bugünle karşılaştırmak; her değişikliğin nedeni.",
+     routes: [taban]}
   - {id: degisiklikler, file: 29-degisiklik-ve-risk.md, title: "Değişiklik, risk ve \"ya şöyle olursa?\"",
      summary: "Yaklaşan değişikliklerin riski ve onayı, değişiklik planı taslağı, bir CI düşerse hangi hizmetin kesileceği.",
      routes: [degisiklikler, degisiklik-plani, senaryo]}

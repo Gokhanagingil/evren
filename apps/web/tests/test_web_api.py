@@ -2756,6 +2756,63 @@ def test_rule_center_shows_live_impact_and_where_values_came_from(page, base_url
     shot(page, "api_rule_center")
 
 
+def test_baseline_taken_compared_with_reasons_and_approved_by_another_person(page, base_url, browser,
+                                                                            config_manager_url):
+    """B1 (ADR-0104): Veri sorumlusu sorgu kapsamıyla taban alır (kapsam denetimi), kaynak değişikliğinden sonra bugünle
+    karşılaştırır (özet doğrulanır, değişen alan nedeniyle), CSV bağlantısı; satır klavyeyle açılır; başka bir kişi
+    (Konfigürasyon yöneticisi) onaylar. Mobilde yatay taşma yok."""
+    from scenarios import make_baseline_estate
+
+    est = make_baseline_estate()
+    tag = est["tag"]
+    page.goto(base_url + "/#/taban")
+    expect(page.locator('#subnav a[data-route="taban"]')).to_have_attribute("aria-current", "page")
+    expect(page.locator("#baselineHelp")).to_contain_text("onaylanmış hâli")
+    page.locator("#baselineNew").click()
+    expect(page.locator("#dialogTitle")).to_have_text("Yeni taban")
+    page.locator("#blName").fill(f"Bordro web {tag}")
+    page.locator("#blKind").select_option("query")
+    page.locator("#blClass").select_option("cmdb_ci_linux_server")
+    page.locator("#blValue").fill(f"nameSTARTSWITHbsl-ui-{tag}")
+    page.locator("#blCheck").click()
+    expect(page.locator("#blPreview")).to_contain_text("2 CI")
+    page.locator("#blSave").click()
+    expect(page.locator("#detailTitle")).to_have_text(f"Bordro web {tag}")
+    expect(page.locator("#detailContent")).to_contain_text("Taslak")
+    expect(page.locator("#blApprove")).to_have_count(0)  # Veri sorumlusu onaylayamaz
+    est["change"]()
+    page.locator("#blAgainst").select_option("now")
+    page.locator("#blCompare").click()
+    expect(page.locator("#blVerified")).to_contain_text("özeti tutuyor")
+    changed = page.locator("#blChanged")
+    expect(changed).to_contain_text("RHEL 8")
+    expect(changed).to_contain_text("RHEL 9")
+    # Neden: alan değişiklik denetiminde izleniyorsa denetimin kararı (henüz bekliyor), değilse kaynak
+    expect(changed).to_contain_text(re.compile(r"Değişiklik denetimi bekliyor|Kaynak bildirdi \(BMC\)"))
+    expect(page.locator("#blCsv")).to_have_attribute("href", re.compile(r"format=csv"))
+    shot(page, "api_baseline_compare")
+    # Klavye: satıra odaklanıp Enter ayrıntıyı açar
+    page.keyboard.press("Escape")
+    row = page.locator("#baselineTable tbody tr", has_text=f"Bordro web {tag}")
+    row.focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("#detailTitle")).to_have_text(f"Bordro web {tag}")
+    # Başka bir kişi onaylar
+    ctx = browser.new_context(viewport={"width": 1440, "height": 900}, locale="tr-TR")
+    other = ctx.new_page()
+    other.goto(config_manager_url + "/#/taban")
+    other.locator("#baselineTable tbody tr", has_text=f"Bordro web {tag}").click()
+    other.locator("#blApprove").click()
+    other.locator("#blNote").fill("Değişiklik penceresi öncesi hâl")
+    other.locator("#blApproveSend").click()
+    expect(other.locator("#baselineTable tbody tr", has_text=f"Bordro web {tag}")).to_contain_text("Onaylı")
+    # Mobil: yatay taşma yok
+    other.set_viewport_size({"width": 390, "height": 844})
+    other.keyboard.press("Escape")
+    assert other.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
+    ctx.close()
+
+
 def test_rule_center_lists_records_not_admitted_with_reasons_by_keyboard(page, base_url):
     """V1 (F1-50, ADR-0103): Kural merkezi → CMDB'ye alma: kurallar Türkçe cümleyle, durumları ve kural başına bekleyen
     kayıt; Veri sorumlusu kayıtları nedeniyle görür ve kurala göre süzer. Kuralı değiştirme yeri politikadır. Klavyeyle."""

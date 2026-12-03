@@ -5,7 +5,7 @@ Evren, kurumun altyapısını tek ve güvenilir bir kayıtta toplar. Keşif, san
 ## Ne yapmak istiyorsunuz?
 
 - **Günlük işler:** [bir sunucuyu bulmak](kilavuz:ci-bulma), [kayıt eklemek ya da düzeltmek](kilavuz:ci-ekleme), [eşleştirme sorularını yanıtlamak](kilavuz:eslestirme), [anomalileri incelemek](kilavuz:anomaliler), [kayıtlarınızı onaylamak](kilavuz:yasam-dongusu), [süreç kayıtları](kilavuz:kayitlar)
-- **CMDB'den bilgi:** [değişiklik riski ve "ya şöyle olursa?"](kilavuz:degisiklikler), [yaşam sonu ve maliyet](kilavuz:yasam-sonu-maliyet), [işletim sistemleri](kilavuz:isletim-sistemleri), [lisanslar](kilavuz:lisanslar), [maruziyet](kilavuz:maruziyet), [ağ ve sertifika](kilavuz:ag-sertifika)
+- **CMDB'den bilgi:** [taban çizgileri](kilavuz:taban), [değişiklik riski ve "ya şöyle olursa?"](kilavuz:degisiklikler), [yaşam sonu ve maliyet](kilavuz:yasam-sonu-maliyet), [işletim sistemleri](kilavuz:isletim-sistemleri), [lisanslar](kilavuz:lisanslar), [maruziyet](kilavuz:maruziyet), [ağ ve sertifika](kilavuz:ag-sertifika)
 - **Kaynaklar ve kurallar:** [veri kaynağı bağlamak](kilavuz:entegrasyonlar), [kural merkezi](kilavuz:kurallar), [ServiceNow](kilavuz:servicenow), [olay abonelikleri](kilavuz:olay-abonelikleri), [raporlar ve kontroller](kilavuz:raporlar)
 - **Yönetim:** [veri modeli](kilavuz:veri-modeli), [referans verileri](kilavuz:referans-verileri), [kullanıcılar ve roller](kilavuz:kullanicilar), [politikalar](kilavuz:politikalar), [yapay zekâ](kilavuz:yapay-zeka), [denetim izi](kilavuz:denetim-izi), [sistem sağlığı](kilavuz:isletim), [kurulum](kilavuz:kurulum)
 

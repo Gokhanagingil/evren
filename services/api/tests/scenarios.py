@@ -358,3 +358,32 @@ def apply_pending_merges() -> list[str]:
     with psycopg.connect(autocommit=True) as conn:
         conn.execute("SET ROLE evren_app_reconciler")
         return [r.outcome for r in ReconcilerStore(conn, md).apply_merges()]
+
+
+def make_baseline_estate() -> dict:
+    """Taban çizgisi (B1, ADR-0104): bsl-ui-<etiket>-web ve -db (BMC, gerçek uzlaştırıcı; web RHEL 8 ve web → db).
+    Döner: ``tag``, ``ids`` ve sonradan web'i RHEL 9'a geçiren ``change()``."""
+    from evren_core.envelope import RelationRef
+    md = load_metadata(REPO / "metadata")
+    tag = uuid.uuid4().hex[:6]
+
+    def run(os_name: str) -> dict[str, str]:
+        with psycopg.connect(autocommit=True) as conn:
+            conn.execute("SET ROLE evren_app_reconciler")
+            store = ReconcilerStore(conn, md)
+            rid = store.start_run(uuid.uuid4(), "BMC")
+            out = {}
+            for k in ("db", "web"):
+                attrs = {"name": f"bsl-ui-{tag}-{k}", "serial_number": f"BSLUI{tag.upper()}{k.upper()}"}
+                rels = []
+                if k == "web":
+                    attrs["os"] = os_name
+                    rels = [RelationRef(type="Depends on::Used by", direction="parent", target_source_key=f"bsl-ui-{tag}-db")]
+                out[k] = store.apply(IngestRecord(data_source="BMC", run_id=rid, source_key=f"bsl-ui-{tag}-{k}",
+                                                  class_hint="cmdb_ci_linux_server", observed_at=datetime.now(UTC),
+                                                  attributes=attrs, relations=rels)).ci_sys_id
+            store.finish_run(rid)
+            return out
+
+    ids = run("RHEL 8")
+    return {"tag": tag, "ids": ids, "change": lambda: run("RHEL 9")}

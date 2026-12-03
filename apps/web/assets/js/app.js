@@ -25,6 +25,7 @@ import { renderControls } from './pages/controls.js';
 import { renderAttestation } from './pages/attestation.js';
 import { renderHealth } from './pages/health.js';
 import { renderStaleness } from './pages/staleness.js';
+import { renderBaselines } from './pages/baselines.js';
 import { renderGraph } from './pages/graph.js';
 import { renderSystem } from './pages/system.js';
 import { renderAdmin } from './pages/admin.js';
@@ -74,6 +75,8 @@ const ROUTES = {
     help: 'Gözlemci kaynakların (keşif, sanallaştırma, ağ, izleme, uç nokta) hiçbirinin uzun süredir görmediği CI\'lar. Kaynakların son çalışması sağlıklı değilse öneri ilerlemez. Emekliye ayırma veya koruma Veri sorumlusunun gerekçeli kararıdır; CI silinmez.' },
   saglik: { title: 'CMDB Sağlığı', tab: 'Sağlık', icon: 'heart', render: renderHealth,
     help: 'Genel puan ve dört boyut: tamlık, doğruluk, uyum, kapsam. Kurallar sekmesinde Konfigürasyon yöneticisi kural tanımlar (şablondan başlayarak) ve bulguları önizler; görev çalışanı kuralı düzenli değerlendirir, bulgunun sorumlusuna görev açar, düzeltilince görev kendiliğinden kapanır. Bulgular sekmesinde neden, sorumlu ve istisna.' },
+  taban: { title: 'Taban çizgileri', tab: 'Taban', icon: 'layers', render: renderBaselines,
+    help: 'Bir kapsamın (sınıf, hizmet ya da sorgu) onaylanmış hâli ve bugünden sapması. Değişiklikten önce taban alın; başka bir Konfigürasyon yöneticisi onaylar. Karşılaştırma eklenen ve çıkan CI\'ları, değişen alanları ve her değişikliğin nedenini (onaylı değişiklik numarası, yetkisiz değişiklik, elle düzenleme) gösterir. İçerik değişim geçmişinden kurulur ve özetle doğrulanır; bütün CMDB taban olmaz.' },
   degisiklikler: { title: 'Değişiklikler', icon: 'flag', render: renderChanges,
     help: 'ServiceNow değişiklik kayıtları için risk düzeyi ve gerekçesi. Temel düzey, değişikliğin CI\'larının etki zinciriyle taşıdığı en kritik hizmetten gelir; acil tür, aynı CI\'da ya da aynı hizmette penceresi örtüşen başka değişiklik ve CI\'lardaki yakın geçmiş yetkisiz değişiklikler yükseltir; standart tür düşürür; dondurma dönemi, bayat CI verisi ve planlı pencerenin olmaması en az düzeyi belirler. Son 30 günde kapanan değişikliklerde planlanan ↔ gözlenen: keşfin penceredeki gözlemleri planlı CI\'larda mı, planda olmayan bağlı bir CI\'da yetkisiz değişiklik var mı. Bir satıra tıklayın: gerekçeler, etkilenen hizmetler, çakışmalar, CI\'lar. Evren ServiceNow kaydını değiştirmez.' },
   'degisiklik-plani': { title: 'Değişiklik planı taslağı', tab: 'Plan taslağı', icon: 'flag', render: renderChangePlan,
@@ -141,7 +144,7 @@ const ROUTES = {
 const HUBS = [
   { id: 'ana', label: 'Ana sayfa', icon: 'home', routes: ['genel-bakis'] },
   { id: 'islerim', label: 'İşlerim', icon: 'inbox', routes: ['gorevler', 'kayitlar', 'onaylar', 'kuyruk', 'anomaliler', 'sahiplik-onayi', 'oneriler'], also: ['gozden-gecir'] },
-  { id: 'cmdb', label: 'CMDB', icon: 'server', routes: ['cmdb', 'ci', 'iliski-haritasi', 'degisiklikler', 'senaryo', 'saglik', 'eskime', 'isletim-sistemleri', 'yasam-sonu', 'maliyet', 'lisanslar', 'maruziyet', 'veri-modeli'], also: ['degisiklik-plani'] },
+  { id: 'cmdb', label: 'CMDB', icon: 'server', routes: ['cmdb', 'ci', 'iliski-haritasi', 'degisiklikler', 'senaryo', 'saglik', 'taban', 'eskime', 'isletim-sistemleri', 'yasam-sonu', 'maliyet', 'lisanslar', 'maruziyet', 'veri-modeli'], also: ['degisiklik-plani'] },
   { id: 'kaynaklar', label: 'Kaynaklar', icon: 'plug', routes: ['kaynaklar', 'kurallar', 'golge-mod', 'replika', 'olay-abonelikleri', 'kontroller'] },
   { id: 'yonetim', label: 'Yönetim', icon: 'gear', routes: ['yonetim', 'kullanicilar', 'referans-verileri', 'politikalar', 'surec-tanimi', 'yapay-zeka', 'sema', 'denetim', 'sistem-durumu'] },
   { id: 'kilavuz', label: 'Kılavuz', icon: 'book', routes: ['kilavuz', 'buyuk-resim', 'mimari', 'yol-haritasi'], also: ['belge'] },

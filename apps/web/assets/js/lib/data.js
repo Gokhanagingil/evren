@@ -116,6 +116,18 @@ export async function admissionView(rule = '') {
   return api(`/api/v1/admission${rule ? `?rule=${encodeURIComponent(rule)}` : ''}`);
 }
 
+// Taban çizgileri (B1, ADR-0104): yalnız API modu
+export const baselines = (state = 'live') => api(`/api/v1/baselines?state=${encodeURIComponent(state)}`);
+export const baselineDetail = (id) => api(`/api/v1/baselines/${encodeURIComponent(id)}`);
+export const baselinePreview = (scope) => api('/api/v1/baselines/preview', { method: 'POST', body: JSON.stringify({ scope }) });
+export const baselineCreate = (body) => api('/api/v1/baselines', { method: 'POST', body: JSON.stringify(body) });
+export const baselineCompare = (id, other = 'now') =>
+  api(`/api/v1/baselines/${encodeURIComponent(id)}/compare?with=${encodeURIComponent(other)}`);
+export const baselineApprove = (id, note) =>
+  api(`/api/v1/baselines/${encodeURIComponent(id)}/approve`, { method: 'POST', body: JSON.stringify({ note }) });
+export const baselineRetire = (id, reason) =>
+  api(`/api/v1/baselines/${encodeURIComponent(id)}/retire`, { method: 'POST', body: JSON.stringify({ reason }) });
+
 export async function ruleExceptions(status = 'open') {
   if (!(await isApi())) return null;
   return api(`/api/v1/rules/exceptions?status=${encodeURIComponent(status)}`);
