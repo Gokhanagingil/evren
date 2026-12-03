@@ -81,6 +81,13 @@
    "ci_attribute_source": false
   },
   {
+   "name": "Directory",
+   "label_tr": "Kurum dizini (kişi, grup, üyelik)",
+   "kind": "directory",
+   "description_tr": "Kişi, grup ve grup üyeliğinin yetkili kaynağı. CI özniteliği yazmaz. Dizin kaydı ServiceNow'dan gelmiş kişiyi kullanıcı adıyla, grubu bağlanmış dizin grup kimliğiyle devralır; ServiceNow karşılığı replikada korunur.",
+   "ci_attribute_source": false
+  },
+  {
    "name": "Manual",
    "label_tr": "Elle giriş",
    "kind": "manual",
@@ -1284,6 +1291,38 @@
    "schedule": "*/15 * * * *",
    "authoritative_for_tr": "Otomasyon işinin gerçekleşen penceresi (onaylı değişiklik kanıtı; onay bağlı olduğu talepten)",
    "open_question": "AE sürümü, istemci (client) numarası, iş akışı adları ve değişken adları (hedef makine, talep numarası) kurumda doğrulanacak (U10).",
+   "stats": {
+    "records": 0,
+    "linked": 0,
+    "review": 0,
+    "insufficient": 0,
+    "new": 0
+   },
+   "runs": [],
+   "breaker": null
+  },
+  {
+   "name": "EntraID",
+   "label_tr": "Microsoft Entra ID (kurum dizini)",
+   "role": "Directory",
+   "role_label": "Kurum dizini (kişi, grup, üyelik)",
+   "kind": "directory",
+   "lifecycle": "active",
+   "role_rank": 1,
+   "writes_attributes": false,
+   "may_create_ci": false,
+   "product": {
+    "vendor": "Microsoft",
+    "name": "Entra ID",
+    "interface": "Microsoft Graph v1.0 (salt okunur: users, groups, members)"
+   },
+   "connector": "entra",
+   "mappings": [
+    "connectors/entra/directory.mapping.yaml"
+   ],
+   "schedule": "20 * * * *",
+   "authoritative_for_tr": "Kişi (müşteri personeli dahil, şirketiyle), güvenlik grubu ve grup üyeliği",
+   "open_question": "Kurumda Graph uygulama izni ve hangi grupların alınacağı (tümü ya da önekle süzülmüş) kurumda belirlenecek (F1-42, U10).",
    "stats": {
     "records": 0,
     "linked": 0,
