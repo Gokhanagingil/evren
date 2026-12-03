@@ -295,10 +295,14 @@ def test_data_model_tree_detail_and_tabs(page, base_url):
     page.wait_for_selector("#detail.open")
     assert "Bağımlı" in page.locator("#detailContent").inner_text()
     page.keyboard.press("Escape")
-    # Sekmeler: yaşam döngüsü bağımlı değerler ve eski alanlar; ilişki kuralları; doğrulanacaklar
-    page.click("#tab-degerler")
+    # Sekmeler: ilişki kuralları; doğrulanacaklar. Yaşam döngüsü bağımlı değerler ve eski alanlar Ana veriler → Seçim
+    # listeleri'nde (X1)
+    page.goto(base_url + "/#/ana-veriler/secim-listeleri")
+    page.wait_for_selector("#choices-cmdb_ci-life_cycle_stage_status")
     values = page.locator("#view").inner_text()
     assert "Kullanımda" in values and "Operasyonel: Çalışıyor" in values
+    page.goto(base_url + "/#/veri-modeli")
+    page.wait_for_selector("#modelStats")
     page.click("#tab-iliskiler")
     assert page.locator("table[aria-label='İzinli ilişki kuralları'] tbody tr").count() == \
         model["stats"]["relationship_rules"]
@@ -417,7 +421,7 @@ def test_mobile_layout_has_no_horizontal_overflow(browser, base_url):
     pg.on("pageerror", lambda e: errors.append(str(e)))
     for route in ("#/genel-bakis", "#/kuyruk", "#/ci", "#/kaynaklar", "#/kurallar", "#/kontroller", "#/golge-mod",
                   "#/sema", "#/veri-modeli", "#/veri-modeli/cmdb_ci_linux_server", "#/buyuk-resim", "#/yol-haritasi",
-                  "#/replika", "#/cmdb", "#/isletim-sistemleri"):
+                  "#/replika", "#/cmdb", "#/isletim-sistemleri", "#/ana-veriler", "#/ana-veriler/secim-listeleri"):
         pg.goto(base_url + "/" + route)
         pg.wait_for_selector("#view > *")
         pg.wait_for_timeout(150)
@@ -438,6 +442,11 @@ def test_mobile_layout_has_no_horizontal_overflow(browser, base_url):
     pg.wait_for_selector("#modelStats")
     assert pg.locator("#subnav a[data-route='veri-modeli']").is_visible()
     assert pg.evaluate("document.scrollingElement.scrollWidth - window.innerWidth") <= 1
+    # "Daha fazla" menüsü telefonda ekrandan taşmaz (X1)
+    pg.locator("#subnavMore").click()
+    box = pg.locator("#subnavMenu").bounding_box()
+    assert box["x"] >= 0 and box["x"] + box["width"] <= 390 + 1
+    assert pg.evaluate("document.scrollingElement.scrollWidth - window.innerWidth") <= 1
     shot(pg, "web_mobile_menu")
     context.close()
     assert not errors
@@ -454,14 +463,38 @@ def test_app_bar_hubs_tabs_and_account_panel_work_with_keyboard(page, base_url):
     page.locator("#nav a[data-hub=cmdb]").focus()
     page.keyboard.press("Enter")
     playwright.expect(page).to_have_url(base_url + "/#/cmdb")
-    # Değişiklikler ve Maliyet devredildi (O1, ADR-0096): demo da ürünün öntanımlısını gösterir
-    playwright.expect(page.locator("#subnav a.subtab")).to_have_text(["Başlangıç", "Öğeler", "İlişki haritası", "Senaryo",
-                                                                         "Sağlık", "Taban", "Eskime", "İşletim sistemleri",
-                                                                         "Yaşam sonu", "Veri modeli"])
+    # Değişiklikler ve Maliyet devredildi (O1, ADR-0096): demo da ürünün öntanımlısını gösterir. Sade arayüz (X1,
+    # ADR-0105): en çok altı sekme, az kullanılanlar "Daha fazla" menüsünde
+    playwright.expect(page.locator("#subnav a.subtab")).to_have_text(["Başlangıç", "Öğeler", "İlişki haritası", "Sağlık",
+                                                                         "Ana veriler", "Veri modeli"])
     playwright.expect(page.locator("#subnav a[data-route=cmdb]")).to_have_attribute("aria-current", "page")
-    page.locator("#subnav a[data-route=eskime]").focus()
+    assert page.locator("#subnav a[data-route=ci]").get_attribute("title").startswith("Golden record")
+    more = page.locator("#subnavMore")
+    playwright.expect(more).to_have_attribute("aria-expanded", "false")
+    playwright.expect(page.locator("#subnavMenu")).to_be_hidden()
+    # Klavyeyle menü: Enter açar ve ilk öğeye odaklanır, oklar gezer, Esc kapatıp odağı düğmeye döndürür
+    more.focus()
     page.keyboard.press("Enter")
-    playwright.expect(page.locator("#subnav a[data-route=eskime]")).to_have_attribute("aria-current", "page")
+    playwright.expect(more).to_have_attribute("aria-expanded", "true")
+    playwright.expect(page.locator("#subnavMenu a.subnav-item strong")).to_have_text(["Senaryo", "Taban", "Eskime", "Yaşam sonu"])
+    playwright.expect(page.locator("#subnavMenu a[data-route=senaryo]")).to_be_focused()
+    page.keyboard.press("Escape")
+    playwright.expect(page.locator("#subnavMenu")).to_be_hidden()
+    playwright.expect(more).to_be_focused()
+    page.keyboard.press("ArrowDown")
+    playwright.expect(page.locator("#subnavMenu a[data-route=senaryo]")).to_be_focused()
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("ArrowDown")
+    playwright.expect(page.locator("#subnavMenu a[data-route=eskime]")).to_be_focused()
+    page.keyboard.press("Enter")
+    # Açık sayfa menüdeyse sekme olarak görünür; menüde kalanlar azalır
+    playwright.expect(page.locator("#subnav a.subtab[data-route=eskime]")).to_have_attribute("aria-current", "page")
+    playwright.expect(page.locator("#subnavMenu a.subnav-item")).to_have_count(3)
+    # Dışarı tıklamak menüyü kapatır
+    page.click("#subnavMore")
+    playwright.expect(page.locator("#subnavMenu")).to_be_visible()
+    page.click("#pageTitle")
+    playwright.expect(page.locator("#subnavMenu")).to_be_hidden()
     # Başka bölüme gidip dönünce son sekme açılır
     page.click("#nav a[data-hub=kaynaklar]")
     playwright.expect(page.locator("#nav a[data-hub=kaynaklar]")).to_have_attribute("aria-current", "page")
@@ -610,3 +643,69 @@ def test_detail_panel_resizes_with_drag_keyboard_and_resets(page, base_url):
     page.set_viewport_size({"width": 390, "height": 844})
     assert not handle.is_visible()
     assert round(panel.bounding_box()["width"]) == 390
+
+
+def test_master_data_area_and_moved_screens(page, base_url):
+    """X1 (F1-53, ADR-0105): Ana veriler tek alanda (özet: her türün yetkili kaynağı; referans tabloları, seçim
+    listeleri, işletim sistemi kataloğu sekmede). Taşınan ekranların eski adresleri yeni yere yönlenir."""
+    page.goto(base_url + "/#/ana-veriler")
+    page.wait_for_selector("#masterDirectory table")
+    playwright.expect(page.locator("#pageTitle")).to_have_text("Ana veriler")
+    playwright.expect(page.locator("#subnav a[data-route=ana-veriler]")).to_have_attribute("aria-current", "page")
+    playwright.expect(page.locator("#tab-ozet")).to_have_attribute("aria-selected", "true")
+    rows = page.locator("#masterDirectory tbody tr")
+    playwright.expect(rows).to_have_count(8)
+    playwright.expect(rows.filter(has_text="Konumlar")).to_contain_text("Evren")
+    playwright.expect(rows.filter(has_text="Destek grupları")).to_contain_text("Entra ID")
+    playwright.expect(rows.filter(has_text="Kişiler")).to_contain_text("Kurum dizini")
+    # Sekmeler klavyeyle: seçim listeleri (Veri modeli'nden taşındı)
+    page.locator("#tab-secim-listeleri").focus()
+    page.keyboard.press("Enter")
+    playwright.expect(page).to_have_url(base_url + "/#/ana-veriler/secim-listeleri")
+    playwright.expect(page.locator("#choices-cmdb_ci-life_cycle_stage")).to_be_visible()
+    playwright.expect(page.locator("#tab-secim-listeleri")).to_be_focused()
+    # Eski adresler
+    for old, new in (("#/veri-modeli/degerler", "#/ana-veriler/secim-listeleri"),
+                     ("#/isletim-sistemleri", "#/ana-veriler/isletim-sistemleri"),
+                     ("#/referans-verileri", "#/ana-veriler/konumlar")):
+        page.goto(base_url + "/" + old)
+        playwright.expect(page).to_have_url(base_url + "/" + new)
+        playwright.expect(page.locator("#subnav a[data-route=ana-veriler]")).to_have_attribute("aria-current", "page")
+    playwright.expect(page.locator("#tab-cmn_location")).to_have_attribute("aria-selected", "true")
+    # Veri modeli'nde değer listeleri sekmesi yok; yeni yere bağlantı var
+    page.goto(base_url + "/#/veri-modeli")
+    page.wait_for_selector("#modelStats")
+    playwright.expect(page.locator("#tab-degerler")).to_have_count(0)
+    playwright.expect(page.locator("#modelChoicesMoved a")).to_have_attribute("href", "#/ana-veriler/secim-listeleri")
+    # Yardım alt sekmenin kılavuz konusuna gider
+    page.goto(base_url + "/#/ana-veriler/isletim-sistemleri")
+    page.wait_for_selector("#osSummary")
+    page.click("#helpOpen")
+    playwright.expect(page.locator("#helpGuideLink")).to_have_attribute("href", "#/kilavuz/isletim-sistemleri")
+
+
+def test_role_start_and_palette_actions(page, base_url):
+    """X1: Ana sayfanın başında rolünüze göre kısayollar (demoda Konfigürasyon yöneticisi); Ctrl+K yönetim görevlerini
+    de arar ve yetki gerektirmeyen görev sayfayı açar."""
+    page.goto(base_url + "/#/genel-bakis")
+    page.wait_for_selector("#startShortcuts")
+    playwright.expect(page.locator("#startRoles")).to_contain_text("Konfigürasyon yöneticisi")
+    playwright.expect(page.locator("#startShortcuts a strong")).to_have_text(
+        ["CMDB sağlığı", "Taban çizgileri", "Ana veriler", "Kural merkezi", "Yönetim paneli"])
+    # Demoda platformun durumu açık (kimlik yok)
+    playwright.expect(page.locator("#overviewStats")).to_be_visible()
+    page.locator("#startShortcuts a[data-id=ana-veriler]").focus()
+    page.keyboard.press("Enter")
+    playwright.expect(page).to_have_url(base_url + "/#/ana-veriler")
+    # Ctrl+K: "ilişki haritası" sayfası ve aynı adlı eylem; yetki isteyen eylem (demo: yetki yok) görünmez
+    page.keyboard.press("Control+k")
+    page.fill("#paletteInput", "ilişki haritası")
+    options = page.locator("#paletteList [role=option]")
+    playwright.expect(options.filter(has_text="Eylem").first).to_contain_text("İlişki haritasını görüntüle")
+    page.fill("#paletteInput", "ilişki ekle")
+    playwright.expect(page.locator("#paletteList")).to_contain_text("Sonuç yok")
+    page.fill("#paletteInput", "veri modelini incele")
+    playwright.expect(options.first).to_contain_text("Veri modelini incele")
+    page.keyboard.press("Enter")
+    playwright.expect(page).to_have_url(base_url + "/#/veri-modeli")
+

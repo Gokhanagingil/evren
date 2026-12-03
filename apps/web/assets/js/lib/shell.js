@@ -168,7 +168,9 @@ export function palette(buildItems) {
 
   function go(item) {
     closeOverlay();
-    location.hash = item.href;
+    // Eylem (X1): pencere açan görevler sayfa değiştirmeden çalışır; öbürleri ilgili ekrana gider
+    if (item.run) item.run();
+    else location.hash = item.href;
   }
   function paint() {
     clear(list);

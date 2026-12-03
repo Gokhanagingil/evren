@@ -37,6 +37,8 @@ function postureSection(p) {
 
 const SCOPES = {
   '': 'Tüm kapsam',
+  // Role göre başlangıç (X1): sorumlusu (sahibi ya da yöneteni) olduğunuz CI'lar
+  benim: 'Sorumlusu olduğum CI\'lar',
   izlenmeyen: 'İzlenmeyen sunucular',
   korumasiz: 'Uç nokta koruması olmayan',
   'itsm-yok': 'Mevcut CMDB\'de olmayan',

@@ -10,7 +10,6 @@ import { renderRecords } from './pages/records.js';
 import { renderApprovals } from './pages/approvals.js';
 import { renderScenario } from './pages/scenario.js';
 import { renderLifecycle } from './pages/lifecycle.js';
-import { renderOsCatalog } from './pages/os-catalog.js';
 import { renderCost } from './pages/cost.js';
 import { renderLicenses } from './pages/licenses.js';
 import { renderAiGovernance } from './pages/ai-governance.js';
@@ -46,7 +45,8 @@ import { renderProposals } from './pages/proposals.js';
 import { renderWebhooks } from './pages/webhooks.js';
 import { renderExposure } from './pages/exposure.js';
 import { renderReview } from './pages/review.js';
-import { renderRefdata } from './pages/refdata.js';
+import { renderMasterData } from './pages/master-data.js';
+import { actionItems } from './pages/admin.js';
 
 const ROUTES = {
   'genel-bakis': { title: 'Genel Bakış', icon: 'home', render: renderOverview,
@@ -81,8 +81,6 @@ const ROUTES = {
     help: 'ServiceNow değişiklik kayıtları için risk düzeyi ve gerekçesi. Temel düzey, değişikliğin CI\'larının etki zinciriyle taşıdığı en kritik hizmetten gelir; acil tür, aynı CI\'da ya da aynı hizmette penceresi örtüşen başka değişiklik ve CI\'lardaki yakın geçmiş yetkisiz değişiklikler yükseltir; standart tür düşürür; dondurma dönemi, bayat CI verisi ve planlı pencerenin olmaması en az düzeyi belirler. Son 30 günde kapanan değişikliklerde planlanan ↔ gözlenen: keşfin penceredeki gözlemleri planlı CI\'larda mı, planda olmayan bağlı bir CI\'da yetkisiz değişiklik var mı. Bir satıra tıklayın: gerekçeler, etkilenen hizmetler, çakışmalar, CI\'lar. Evren ServiceNow kaydını değiştirmez.' },
   'degisiklik-plani': { title: 'Değişiklik planı taslağı', tab: 'Plan taslağı', icon: 'flag', render: renderChangePlan,
     help: 'Henüz açılmamış bir değişiklik için plan taslağı. CI\'ları, pencereyi ve türü seçin; Evren kurallı olarak yazar: değişiklik sırasında CI\'lar erişilemez olursa kesilen ve kapasite kaybıyla çalışan hizmetler (yedekli gruplar dahil), risk düzeyi ve gerekçesi, gereken onay, dondurma dönemi ve çakışan değişiklikler (örtüşüyorsa en yakın uygun pencere), kümede aynı anda en çok kaç üyenin bakımda olabileceği (uygulama sırası), ön kontroller, kime bildirileceği, değişiklikten sonra neyin doğrulanacağı ve Evren\'in bilmedikleri. ServiceNow planlama alanlarına (gerekçe, uygulama, risk ve etki, geri dönüş, test planı) kopyalanacak metin de verilir; Evren ServiceNow\'a yazmaz. Uygulama adımlarını ve geri dönüşü değişikliği yapan ekip yazar. Yapay zekâ kullanılmaz; kurum asistanı aynı taslağı MCP aracıyla alır.' },
-  'isletim-sistemleri': { title: 'İşletim sistemleri', tab: 'İşletim sistemleri', icon: 'server', render: renderOsCatalog,
-    help: 'Kaynakların serbest metinle yazdığı işletim sistemi bir kataloğa eşlenir: aile, sürüm, sürüm türü (Datacenter, Standard…) ve destek bitişi (yaşam sonu kataloğundan). Kaynağın yazdığı değer değişmez; eşleme okuma anında yapılır, katalog değişince hemen yansır. "Eşlenmeyen" katalogda olmayan yazımlardır; "Adı ile sürümü çelişen" kaynakların farklı sürüm bildirdiği makinelerdir. Üretici adları şirket kaydına bağlanır; çözülemeyenler aşağıda sayılır. Katalog: Politikalar → Normalleştirme.' },
   'yasam-sonu': { title: 'Yaşam sonu', tab: 'Yaşam sonu', icon: 'clock', render: renderLifecycle,
     help: 'Desteği biten veya bitmek üzere olan işletim sistemi, veritabanı, ara katman sürümü ve donanım modeli; bunlara dayanan hizmetler en kritik olandan başlayarak. Destek bitişleri yaşam sonu kataloğundadır (Politikalar → Yaşam sonu kataloğu): üreticinin tarihi kurumun ek destek sözleşmesiyle değişebilir. "Kataloğa eşlenmedi" sayısı katalogda olmayan ürünleri gösterir. Sahibine görev açmak için Sağlık → Kurallar\'da "Desteği biten veya bitmek üzere olan bileşen" şablonuyla kural oluşturun. Hiçbir kayıt değişmez.' },
   maliyet: { title: 'Maliyet', icon: 'coin', render: renderCost,
@@ -119,8 +117,8 @@ const ROUTES = {
     help: 'Bütün yönetim işlerinin başlangıç noktası. Bir görev seçin: Evren ilgili pencereyi veya sayfayı açar. Yetkiniz olmayan görev gri görünür ve hangi rolün gerektiğini söyler. "Size düşen işler" sizin karar vermeniz gereken bekleyen işlerdir.' },
   gorevler: { title: 'Görevler', icon: 'check', render: renderTasks,
     help: 'Size ve grubunuza atanan yönetişim görevleri. Bir göreve tıklayın: ne yapılacağı, CI, son tarih ve "Kararı ver". Görev ServiceNow\'da açıldıysa da karar burada verilir; Evren ServiceNow kaydını kararla kapatır. Konfigürasyon yöneticisi görev açar, iptal eder, atanmamış ve dikkat isteyen görevleri ve kanalları yönetir.' },
-  'referans-verileri': { title: 'Referans verileri', tab: 'Referans verileri', icon: 'layers', render: renderRefdata,
-    help: 'CI\'ların başvurduğu kayıtlar: destek grupları, konumlar, departmanlar, maliyet merkezleri ve şirketler. Çoğu ServiceNow\'dan gelir; ServiceNow\'dan gelen kayıt burada değişmez, değişikliği ServiceNow\'da yapın. ServiceNow\'da olmayan kaydı Konfigürasyon yöneticisi "Yeni…" ya da "CSV ile yükle…" ile girer; gerekçe zorunludur, kaydı uzlaştırıcı birkaç saniye içinde yazar. Aynı adla ikinci kayıt açılmaz; ServiceNow aynı adı sonradan gönderirse Evren kaydı "ServiceNow\'da da var" olur: bağlı CI\'ları ServiceNow kaydına taşıyın. Kayıt silinmez; destek grubu ve maliyet merkezi pasifleşir. Bir satıra tıklayın: alanlar, kullanan CI\'lar ve gerekçeli geçmiş.' },
+  'ana-veriler': { title: 'Ana veriler', tab: 'Ana veriler', icon: 'layers', render: renderMasterData,
+    help: 'CI\'ların başvurduğu kayıtlar ve değer listeleri tek yerde: konumlar, destek grupları, departmanlar, maliyet merkezleri, şirketler, seçim listeleri ve işletim sistemi kataloğu. Özet her türün yetkili kaynağını söyler. Ana veri Evren\'de yaratılmaz: grup, departman, maliyet merkezi ve şirket kaynağından gelir ve burada salt okunurdur; kişiler kurum dizininden gelir. Tek istisna konumdur: Konfigürasyon yöneticisi girer, başka bir yönetici onaylar. Seçim listeleri değişiklik setiyle, işletim sistemi kataloğu politika setiyle değişir.' },
   kullanicilar: { title: 'Kullanıcılar ve Roller', tab: 'Kullanıcılar', icon: 'key', render: renderUsers,
     help: 'Kişiler, gruplar, rol–yetki matrisi ve yetki geçmişi. Bir kişiye tıklayın: rolleri, kimin ne zaman hangi gerekçeyle verdiği ve "Rol ver" / "Geri al". Yetkili roller süreli verilir; kimse kendine rol veremez; birleşemeyen roller (görevler ayrılığı) önceden uyarılır. Yetki yöneticisi yönetir, Denetçi görür.' },
   kilavuz: { title: 'Kullanım Kılavuzu', tab: 'Kılavuz', icon: 'book', render: renderGuide,
@@ -141,14 +139,39 @@ const ROUTES = {
 
 // Gezinme (U8.10): altı bölüm uygulama çubuğunda (ikon + kısa ad); bölümün sayfaları üst çubukta sekme.
 // Bir bölüme dönülünce o bölümde en son açılan sekme açılır.
+// Sade arayüz (X1, ADR-0105): bölümde en çok MAX_TABS sekme; ``more`` listesindekiler "Daha fazla" menüsündedir.
+// Açık sayfa menüdeyse sekme olarak görünür (nerede olduğunuz hep görünür). Yetkisi az olana menüye gerek kalmazsa
+// sekmeler düz gösterilir; menü en az iki öğe için açılır.
 const HUBS = [
   { id: 'ana', label: 'Ana sayfa', icon: 'home', routes: ['genel-bakis'] },
   { id: 'islerim', label: 'İşlerim', icon: 'inbox', routes: ['gorevler', 'kayitlar', 'onaylar', 'kuyruk', 'anomaliler', 'sahiplik-onayi', 'oneriler'], also: ['gozden-gecir'] },
-  { id: 'cmdb', label: 'CMDB', icon: 'server', routes: ['cmdb', 'ci', 'iliski-haritasi', 'degisiklikler', 'senaryo', 'saglik', 'taban', 'eskime', 'isletim-sistemleri', 'yasam-sonu', 'maliyet', 'lisanslar', 'maruziyet', 'veri-modeli'], also: ['degisiklik-plani'] },
-  { id: 'kaynaklar', label: 'Kaynaklar', icon: 'plug', routes: ['kaynaklar', 'kurallar', 'golge-mod', 'replika', 'olay-abonelikleri', 'kontroller'] },
-  { id: 'yonetim', label: 'Yönetim', icon: 'gear', routes: ['yonetim', 'kullanicilar', 'referans-verileri', 'politikalar', 'surec-tanimi', 'yapay-zeka', 'sema', 'denetim', 'sistem-durumu'] },
+  { id: 'cmdb', label: 'CMDB', icon: 'server', routes: ['cmdb', 'ci', 'iliski-haritasi', 'saglik', 'ana-veriler', 'veri-modeli', 'senaryo', 'taban', 'eskime', 'yasam-sonu', 'lisanslar', 'degisiklikler', 'maliyet', 'maruziyet'],
+    more: ['senaryo', 'taban', 'eskime', 'yasam-sonu', 'lisanslar', 'degisiklikler', 'maliyet', 'maruziyet'], also: ['degisiklik-plani'] },
+  { id: 'kaynaklar', label: 'Kaynaklar', icon: 'plug', routes: ['kaynaklar', 'kurallar', 'replika', 'kontroller', 'golge-mod', 'olay-abonelikleri'],
+    more: ['golge-mod', 'olay-abonelikleri'] },
+  { id: 'yonetim', label: 'Yönetim', icon: 'gear', routes: ['yonetim', 'kullanicilar', 'politikalar', 'denetim', 'sistem-durumu', 'sema', 'yapay-zeka', 'surec-tanimi'],
+    more: ['sema', 'yapay-zeka', 'surec-tanimi'] },
   { id: 'kilavuz', label: 'Kılavuz', icon: 'book', routes: ['kilavuz', 'buyuk-resim', 'mimari', 'yol-haritasi'], also: ['belge'] },
 ];
+const MAX_TABS = 6;
+// Taşınan ekranlar (X1, ADR-0105): eski bağlantı ve yer imleri yeni yere yönlenir
+const MOVED = {
+  'referans-verileri': (p) => `ana-veriler/${p || 'konumlar'}`,
+  'isletim-sistemleri': () => 'ana-veriler/isletim-sistemleri',
+  'veri-modeli': (p) => (p === 'degerler' ? 'ana-veriler/secim-listeleri' : null),
+};
+/** Sekmenin kısa açıklaması: yardım metninin ilk cümlesi (sekme ipucu ve menü satırı); kısaltmada ("ör.") bölmez. */
+function shortHelp(r) {
+  const text = ROUTES[r]?.help || '';
+  for (const m of text.matchAll(/[.?!](?=\s|$)/g)) {
+    if (/\b(ör|vb|bkz|vs)$/i.test(text.slice(0, m.index))) continue;
+    const first = text.slice(0, m.index + 1);
+    return first.length > 160 ? `${first.slice(0, 157).trimEnd()}…` : first;
+  }
+  return text.length > 160 ? `${text.slice(0, 157).trimEnd()}…` : text;
+}
+let closeMoreMenu = null;
+let moveMoreMenu = null;
 const HUB_OF = Object.fromEntries(HUBS.flatMap((hb) => [...hb.routes, ...(hb.also || [])].map((r) => [r, hb])));
 const lastRoute = {};
 let queuePending = 0;
@@ -192,11 +215,66 @@ function markNav(route) {
   const shown = hub ? hub.routes.filter((r) => visible(r) || (r === route && !frozen.has(r))) : [];
   sub.hidden = !hub || shown.length < 2;
   if (sub.hidden) return;
-  for (const r of shown) {
-    sub.append(h('a', { class: 'subtab', href: `#/${r}`, dataset: { route: r }, 'aria-current': r === route ? 'page' : null },
+  const moreSet = new Set(hub.more || []);
+  let extra = shown.filter((r) => moreSet.has(r));
+  let tabs = shown.filter((r) => !moreSet.has(r));
+  if (shown.length <= MAX_TABS || extra.length < 2) { tabs = shown; extra = []; } else if (extra.includes(route)) {
+    tabs = [...tabs, route];
+    extra = extra.filter((r) => r !== route);
+  }
+  for (const r of tabs) {
+    sub.append(h('a', { class: 'subtab', href: `#/${r}`, dataset: { route: r }, 'aria-current': r === route ? 'page' : null, title: shortHelp(r) },
       ROUTES[r].tab || ROUTES[r].title,
       r === 'kuyruk' && queuePending ? h('span', { class: 'nav-count', 'aria-label': `${queuePending} bekleyen` }, String(queuePending)) : null));
   }
+  if (extra.length) sub.append(moreMenu(extra));
+}
+
+/** "Daha fazla" menüsü (X1): açılır bağlantı listesi (menü rolü değil, açılır bölüm deseni). Ok tuşlarıyla gezilir,
+ * Esc kapatır ve odağı düğmeye döndürür. Alt çubuk yatay kaydığı için liste sabit konumla düğmenin altına açılır. */
+function moreMenu(routes) {
+  const button = h('button', { type: 'button', class: 'subtab subtab-more', id: 'subnavMore', 'aria-expanded': 'false',
+    'aria-controls': 'subnavMenu' }, 'Daha fazla', icon('chev'));
+  const links = routes.map((r) => h('a', { class: 'subnav-item', href: `#/${r}`, dataset: { route: r } },
+    h('strong', {}, ROUTES[r].tab || ROUTES[r].title), h('span', { class: 'cell-sub' }, shortHelp(r))));
+  const menu = h('div', { class: 'subnav-menu', id: 'subnavMenu', hidden: true, role: 'group', 'aria-label': 'Öteki sayfalar' }, links);
+  const close = (focus) => {
+    if (menu.hidden) return;
+    menu.hidden = true;
+    button.setAttribute('aria-expanded', 'false');
+    if (focus) button.focus();
+  };
+  // CSSOM ile konum (CSP: satır içi stil özniteliği değil). Üst çubuk (backdrop-filter) sabit konumun kapsayıcısı
+  // olabildiği için önce kapsayıcının başlangıcı ölçülür; dar ekranda sağ kenara taşmaz.
+  const position = () => {
+    const r = button.getBoundingClientRect();
+    const place = (top, left) => { menu.style.top = `${Math.round(top)}px`; menu.style.left = `${Math.round(left)}px`; };
+    place(0, 0);
+    const origin = menu.getBoundingClientRect();
+    const left = Math.max(8, Math.min(r.left, window.innerWidth - menu.offsetWidth - 8));
+    place(r.bottom + 4 - origin.top, left - origin.left);
+  };
+  const open = () => {
+    menu.hidden = false;
+    position();
+    button.setAttribute('aria-expanded', 'true');
+    links[0]?.focus();
+  };
+  button.addEventListener('click', (ev) => { ev.stopPropagation(); if (menu.hidden) open(); else close(false); });
+  button.addEventListener('keydown', (ev) => { if (ev.key === 'ArrowDown') { ev.preventDefault(); open(); } });
+  menu.addEventListener('keydown', (ev) => {
+    const i = links.indexOf(document.activeElement);
+    if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); close(true); }
+    if (ev.key === 'ArrowDown') { ev.preventDefault(); links[(i + 1) % links.length].focus(); }
+    if (ev.key === 'ArrowUp') { ev.preventDefault(); links[(i - 1 + links.length) % links.length].focus(); }
+    if (ev.key === 'Home') { ev.preventDefault(); links[0].focus(); }
+    if (ev.key === 'End') { ev.preventDefault(); links[links.length - 1].focus(); }
+  });
+  menu.addEventListener('focusout', (ev) => { if (!menu.contains(ev.relatedTarget) && ev.relatedTarget !== button) close(false); });
+  menu.addEventListener('click', () => close(false));
+  closeMoreMenu = () => close(false);
+  moveMoreMenu = () => { if (!menu.hidden) position(); };
+  return h('span', { class: 'subnav-more' }, button, menu);
 }
 
 function setupAccount() {
@@ -212,8 +290,14 @@ function setupAccount() {
   document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && !panel.hidden) { close(); button.focus(); } });
 }
 
+/** Taşınan bir ekranın eski adresi ise yeni adres (``#/`` olmadan); değilse ``null``. */
+function movedHash() {
+  const [route, ...rest] = decodeURIComponent(location.hash.replace(/^#\/?/, '')).split('/').filter(Boolean);
+  return MOVED[route]?.(rest.join('/') || null) || null;
+}
+
 function parseHash() {
-  const raw = decodeURIComponent(location.hash.replace(/^#\/?/, ''));
+  const raw = movedHash() || decodeURIComponent(location.hash.replace(/^#\/?/, ''));
   const home = customer ? 'cmdb' : 'genel-bakis';
   const [route = home, ...rest] = raw.split('/').filter(Boolean);
   return { route: ROUTES[route] ? route : home, param: rest.join('/') || null };
@@ -240,11 +324,19 @@ function frozenNote(view, route, m) {
     h('p', {}, h('a', { href: '#/cmdb', id: 'frozenBack' }, 'CMDB başlangıcına dön'))));
 }
 
+let navSeq = 0;
+
 async function navigate() {
+  // Açılışta kimlik ve devir listesi beklenirken adres yeniden değişirse (ör. bağlantıya hemen tıklama) yalnız son
+  // gezinme sayfayı kurar; yoksa iki çağrı aynı sayfayı iki kez çizer.
+  const my = ++navSeq;
   await identityReady;
+  await frozenReady;
+  if (my !== navSeq) return;
+  const moved = movedHash();
+  if (moved) history.replaceState(null, '', `#/${moved}`);
   const { route, param } = parseHash();
   const view = document.getElementById('view');
-  await frozenReady;
   markNav(route);
   if (current && current.route === route && current.update) {
     current.update(param);
@@ -278,7 +370,13 @@ async function navigate() {
 
 async function searchItems(query = '') {
   const items = Object.entries(ROUTES).filter(([id]) => visible(id))
-    .map(([id, r]) => ({ group: 'Sayfalar', label: r.title, kind: 'Sayfa', href: `#/${id}` }));
+    .map(([id, r]) => ({ group: 'Sayfalar', label: r.title, kind: 'Sayfa', href: `#/${id}`, keywords: shortHelp(id) }));
+  // Eylemler (X1, ADR-0105): Yönetim Paneli'nin görev kataloğundan, yetkinizin yettikleri; yalnız yazınca görünür
+  if (query && !customer) {
+    for (const a of actionItems(caps || {}, (r) => Boolean(ROUTES[r]) && visible(r))) {
+      items.push({ group: 'Eylemler', label: a.title, sub: a.group, kind: 'Eylem', href: a.href, run: a.run });
+    }
+  }
   try {
     const [cis, src, queue] = await Promise.all([
       query ? globalSearch(query, 25) : Promise.resolve({ items: [] }),
@@ -302,11 +400,12 @@ async function searchItems(query = '') {
 }
 
 async function openHelp() {
-  const { route } = parseHash();
+  const { route, param } = parseHash();
   const r = ROUTES[route];
-  // Ekranın kılavuzdaki konusu (docs/kilavuz/kilavuz.yaml → routes); yoksa kılavuz başlangıcı
+  // Ekranın kılavuzdaki konusu (docs/kilavuz/kilavuz.yaml → routes; önce alt sekme, ör. ana-veriler/isletim-sistemleri);
+  // yoksa kılavuz başlangıcı
   const g = customer ? null : await guide().catch(() => null);
-  const topicId = g?.route_topics?.[route];
+  const topicId = (param && g?.route_topics?.[`${route}/${param.split('/')[0]}`]) || g?.route_topics?.[route];
   const topic = topicId && g.topics.find((x) => x.id === topicId);
   const guideLink = customer ? null : h('p', { class: 'help-guide' }, icon('book'), ' ', topic
     ? h('a', { href: `#/kilavuz/${topic.id}`, id: 'helpGuideLink', onclick: () => closeOverlay() }, `Kılavuzda aç: ${topic.title}`)
@@ -332,6 +431,10 @@ function setupShell() {
   document.getElementById('helpOpen').addEventListener('click', openHelp);
   document.getElementById('closeDetail').addEventListener('click', () => closeDetail());
   setupAccount();
+  // "Daha fazla" menüsü dışarı tıklanınca ya da pencere boyutu değişince kapanır; alt çubuk kayınca düğmeyi izler
+  document.addEventListener('click', (ev) => { if (!ev.target.closest?.('.subnav-more')) closeMoreMenu?.(); });
+  window.addEventListener('resize', () => closeMoreMenu?.());
+  document.getElementById('subnav').addEventListener('scroll', () => moveMoreMenu?.());
   document.addEventListener('keydown', (ev) => {
     const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName || '');
     if ((ev.ctrlKey || ev.metaKey) && fold(ev.key) === 'k') { ev.preventDefault(); palette(searchItems); return; }

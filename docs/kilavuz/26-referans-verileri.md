@@ -1,10 +1,12 @@
-# Referans verileri ve seçim listeleri
+# Ana veriler: referans verileri ve seçim listeleri
 
 CI'lar iki tür sabit değere başvurur: **referans kayıtları** (destek grubu, konum, departman, maliyet merkezi, şirket) ve **seçim listeleri** (kategori, alt kategori, kullanım amacı gibi açılır listeler).
 
+Hepsi tek yerdedir: [CMDB → Ana veriler](#/ana-veriler). **Özet** sekmesi her türün yetkili kaynağını ve bakımının nasıl yapıldığını söyler; işletim sistemi kataloğu da buradadır ([İşletim sistemleri](kilavuz:isletim-sistemleri)).
+
 ## Referans verileri
 
-[Yönetim → Referans verileri](#/referans-verileri) sayfasında tablo seçin, adla arayın, kaynağa göre süzün. Bir satıra tıklayın: alanlar, kaç CI'ın bu kayda bağlı olduğu ve gerekçeli geçmiş.
+Ana veriler'de tablonun sekmesini seçin (Konumlar, Destek grupları…), adla arayın, kaynağa göre süzün. Bir satıra tıklayın: alanlar, kaç CI'ın bu kayda bağlı olduğu ve gerekçeli geçmiş.
 
 **Ana veri Evren'de girilmez.** Her kaydın bir yetkili kaynağı vardır; değişiklik orada yapılır, alımla gelir:
 
@@ -46,7 +48,7 @@ Kişiler bu sayfada değildir. Üretimde (Entra girişi) kişi kurum dizininden 
 
 ## Seçim listeleri
 
-[Veri modeli → Değerler](#/veri-modeli/degerler) sekmesinde her listenin yanında:
+[Ana veriler → Seçim listeleri](#/ana-veriler/secim-listeleri) sekmesinde her listenin yanında:
 
 - **Değer ekle…**: kod, Türkçe etiket ve sıra. Alt kategori gibi bağımlı listede üst değer (kategori) de seçilir.
 - **Düzenle**: etiketi ve sırayı değiştirin ya da değeri **kullanımdan kaldırın**. Kod değişmez; kaldırılan değer kayıtlarda kalır ama yeni seçimde sunulmaz.

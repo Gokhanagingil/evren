@@ -19,10 +19,64 @@ const ENF_TEXT = {
 };
 const BACKLOG_TR = [['classes', 'Sınıflar'], ['fields', 'Alanlar'], ['choices', 'Değer listeleri'],
   ['relationship_types', 'İlişki tipleri'], ['relationship_rules', 'İlişki kuralları'], ['identification', 'Kimlik kuralları']];
-const TABS = ['siniflar', 'degerler', 'iliskiler', 'dogrulama'];
+const TABS = ['siniflar', 'iliskiler', 'dogrulama'];
 /** Kimlik kurallarında geçen ama her sınıfta alan olmayan öznitelikler (IRE arama tabloları, sanal makine anahtarları). */
 const ATTR_TR = { serial_number_type: 'seri tipi', bios_uuid: 'BIOS UUID', vcenter_uuid: 'vCenter UUID', object_id: 'nesne kimliği',
   correlation_id: 'korelasyon kimliği', mac_address: 'MAC adresi', external_id: 'harici kimlik' };
+
+const verifyPill = (on) => (on ? pill('Doğrulanacak', 'warn') : null);
+
+/** Seçim listeleri (C1.8b, M1.5): değer ekle, düzenle, liste dışı değerleri eşle; değişiklik setiyle. X1'den beri
+ * Ana veriler → Seçim listeleri'nde gösterilir (ADR-0105). */
+export function valueListsView(m) {
+  const lifecycleFirst = [...m.choices].sort((a, b) => Number(!a.element.startsWith('life_cycle')) - Number(!b.element.startsWith('life_cycle')));
+  // Yeni seçim listesi (M1.5, F1-48): seçim listeli alan ekle ya da Evren'in serbest metin alanını çevir
+  const convertible = m.can_draft ? convertibleFields(m.classes) : [];
+  const head = m.can_draft ? h('div', { class: 'toolbar', id: 'choiceToolbar' },
+    h('button', { class: 'btn secondary', type: 'button', id: 'choiceFieldAdd', onclick: () => openFieldWizard({ choice: true }) },
+      'Seçim listeli alan ekle…'),
+    h('button', { class: 'btn ghost', type: 'button', id: 'choiceConvert', disabled: !convertible.length,
+      title: convertible.length ? null : 'Çevrilebilecek serbest metin alanı (u_) yok',
+      onclick: (ev) => convertToChoice({ fields: convertible, opener: ev.currentTarget }) }, 'Metin alanını seçim listesine çevir…'),
+    h('span', { class: 'muted small' }, 'Değişiklik setiyle: etki provası, onay ve yayın; hazırlayan onaylayamaz.')) : null;
+  return [head, ...lifecycleFirst.map((ch) => {
+    const parent = ch.depends_on ? m.choices.find((x) => x.table === ch.table && x.element === ch.depends_on) : null;
+    const pLabel = (v) => parent?.values.find((x) => x.value === v)?.label_tr || v;
+    const legacyLabel = (el, v) => m.choices.find((x) => x.table === ch.table && x.element === el)?.values.find((x) => x.value === v)?.label_tr || v;
+    const hasLegacy = ch.values.some((v) => v.legacy);
+    const hasAliases = ch.values.some((v) => v.aliases?.length);
+    const edit = !!m.can_draft;
+    const key = `${ch.table}-${ch.element}`;
+    // Yönetim (C1.8b, ADR-0090): değer ekle, düzenle, liste dışı değerleri eşle (değişiklik setiyle)
+    const tools = edit ? h('div', { class: 'toolbar choice-tools' },
+      h('button', { class: 'btn small secondary', type: 'button', id: `chAdd-${key}`,
+        onclick: (ev) => addChoice({ list: ch, parent, opener: ev.currentTarget }) }, 'Değer ekle…'),
+      h('button', { class: 'btn small ghost', type: 'button', id: `chUnlisted-${key}`,
+        onclick: (ev) => mapUnlisted({ list: ch, parent, opener: ev.currentTarget }) }, 'Liste dışı değerler…')) : null;
+    if (ch.empty) {
+      return section(`${ch.label_tr}`, h('p', { class: 'muted small' }, h('span', { class: 'mono' }, `${ch.table}.${ch.element}`)),
+        h('p', { class: 'notice warn', id: `choices-${key}-empty` }, 'Seçim listeli alan ama henüz değeri yok: formda boş açılır liste görünür. '
+          + 'İlk değerleri "Değer ekle…" ile girin; kaynakların gönderdiği yazımlar "Liste dışı değerler…"de.'), tools);
+    }
+    return section(`${ch.label_tr}`,
+      h('p', { class: 'muted small' }, h('span', { class: 'mono' }, `${ch.table}.${ch.element}`),
+        parent ? ` · ${parent.label_tr} değerine bağımlı` : '', ch.verify ? ' ' : '', verifyPill(ch.verify)),
+      tools,
+      h('div', { class: 'tablewrap' }, h('table', { 'aria-label': ch.label_tr, id: `choices-${key}` },
+        h('thead', {}, h('tr', {}, h('th', {}, 'Değer'), h('th', {}, 'Etiket'), parent ? h('th', {}, parent.label_tr) : null,
+          hasLegacy ? h('th', {}, 'Eski durum alanları') : null, hasAliases ? h('th', {}, 'Eşlenen eski değerler') : null,
+          edit ? h('th', {}, h('span', { class: 'sr-only' }, 'Eylem')) : null)),
+        h('tbody', {}, ch.values.map((v) => h('tr', { class: v.inactive ? 'muted-row' : null },
+          h('td', { class: 'mono' }, v.value), h('td', {}, v.label_tr, v.label !== v.label_tr ? h('span', { class: 'cell-sub' }, v.label) : null,
+            v.inactive ? [' ', pill('Kullanımdan kaldırıldı', 'neutral')] : null),
+          parent ? h('td', {}, pLabel(v.dependent_value)) : null,
+          hasLegacy ? h('td', {}, Object.entries(v.legacy || {}).map(([el, val]) => h('span', { class: 'cell-sub' },
+            `${el === 'operational_status' ? 'Operasyonel' : el === 'install_status' ? 'Kurulum' : el}: ${legacyLabel(el, val)}`))) : null,
+          hasAliases ? h('td', { class: 'small' }, (v.aliases || []).join(', ') || '—') : null,
+          edit ? h('td', {}, h('button', { class: 'btn small ghost', type: 'button', 'aria-label': `Düzenle: ${v.label_tr}`,
+            onclick: (ev) => editChoice({ list: ch, value: v, opener: ev.currentTarget }) }, 'Düzenle…')) : null))))));
+  })];
+}
 
 export async function renderModel(view, param) {
   const m = await dataModel();
@@ -56,7 +110,6 @@ export async function renderModel(view, param) {
     return dir === 'parent' ? p : (c || p);
   };
   const classLink = (n) => h('a', { href: `#/veri-modeli/${n}`, class: 'chip link', title: n }, label(n));
-  const verifyPill = (on) => (on ? pill('Doğrulanacak', 'warn') : null);
 
   function identText(c) {
     const id = c.identification;
@@ -218,56 +271,6 @@ export async function renderModel(view, param) {
       h('label', { class: 'check', for: 'modelVerifyOnly' }, only, h('span', {}, 'Yalnızca doğrulanacaklar'))), listBox];
   }
 
-  function valuesTab() {
-    const lifecycleFirst = [...m.choices].sort((a, b) => Number(!a.element.startsWith('life_cycle')) - Number(!b.element.startsWith('life_cycle')));
-    // Yeni seçim listesi (M1.5, F1-48): seçim listeli alan ekle ya da Evren'in serbest metin alanını çevir
-    const convertible = m.can_draft ? convertibleFields(m.classes) : [];
-    const head = m.can_draft ? h('div', { class: 'toolbar', id: 'choiceToolbar' },
-      h('button', { class: 'btn secondary', type: 'button', id: 'choiceFieldAdd', onclick: () => openFieldWizard({ choice: true }) },
-        'Seçim listeli alan ekle…'),
-      h('button', { class: 'btn ghost', type: 'button', id: 'choiceConvert', disabled: !convertible.length,
-        title: convertible.length ? null : 'Çevrilebilecek serbest metin alanı (u_) yok',
-        onclick: (ev) => convertToChoice({ fields: convertible, opener: ev.currentTarget }) }, 'Metin alanını seçim listesine çevir…'),
-      h('span', { class: 'muted small' }, 'Değişiklik setiyle: etki provası, onay ve yayın; hazırlayan onaylayamaz.')) : null;
-    return [head, ...lifecycleFirst.map((ch) => {
-      const parent = ch.depends_on ? m.choices.find((x) => x.table === ch.table && x.element === ch.depends_on) : null;
-      const pLabel = (v) => parent?.values.find((x) => x.value === v)?.label_tr || v;
-      const legacyLabel = (el, v) => m.choices.find((x) => x.table === ch.table && x.element === el)?.values.find((x) => x.value === v)?.label_tr || v;
-      const hasLegacy = ch.values.some((v) => v.legacy);
-      const hasAliases = ch.values.some((v) => v.aliases?.length);
-      const edit = !!m.can_draft;
-      const key = `${ch.table}-${ch.element}`;
-      // Yönetim (C1.8b, ADR-0090): değer ekle, düzenle, liste dışı değerleri eşle (değişiklik setiyle)
-      const tools = edit ? h('div', { class: 'toolbar choice-tools' },
-        h('button', { class: 'btn small secondary', type: 'button', id: `chAdd-${key}`,
-          onclick: (ev) => addChoice({ list: ch, parent, opener: ev.currentTarget }) }, 'Değer ekle…'),
-        h('button', { class: 'btn small ghost', type: 'button', id: `chUnlisted-${key}`,
-          onclick: (ev) => mapUnlisted({ list: ch, parent, opener: ev.currentTarget }) }, 'Liste dışı değerler…')) : null;
-      if (ch.empty) {
-        return section(`${ch.label_tr}`, h('p', { class: 'muted small' }, h('span', { class: 'mono' }, `${ch.table}.${ch.element}`)),
-          h('p', { class: 'notice warn', id: `choices-${key}-empty` }, 'Seçim listeli alan ama henüz değeri yok: formda boş açılır liste görünür. '
-            + 'İlk değerleri "Değer ekle…" ile girin; kaynakların gönderdiği yazımlar "Liste dışı değerler…"de.'), tools);
-      }
-      return section(`${ch.label_tr}`,
-        h('p', { class: 'muted small' }, h('span', { class: 'mono' }, `${ch.table}.${ch.element}`),
-          parent ? ` · ${parent.label_tr} değerine bağımlı` : '', ch.verify ? ' ' : '', verifyPill(ch.verify)),
-        tools,
-        h('div', { class: 'tablewrap' }, h('table', { 'aria-label': ch.label_tr, id: `choices-${key}` },
-          h('thead', {}, h('tr', {}, h('th', {}, 'Değer'), h('th', {}, 'Etiket'), parent ? h('th', {}, parent.label_tr) : null,
-            hasLegacy ? h('th', {}, 'Eski durum alanları') : null, hasAliases ? h('th', {}, 'Eşlenen eski değerler') : null,
-            edit ? h('th', {}, h('span', { class: 'sr-only' }, 'Eylem')) : null)),
-          h('tbody', {}, ch.values.map((v) => h('tr', { class: v.inactive ? 'muted-row' : null },
-            h('td', { class: 'mono' }, v.value), h('td', {}, v.label_tr, v.label !== v.label_tr ? h('span', { class: 'cell-sub' }, v.label) : null,
-              v.inactive ? [' ', pill('Kullanımdan kaldırıldı', 'neutral')] : null),
-            parent ? h('td', {}, pLabel(v.dependent_value)) : null,
-            hasLegacy ? h('td', {}, Object.entries(v.legacy || {}).map(([el, val]) => h('span', { class: 'cell-sub' },
-              `${el === 'operational_status' ? 'Operasyonel' : el === 'install_status' ? 'Kurulum' : el}: ${legacyLabel(el, val)}`))) : null,
-            hasAliases ? h('td', { class: 'small' }, (v.aliases || []).join(', ') || '—') : null,
-            edit ? h('td', {}, h('button', { class: 'btn small ghost', type: 'button', 'aria-label': `Düzenle: ${v.label_tr}`,
-              onclick: (ev) => editChoice({ list: ch, value: v, opener: ev.currentTarget }) }, 'Düzenle…')) : null))))));
-    })];
-  }
-
   function relationsTab() {
     const rr = m.relationship_rules;
     const edit = !!m.can_draft;
@@ -340,18 +343,17 @@ export async function renderModel(view, param) {
 
   function render() {
     const items = [{ id: 'siniflar', label: 'Sınıflar', count: m.stats.classes },
-      { id: 'degerler', label: 'Değer listeleri', count: m.stats.choice_lists },
       { id: 'iliskiler', label: 'İlişki kuralları', count: m.stats.relationship_rules },
       { id: 'dogrulama', label: 'Doğrulanacaklar', count: m.stats.to_verify }];
     append(clear(box), [
       tabs(items, tab, (t) => { tab = t; closeDetail({ silent: true }); history.replaceState(null, '', `#/veri-modeli/${t}`); render(); }, 'Veri modeli bölümü'),
-      ...(tab === 'siniflar' ? classesTab() : tab === 'degerler' ? valuesTab() : tab === 'iliskiler' ? relationsTab() : verifyTab()),
+      ...(tab === 'siniflar' ? classesTab() : tab === 'iliskiler' ? relationsTab() : verifyTab()),
     ]);
   }
 
   setHeader({
     title: 'Veri Modeli',
-    sub: 'Sınıflar, alanlar, kimlik kuralları ve değer listeleri.',
+    sub: 'Sınıflar, alanlar, kimlik kuralları ve izinli ilişkiler.',
     crumbs: [['Veri Modeli']],
   });
   append(view, [
@@ -361,6 +363,8 @@ export async function renderModel(view, param) {
       metric({ label: 'Alan', value: m.stats.fields, foot: `${m.stats.core_columns} kök kolon · gerisi JSONB` }),
       metric({ label: 'İlişki kuralı', value: m.stats.relationship_rules, foot: `${m.stats.relationship_types} tip · kip: ${ENF_TR[m.relationship_rules.enforcement]}` }),
       metric({ label: 'Doğrulanacak', value: m.stats.to_verify, tone: m.stats.to_verify ? 'warn' : 'good', foot: 'ServiceNow örneğinden', href: '#/veri-modeli/dogrulama' })),
+    h('p', { class: 'muted small', id: 'modelChoicesMoved' }, `Seçim listelerinin değerleri (${formatNumber(m.stats.choice_lists)} liste) `,
+      h('a', { href: '#/ana-veriler/secim-listeleri' }, 'Ana veriler → Seçim listeleri'), ' bölümündedir.'),
     box]);
   render();
   if (param && byName[param]) openClass(param);

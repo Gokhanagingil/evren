@@ -1,7 +1,10 @@
-// Genel Bakış: karar bekleyen işler önce; kapsam, kaynak sağlığı ve GRC Platformu'na giden kontroller.
+// Genel Bakış: önce "Sizin için" (size düşen işler ve rolünüze göre kısayollar; X1, ADR-0105), sonra karar bekleyen
+// işler, kapsam, kaynak sağlığı ve GRC Platformu'na giden kontroller. Platformun durumu platform rollerinde açık,
+// öteki rollerde (CI sahibi, okuyucu…) kapalı gelir; istenince açılır.
 import { h, s, formatDateTime, formatNumber, metric, pill, percent } from '../lib/dom.js';
 import { setHeader } from '../lib/shell.js';
-import { BREAKER, CONTROL, overview, srcChip } from '../lib/data.js';
+import { BREAKER, CONTROL, backend, overview, srcChip } from '../lib/data.js';
+import { platformFirst, startSection } from './start.js';
 
 function gauge(value) {
   const r = 34;
@@ -43,7 +46,8 @@ function workerNotice(w) {
 }
 
 export async function renderOverview(view) {
-  const d = await overview();
+  const { mode, me } = await backend();
+  const [d, start] = await Promise.all([overview(), startSection(mode, me)]);
   const sm = d.summary;
   const writers = d.sources.filter((x) => x.runs.length);
   const quarantined = writers.filter((x) => x.breaker === 'open');
@@ -55,11 +59,11 @@ export async function renderOverview(view) {
 
   setHeader({
     title: 'Genel Bakış',
-    sub: 'Karar bekleyen işler ve platformun durumu.',
+    sub: 'Size düşen işler, rolünüze göre kısayollar ve platformun durumu.',
     crumbs: [['Genel Bakış']],
   });
 
-  view.append(
+  const platform = [
     workerNotice(sm.worker),
     h('section', { class: 'hero', 'aria-label': 'Özet' },
       h('div', {},
@@ -124,5 +128,15 @@ export async function renderOverview(view) {
             pill(label, tone));
         })),
         h('p', { class: 'muted small' }, 'Kaynak verisi kısmi toplandıysa (devre kesici uyarıda) sonuç "kesin değil" gönderilir; başarılı veya başarısız sayılmaz.'))),
-  );
+  ];
+  const roles = mode === 'api' ? (me?.roles || []).map((r) => r.name) : [];
+  if (mode !== 'api' || platformFirst(roles)) {
+    view.append(start, ...platform.filter(Boolean));
+    return;
+  }
+  // Aşamalı açıklama (ADR-0041): CI sahibi ve okuyucu için platformun ayrıntısı istenince
+  view.append(start, h('details', { class: 'card platform-more', id: 'platformDetails' },
+    h('summary', {}, h('strong', {}, 'Platformun durumu'), h('span', { class: 'muted small' },
+      ` · ${formatNumber(sm.ci_count)} CI, ${sm.queue_review + sm.queue_insufficient} kayıt karar bekliyor, kaynak sağlığı ve GRC kontrolleri`)),
+    ...platform));
 }

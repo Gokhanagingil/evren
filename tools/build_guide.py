@@ -8,7 +8,8 @@ Denetimler (hata varsa üretmez):
 * Bağlantılar: ``kilavuz:<konu>`` var olan konuya, ``belge:<ad>`` docs altında var olan belgeye, ``#/<yol>`` arayüzdeki
   bir sayfaya gider; ``https://`` dışındaki her şey hatadır.
 * Erişim: her konuya giriş sayfasından kılavuz bağlantılarıyla ulaşılabilir (sahipsiz sayfa yok).
-* ``routes``: arayüzde var olan sayfalardır; sayfadaki "?" yardımı o konuya bağlanır (bir sayfa tek konuya).
+* ``routes``: arayüzde var olan sayfalardır (ya da ``sayfa/alt-sekme``); sayfadaki "?" yardımı o konuya bağlanır
+  (bir sayfa tek konuya; alt sekmenin konusu sayfanınkinden önce gelir).
 
     python tools/build_guide.py          # üret
     python tools/build_guide.py --check  # güncel mi (CI)
@@ -95,7 +96,8 @@ def load() -> dict[str, Any]:
             elif not href.startswith("https://"):
                 errors.append(f"{t['id']}: desteklenmeyen bağlantı {href}")
         for r in t.get("routes") or []:
-            if r not in routes:
+            # "sayfa/alt-sekme" (X1): yardım önce alt sekmenin konusuna bağlanır (ör. ana-veriler/isletim-sistemleri)
+            if r.split("/", 1)[0] not in routes:
                 errors.append(f"{t['id']}: arayüzde olmayan sayfa {r}")
             if r in route_topics:
                 errors.append(f"{r}: iki konuya bağlı ({route_topics[r]}, {t['id']})")

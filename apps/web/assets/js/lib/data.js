@@ -449,6 +449,7 @@ const SCOPE_TEST = {
   'itsm-yok': (c) => c.server && !c.coverage.itsm,
   yetkisiz: (c) => c.unauthorized_count > 0,
   'yetkisiz-degisiklik': (c) => (c.unauthorized_changes || 0) > 0,
+  benim: () => false, // demoda oturumdaki kişi yok
 };
 
 /** CI arama: API'de sunucu tarafında sayfalanır (imleç); demoda istemcide süzülür. */

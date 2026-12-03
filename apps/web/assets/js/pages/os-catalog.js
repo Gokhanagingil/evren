@@ -3,7 +3,6 @@
 // sonu kataloğundan). Kataloğa eşlenmeyen yazımlar ve şirket kaydına çözülemeyen üretici adları bakım için ayrı
 // bölümlerde. Her sayı süzülmüş Öğeler listesini açar. Çubuklar tek renk (büyüklük); destek durumu yazıyla da söylenir.
 import { h, dataTable, formatDate, formatNumber, metric, pill, section } from '../lib/dom.js';
-import { setHeader } from '../lib/shell.js';
 import { operatingSystems } from '../lib/data.js';
 import { listHref } from './cmdb-home.js';
 
@@ -84,9 +83,8 @@ function manufacturers(m, can) {
       : 'Takma adı Politika yöneticisi ekler (Politikalar → Normalleştirme).') : null);
 }
 
+/** Ana veriler → İşletim sistemleri (X1, ADR-0105); başlığı Ana veriler sayfası koyar. */
 export async function renderOsCatalog(view) {
-  setHeader({ title: 'İşletim sistemleri', sub: 'Hangi işletim sisteminde kaç makine çalışıyor, hangilerinin desteği bitiyor.',
-    crumbs: [['CMDB', '#/cmdb'], ['İşletim sistemleri']] });
   let d;
   try {
     d = await operatingSystems();

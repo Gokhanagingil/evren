@@ -15,7 +15,7 @@ Yeni sınıf, alan ve seçim değeri; alanın değiştirilmesi veya kullanımdan
 
 İlişkiler için [Veri Modeli → İlişki kuralları](#/veri-modeli/iliskiler)'nda **Kural ekle…**, kuralın yanında **Kaldır…** ve ilişki tipinin yanında **Değiştir…** (etki yönü, Türkçe ad) kullanılır. **Etkiyi gör** kaç ilişkinin izinli veya izinsiz olacağını gösterir.
 
-Seçim listelerinin değerleri **Değerler** sekmesinden yönetilir: [Referans verileri ve seçim listeleri](kilavuz:referans-verileri). Bir sınıfın kayıtlarının nasıl tanındığı ve hangi kaynağın hangi alanı yazdığı: [Kural merkezi](kilavuz:kurallar).
+Seçim listelerinin değerleri **CMDB → Ana veriler → Seçim listeleri**'nden yönetilir: [Referans verileri ve seçim listeleri](kilavuz:referans-verileri). Bir sınıfın kayıtlarının nasıl tanındığı ve hangi kaynağın hangi alanı yazdığı: [Kural merkezi](kilavuz:kurallar).
 
 > **Neden bu kadar adım?** Veri modeli bütün kayıtları etkiler. Dört göz ilkesi ve dosya ile yayın, hatalı bir değişikliğin üretime sessizce girmesini önler.
 

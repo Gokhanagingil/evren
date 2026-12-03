@@ -216,9 +216,18 @@ def _list_filters(ctx: Ctx, cls: str | None, source: str | None, scope: str | No
             # girilmemiş; üreticisi çözülemeyen
             where.append(sql.SQL(os_sc[0]))
             params += os_sc[1]
+        elif scope == "benim":
+            # Role göre başlangıç (X1, ADR-0105): sorumlusu olduğum CI'lar; sorumlu alanları sahiplik onayıyla aynı
+            # (varsayılan sahibi ya da yöneteni). Oturumdaki kişi kurum dizininde eşlenmemişse liste boştur.
+            me = ctx.sys_user()
+            if me is None:
+                where.append(sql.SQL("FALSE"))
+            else:
+                where.append(sql.SQL("%s = ANY({})").format(sql.SQL(ctx.policy_md.attestation_policy.owners_sql("ci"))))
+                params.append(me["sys_id"])
         elif scope not in SCOPES:
             raise ApiError(400, "gecersiz_kapsam", "Kapsam filtresi tanımsız.",
-                           [{"izinli": sorted([*SCOPES, *HEALTH_SCOPES, *LIFECYCLE_SCOPES, *COST_SCOPES, *OS_SCOPES,
+                           [{"izinli": sorted([*SCOPES, "benim", *HEALTH_SCOPES, *LIFECYCLE_SCOPES, *COST_SCOPES, *OS_SCOPES,
                                                "yasam-sonu.<ürün>", "maliyet-eksik.<hizmet>",
                                                "lisans.<ürün>", "lisans.<ürün>.atanmis|atamasiz|kullanmayan",
                                                "isletim-sistemi.<katalog satırı>"])}])

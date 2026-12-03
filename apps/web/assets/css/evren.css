@@ -65,6 +65,29 @@ svg.icon { width: 18px; height: 18px; flex-shrink: 0; fill: none; stroke: curren
   display: inline-flex; align-items: center; gap: 6px; }
 .subtab:hover { background: var(--hover); color: var(--text); }
 .subtab[aria-current="page"] { background: var(--accent-soft); color: var(--accent-dark); font-weight: 700; }
+/* Ana sayfa "Sizin için" (X1, ADR-0105): rolünüze göre kısayollar */
+.start-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+.start-item { display: grid; grid-template-columns: 32px 1fr auto; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--stroke);
+  border-radius: 10px; color: var(--text); text-decoration: none; background: #fff; min-height: 58px; }
+.start-item:hover, .start-item:focus-visible { border-color: #b9bec7; background: var(--hover); }
+.start-icon { width: 32px; height: 32px; border-radius: 8px; background: var(--accent-soft); color: var(--accent-dark); display: grid; place-items: center; }
+.start-icon svg { width: 17px; height: 17px; }
+.start-text { display: grid; gap: 2px; min-width: 0; font-size: 13.5px; }
+.start-text .cell-sub { font-size: 12px; }
+.start-hint { margin: 12px 0 0; }
+.platform-more > summary { cursor: pointer; padding: 2px 0; }
+.platform-more[open] > summary { margin-bottom: 14px; }
+/* "Daha fazla" menüsü (X1, ADR-0105): az kullanılan sekmeler; konumu betikle (CSSOM) düğmenin altına */
+.subnav-more { display: inline-flex; }
+button.subtab-more { border: 0; background: none; cursor: pointer; font: inherit; font-size: 13.5px; font-weight: 550; }
+.subtab-more svg { width: 14px; height: 14px; }
+.subtab-more[aria-expanded="true"] { background: var(--hover); color: var(--text); }
+.subnav-menu { position: fixed; z-index: 70; width: max-content; min-width: 240px; max-width: min(380px, calc(100vw - 16px)); background: #fff;
+  border: 1px solid var(--stroke); border-radius: 12px; box-shadow: 0 8px 28px #0000001f; padding: 6px; display: grid; gap: 2px; }
+.subnav-menu[hidden] { display: none; }
+.subnav-item { display: grid; gap: 2px; padding: 8px 10px; border-radius: 8px; color: var(--text); text-decoration: none; font-size: 13.5px; }
+.subnav-item:hover, .subnav-item:focus-visible { background: var(--hover); }
+.subnav-item .cell-sub { font-size: 12px; color: var(--muted); font-weight: 400; }
 
 /* ---------- üst çubuk ve sayfa başlığı */
 #main { margin-left: var(--side); min-height: 100vh; min-width: 0; padding: 0 0 60px; }

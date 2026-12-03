@@ -27,9 +27,18 @@ Denetim yalnız tanımın var olup olmadığını söyler; içeriğin doğruluğ
 
 Görev gri görünür ve hangi rolün gerektiği yazar. Rol için yetki yöneticinize başvurun ([roller](kilavuz:kullanicilar)).
 
+## Ana sayfa ve Ctrl+K
+
+Panel bütün işleri gösterir; günlük işler için iki kısa yol vardır:
+
+- **Ana sayfa** rolünüze göre açılır. Size düşen işler (paneldeki listenin aynısı) ve rolünüzün kısayolları: CI sahibi için sorumlu olduğu CI'lar ve sahiplik onayı, eşleştirme analisti için kuyruk ve mükerrer adayları, Veri sorumlusu için uzun süredir görülmeyen CI'lar, konfigürasyon yöneticisi için sağlık, taban çizgileri, ana veriler ve kurallar. Kuyruk, kaynak sağlığı ve GRC kontrolleri platform rollerinde açık, CI sahibi ve okuyucuda kapalı gelir.
+- **Ctrl+K** paneldeki görevleri de arar: "konum", "alan", "rol ver" yazın. Yetkinizin yetmediği görev aramada görünmez; panelde gri görünür ve gereken rolü söyler.
+
+Kısayol yetki vermez; sayfa yetkinizi ayrıca denetler.
+
 ## Yönetim bölümündeki öteki sayfalar
 
-- [Kullanıcılar ve Roller](kilavuz:kullanicilar), [Referans verileri](kilavuz:referans-verileri)
+- [Kullanıcılar ve Roller](kilavuz:kullanicilar); ana veriler CMDB bölümündedir: [Ana veriler](kilavuz:referans-verileri)
 - [Kurum politikaları](kilavuz:politikalar), [Süreç tanımı](kilavuz:surec-tanimi), [Yapay zekâ](kilavuz:yapay-zeka)
 - Veri modeli değişiklikleri (Şema): [Sınıf ve alan eklemek](kilavuz:veri-modeli)
 - [Denetim izi](kilavuz:denetim-izi), [Sistem durumu](kilavuz:isletim)

@@ -3334,7 +3334,7 @@ def test_reference_duplicates_are_mapped_to_a_canonical_with_keyboard(page, base
         ci = conn.execute("INSERT INTO cmdb.cmdb_ci (sys_class_name, name, support_group) VALUES "
                           "('cmdb_ci_linux_server', %s, %s) RETURNING sys_id", (f"web-dup-{tag}", canon)).fetchone()[0]
     try:
-        page.goto(base_url + "/#/referans-verileri/destek-gruplari")
+        page.goto(base_url + "/#/ana-veriler/destek-gruplari")
         page.wait_for_selector("#refList table")
         page.locator("#refDuplicates summary").focus()
         page.keyboard.press("Enter")
@@ -3400,13 +3400,14 @@ def test_reference_data_is_entered_by_hand_and_csv_with_keyboard(page, base_url,
     approve = other_request(f"WEB-ONAY-{tag}")
     decline = other_request(f"WEB-RET-{tag}")
     try:
+        # Eski adres (X1 öncesi Yönetim → Referans verileri) Ana veriler'in konum sekmesine yönlenir
         page.goto(base_url + "/#/referans-verileri")
         page.wait_for_selector("#refList table")
         expect(page.locator("#tab-cmn_location")).to_have_attribute("aria-selected", "true")
-        expect(page).to_have_url(re.compile(r"#/referans-verileri/konumlar$"))
+        expect(page).to_have_url(re.compile(r"#/ana-veriler/konumlar$"))
         # Grup: yetkili kaynak Entra ID; yeni kayıt ve düzenleme yok
         page.click("#tab-sys_user_group")
-        expect(page).to_have_url(re.compile(r"#/referans-verileri/destek-gruplari$"))
+        expect(page).to_have_url(re.compile(r"#/ana-veriler/destek-gruplari$"))
         expect(page.locator("#refAuthority")).to_contain_text("salt okunur")
         expect(page.locator("#refAuthority")).to_contain_text("Entra ID")
         expect(page.locator("#refNew")).to_have_count(0)
@@ -3482,7 +3483,7 @@ def test_reference_data_is_entered_by_hand_and_csv_with_keyboard(page, base_url,
         page.keyboard.press("Escape")
         ctx = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True)
         pg = ctx.new_page()
-        pg.goto(base_url + "/#/referans-verileri/konumlar")
+        pg.goto(base_url + "/#/ana-veriler/konumlar")
         pg.wait_for_selector("#refList table")
         pg.wait_for_timeout(200)
         assert pg.evaluate("document.scrollingElement.scrollWidth - window.innerWidth") <= 1
@@ -5590,7 +5591,8 @@ def test_operating_systems_page_drill_down_and_detail(page, base_url):
     row = pg.locator("#os-rhel-9")
     expect(row).to_contain_text("Red Hat Enterprise Linux 9")
     expect(row.locator(".os-support")).to_contain_text("Destekte")
-    expect(pg.locator("#subnav a[data-route=isletim-sistemleri]")).to_have_attribute("aria-current", "page")
+    expect(pg.locator("#subnav a[data-route=ana-veriler]")).to_have_attribute("aria-current", "page")
+    expect(pg).to_have_url(re.compile(r"#/ana-veriler/isletim-sistemleri$"))
     row.locator("a.hbar-row").click()
     pg.wait_for_url("**/#/ci/kapsam=isletim-sistemi.rhel-9")
     expect(pg.locator("#ciScope")).to_have_value("isletim-sistemi.rhel-9")
@@ -5766,3 +5768,93 @@ def test_ci_list_customer_filter_with_keyboard_deep_link_and_export(page, base_u
     expect(pg.locator("#ciCustomer")).to_have_value(cust)
     expect(pg.locator("#ciCount")).to_have_text(re.compile(r"^2 kayıt"))
     shot(pg, "t12_customer_filter")
+
+
+@pytest.fixture(scope="module")
+def owner_url():
+    """Yalnız CI sahibi rolüyle oturum (X1): Ana sayfa rolüne göre açılır."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    settings = Settings.from_env({"EVREN_AUTH_MODE": "dev", "EVREN_DEV_ROLES": "evren_ci_owner",
+                                  "EVREN_DEV_USER": "arayuz-sahip", "EVREN_DEV_NAME": "Arayüz Sahibi",
+                                  "EVREN_DB_POOL_SIZE": "2"})
+    server = uvicorn.Server(uvicorn.Config(create_app(settings), host="127.0.0.1", port=port, log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    for _ in range(100):
+        if server.started:
+            break
+        time.sleep(0.05)
+    yield f"http://127.0.0.1:{port}"
+    server.should_exit = True
+    thread.join(timeout=5)
+
+
+def test_ci_owner_start_page_shows_own_work_first(browser, owner_url):
+    """X1 (F1-53, ADR-0105): CI sahibinin Ana sayfası: size düşen işler ve rolün kısayolları önde (sorumlu olduğu CI'lar,
+    kayıtlarını onaylama, görevler); platformun durumu kapalı gelir, istenince açılır. "Sorumlu olduğum CI'lar" yalnız
+    kendi CI'larını listeler. Ctrl+K yönetim görevlerinden yalnız yetkinin yettiklerini gösterir. Klavye ve mobil."""
+    import uuid as _uuid
+
+    import psycopg
+
+    tag = f"own{_uuid.uuid4().hex[:5]}"
+    with psycopg.connect(autocommit=True) as conn:
+        me = conn.execute("""INSERT INTO ref.sys_user (sys_id, user_name, name) VALUES (%s, 'arayuz-sahip', 'Arayüz Sahibi')
+                             ON CONFLICT ((lower(user_name))) DO UPDATE SET active = true RETURNING sys_id""",
+                          (_uuid.uuid4().hex,)).fetchone()[0]
+        mine = [conn.execute("""INSERT INTO cmdb.cmdb_ci (sys_class_name, name, owned_by, operational_status)
+                                VALUES ('cmdb_ci_linux_server', %s, %s, 1) RETURNING sys_id""",
+                             (f"000-{tag}-{i}", me)).fetchone()[0] for i in range(2)]
+        other = conn.execute("""INSERT INTO cmdb.cmdb_ci (sys_class_name, name, operational_status)
+                                VALUES ('cmdb_ci_linux_server', %s, 1) RETURNING sys_id""", (f"000-{tag}-x",)).fetchone()[0]
+    context = browser.new_context(viewport={"width": 1440, "height": 900}, locale="tr-TR")
+    pg = context.new_page()
+    problems: list[str] = []
+    pg.on("console", lambda m: problems.append(m.text) if m.type in ("error", "warning") else None)
+    pg.on("pageerror", lambda e: problems.append(str(e)))
+    try:
+        pg.goto(owner_url + "/#/genel-bakis")
+        pg.wait_for_selector("#startShortcuts")
+        expect(pg.locator("#startRoles")).to_contain_text("CI sahibi")
+        expect(pg.locator("#startShortcuts a strong")).to_have_text(
+            ["Sorumlu olduğum CI'lar", "Kayıtlarımı onayla", "Görevlerim", "Bir CI düşerse ne olur?"])
+        expect(pg.locator("#startAttention")).to_be_visible()
+        # Platformun durumu kapalı: kuyruk kartları görünmez, özet satırı açar
+        details = pg.locator("#platformDetails")
+        expect(details).not_to_have_attribute("open", "")
+        expect(pg.locator("#overviewStats")).to_be_hidden()
+        details.locator("summary").focus()
+        pg.keyboard.press("Enter")
+        expect(pg.locator("#overviewStats")).to_be_visible()
+        shot(pg, "web_api_owner_start")
+        # Kısayol: yalnız kendi CI'ları (klavyeyle)
+        pg.locator("#startShortcuts a[data-id=benim-ci]").focus()
+        pg.keyboard.press("Enter")
+        expect(pg).to_have_url(re.compile(r"#/ci/kapsam=benim$"))
+        expect(pg.locator("#ciScope")).to_have_value("benim")
+        pg.fill("#ciSearch", f"000-{tag}")
+        expect(pg.locator("#ciCount")).to_have_text(re.compile(r"^2 kayıt"))
+        # Ctrl+K: yetki isteyen yönetim görevi (ör. sınıf eklemek) görünmez; sayfa görevi görünür
+        pg.keyboard.press("Control+k")
+        pg.fill("#paletteInput", "sınıf ekle")
+        expect(pg.locator("#paletteList")).to_contain_text("Sonuç yok")
+        pg.fill("#paletteInput", "sahiplik onaylarını")
+        expect(pg.locator("#paletteList [role=option]").first).to_contain_text("Sahiplik onaylarını yönet")
+        pg.keyboard.press("Escape")
+        # CMDB: menüde bu rolün göremediği sayfa yok (ör. lisanslar); telefon genişliğinde taşma yok
+        pg.goto(owner_url + "/#/cmdb")
+        pg.wait_for_selector("#subnavMore")
+        expect(pg.locator("#subnav a[data-route=lisanslar]")).to_have_count(0)
+        pg.set_viewport_size({"width": 390, "height": 844})
+        pg.goto(owner_url + "/#/genel-bakis")
+        pg.wait_for_selector("#startShortcuts")
+        pg.wait_for_timeout(200)
+        assert pg.evaluate("document.scrollingElement.scrollWidth - window.innerWidth") <= 1
+        assert not problems, problems
+    finally:
+        context.close()
+        with psycopg.connect(autocommit=True) as conn:
+            conn.execute("UPDATE cmdb.cmdb_ci SET install_status = 7 WHERE sys_id = ANY(%s)", ([*mine, other],))
+

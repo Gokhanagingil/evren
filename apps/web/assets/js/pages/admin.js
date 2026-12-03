@@ -69,7 +69,7 @@ function tasks(goCi) {
           if (c) openAddRelationDialog(c, () => goCi(id));
         }) },
       { id: 'referans', title: 'Konum gir; ana veri isteklerini onayla', icon: 'layers', cap: 'reference',
-        guide: 'referans-verileri', href: '#/referans-verileri',
+        guide: 'referans-verileri', href: '#/ana-veriler/konumlar',
         desc: 'Konumun yetkili kaynağı Evren\'dir: elle ya da CSV ile girin, başka bir yönetici onaylar. Grup, şirket, departman ve maliyet merkezi kaynağından gelir; burada görülür.' },
       { id: 'harita', title: 'İlişki haritasını görüntüle', icon: 'graph', guide: 'ci-bulma', href: '#/iliski-haritasi',
         desc: 'Bir CI\'ın çevresi: ona bağımlı olanlar ve bağımlılıkları, istenirse geçmiş bir anda.' },
@@ -84,7 +84,7 @@ function tasks(goCi) {
         desc: 'Adım adım: sınıf, alanlar (seçim değerleriyle); alt sınıflar devralır.',
         run: () => openFieldWizard() },
       { id: 'secim', title: 'Seçim listelerini yönet', icon: 'sliders', cap: 'schema_draft', guide: 'referans-verileri',
-        href: '#/veri-modeli/degerler',
+        href: '#/ana-veriler/secim-listeleri',
         desc: 'Değer ekleyin, etiketini ya da sırasını değiştirin, kullanımdan kaldırın; kaynakların liste dışı yazımlarını bir değere eşleyin.' },
       { id: 'degisiklik-seti', title: 'Değişiklik seti hazırla (gelişmiş)', icon: 'layers', cap: 'schema_draft', guide: 'veri-modeli',
         desc: 'Birden çok işlemi (alan değiştirme, kullanımdan kaldırma…) tek sette elle hazırlayın.',
@@ -225,6 +225,16 @@ function tasks(goCi) {
   ];
 }
 
+/** Ctrl+K eylemleri (X1, ADR-0105): görev kataloğunun düz listesi; yetkiniz yetmeyen ve sayfası görünmeyen görev
+ * çıkar (panelde gri görünür, paletde hiç görünmez). ``isVisible`` app.js'in sekme görünürlüğüdür. */
+export function actionItems(can, isVisible) {
+  const goCi = (id) => { location.hash = `#/ci/${id}`; };
+  const routeOf = (t) => (t.href || '').replace(/^#\//, '').split('/')[0];
+  return tasks(goCi).flatMap((g) => g.items
+    .filter((t) => !t.soon && (!t.cap || can[t.cap]) && (!t.href || isVisible(routeOf(t))))
+    .map((t) => ({ title: t.title, group: g.group, href: t.href || null, run: t.run && !t.href ? () => t.run() : null })));
+}
+
 const TODO_FIRST = 4;
 
 const READY = { ok: ['Hazır', 'good'], warn: ['Eksik', 'warn'], todo: ['Yapılmadı', 'bad'], info: ['Bilgi', 'neutral'] };
@@ -260,9 +270,10 @@ function readinessBox(data) {
     more, restList);
 }
 
-function attentionBox(items, mode) {
-  const box = h('section', { class: 'panel todo-panel', id: 'adminAttention', 'aria-labelledby': 'attH' },
-    h('h2', { id: 'attH' }, 'Size düşen işler'));
+/** "Size düşen işler": Yönetim Paneli ve Ana sayfa (X1, ``ids`` ile) aynı listeyi gösterir. */
+export function attentionBox(items, mode, ids = { box: 'adminAttention', head: 'attH', list: 'adminTodo', more: 'adminTodoMore' }) {
+  const box = h('section', { class: 'panel todo-panel', id: ids.box, 'aria-labelledby': ids.head },
+    h('h2', { id: ids.head }, 'Size düşen işler'));
   if (mode !== 'api') {
     box.append(h('p', { class: 'muted small' }, 'Demo modunda bekleyen işler gösterilmez; canlı API ile size ait işler burada listelenir.'));
     return box;
@@ -274,14 +285,14 @@ function attentionBox(items, mode) {
   // Önce en acil işler; ilk bakışta dört iş, gerisi isteyince (aşamalı açıklama, ADR-0041).
   const rank = { bad: 0, warn: 1, info: 2, good: 3 };
   const sorted = [...items].sort((a, b) => (rank[a.tone] ?? 9) - (rank[b.tone] ?? 9));
-  const list = h('ul', { class: 'todo-list', id: 'adminTodo' }, sorted.map((i, n) => h('li', { hidden: n >= TODO_FIRST },
+  const list = h('ul', { class: 'todo-list', id: ids.list }, sorted.map((i, n) => h('li', { hidden: n >= TODO_FIRST },
     h('a', { href: i.href, class: `todo-item tone-${i.tone}`, dataset: { id: i.id }, title: i.hint },
       h('span', { class: 'todo-count' }, String(i.count)),
       h('span', { class: 'todo-text' }, h('strong', {}, i.label)),
       h('span', { class: 'todo-go', 'aria-hidden': 'true' }, '→')))));
   box.append(list);
   if (sorted.length > TODO_FIRST) {
-    const more = h('button', { type: 'button', class: 'btn ghost small', id: 'adminTodoMore', 'aria-controls': 'adminTodo', 'aria-expanded': 'false' },
+    const more = h('button', { type: 'button', class: 'btn ghost small', id: ids.more, 'aria-controls': ids.list, 'aria-expanded': 'false' },
       `Tümünü göster (${sorted.length})`);
     more.addEventListener('click', () => {
       const open = more.getAttribute('aria-expanded') !== 'true';

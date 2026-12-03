@@ -3,14 +3,14 @@
 // yetkili kaynağından gelir, burada salt okunurdur. Tek istisna konumdur: Konfigürasyon yöneticisi elle ya da CSV ile
 // girer, isteği açan değil başka bir yönetici onaylar (dört göz), satırı uzlaştırıcı yazar. ServiceNow'dan gelen konum
 // onaylı ilk düzenlemede Evren'e devralınır. ADR-0090 döneminden kalan Evren satırı yalnız pasifleşir. Kayıt silinmez.
-import { h, append, clear, dataTable, formatDateTime, kv, pill, section, tabs } from '../lib/dom.js';
-import { closeDetail, closeOverlay, dialog, openDetail, setHeader, toast } from '../lib/shell.js';
+import { h, append, clear, dataTable, formatDateTime, kv, pill, section } from '../lib/dom.js';
+import { closeDetail, closeOverlay, dialog, openDetail, toast } from '../lib/shell.js';
 import {
   backend, refdataAlias, refdataCreate, refdataDecide, refdataDuplicates, refdataDuplicatesCsvUrl, refdataHistory, refdataImport,
   refdataMembers, refdataRequests, refdataRows, refdataSummary, refdataUnalias, refdataUpdate,
 } from '../lib/data.js';
 
-const SLUG = {
+export const SLUG = {
   sys_user_group: 'destek-gruplari', cmn_location: 'konumlar', cmn_department: 'departmanlar',
   cmn_cost_center: 'maliyet-merkezleri', core_company: 'sirketler',
 };
@@ -414,8 +414,8 @@ function approvalList(items, onDone) {
       : h('div', { class: 'muted small' }, x.own ? 'Sizin isteğiniz: başka bir Konfigürasyon yöneticisi onaylar.' : 'Karar Konfigürasyon yöneticisindedir.'))));
 }
 
+/** Bir referans tablosunun ekranı; Ana veriler sayfası (X1, ADR-0105) tablo sekmesiyle çağırır, başlığı o koyar. */
 export async function renderRefdata(view, param) {
-  setHeader({ title: 'Referans verileri', sub: 'Destek grupları, konumlar, departmanlar, maliyet merkezleri ve şirketler: CI\'ların başvurduğu kayıtlar.', crumbs: [['Yönetim', '#/yonetim'], ['Referans verileri']] });
   const { mode } = await backend();
   if (mode !== 'api') {
     view.append(h('div', { class: 'notice', role: 'note' }, h('strong', {}, 'Demo modu. '), 'Referans verileri canlı API ile çalışır.'));
@@ -426,7 +426,6 @@ export async function renderRefdata(view, param) {
   let d = null;
   let table = null;
   let selected = null;
-  const tabBox = h('div', { id: 'refTabs' });
   const note = h('div', { id: 'refNote' });
   const search = h('input', { type: 'search', id: 'refSearch', class: 'searchbar', placeholder: 'Adla ara', 'aria-label': 'Adla ara', maxlength: '100' });
   const srcSel = h('select', { id: 'refSource', 'aria-label': 'Kaynak' },
@@ -437,9 +436,9 @@ export async function renderRefdata(view, param) {
   const listBox = h('div', { id: 'refList' });
   const pager = h('div', { class: 'toolbar', id: 'refPager' });
   const status = h('p', { class: 'muted small', role: 'status', id: 'refStatus' });
-  view.append(tabBox, note, approvals, dupBox, h('div', { class: 'toolbar' }, h('div', { class: 'filters' }, search, srcSel), actions), status, listBox, pager);
+  view.append(note, approvals, dupBox, h('div', { class: 'toolbar' }, h('div', { class: 'filters' }, search, srcSel), actions), status, listBox, pager);
   const spec = () => summary.tables.find((t) => t.table === state.table);
-  const route = () => { const want = `#/referans-verileri/${SLUG[state.table]}`; if (location.hash !== want) history.replaceState(null, '', want); };
+  const route = () => { const want = `#/ana-veriler/${SLUG[state.table]}`; if (location.hash !== want) history.replaceState(null, '', want); };
 
   async function openRow(row, opener) {
     selected = row.sys_id;
@@ -507,12 +506,6 @@ export async function renderRefdata(view, param) {
 
   function paintSummary() {
     const s = spec();
-    clear(tabBox).append(tabs(summary.tables.map((t) => ({ id: t.table, label: t.label, count: t.total })), state.table, (id) => {
-      Object.assign(state, { table: id, offset: 0 });
-      closeDetail({ silent: true });
-      route();
-      loadAll();
-    }, 'Referans tabloları'));
     append(clear(note), [
       h('p', { class: 'small' }, summary.note, ' Kayıt silinmez. Kişiler: ', h('a', { href: '#/kullanicilar', id: 'refPeople' }, 'Kullanıcılar ve Roller →')),
       s.evren_owned ? null : h('div', { class: 'notice', role: 'note', id: 'refAuthority' }, h('strong', {}, `${s.label} salt okunur. `),

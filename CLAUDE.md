@@ -446,7 +446,7 @@ services/                 api, reconciler (çalışan + alım tüketicisi + outb
                           kipinde kişi açılmaz (Settings.person_entry); olası mükerrerler /refdata/{tablo}/duplicates (JSON, CSV),
                           kanonik eşleme /refdata/{tablo}/{id}/alias ve /unalias (dört göz; uzlaştırıcı CI başvurularını
                           kanonik kayda çözer); grup üyeleri /refdata/sys_user_group/{id}/members (kaynağıyla, e-posta yok);
-                          arayüzde Yönetim → Referans verileri (ADR-0090, ADR-0098, ADR-0099, ADR-0100);
+                          arayüzde CMDB → Ana veriler (ADR-0090, ADR-0098, ADR-0099, ADR-0100; X1, ADR-0105);
                           mükerrer CI giderme (routers/merge.py, D1.2b, ADR-0094): CI ayrıntısında dedup (olası
                           mükerrerler, birleştirme geçmişi), GET /ci/{id}/merge-preview, POST /ci/{id}/merge,
                           POST /merges/{id}/undo; istek ingest.merge_request, uzlaştırıcı uygular; arayüzde CI panelinin
@@ -461,6 +461,11 @@ services/                 api, reconciler (çalışan + alım tüketicisi + outb
                           karşılaştırma ?with=now|<taban> (format=csv; sapmanın nedeni insight.config_change ve
                           audit.ci_change'den), dört gözlü onay, emeklilik; görev çalışanı saklama sınırında kopya
                           (governance/baselines.py); arayüzde CMDB → Taban (ADR-0104);
+                          sade arayüz (X1, ADR-0105): CI listesinde scope=benim (sorumlu olduğum CI'lar, sahiplik onayının
+                          sorumlu alanlarıyla); arayüzde bölüm başına en çok altı sekme + "Daha fazla" (app.js HUBS.more),
+                          Ana veriler (pages/master-data.js: referans tabloları, seçim listeleri, işletim sistemi kataloğu;
+                          eski adresler MOVED ile yönlenir), Ana sayfada rol kısayolları (pages/start.js), Ctrl+K eylemleri
+                          (admin.js actionItems);
                           CMDB'ye alınmayanlar GET /api/v1/admission (routers/admission.py: kural başına sayı, kayıt listesi
                           yalnız connector_read ile; etki provası notları admission_view.py; arayüzde Kural merkezi →
                           CMDB'ye alma, ADR-0103);

@@ -2,7 +2,7 @@
 
 > Bu dosya `apps/web/content/roadmap.json` dosyasından üretilir (`python tools/build_plan.py`); elle düzenlemeyin. Aynı plan uygulamadaki **Yol Haritası** sayfasında, mimari ise **Büyük Resim** ve **Mimari Harita** sayfalarındadır.
 
-**Son güncelleme:** 03.12.2026 · **Etkin faz:** F0 — Temel ve gölge mod · **İlerleme:** 78/106 adım tamamlandı · 8 adım başka uygulamaya devredildi (ADR-0095)
+**Son güncelleme:** 03.12.2026 · **Etkin faz:** F0 — Temel ve gölge mod · **İlerleme:** 79/106 adım tamamlandı · 8 adım başka uygulamaya devredildi (ADR-0095)
 
 ## Nasıl izlenir
 
@@ -14,7 +14,7 @@
 
 > Proje sahibinin beklentisi (25.11.2026): PostgreSQL, Kafka ve OpenSearch altyapısı kurulsun; kaynak verisi anlamlandırılarak akıl katmanından geçsin (elle girdi dahil); veri modeli oluşsun; büyük resim uçtan uca tamamlansın ve tek arayüzden yönetilsin. Fazlar yönetişim için kalır; sıra bu izlekle belirlenir. Dış girdiler (Entra, ServiceNow hesabı, kaynak hesapları, hedef ortam) en sondadır. Revizyon (30.11.2026, proje sahibinin isteği): izlek gelecekteki işleri de tahminleriyle listeler; tahmin yalnız Claude'un işidir (şirket sunucularına aktarım, Entra, hesaplar ve gerçek veriyle çalışma proje sahibindedir, U10). Bir adım bitince proje sahibi 30 dakika içinde dönmezse önerilen sıradaki adımla devam edilir (zamanlayıcıyla). Kurum tarafı maddeler (F2-02, F2-03, F2-04, F3-01; isteğe bağlı F2-15) izleğe girmez.
 
-**İzlek ilerlemesi:** 21/26 adım tamamlandı
+**İzlek ilerlemesi:** 22/26 adım tamamlandı
 
 - [x] **U1** Altyapı yığını: Evren konteyner imajı; tek komutla PostgreSQL + Kafka + OpenSearch + Evren servisleri; şema/rol kurulum aracı; CI'da yığın ayağa kalkar ve sağlık denetlenir — _Tamamlandı_ (ilgili: F0-10)
 - [x] **U2** Olay omurgası: alım geçidi (bağlayıcı kimliği) → Kafka → uzlaştırıcı tüketicisi → golden record → değişiklik olayları Kafka'ya (outbox yayını) — _Tamamlandı_ (ilgili: F0-10)
@@ -41,7 +41,7 @@
   - Sizden gereken: Tek listede, öncelik ve kimden yazılı, kodlu maddelerle: docs/14-sizden-beklenenler.md — T1–T5 test sunucusu, K1–K12 kurulum ön koşulları, V1–V13 kaynak hesapları ve kanallar, Y1–Y5 yazma ve bağlantı onayları, P1–P7 kurum kararları, A1–A4 acele olmayanlar; bölüm 7 gerçek veriyle kabul
 - [ ] **V2** Kaynak gözlem katmanı ve Kaynak verisi gezgini (yalnız Konfigürasyon yöneticisi): Kafka gözlem konusu → OpenSearch gözlem dizini, saklama politikası, kısıtlı veri ve sır hariç; CMDB'ye hizmet eden analizler (gölge BT, kaynak çelişkisi, nüfus değişimi, alan sapması); arayüz tasarımı önce — _Planlandı_ (ilgili: F1-51, F1-52) — tahmin: ~16–20 saat
 - [x] **B1** CMDB taban çizgisi: adlı ve kapsamlı taban, geçmişten yeniden kurma ve içerik özeti, saklama sınırında sıkıştırılmış kopya, karşılaştırma, sapmanın onaylı değişiklikle eşlenmesi, onaylı taban — _Tamamlandı_ (ilgili: F1-49)
-- [ ] **X1** Sade ve role göre arayüz: role göre başlangıç, CMDB sekmelerinin azaltılması, tek 'Ana veriler' alanı, Ctrl+K ile eylemler, sade terimler; gerçek kullanıcıyla deneme — _Planlandı_ (ilgili: F1-53) — tahmin: ~6–8 saat
+- [x] **X1** Sade ve role göre arayüz: role göre başlangıç, CMDB sekmelerinin azaltılması, tek 'Ana veriler' alanı, Ctrl+K ile eylemler, sade terimler; gerçek kullanıcıyla deneme — _Tamamlandı_ (ilgili: F1-53)
 - [ ] **G1** GRC devri (Evren tarafı): GRC sahibiyle liste, ölçüm ve kanıt sözleşmesi, GRC canlıya geçince Evren'den kaldırma; GRC deposundaki iş GRC izleğinde — _Planlandı_ (ilgili: F2-18, F2-19) — tahmin: ~5–7 saat (Evren tarafı)
   - Sizden gereken: Tedarik deposunda çalışmaya açık onay ve depo erişimi
 - [ ] **I1** ITSM devri: ITSM uygulamasının deposu açılınca süreç modülünün taşınması; Evren'in ITSM sözleşmesi (CI tanıma, etki, 'ne değişti?', görev isteği) — _Planlandı_ (ilgili: F4-13, F2-19, F4-01) — tahmin: ~6–8 saat
@@ -151,7 +151,7 @@ Güvenli temel, ServiceNow CMDB'nin aynı sys_id'lerle yüklenmesi ve ilk iki ka
 
 ## F1 · Tüm kaynaklar ve uzlaştırma
 
-_Ay 3–6 · Mar – May 2027 (öneri)_ · 42/53 adım
+_Ay 3–6 · Mar – May 2027 (öneri)_ · 43/53 adım
 
 Beş kaynağın tamamı canlı. Öznitelik düzeyinde uzlaştırma, devre kesici, eskime, kaynak bilgisi ve sağlık ölçümü çalışır.
 
@@ -266,8 +266,8 @@ Beş kaynağın tamamı canlı. Öznitelik düzeyinde uzlaştırma, devre kesici
   - Not: 03.12.2026: proje sahibinin isteği; üç katman: ham arşiv → kaynak gözlemleri → golden record. Mimari öneri: Kafka taşır ve kısa süre tekrar oynatır, depo değildir (sorgu, alan bazında yetki, saklama ve silme yükümlülüğü için uygun değil); gözlem deposu yığında zaten olan OpenSearch. Metrik, olay ve log alınmaz (proje sahibi onayladı). İzlek V2.
 - [ ] **F1-52** Gözlem analizleri (yalnız CMDB'nin kalitesi ve kapsamı için): kaynakta görülüp CMDB'de olmayan (gölge BT), kaynaklar arası çelişki, sınıf ve kaynak bazında nüfus değişimi, alan sapması; bulgular kural merkezi ve anomalilerle aynı yolda — _Planlandı_
   - Not: 03.12.2026: Kapsam süzgeci: toplu veride genel trend analizi (kapasite, kullanım) iş zekâsı ya da izleme platformunun işidir; analizler yalnız CMDB'ye hizmet edenle sınırlı. İzlek V2.
-- [ ] **F1-53** Sade ve role göre arayüz: role göre başlangıç (CI sahibi, eşleştirme analisti, konfigürasyon yöneticisi), CMDB sekmelerinin azaltılması (devredilenler çıkınca), tek 'Ana veriler' alanı (referans verileri, seçim listeleri, işletim sistemi ve üretici katalogları), Ctrl+K ile eylem arama, uzman terimlerin sadeleşmesi; beş gerçek kullanıcıyla görev bazlı deneme (U10'da) — _Planlandı_
-  - Not: 03.12.2026: değerlendirmede bulunan bilgi mimarisi sorunu: seçim listeleri ile referans verileri ayrı bölümlerde ve farklı adlarla; CMDB bölümünde 13 sekme. İzlek X1.
+- [x] **F1-53** Sade ve role göre arayüz: role göre başlangıç (CI sahibi, eşleştirme analisti, konfigürasyon yöneticisi), CMDB sekmelerinin azaltılması (devredilenler çıkınca), tek 'Ana veriler' alanı (referans verileri, seçim listeleri, işletim sistemi ve üretici katalogları), Ctrl+K ile eylem arama, uzman terimlerin sadeleşmesi; beş gerçek kullanıcıyla görev bazlı deneme (U10'da)
+  - Not: 03.12.2026: değerlendirmede bulunan bilgi mimarisi sorunu: seçim listeleri ile referans verileri ayrı bölümlerde ve farklı adlarla; CMDB bölümünde 13 sekme. İzlek X1. · Tamam (03.12.2026, ADR-0105): az sekme ve Daha fazla menüsü, tek Ana veriler alanı, role göre başlangıç, Ctrl+K eylemleri, sekme ipuçları; gerçek kullanıcı denemesi U10'da.
 
 **Çıkış kriterleri**
 

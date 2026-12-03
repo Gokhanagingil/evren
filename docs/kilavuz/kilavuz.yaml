@@ -85,15 +85,15 @@ topics:
      routes: [surec-tanimi]}
   - {id: isletim-sistemleri, file: 23-isletim-sistemleri.md, title: "İşletim sistemleri",
      summary: "Hangi işletim sisteminde kaç makine çalışıyor, desteği bitenler; kataloğa satır ve üretici takma adı eklemek.",
-     routes: [isletim-sistemleri]}
+     routes: [ana-veriler/isletim-sistemleri]}
   - {id: ag-sertifika, file: 24-ag-sertifika-lisans-atamasi.md, title: "Ağ, sertifika ve lisans ataması",
      summary: "VLAN, IP ağı ve sertifikayı kaydetmek, CI'larla ilişkilendirmek; test ağındaki üretim sunucusu ve süresi dolan sertifika kuralları; lisansı sunucuya atamak."}
   - {id: gozden-gecirme, file: 25-uygulama-gozden-gecirmesi.md, title: "Uygulama sahibinin gözden geçirmesi",
      summary: "Dönemsel gözden geçirme kampanyası, kaydı aynı ekranda düzeltmek, kontrol listesiyle teyit, kanıt ve GRC.",
      routes: [gozden-gecir]}
-  - {id: referans-verileri, file: 26-referans-verileri.md, title: "Referans verileri ve seçim listeleri",
-     summary: "Konum girmek ve onaylamak; öteki referans verisinin yetkili kaynağı; mükerrerleri kanonik kayda eşlemek; seçim listesine değer eklemek, kaldırmak, eşlemek.",
-     routes: [referans-verileri]}
+  - {id: referans-verileri, file: 26-referans-verileri.md, title: "Ana veriler: referans verileri ve seçim listeleri",
+     summary: "Her ana verinin yetkili kaynağı; konum girmek ve onaylamak; öteki referans verisinin yetkili kaynağı; mükerrerleri kanonik kayda eşlemek; seçim listesine değer eklemek, kaldırmak, eşlemek.",
+     routes: [ana-veriler]}
   - {id: kurulum, file: 33-kurulum-ve-yukseltme.md, title: "Kurulum ve yükseltme",
      summary: "Kurum sunucularına kurulum, yükseltme ve geri dönüş; ilk yönetici; kurumdan gelenler."}
   - {id: sozluk, file: 11-sozluk.md, title: "Kavramlar sözlüğü",

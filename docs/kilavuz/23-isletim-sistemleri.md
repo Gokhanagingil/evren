@@ -1,6 +1,6 @@
 # İşletim sistemleri
 
-[İşletim sistemleri](#/isletim-sistemleri) sekmesi hangi işletim sisteminde kaç makine çalıştığını ve hangilerinin desteğinin bittiğini gösterir. CMDB okuyabilen herkes görür; yalnız görme yetkiniz olan makineler sayılır.
+[Ana veriler → İşletim sistemleri](#/ana-veriler/isletim-sistemleri) sekmesi hangi işletim sisteminde kaç makine çalıştığını ve hangilerinin desteğinin bittiğini gösterir. CMDB okuyabilen herkes görür; yalnız görme yetkiniz olan makineler sayılır.
 
 ## Neden katalog?
 

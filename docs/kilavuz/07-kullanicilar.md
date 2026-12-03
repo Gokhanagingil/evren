@@ -43,7 +43,7 @@ Dizin bağlandığında kişi, güvenlik grubu ve üyelik her saat Entra ID'den 
 - Dizin kişisinin adı, e-postası, şirketi ve durumu dizinde değişir. Evren'de **Düzenle** düğmesi yoktur; rolleri burada verirsiniz.
 - Dizinde kapatılan hesap bir sonraki eşitlemede Evren'de de pasifleşir.
 - Müşteri personelinin şirketi kişi panelinde "Şirket" satırında, "(müşteri)" işaretiyle görünür.
-- Dizin grubu ServiceNow grubuyla ad üzerinden kendiliğinden birleşmez. Aynı adlı iki grup **Yönetim → Referans verileri → Olası mükerrerler**'de görünür; önerilen kanonik kayıt dizin grubudur. Siz eşlersiniz, başka biri onaylar.
+- Dizin grubu ServiceNow grubuyla ad üzerinden kendiliğinden birleşmez. Aynı adlı iki grup **CMDB → Ana veriler → Destek grupları → Olası mükerrerler**'de görünür; önerilen kanonik kayıt dizin grubudur. Siz eşlersiniz, başka biri onaylar.
 - Kullanıcı adı başka bir dizin kimliğine bağlı kişi yazılmaz. **Kaynaklar** ekranında EntraID çalışmasının ayrıntısında görünür; kişiyi burada inceleyin.
 
 ## Parola ile giriş (Entra öncesi)
