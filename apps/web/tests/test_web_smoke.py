@@ -456,7 +456,7 @@ def test_app_bar_hubs_tabs_and_account_panel_work_with_keyboard(page, base_url):
     playwright.expect(page).to_have_url(base_url + "/#/cmdb")
     # Değişiklikler ve Maliyet devredildi (O1, ADR-0096): demo da ürünün öntanımlısını gösterir
     playwright.expect(page.locator("#subnav a.subtab")).to_have_text(["Başlangıç", "Öğeler", "İlişki haritası", "Senaryo",
-                                                                         "Sağlık", "Eskime", "İşletim sistemleri",
+                                                                         "Sağlık", "Taban", "Eskime", "İşletim sistemleri",
                                                                          "Yaşam sonu", "Veri modeli"])
     playwright.expect(page.locator("#subnav a[data-route=cmdb]")).to_have_attribute("aria-current", "page")
     page.locator("#subnav a[data-route=eskime]").focus()
