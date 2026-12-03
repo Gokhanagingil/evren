@@ -1597,13 +1597,16 @@ class ReconcilerStore:
         """Bağlı kaynak kayıtlarının bildirdiği müşteri kapsamı (T1, ADR-0102) → ``company`` adayı. Yalnız tek bir kapsam
         varsa ve müşteri bayraklı tek bir şirkete çözülüyorsa; elle, ITSM ve hazırlama kaynağı her zaman kazanır."""
         scopes = {r[5] for r in rows if len(r) > 5 and r[5]}
+        self._scope_names = self.__dict__.get("_scope_names") or {}
         platform = self._platform_source()
         if len(scopes) != 1 or platform is None:
             return None
-        company = self._customer_company(cur, next(iter(scopes)))
+        scope = next(iter(scopes))
+        company = self._customer_company(cur, scope)
         if company is None:
             return None
         observed = max((r[2] for r in rows if len(r) > 5 and r[5]), default=self.clock())
+        self._scope_names[company] = scope
         return SourceValues(platform, {"company": company}, observed)
 
     def _customer_company(self, cur: psycopg.Cursor[Any], name: str) -> str | None:
@@ -1701,6 +1704,10 @@ class ReconcilerStore:
             winners[name] = {"source": d.data_source, "role": d.role, "reason": d.reason, "basis": d.basis,
                              "observed_at": d.observed_at.isoformat(), "overridden": [list(o) for o in d.overridden],
                              "unauthorized": list(d.unauthorized), "shadow": [list(s) for s in d.shadow]}
+            if scope_input is not None and name == "company" and d.data_source == scope_input.data_source:
+                # Müşteri kapsamı (ADR-0102): değerin nereden geldiği açık yazılır
+                winners[name]["reason"] = (f"Müşteri kapsamı: kaynak örneği müşteriyi bildirdi "
+                                           f"({self._scope_names.get(d.value, '?')}); elle, ITSM ve talep önce gelir")
             if resolved is not d.value:  # kaynağın yazdığı ad (ör. "HPE"): "bu değer nereden geldi?" sorusunda görünür
                 winners[name]["normalized_from"] = d.value
             excepted = sorted(src for attr, src in blocks if attr == name)

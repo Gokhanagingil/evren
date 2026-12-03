@@ -52,6 +52,7 @@ def test_scope_fills_empty_company_with_lowest_priority(as_reconciler, metadata)
     (winners,) = fetch(as_reconciler, "SELECT winners->'company' FROM cmdb.ci_reconciliation_state "
                                       "WHERE ci_sys_id = %s", ci)[0]
     assert winners["source"] == "Evren" and winners["role"] == "Platform"
+    assert winners["reason"].startswith(f"Müşteri kapsamı: kaynak örneği müşteriyi bildirdi (ANADOLU LOJİSTİK {tag})")
     # ITSM (ServiceNow) şirketi kapsamdan önce gelir: elle, ITSM ve hazırlama her zaman kazanır
     sn = store.start_run(uuid.uuid4(), "ServiceNow", started_at=NOW)
     assert store.apply(rec("ServiceNow", f"sn-{tag}", sn, name=f"mus-{tag}", serial_number=f"MS{tag}",
