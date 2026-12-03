@@ -159,5 +159,34 @@ class OpenSearch:
             raise OpenSearchError(f"Toplu yazımda {failed} belge başarısız")
         return len(lines) // 2
 
+    def index_exists(self, index: str) -> bool:
+        res = self.request("GET", f"/{self._name(index)}", ok=(200, 404))
+        return bool(res) and "error" not in res
+
+    def bulk_upsert(self, index: str, docs: Iterable[Mapping[str, Any]], *, insert_only: Mapping[str, Any],
+                    refresh: bool = False) -> int:
+        """Belgeleri ``id`` kimliğiyle yukarı yazar (kaynak gözlemleri, V2): var olanın alanları güncellenir,
+        ``insert_only`` alanları (ör. ilk görülme) yalnız ilk yazımda konur."""
+        lines: list[Any] = []
+        for d in docs:
+            lines += [{"update": {"_index": index, "_id": d["id"]}}, {"doc": d, "upsert": {**d, **insert_only}}]
+        if not lines:
+            return 0
+        res = self.request("POST", "/_bulk" + ("?refresh=wait_for" if refresh else ""), lines, ndjson=True)
+        if res.get("errors"):
+            failed = sum(1 for it in res.get("items", []) if it.get("update", {}).get("status", 200) >= 300)
+            raise OpenSearchError(f"Toplu yazımda {failed} belge başarısız")
+        return len(lines) // 2
+
+    def delete_by_query(self, index: str, query: Mapping[str, Any]) -> int:
+        """Sorguya uyan belgeleri siler (saklama süresi dolan gözlemler); silinen sayıyı döner."""
+        res = self.request("POST", f"/{self._name(index)}/_delete_by_query?conflicts=proceed", {"query": query},
+                           ok=(200, 404))
+        return int((res or {}).get("deleted", 0))
+
+    def get(self, index: str, doc_id: str) -> dict[str, Any] | None:
+        res = self.request("GET", f"/{self._name(index)}/_doc/{quote(doc_id, safe='')}", ok=(200, 404))
+        return res.get("_source") if res and res.get("found") else None
+
     def search(self, index: str, body: Mapping[str, Any]) -> dict[str, Any]:
         return self.request("POST", f"/{self._name(index)}/_search", body)

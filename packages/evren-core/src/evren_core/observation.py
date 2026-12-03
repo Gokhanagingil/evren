@@ -36,13 +36,42 @@ from datetime import datetime
 from typing import Any
 
 __all__ = [
-    "BASE_EXCLUDED_FIELDS", "BASE_EXCLUDED_TYPES", "INDEX", "TYPE_KEYS", "ObservationError",
-    "ObservationPolicy", "Observer", "drift", "field_coverage", "flatten", "load_observation", "mapping_paths",
-    "mapping_types", "object_key", "observation_id", "observation_type", "validate_observation", "values_allowed",
+    "BASE_EXCLUDED_FIELDS",
+    "BASE_EXCLUDED_TYPES",
+    "INDEX",
+    "TYPE_KEYS",
+    "ObservationError",
+    "ObservationPolicy",
+    "Observer",
+    "drift",
+    "field_coverage",
+    "flatten",
+    "index_document",
+    "load_observation",
+    "mapping_paths",
+    "mapping_types",
+    "object_key",
+    "observation_id",
+    "observation_type",
+    "refilter",
+    "validate_observation",
+    "values_allowed",
 ]
 
-#: OpenSearch'teki gözlem dizininin takma adı (dizin önekiyle; ``opensearch_client`` önek ekler)
-INDEX = "observations"
+#: OpenSearch'teki gözlem dizini. Kaynak değerleri aranmaz, yalnız saklanır (``fields`` dizinlenmez: kaynağın binlerce
+#: alanı eşleme patlaması yaratmasın); serbest arama ``text`` alanında (anahtar ve metin değerleri).
+INDEX = "evren-observations"
+INDEX_BODY: dict[str, Any] = {
+    "settings": {"index": {"number_of_shards": 1, "number_of_replicas": 0}},   # CI dizini gibi; küme büyüyünce artırılır
+    "mappings": {"dynamic": "strict", "properties": {
+        "id": {"type": "keyword"}, "data_source": {"type": "keyword"}, "type": {"type": "keyword"},
+        "key": {"type": "keyword"}, "source_keys": {"type": "keyword"}, "classes": {"type": "keyword"},
+        "mapped": {"type": "boolean"}, "run_id": {"type": "keyword"}, "observed_at": {"type": "date"},
+        "first_seen": {"type": "date"}, "last_seen": {"type": "date"},
+        "fields": {"type": "object", "enabled": False}, "excluded": {"type": "keyword"},
+        "text": {"type": "text"}}},
+}
+MAX_TEXT = 4000
 
 #: Nesne türünü taşıyan alanlar (bağlayıcılar ekler: vCenter ve ağ yönetimi ``_type``, keşif ``_kind``, ServiceNow ve
 #: dizin ``_table``). Ürün adı değil, ham nesnenin sözleşmesi; yoksa tür boştur (kaynak tek tür gönderiyordur).
@@ -404,3 +433,31 @@ def drift(before: Mapping[str, Any], after: Mapping[str, Any], policy: Observati
                             "before_objects": n0, "after_objects": n1})
     out.sort(key=lambda d: (d["after_pct"] - d["before_pct"], d["type"], d["path"]))
     return out
+
+
+# --- Dizinleyici -----------------------------------------------------------------------------------------------------
+
+def refilter(doc: Mapping[str, Any], policy: ObservationPolicy, allowed: bool) -> dict[str, Any] | None:
+    """Dizinleyicide yürürlükteki politikayla yeniden süzme (bağlayıcı dağıtılmış politikayla süzmüştür; panelden yeni
+    eklenen dışlama hemen geçerli olsun). Değer yazılmayacaksa ``None``."""
+    if not allowed or policy.type_excluded(str(doc.get("type", ""))):
+        return None
+    fields, excluded = {}, list(doc.get("excluded") or [])
+    for path, value in (doc.get("fields") or {}).items():
+        if policy.field_excluded(path):
+            excluded.append(path)
+        else:
+            fields[path] = value
+    return {**doc, "fields": fields, "excluded": sorted(set(excluded))}
+
+
+def index_document(doc: Mapping[str, Any], now: datetime) -> dict[str, Any]:
+    """Dizine yazılan belge: gözlem + son görülme + serbest arama metni (anahtar ve metin değerleri)."""
+    words = [str(doc.get("key", "")), *(str(k) for k in doc.get("source_keys") or [])]
+    for v in (doc.get("fields") or {}).values():
+        for x in v if isinstance(v, list) else [v]:
+            if isinstance(x, str):
+                words.append(x)
+    text = " ".join(w for w in words if w)[:MAX_TEXT]
+    return {**doc, "last_seen": now.isoformat(), "text": text}
+

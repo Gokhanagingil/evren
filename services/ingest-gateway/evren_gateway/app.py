@@ -20,6 +20,7 @@ Hatalar: 400 şema/kayıt, 401 kimlik, 403 kaynak yetkisi, 404 çalışma, 409 �
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import socket
@@ -46,7 +47,16 @@ from evren_core.envelope import IngestEnvelope, RunEnvelope, RunSummary
 from evren_core.ire_inbound import IreInputError, parse_payload
 from evren_core.ire_inbound import response as ire_response
 from evren_core.kafka_client import KafkaPublisher, Publisher, PublishError
-from evren_core.messaging import TOPIC_RECORD, TOPIC_RUN, MessageError, encode_record, partition_key
+from evren_core.messaging import (
+    TOPIC_OBSERVATION,
+    TOPIC_RECORD,
+    TOPIC_RUN,
+    MessageError,
+    encode_observation,
+    encode_record,
+    observation_key,
+    partition_key,
+)
 from evren_core.metadata import Metadata, load_metadata
 from evren_core.sources import SourceRegistryError
 from evren_core.web import SECURITY_HEADERS
@@ -78,6 +88,38 @@ class Credential(NamedTuple):
 class RecordBatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
     records: list[IngestEnvelope] = Field(min_length=1)
+
+
+class ObservationBatch(BaseModel):
+    """Kaynak gözlemleri (V2, ADR-0106): içerik ``evren_core.messaging`` ile doğrulanır (biçim, boyut)."""
+    model_config = ConfigDict(extra="forbid")
+    observations: list[dict[str, Any]] = Field(min_length=1)
+
+
+class ProfileBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    profile: dict[str, Any]
+
+
+PROFILE_MAX_BYTES = 2_000_000
+
+
+def _check_profile(profile: dict[str, Any]) -> bool:
+    """Profil yalnız sayı ve alan adı taşır: ``{version, values, types: {tür: {objects, mapped, fields: {yol: sayı},
+    excluded: [yol], classes: {sınıf: sayı}}}}``. Değer taşıyan ya da biçimi bozuk profil reddedilir."""
+    types = profile.get("types")
+    if profile.get("version") != 1 or not isinstance(profile.get("values"), bool) or not isinstance(types, dict):
+        return False
+    for t, e in types.items():
+        if not isinstance(t, str) or not isinstance(e, dict) or set(e) != {"objects", "mapped", "fields", "excluded", "classes"}:
+            return False
+        if not all(isinstance(e[k], int) and e[k] >= 0 for k in ("objects", "mapped")):
+            return False
+        if not all(isinstance(k, str) and isinstance(v, int) for k, v in (*e["fields"].items(), *e["classes"].items())):
+            return False
+        if not isinstance(e["excluded"], list) or not all(isinstance(x, str) for x in e["excluded"]):
+            return False
+    return True
 
 
 class RateLimiter:
@@ -137,7 +179,7 @@ def create_app(settings: GatewaySettings, *, pool: Any | None = None, publisher:
     limiter = RateLimiter()
     now = clock or (lambda: datetime.now(UTC))
     # Nabız (sistem durumu, U8.1): örnek başına kabul edilen kayıt ve Kafka teslim hatası; Kafka bağlantısı ayrıntıda
-    stats = {"accepted": 0, "publish_failed": 0}
+    stats = {"accepted": 0, "publish_failed": 0, "observations": 0}
     started = time.time()
     worker_id = f"gateway-{socket.gethostname()}-{os.getpid()}"
     stop = threading.Event()
@@ -383,6 +425,64 @@ def create_app(settings: GatewaySettings, *, pool: Any | None = None, publisher:
             conn.execute("UPDATE ingest.source_run SET accepted_count = accepted_count + %s WHERE run_id = %s",
                          (len(messages), run_id))
         return {"run_id": str(run_id), "accepted": len(messages)}
+
+    @app.post("/ingest/v1/runs/{run_id}/observations", status_code=202)
+    def post_observations(run_id: UUID, body: ObservationBatch, cred: Credential = Depends(credential)) -> dict[str, Any]:
+        """Kaynak gözlemleri (V2, ADR-0106) gözlem konusuna. Değerleri bağlayıcı süzer (sır, kısıtlı ve kişisel veri);
+        dizinleyici yürürlükteki politikayla yeniden süzer. Geçit PostgreSQL'e değer yazmaz."""
+        if len(body.observations) > settings.max_batch:
+            raise GatewayError(413, "toplu_buyuk", f"Toplu gönderimde en fazla {settings.max_batch} gözlem olabilir.")
+        with pool.connection() as conn, conn.cursor() as cur:
+            run = load_run(cur, run_id, cred)
+        if run["close_requested_at"] or run["finished_at"]:
+            raise GatewayError(409, "calisma_kapali", "Kapanışı istenmiş veya kapanmış çalışmaya gözlem eklenemez.")
+        require_source(cred, cred.data_source, "ingest_records")
+        errors: list[dict[str, Any]] = []
+        messages = []
+        for i, doc in enumerate(body.observations):
+            if doc.get("data_source") != cred.data_source:
+                errors.append({"index": i, "field": "data_source", "type": "kaynak_uyumsuz"})
+            elif doc.get("run_id") != str(run_id):
+                errors.append({"index": i, "field": "run_id", "type": "calisma_uyumsuz"})
+            else:
+                try:
+                    messages.append((TOPIC_OBSERVATION, observation_key(doc), encode_observation(doc),
+                                     [("evren-connector", cred.name.encode())]))
+                except MessageError:
+                    errors.append({"index": i, "field": "observation", "type": "gozlem_gecersiz"})
+        if errors:
+            raise GatewayError(400, "gecersiz_gozlem", "Toplu gönderimdeki gözlemler reddedildi; hiçbiri alınmadı.",
+                               errors[:50])
+        if (wait := limiter.take(cred, len(messages))) is not None:
+            raise GatewayError(429, "hiz_siniri", "Dakikalık kayıt sınırı aşıldı.",
+                               [{"per_minute": cred.per_minute}], headers={"Retry-After": str(int(wait + 0.999))})
+        try:
+            publisher.publish(messages, timeout=settings.publish_timeout_s)
+        except PublishError:
+            stats["publish_failed"] += 1
+            raise GatewayError(503, "kafka_kullanilamaz", "Gözlemler olay omurgasına teslim edilemedi; yeniden deneyin.",
+                               headers={"Retry-After": "5"}) from None
+        stats["observations"] += len(messages)
+        return {"run_id": str(run_id), "accepted": len(messages)}
+
+    @app.post("/ingest/v1/runs/{run_id}/profile", status_code=202)
+    def post_profile(run_id: UUID, body: ProfileBody, cred: Credential = Depends(credential)) -> dict[str, Any]:
+        """Çalışmanın gözlem profili (V2): alan adı ve nesne sayısı, değer yok. Çalışma kaydına bir kez yazılır."""
+        encoded = json.dumps(body.profile, ensure_ascii=False, separators=(",", ":"))
+        if len(encoded.encode()) > PROFILE_MAX_BYTES:
+            raise GatewayError(413, "profil_buyuk", "Gözlem profili 2 MB'ı aşamaz.")
+        if not _check_profile(body.profile):
+            raise GatewayError(400, "gecersiz_profil", "Gözlem profili biçimi geçersiz (yalnız alan adı ve sayı).")
+        require_source(cred, cred.data_source, "ingest_records")
+        with pool.connection() as conn, conn.cursor() as cur:
+            run = load_run(cur, run_id, cred)
+            if run["close_requested_at"] or run["finished_at"]:
+                raise GatewayError(409, "calisma_kapali", "Kapanmış çalışmanın profili yazılamaz.")
+            cur.execute("UPDATE ingest.source_run SET observation_profile = %s::jsonb WHERE run_id = %s "
+                        "AND observation_profile IS NULL", (encoded, run_id))
+            if cur.rowcount == 0:
+                raise GatewayError(409, "profil_var", "Bu çalışmanın profili zaten yazıldı.")
+        return {"run_id": str(run_id), "accepted": True}
 
     @app.post("/ingest/v1/runs/{run_id}/complete", status_code=202)
     def complete_run(run_id: UUID, body: RunEnvelope, cred: Credential = Depends(credential)) -> JSONResponse:

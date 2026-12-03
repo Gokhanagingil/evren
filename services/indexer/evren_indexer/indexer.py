@@ -8,6 +8,9 @@
 * Dizin kayıt sistemi değildir; kaybolursa ``--reindex`` ile PostgreSQL'den yeniden üretilir. Eşleme sürümü
   (``MAPPING_VERSION``) değişince açılışta kendiliğinden yeniden dizinlenir.
 * Gizli hassasiyetteki alanlar dizine girmez. Rol ``evren_app_indexer``: okur, yalnızca nabzını yazar (göç 0013).
+* Kaynak gözlemleri (V2, ADR-0106): ``evren.ingest.observation.v1`` → ``evren-observations`` dizini. Gözlem yürürlükteki
+  politikayla yeniden süzülür (panelden eklenen dışlama hemen geçerli), nesne başına son hâli yukarı yazılır, ilk
+  görülme korunur. Saklama süresi dolan gözlem saatte bir silinir. Gözlem PostgreSQL'e yazılmaz.
 """
 from __future__ import annotations
 
@@ -32,12 +35,23 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from evren_core.kafka_client import consumer_lag
-from evren_core.messaging import TOPIC_CI_CHANGED, KafkaConfigError, KafkaSettings
+from evren_core.messaging import (
+    TOPIC_CI_CHANGED,
+    TOPIC_OBSERVATION,
+    KafkaConfigError,
+    KafkaSettings,
+    MessageError,
+    decode_observation,
+)
 from evren_core.metadata import Metadata, load_metadata
+from evren_core.observation import INDEX as OBS_INDEX
+from evren_core.observation import INDEX_BODY as OBS_BODY
+from evren_core.observation import index_document, refilter, values_allowed
 from evren_core.opensearch_client import OpenSearch, OpenSearchConfigError, OpenSearchError, OpenSearchSettings
+from evren_core.policy_layer import PolicyLayer
 from evren_core.search import ALIAS, INDEX_BODY, ci_document, current_version, hidden_fields, index_name
 
-__all__ = ["CiIndexer", "IndexerConfig", "IndexerWorker", "main"]
+__all__ = ["CiIndexer", "IndexerConfig", "IndexerWorker", "ObservationIndexer", "main"]
 
 log = logging.getLogger("evren.indexer")
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -147,6 +161,48 @@ class CiIndexer:
         return self.reindex()[0]
 
 
+class ObservationIndexer:
+    """Kaynak gözlemleri (V2, ADR-0106) → ``evren-observations``. Politika yürürlükteki katmandan okunur."""
+
+    PURGE_EVERY = 3600.0
+
+    def __init__(self, client: OpenSearch, md: Metadata, *, clock: Callable[[], datetime] = lambda: datetime.now(UTC)):
+        self.client, self.layer, self.clock = client, PolicyLayer(md), clock
+        self.last_purge = 0.0
+        self.dropped = 0
+
+    def ensure(self) -> bool:
+        """Dizin yoksa kurar; kurduysa ``True``."""
+        if self.client.index_exists(OBS_INDEX):
+            return False
+        self.client.create_index(OBS_INDEX, OBS_BODY)
+        return True
+
+    def write(self, conn: psycopg.Connection[Any], docs: Iterable[dict[str, Any]]) -> int:
+        md = self.layer.current(conn)
+        policy = md.observation_policy
+        now = self.clock()
+        out = []
+        for doc in docs:
+            kept = refilter(doc, policy, values_allowed(policy, md.sources, str(doc.get("data_source"))))
+            if kept is None:
+                self.dropped += 1
+                continue
+            out.append(index_document(kept, now))
+        return self.client.bulk_upsert(OBS_INDEX, out, insert_only={"first_seen": now.isoformat()}) if out else 0
+
+    def purge(self, conn: psycopg.Connection[Any], *, force: bool = False) -> int | None:
+        """Saklama süresi dolan gözlemleri siler (saatte bir); politika kapalıysa hepsini."""
+        if not force and time.monotonic() - self.last_purge < self.PURGE_EVERY:
+            return None
+        self.last_purge = time.monotonic()
+        policy = self.layer.current(conn).observation_policy
+        if not policy.enabled:
+            return self.client.delete_by_query(OBS_INDEX, {"match_all": {}})
+        horizon = self.clock() - timedelta(days=policy.retention_days)
+        return self.client.delete_by_query(OBS_INDEX, {"range": {"last_seen": {"lt": horizon.isoformat()}}})
+
+
 class IndexerWorker:
     """Kafka tüketicisi (``evren.cmdb.ci.changed.v1``) + bağlantı yönetimi + nabız (``kind='indexer'``)."""
 
@@ -164,6 +220,7 @@ class IndexerWorker:
         self._tp = topic_partition or _confluent_tp
         self.stop = threading.Event()
         self.indexed = 0
+        self.observed = 0
         self.failed = 0
         self.started_at = time.time()
 
@@ -184,7 +241,8 @@ class IndexerWorker:
 
     def _heartbeat(self, conn: psycopg.Connection[Any], *, stopped: bool = False, consumer: Any = None) -> None:
         # Ayrıntı (sistem durumu, U8.1): Kafka tüketici gecikmesi; OpenSearch'e yazabiliyor olmak nabzın kendisidir
-        details = {"kafka": consumer_lag(consumer)} if consumer is not None else {}
+        details: dict[str, Any] = {"kafka": consumer_lag(consumer)} if consumer is not None else {}
+        details["observations"] = self.observed  # V2: dizine yazılan kaynak gözlemi
         conn.execute(
             """INSERT INTO ingest.worker_heartbeat (worker_id, started_at, seen_at, stopped_at, processed, failed,
                                                    poll_seconds, kind, details)
@@ -197,14 +255,26 @@ class IndexerWorker:
         if self.config.health_file:
             Path(self.config.health_file).touch()
 
-    def poll_once(self, consumer: Any, indexer: CiIndexer) -> int:
-        """Bir toplu okuma: CI'lar tek toplu yazımla dizinlenir; başarısızsa bölümler ilk mesaja geri sarılır."""
+    def poll_once(self, consumer: Any, indexer: CiIndexer, observations: ObservationIndexer | None = None,
+                  conn: psycopg.Connection[Any] | None = None) -> int:
+        """Bir toplu okuma: CI'lar ve gözlemler tek toplu yazımla dizinlenir; başarısızsa bölümler ilk mesaja geri sarılır.
+        Biçimi bozuk gözlem atlanır (sayılır; içeriği günlüğe yazılmaz)."""
         msgs = [m for m in consumer.consume(num_messages=500, timeout=1.0) if m.error() is None]
         if not msgs:
             return 0
-        ids = {(m.key() or b"").decode(errors="replace") for m in msgs}
+        ci_msgs = [m for m in msgs if m.topic() != TOPIC_OBSERVATION]
+        obs_docs = []
+        for m in msgs:
+            if m.topic() == TOPIC_OBSERVATION:
+                try:
+                    obs_docs.append(decode_observation(m.value()))
+                except MessageError:
+                    self.failed += 1
+        ids = {(m.key() or b"").decode(errors="replace") for m in ci_msgs}
         try:
-            n = indexer.index_ids(ids)
+            n = indexer.index_ids(ids) if ids else 0
+            if obs_docs and observations is not None:
+                self.observed += observations.write(conn if conn is not None else indexer.conn, obs_docs)
         except (OpenSearchError, psycopg.OperationalError):
             first: dict[tuple[str, int], int] = {}
             for m in msgs:
@@ -229,12 +299,16 @@ class IndexerWorker:
                         indexer = CiIndexer(conn, self.md, self.client)
                         made = indexer.ensure()
                         log.info("dizinleyici hazır: takma ad=%s%s", ALIAS, f" (yeni dizin {made})" if made else "")
+                        observations = ObservationIndexer(self.client, self.md)
+                        if observations.ensure():
+                            log.info("gözlem dizini kuruldu: %s", OBS_INDEX)
                         if consumer is None:
                             consumer = self._consumer_factory()
-                            consumer.subscribe([TOPIC_CI_CHANGED])
+                            consumer.subscribe([TOPIC_CI_CHANGED, TOPIC_OBSERVATION])
                         backoff, last_beat = 1.0, 0.0
                         while not self.stop.is_set():
-                            self.poll_once(consumer, indexer)
+                            self.poll_once(consumer, indexer, observations, conn)
+                            observations.purge(conn)
                             if time.monotonic() - last_beat >= 10:
                                 self._heartbeat(conn, consumer=consumer)
                                 last_beat = time.monotonic()

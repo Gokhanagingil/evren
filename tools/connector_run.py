@@ -53,6 +53,8 @@ from evren_core.connectors.http import (
 )
 from evren_core.connectors.mapping import MappingError
 from evren_core.connectors.runtime import ConnectorRunner, load_mappings
+from evren_core.metadata import load_metadata
+from evren_core.observation import Observer, values_allowed
 from evren_core.connectors.sources import SOURCES, SourceSpec
 
 SIMULATED_URL = "https://kaynak-simulatoru.invalid"
@@ -166,6 +168,8 @@ def main(argv: list[str] | None = None, env: dict[str, str] | None = None) -> in
     src.add_argument("--from-archive", metavar="ÇALIŞMA", help="ham yük arşivinden yeniden işle (kaynağa bağlanmaz; "
                                                                 "EVREN_ARCHIVE_DIR altındaki <kaynak>/<tarih>/<run_id>)")
     ap.add_argument("--dry-run", action="store_true", help="geçide gönderme; yalnızca rapor")
+    ap.add_argument("--no-observe", action="store_true",
+                    help="kaynak gözlemi ve profil gönderme (V2, ADR-0106; öntanımlı: politika açıksa gönderilir)")
     ap.add_argument("--out", metavar="DOSYA", help="kuru çalıştırmada kayıtları NDJSON olarak yaz")
     ap.add_argument("--page-size", type=int, help="kaynak sayfa boyutu")
     ap.add_argument("--api-release", help="kaynak API sürümü (vCenter VI/JSON, ör. 8.0.1.0)")
@@ -205,14 +209,21 @@ def main(argv: list[str] | None = None, env: dict[str, str] | None = None) -> in
                 archive_hook = writer.add
         mappings = load_mappings(REPO_ROOT / "connectors" / spec.mapping_dir, spec.data_source)
         port = gateway(args, env)
+        observer = None
+        if not args.no_observe:
+            # Kaynak gözlemi (V2): değerler yalnız rolü izin veren kaynaktan; profil her kaynaktan (değersiz)
+            md = load_metadata(REPO_ROOT / "metadata")
+            policy = md.observation_policy
+            observer = Observer(policy, spec.data_source, run_id,
+                                values=values_allowed(policy, md.sources, spec.data_source))
     except (ConfigError, ArchiveError, HttpError, MappingError, OSError, ValueError) as exc:
         print(f"Yapılandırma hatası: {exc}", file=sys.stderr)
         return 2
     report = None
     manifest: dict | None = None
     try:
-        report = ConnectorRunner(client, mappings, port, archive=archive_hook,
-                                 customer_scope=args.customer).run(mode, args.since, run_id)
+        report = ConnectorRunner(client, mappings, port, archive=archive_hook, customer_scope=args.customer,
+                                 observer=observer).run(mode, args.since, run_id)
     except HttpError as exc:  # çalışma geçitte açılamadı
         print(f"Çalışma açılamadı: {exc}", file=sys.stderr)
         return 1
