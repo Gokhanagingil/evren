@@ -467,7 +467,7 @@ def test_connector_admin_runs_cancels_and_issues_token_once_with_keyboard(page, 
         shot(page, "web_api_connector_run_request")
         page.locator("button[data-cancel]").first.focus()
         page.keyboard.press("Enter")
-        expect(requests).to_contain_text("İptal edildi")
+        expect(requests.locator("tr", has_text=inst).first).to_contain_text("İptal edildi")
 
         # C1.9c: arşivi yazılmış geçmiş çalışma kaynağa bağlanmadan yeniden işlenir (dosya yolu girilmez)
         archived = _uuid.uuid4()

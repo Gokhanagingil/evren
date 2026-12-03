@@ -40,7 +40,8 @@ def world():
         for key, company in (("ci_a1", ids["a"]), ("ci_a2", ids["a_alias"]), ("ci_b", ids["b"]), ("ci_p", None)):
             conn.execute("""INSERT INTO cmdb.cmdb_ci (sys_id, sys_class_name, name, company, ip_address, owned_by)
                             VALUES (%s, %s, %s, %s, '10.250.250.7', %s)""",
-                         (ids[key], CLS, f"{tag}-{key}", company, ids["pa"] if key == "ci_a1" else None))
+                         (ids[key], CLS, f"{tag}-{key.replace('_', '-')}", company,
+                          ids["pa"] if key == "ci_a1" else None))
             conn.execute("INSERT INTO ingest.identity_profile (ci_sys_id, class_name, family) VALUES (%s, %s, 'computer')",
                          (ids[key], CLS))
             conn.execute("INSERT INTO ingest.identity_key (key_type, family, value, ci_sys_id) "
@@ -59,13 +60,13 @@ def customer(world, key="pa"):
 
 def forbidden(world) -> list[str]:
     """A'nın personelinin hiçbir yanıtta görmemesi gerekenler: B'nin ve sağlayıcının CI'ı ve B'nin şirketi."""
-    return [world["ci_b"], f"{world['tag']}-ci_b", world["ci_p"], f"{world['tag']}-ci_p", f"Bora {world['tag']}",
+    return [world["ci_b"], f"{world['tag']}-ci-b", world["ci_p"], f"{world['tag']}-ci-p", f"Bora {world['tag']}",
             world["b"]]
 
 
 def test_customer_sees_only_own_company_including_alias(world):
     tag = world["tag"]
-    own = {f"{tag}-ci_a1", f"{tag}-ci_a2"}
+    own = {f"{tag}-ci-a1", f"{tag}-ci-a2"}
     with customer(world) as c:
         assert {i["name"] for i in c.get("/api/v1/ci", params={"q": tag}).json()["items"]} == own
         assert c.get(f"/api/v1/ci/{world['ci_a1']}").status_code == 200
@@ -76,7 +77,7 @@ def test_customer_sees_only_own_company_including_alias(world):
         assert c.get("/api/v1/ci/customers").json() == {
             "customers": [{"sys_id": world["a"], "name": f"Anadolu {tag}", "count": 2}], "provider": 0}
         export = c.get("/api/v1/ci/export", params={"q": tag})
-        assert export.status_code == 200 and set(re.findall(rf"{tag}-ci_\w+", export.text)) == own
+        assert export.status_code == 200 and set(re.findall(rf"{tag}-ci-\w+", export.text)) == own
         res = c.get("/api/now/table/cmdb_ci", params={"sysparm_query": f"nameSTARTSWITH{tag}"}).json()["result"]
         assert {x["name"] for x in res} == own
         assert c.get(f"/api/now/table/cmdb_ci/{world['ci_b']}").status_code == 404

@@ -45,8 +45,12 @@ export async function renderSources(view, param) {
   });
 
   // Bağlayıcı eylemi sonrası: veriyi yeniden al, açık paneli aynı kaynakla yeniden çiz (tablo aynı diziyi gösterir).
+  // Üst üste gelen yenilemelerde yalnız son isteğin yanıtı uygulanır; geç dönen eski yanıt yeni veriyi ezmez.
+  let reloadSeq = 0;
   async function reload(name) {
+    const seq = ++reloadSeq;
     const fresh = await sourcesView();
+    if (seq !== reloadSeq) return;
     d.sources.splice(0, d.sources.length, ...fresh.sources);
     d.can = fresh.can;
     if (selected === name) open(name);
