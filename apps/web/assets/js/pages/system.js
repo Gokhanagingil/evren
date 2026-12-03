@@ -10,7 +10,7 @@ const GROUPS = [
   ['Altyapı', ['api', 'database', 'migrations', 'kafka', 'opensearch']],
   ['Servisler', ['svc_requests', 'svc_ingest', 'svc_indexer', 'svc_connector', 'svc_gateway', 'svc_governance',
     'svc_sn_sync']],
-  ['Veri akışı ve kuyruklar', ['outbox', 'webhooks', 'grc', 'queues', 'sources']],
+  ['Veri akışı ve kuyruklar', ['outbox', 'gates', 'webhooks', 'grc', 'queues', 'sources']],
   ['Yedekleme, saklama ve denetim izi', ['backup', 'history', 'audit_seals']],
 ];
 const KNOWN = new Set(GROUPS.flatMap(([, ids]) => ids));

@@ -1155,6 +1155,9 @@ def test_system_status_page_groups_states_and_refreshes_with_keyboard(page, base
     assert {"svc_governance", "svc_sn_sync", "backup"} <= set(ids)
     expect(page.locator("#sys-backup")).to_contain_text("Yedekleme ve kurtarma")
     expect(page.locator("#sys-backup")).to_contain_text("RPO 15 dakika · RTO 4 saat")
+    # Entegrasyon kapıları (ADR-0097): veri akışı grubunda; geliştirme girişinde denetim yok
+    expect(page.locator("#sys-gates")).to_contain_text("Entegrasyon kapıları")
+    expect(page.locator("#sys-gates")).to_contain_text("Evren MCP sunucusu")
     expect(page.locator("#sys-history")).to_contain_text("Değişim geçmişi ve saklama")
     expect(page.locator("#sys-history")).to_contain_text("Açık bölümler")
     expect(page.locator("#sys-database")).to_contain_text("PostgreSQL")
