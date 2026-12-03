@@ -113,6 +113,8 @@ ACTIONS: dict[str, tuple[str, str]] = {
     "replica_resolve": ("ServiceNow replika kararı", "integration"),
     "mcp_call": ("MCP aracı çağrıldı", "integration"),
     "proposal_create": ("Yapay zekâ önerisi", "cmdb"), "proposal_decide": ("Öneri kararı", "cmdb"),
+    "baseline_create": ("Taban çizgisi alındı", "cmdb"), "baseline_approve": ("Taban çizgisi onaylandı", "cmdb"),
+    "baseline_retire": ("Taban çizgisi emekliye ayrıldı", "cmdb"),
 }
 _TASK_TR = {"created": "Görev açıldı", "delivered": "Görev kanala teslim edildi", "delivery_failed": "Görev teslim edilemedi",
             "kept_in_evren": "Görev Evren'de tutuldu", "synced": "Görev eşitlendi", "external_closed": "Görev kanalda kapatıldı",
@@ -127,6 +129,7 @@ _CI_TR = {"reconciliation": "uzlaştırma", "manual": "elle düzenleme", "merge"
 _OPS_TR = {"read": "okuma", "create": "oluşturma", "write": "yazma", "delete": "silme", "merge": "birleştirme",
            "split": "ayırma", "review_match": "eşleştirme kararı", "schema_draft": "şema taslağı",
            "schema_approve": "şema onayı", "policy_draft": "politika hazırlama", "policy_approve": "politika onayı",
+           "baseline_approve": "taban onayı",
            "iam_admin": "yetki yönetimi", "audit_read": "denetim izi okuma",
            "connector_admin": "bağlayıcı yönetimi", "anomaly_review": "anomali kararı", "attest": "sahiplik onayı",
            "retire": "emekliye ayırma", "task_admin": "görev yönetimi", "audit_review": "denetim incelemesi",

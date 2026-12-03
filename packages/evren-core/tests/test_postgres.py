@@ -692,6 +692,15 @@ def test_segregation_of_duties_enforced():
         ("evren_app_api", "UPDATE ingest.admission_hold SET action = 'exclude' WHERE false"),
         ("evren_app_governance", "SELECT count(*) FROM ingest.admission_hold"),
         ("evren_app_connector", "SELECT count(*) FROM ingest.admission_hold"),
+        # 0104 (ADR-0104): tabanın anı, üyeleri ve özeti değişmez; kopyayı yalnız görev çalışanı yazar; silinmez
+        ("evren_app_api", "UPDATE gov.baseline SET digest = repeat('0', 64) WHERE false"),
+        ("evren_app_api", "UPDATE gov.baseline SET members = '{}' WHERE false"),
+        ("evren_app_api", "UPDATE gov.baseline SET snapshot = NULL WHERE false"),
+        ("evren_app_api", "DELETE FROM gov.baseline WHERE false"),
+        ("evren_app_governance", "UPDATE gov.baseline SET state = 'approved' WHERE false"),
+        ("evren_app_governance", "INSERT INTO gov.baseline (name) SELECT 'x' WHERE false"),
+        ("evren_app_reconciler", "SELECT count(*) FROM gov.baseline"),
+        ("evren_app_connector", "SELECT count(*) FROM gov.baseline"),
         # 0056 (ADR-0057): yedek kaydını yalnızca yedek aracı ekler, kimse değiştiremez; yedek rolü veri okuyamaz
         ("evren_app_api", "INSERT INTO ops.backup_event (kind, status, started_at, actor) "
                           "SELECT 'drill', 'ok', now(), 'sahte' WHERE false"),

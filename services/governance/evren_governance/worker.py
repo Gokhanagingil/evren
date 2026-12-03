@@ -47,6 +47,7 @@ from evren_core.ops import AlertRule, load_rules
 from evren_core.policy_layer import PolicyLayer
 
 from .audit_seal import seal_streams, verify_recent
+from .baselines import BaselineKeeper
 from .config import GovernanceConfig
 from .delivery import EmailChannel, MemoryEmail, MemoryTeams, SmtpEmail, TeamsChannel, WebhookTeams
 from .exposure import ExposureTasks
@@ -98,6 +99,7 @@ class GovernanceWorker:
                                  base_url=config.public_url, batch=max(config.batch, 50))
         self.leader = LeaderLock(GOVERNANCE_LOCK)  # tek etkin örnek: teslimler iki kez gitmez (ADR-0057)
         self.history = HistoryKeeper()              # bölümler ve olay kaydı temizliği (ADR-0058)
+        self.baselines = BaselineKeeper(self.metadata)  # taban çizgisinin kopyası, saklama sınırından önce (ADR-0104)
         self._webhooks: WebhookDispatcher | None = None
         self._grc: GrcExporter | None = None
         self.exposure = ExposureTasks(self.metadata, self._event)  # maruziyet görevleri (ADR-0062)
@@ -202,6 +204,7 @@ class GovernanceWorker:
             except psycopg.Error as exc:
                 log.warning("iş süresi sınaması tamamlanamadı (%s)", type(exc).__name__)
         self.history.run(conn, totals)  # mühürlemeden önce: yeni ayın bölümü hazır olsun
+        self.baselines.run(conn, totals)
         totals["audit_sealed"] = seal_streams(conn)
         totals["audit_verified"], totals["audit_seal_failed"] = verify_recent(conn)
         self.alerts_and_notifications(conn, totals)

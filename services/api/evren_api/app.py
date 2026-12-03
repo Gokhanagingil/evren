@@ -38,6 +38,7 @@ from .routers import (
     attestation,
     audit,
     auth,
+    baselines,
     campaigns,
     change_plan,
     changes,
@@ -269,7 +270,7 @@ def create_app(settings: Settings, *, pool: Any | None = None, entra: Entra | No
               policies.router, lifecycle.router, ai_gov.router, licenses.router, match_assist.router,
               anomalies.router, nl_query.router, merge.router,
               list_views.router, cmdb_home.router, os_catalog.router, choices.router, refdata.router, sn_table.router, auth.router,
-              admission.router):
+              admission.router, baselines.router):
         app.include_router(r)
     # Devredilen modüller (O1, ADR-0096): uçlar yerinde, donmuşsa 410 devredildi (değişiklik ekranının donmuş uçları
     # changes.py'de tek tek; "bir CI'da ne değişti?" açık kalır)
