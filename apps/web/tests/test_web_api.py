@@ -4023,9 +4023,10 @@ def test_policy_page_adds_freeze_period_with_preview_and_draft_by_keyboard(brows
     pg.on("pageerror", lambda e: problems.append(str(e)))
     pg.goto(policy_manager_url + "/#/politikalar")
     expect(pg.locator('#subnav a[data-route="politikalar"]')).to_have_attribute("aria-current", "page")
-    # Genel bakış (Z1.3b … V1): panelden düzenlenebilen 16 politika (devredilenler bu sınamada açık); kart klavyeyle açılır
-    expect(pg.locator("#policyCards article")).to_have_count(16)
+    # Genel bakış (Z1.3b … V2): panelden düzenlenebilen 17 politika (devredilenler bu sınamada açık); kart klavyeyle açılır
+    expect(pg.locator("#policyCards article")).to_have_count(17)
     expect(pg.locator("#policyCard-admission")).to_contain_text("CMDB'ye alma")
+    expect(pg.locator("#policyCard-observation")).to_contain_text("Kaynak gözlemi")
     expect(pg.locator("#policyCard-retention")).to_contain_text("geri alınamaz")
     shot(pg, "web_api_policy_overview")
     pg.locator("#policyOpen-change_risk").focus()
@@ -5858,3 +5859,169 @@ def test_ci_owner_start_page_shows_own_work_first(browser, owner_url):
         with psycopg.connect(autocommit=True) as conn:
             conn.execute("UPDATE cmdb.cmdb_ci SET install_status = 7 WHERE sys_id = ANY(%s)", ([*mine, other],))
 
+
+
+class _ObservationSearch:
+    """Gözlem dizininin taklidi (V2): terim süzgeçleri, basit metin araması, kimlikle okuma."""
+
+    def __init__(self, docs: list[dict[str, Any]]) -> None:
+        self.docs = docs
+
+    def search(self, index: str, body: dict[str, Any]) -> dict[str, Any]:
+        bq = (body.get("query") or {}).get("bool") or {}
+        hits = self.docs
+        for f in bq.get("filter") or []:
+            (k, v), = f["term"].items()
+            hits = [d for d in hits if d.get(k) == v]
+        for m in bq.get("must") or []:
+            q = m["simple_query_string"]["query"].lower()
+            hits = [d for d in hits if q in d.get("text", "").lower()]
+        start, size = body.get("from", 0), body.get("size", 10)
+        return {"hits": {"total": {"value": len(hits)}, "hits": [{"_source": d} for d in hits[start:start + size]]}}
+
+    def get(self, index: str, doc_id: str) -> dict[str, Any] | None:
+        return next((d for d in self.docs if d["id"] == doc_id), None)
+
+
+@pytest.fixture(scope="module")
+def observation_url():
+    """Konfigürasyon yöneticisi + gözlem deposu (taklit): vCenter'ın iki tam çalışması (önceki tam, son çalışmada
+    çekirdek sayısı az nesnede), 25 sanal makine; ilki CMDB'de bir CI'a bağlı (V2, ADR-0106)."""
+    import json as _json
+    import uuid as _uuid
+    from datetime import UTC, datetime
+
+    import psycopg
+
+    from evren_core.observation import ObservationPolicy, Observer, index_document
+
+    tag = _uuid.uuid4().hex[:8]
+    now = datetime.now(UTC).replace(microsecond=0)
+    runs = [_uuid.uuid4(), _uuid.uuid4()]
+
+    class Rec:
+        def __init__(self, key: str) -> None:
+            self.source_key, self.class_hint = key, "cmdb_ci_vmware_instance"
+
+    def vm(i: int, cpu: bool) -> dict[str, Any]:
+        cfg: dict[str, Any] = {"instanceUuid": f"{tag}-{i:02d}", "name": f"gozlem-{tag}-{i:02d}"}
+        if cpu:
+            cfg["hardware"] = {"numCPU": 4}
+        return {"_type": "VirtualMachine", "_moId": f"vm-{i}", "config": cfg, "vendorExtra": f"ozel-{i}",
+                "admin_password": "gizli-deger"}
+
+    observers = [Observer(ObservationPolicy(), "vCenter", r, values=True) for r in runs]
+    docs = []
+    for i in range(25):
+        observers[0].observe(vm(i, True), [Rec(f"{tag}-{i:02d}")], now)
+        d = observers[1].observe(vm(i, i < 5), [Rec(f"{tag}-{i:02d}")], now)
+        docs.append({**index_document(d, now), "first_seen": (now - timedelta(days=3)).isoformat()})
+    with psycopg.connect(autocommit=True) as o:
+        for rid, at, obs in ((runs[0], now - timedelta(days=1), observers[0]), (runs[1], now - timedelta(minutes=30),
+                                                                                  observers[1])):
+            o.execute("""INSERT INTO ingest.source_run (run_id, data_source, mode, started_at, finished_at, completed,
+                                                        observation_profile)
+                         VALUES (%s, 'vCenter', 'snapshot', %s, %s, true, %s::jsonb)""",
+                      (rid, at, at + timedelta(minutes=5), _json.dumps(obs.profile())))
+        ci = o.execute("""INSERT INTO cmdb.cmdb_ci (sys_class_name, name, operational_status)
+                          VALUES ('cmdb_ci_vmware_instance', %s, 1) RETURNING sys_id""",
+                       (f"gozlem-{tag}-00-golden",)).fetchone()[0]
+        o.execute("""INSERT INTO ingest.source_record (data_source, source_key, class_hint, content_hash)
+                     VALUES ('vCenter', %s, 'cmdb_ci_vmware_instance', 'x')""", (f"{tag}-00",))
+        o.execute("""INSERT INTO ingest.identity_link (data_source, source_key, ci_sys_id, method, decided_by)
+                     VALUES ('vCenter', %s, %s, 'rule', 'sinama')""", (f"{tag}-00", ci))
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    settings = Settings.from_env({"EVREN_ENABLE_HANDOVER": "all", "EVREN_AUTH_MODE": "dev",
+                                  "EVREN_DEV_ROLES": "evren_config_manager,evren_reader", "EVREN_DEV_USER": "gozlem-arayuz",
+                                  "EVREN_DEV_NAME": "Gözlem Arayüz", "EVREN_DB_POOL_SIZE": "3"})
+    server = uvicorn.Server(uvicorn.Config(create_app(settings, search_client=_ObservationSearch(docs)), host="127.0.0.1",
+                                           port=port, log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    for _ in range(100):
+        if server.started:
+            break
+        time.sleep(0.05)
+    yield {"url": f"http://127.0.0.1:{port}", "tag": tag, "ci": ci}
+    server.should_exit = True
+    thread.join(timeout=5)
+    with psycopg.connect(autocommit=True) as o:
+        o.execute("DELETE FROM ingest.identity_link WHERE data_source = 'vCenter' AND source_key = %s", (f"{tag}-00",))
+        o.execute("DELETE FROM ingest.source_record WHERE data_source = 'vCenter' AND source_key = %s", (f"{tag}-00",))
+        o.execute("DELETE FROM ingest.source_run WHERE run_id = ANY(%s)", (runs,))
+        o.execute("UPDATE cmdb.cmdb_ci SET install_status = 7 WHERE sys_id = %s", (ci,))
+
+
+def test_source_data_explorer_fields_drift_records_and_detail(page, browser, observation_url, owner_url):
+    """V2 (ADR-0106): Konfigürasyon yöneticisi kaynaktan türe, türden alanlara iner; ekran "alınmayan" alanlarla açılır,
+    sapan ve alınan süzgeçleri klavyeyle seçilir; kayıtlarda arama ve ayrıntıda CMDB karşılığı, kaynağın değeri ile
+    golden record; sır alanının değeri yok. Telefon genişliğinde taşma yok. Yetkisi olmayan kişi sekmeyi görmez."""
+    url, tag = observation_url["url"], observation_url["tag"]
+    pg = page
+    pg.goto(url + "/#/kaynak-verisi")
+    expect(pg.locator('#subnav a[data-route="kaynak-verisi"]')).to_have_attribute("aria-current", "page")
+    expect(pg.locator("#obsBanner")).to_contain_text("golden record değildir")
+    row = pg.locator('#obsSources tr[data-id="vCenter"]')
+    expect(row).to_contain_text("1")         # tür sayısı
+    row.focus()
+    pg.keyboard.press("Enter")
+    trow = pg.locator('#obsTypes tr[data-id="VirtualMachine"]')
+    expect(trow).to_contain_text("25")
+    trow.focus()
+    pg.keyboard.press("Enter")
+    # Alanlar: ekran "Alınmayan" ile açılır; eşlemenin okumadığı alan burada
+    expect(pg.locator('#obsFilter [data-id="unused"]')).to_have_attribute("aria-pressed", "true")
+    expect(pg.locator("#obsFields")).to_contain_text("vendorExtra")
+    expect(pg.locator("#obsFields")).not_to_contain_text("config.instanceUuid")
+    shot(pg, "web_api_observation_fields")
+    # Sapan: çekirdek sayısı 25 nesneden 5'e düştü (%100 → %20)
+    pg.locator('#obsFilter [data-id="drift"]').focus()
+    pg.keyboard.press("Enter")
+    expect(pg.locator('#obsFilter [data-id="drift"]')).to_have_attribute("aria-pressed", "true")
+    expect(pg.locator("#obsFields")).to_contain_text("config.hardware.numCPU")
+    expect(pg.locator("#obsFields")).to_contain_text("%20")
+    # Dışlanan: sır alanı adıyla görünür, değeri hiçbir yerde yok
+    pg.locator('#obsFilter [data-id="excluded"]').click()
+    expect(pg.locator("#obsFields")).to_contain_text("admin_password")
+    pg.locator('#obsFilter [data-id="used"]').click()
+    expect(pg.locator("#obsFields")).to_contain_text("config.instanceUuid")
+    # Kayıtlar: arama ve ayrıntı
+    pg.locator('[role=tab]:has-text("Kayıtlar")').click()
+    expect(pg).to_have_url(re.compile(r"#/kaynak-verisi/vCenter/VirtualMachine/kayitlar$"))
+    expect(pg.locator("#obsRecordsStatus")).to_contain_text("25 kayıt")
+    pg.fill("#obsSearch", f"{tag}-00")
+    expect(pg.locator("#obsRecordsStatus")).to_have_text(re.compile(r"^1 kayıt"))
+    rec = pg.locator("#obsRecords tbody tr").first
+    rec.focus()
+    pg.keyboard.press("Enter")
+    expect(pg.locator("#obsCis")).to_contain_text(f"gozlem-{tag}-00-golden")
+    compare = pg.locator("#obsCompare")
+    expect(compare).to_contain_text(f"gozlem-{tag}-00")
+    expect(compare).to_contain_text("vendorExtra")
+    expect(pg.locator("#obsExcluded")).to_contain_text("admin_password")
+    assert "gizli-deger" not in pg.locator("body").inner_text()
+    shot(pg, "web_api_observation_record")
+    pg.keyboard.press("Escape")
+    expect(pg.locator("#detail")).not_to_have_class(re.compile(r"\bopen\b"))
+    # Telefon genişliği
+    pg.set_viewport_size({"width": 390, "height": 844})
+    pg.goto(url + "/#/kaynak-verisi/vCenter/VirtualMachine")
+    pg.wait_for_selector("#obsFields")
+    pg.wait_for_timeout(200)
+    assert pg.evaluate("document.scrollingElement.scrollWidth - window.innerWidth") <= 1
+    # Yetkisi olmayan kişi (CI sahibi; ayrı tarayıcı oturumu): menüde yok; adresle gelirse API reddeder
+    other = browser.new_context(viewport={"width": 1440, "height": 900}, locale="tr-TR")
+    try:
+        rp = other.new_page()
+        rp.goto(owner_url + "/#/genel-bakis")
+        rp.wait_for_selector("#startShortcuts")
+        rp.keyboard.press("Control+k")
+        rp.fill("#paletteInput", "kaynak verisi")
+        expect(rp.locator("#paletteList")).not_to_contain_text("Kaynak verisi")
+        rp.keyboard.press("Escape")
+        rp.goto(owner_url + "/#/kaynak-verisi")
+        expect(rp.locator("#view .notice.bad")).to_be_visible()
+    finally:
+        other.close()

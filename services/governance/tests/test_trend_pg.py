@@ -63,7 +63,7 @@ def test_health_drop_opens_one_anomaly_with_the_metric_that_fell(tx):
     snapshot(tx, NOW - timedelta(hours=26), coverage=95, monitoring=96)
     snapshot(tx, NOW - timedelta(hours=1), coverage=86, monitoring=77)
     as_worker(tx)
-    assert detect(tx, MD, now=NOW) == {"trend_health": 1, "trend_source": 0}
+    assert detect(tx, MD, now=NOW) == {"trend_health": 1, "trend_source": 0, "field_drift": 0}
     [(src, sev, details, text)] = opened(tx, "health_decline")
     assert src is None and sev == "medium" and details["dimension"] == "coverage" and details["mode"] == "drop"
     assert details["movers"][0]["label"] == "İzleme kapsamı" and text.startswith("Kapsam 95 → 86")
@@ -94,3 +94,37 @@ def test_observer_source_creeping_decline_and_what_is_not_checked(tx):
     assert src == observer and sev == "medium" and details["before"] == 960 and details["after"] == 760
     assert details["steady"] is True and "%21 azalma" in text
     assert detect(tx, MD, now=NOW + timedelta(hours=1))["trend_source"] == 0  # açık anomali var
+
+
+def _profile(objects, fields):
+    return Jsonb({"version": 1, "values": True, "types": {"Host": {
+        "objects": objects, "mapped": objects, "fields": fields, "excluded": [], "classes": {}}}})
+
+
+def test_field_drift_opens_one_anomaly_per_source_and_run_once(tx):
+    """V2 (F1-52, ADR-0106): son iki tam çalışmanın profili; doluluğu eşikten çok düşen alan → kaynak başına bir
+    'field_drift' anomalisi, aynı çalışma için bir kez. Az nesneli tür ve eksik çalışma karşılaştırılmaz."""
+    from evren_governance.trend import detect_field_drift
+
+    tx.execute("UPDATE insight.anomaly SET details = details || '{\"run_id\": \"eski\"}' WHERE kind = 'field_drift'")
+    runs = []
+    for i, (fields, completed) in enumerate(((({"serial": 95, "name": 100, "ram": 90}), True),
+                                             ({"serial": 10, "name": 100}, False),     # eksik çalışma: atlanır
+                                             ({"serial": 30, "name": 100, "ram": 88}, True))):
+        rid = uuid.uuid4()
+        runs.append(rid)
+        tx.execute("""INSERT INTO ingest.source_run (run_id, data_source, mode, started_at, finished_at, completed,
+                                                     observation_profile)
+                      VALUES (%s, 'Zabbix', 'snapshot', %s, %s, %s, %s)""",
+                   (rid, NOW + timedelta(days=i), NOW + timedelta(days=i, minutes=5), completed, _profile(100, fields)))
+    as_worker(tx)
+    assert detect_field_drift(tx, MD) == 1
+    tx.execute("RESET ROLE")
+    (src, sev, details, text), = tx.execute(
+        "SELECT data_source, severity, details, explanation FROM insight.anomaly WHERE kind = 'field_drift' "
+        "AND details->>'run_id' = %s", (str(runs[2]),)).fetchall()
+    assert src == "Zabbix" and sev == "high" and details["count"] == 1
+    assert details["fields"][0]["path"] == "serial" and details["previous_run_id"] == str(runs[0])
+    assert "serial %95 → %30" in text
+    as_worker(tx)
+    assert detect_field_drift(tx, MD) == 0      # aynı son çalışma için yeniden açılmaz

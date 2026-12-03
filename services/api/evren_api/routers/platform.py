@@ -96,7 +96,9 @@ def me(ctx: Ctx = Depends(context)) -> dict[str, Any]:
                     "reference": ctx.grant("reference", "write").allowed,
                     # Maruziyet listesi (ADR-0062): kısıtlı veri okuyucusu (Güvenlik okuyucu, Denetçi)
                     "exposure": not ho.frozen("exposure") and ctx.grant("cmdb_ci", "read").can_see("restricted"),
-                    "changes": not ho.frozen("change"), "cost": not ho.frozen("cost")},
+                    "changes": not ho.frozen("change"), "cost": not ho.frozen("cost"),
+                    # Kaynak verisi gezgini (V2, ADR-0106): doğrulanmamış kaynak verisi
+                    "observation": ctx.grant("observation", "read").allowed},
             "sys_user": (lambda u: {"mapped": u is not None, "name": u["name"] if u else None})(ctx.sys_user())}
 
 

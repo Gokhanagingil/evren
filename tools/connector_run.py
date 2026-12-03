@@ -53,9 +53,9 @@ from evren_core.connectors.http import (
 )
 from evren_core.connectors.mapping import MappingError
 from evren_core.connectors.runtime import ConnectorRunner, load_mappings
+from evren_core.connectors.sources import SOURCES, SourceSpec
 from evren_core.metadata import load_metadata
 from evren_core.observation import Observer, values_allowed
-from evren_core.connectors.sources import SOURCES, SourceSpec
 
 SIMULATED_URL = "https://kaynak-simulatoru.invalid"
 LOGIN_URL = "https://login.microsoftonline.com"

@@ -29,7 +29,8 @@ KIND_TR = {"unauthorized_change": "Yetkisiz değişiklik", "source_volume": "Kay
            "retired_ci_seen": "Emekli CI yeniden görüldü", "attestation_rejected": "Sahiplik onayı reddedildi",
            "mass_change": "Toplu değişiklik", "duplicate_spike": "Mükerrer artışı", "attribute_drift": "Öznitelik kayması",
            "coverage_gap": "Kapsam boşluğu", "stale_population": "Eskiyen kayıtlar", "relationship_break": "İlişki kopması",
-           "health_decline": "Sağlık puanı düşüşü", "source_decline": "Kaynak hacmi azalıyor", "other": "Diğer"}
+           "health_decline": "Sağlık puanı düşüşü", "source_decline": "Kaynak hacmi azalıyor",
+           "field_drift": "Alan sapması", "other": "Diğer"}
 SEVERITY_TR = {"low": "Düşük", "medium": "Orta", "high": "Yüksek", "critical": "Kritik"}
 CONFIDENCE_TR = {"high": "Yüksek", "medium": "Orta", "low": "Düşük"}
 _RANK = {"high": 0, "medium": 1, "low": 2}
@@ -320,11 +321,31 @@ def _source_decline(f: Facts) -> list[Hypothesis]:
     return out
 
 
+def _field_drift(f: Facts) -> list[Hypothesis]:
+    """Kaynağın bir alanı artık daha az nesnede geliyor (V2, F1-52, ADR-0106)."""
+    fields = f.details.get("fields") or []
+    lines = [f"{(x.get('type') + ' · ') if x.get('type') else ''}{x.get('path')}: %{_s(x.get('before_pct'))} → "
+             f"%{_s(x.get('after_pct'))}" for x in fields[:5]]
+    gone = [x for x in fields if not x.get("after_pct")]
+    out = []
+    if gone:
+        out.append(Hypothesis(
+            "alan_kalkti", "Kaynak bu alanı artık hiç göndermiyor: sürüm yükseltmesi, API değişikliği ya da yetki", "high",
+            [*lines, f"{len(gone)} alan son çalışmada hiç gelmedi."],
+            "Kaynağın sürüm notlarına ve bağlayıcı hesabının yetkisine bakın; alan yeniden adlandırıldıysa eşleme "
+            "dosyasını güncelleyin (Kaynaklar → Kaynak verisi'nde yeni alan 'Alınmıyor' olarak görünür)."))
+    out.append(Hypothesis(
+        "kismi_toplama", "Kaynak bazı nesneler için alanı toplayamıyor (ajan, kimlik bilgisi, erişilemeyen bölüm)",
+        "medium", lines, "Kaynakta alanı eksik olan nesneleri Kaynak verisi gezgininde açın; ortak bir site, alt ağ ya da "
+        "işletim sistemi var mı bakın."))
+    return out
+
+
 def hypotheses(f: Facts) -> list[Hypothesis]:
     """Sıralı kök neden ipuçları (güçlüden zayıfa). Boş liste: bu tür için ipucu üretilemiyor."""
     fn = {"unauthorized_change": _unauthorized, "source_volume": _source_volume, "retired_ci_seen": _retired_seen,
           "attestation_rejected": _attestation, "health_decline": _health_decline,
-          "source_decline": _source_decline}.get(f.kind)
+          "source_decline": _source_decline, "field_drift": _field_drift}.get(f.kind)
     out = fn(f) if fn else []
     return sorted(out, key=lambda h: _RANK[h.confidence])
 

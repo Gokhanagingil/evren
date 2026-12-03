@@ -28,6 +28,7 @@ const SHORTCUTS = {
   eskime: { title: 'Uzun süredir görülmeyen CI\'lar', desc: 'Eskime: emekliye ayır ya da koru', href: '#/eskime', route: 'eskime', icon: 'clock' },
   sahipsiz: { title: 'Onayı geçersiz CI\'lar', desc: 'Sahipsiz, onaylanmamış ya da süresi dolmuş', href: '#/ci/kapsam=onay-gecersiz', route: 'ci', icon: 'check' },
   kaynaklar: { title: 'Veri kaynakları', desc: 'Son çalışmalar, devre kesici ve kapsam', href: '#/kaynaklar', route: 'kaynaklar', icon: 'plug' },
+  'kaynak-verisi': { title: 'Kaynağın gönderip almadıklarımız', desc: 'Kaynak verisi: alan kapsamı ve kayıtlar', href: '#/kaynak-verisi', route: 'kaynak-verisi', icon: 'layers', cap: 'observation' },
   denetim: { title: 'Denetim izi', desc: 'Kim, ne zaman, neyi yaptı', href: '#/denetim', route: 'denetim', icon: 'shield', cap: 'audit_read' },
   kontroller: { title: 'GRC kontrolleri', desc: 'GRC Platformu\'na giden sonuçlar ve kanıt', href: '#/kontroller', route: 'kontroller', icon: 'shield' },
   kullanicilar: { title: 'Kullanıcılar ve roller', desc: 'Rol verme, geri alma ve yetki geçmişi', href: '#/kullanicilar', route: 'kullanicilar', icon: 'key', cap: 'iam_read' },
@@ -43,7 +44,7 @@ const SHORTCUTS = {
 /** Rol → kısayollar (öncelik sırasıyla). Birden çok rolde birleşir, tekrar edenler bir kez, en çok MAX. */
 const ROLE_START = [
   ['evren_admin', ['panel', 'sistem', 'kullanicilar', 'kaynaklar']],
-  ['evren_config_manager', ['saglik', 'taban', 'ana-veriler', 'kurallar', 'panel']],
+  ['evren_config_manager', ['saglik', 'taban', 'ana-veriler', 'kaynak-verisi', 'kurallar', 'panel']],
   ['evren_data_steward', ['eskime', 'sahipsiz', 'kaynaklar', 'mukerrer', 'saglik']],
   ['evren_match_reviewer', ['kuyruk', 'yetersiz', 'mukerrer', 'anomaliler']],
   ['evren_ci_owner', ['benim-ci', 'sahiplik', 'gorevlerim', 'etki']],
@@ -74,7 +75,8 @@ export function shortcutsFor(roleNames, can, frozen) {
     if (!mine.has(role)) continue;
     for (const id of ids) {
       const s = SHORTCUTS[id];
-      if (out.some((x) => x.id === id) || frozen.has(s.route) || (s.cap && can && !can[s.cap])) continue;
+      // Yetki isteyen kısayol yalnız yetenek biliniyorsa (demoda oturum yok: gösterilmez, sekmesi de görünmez)
+      if (out.some((x) => x.id === id) || frozen.has(s.route) || (s.cap && !can?.[s.cap])) continue;
       out.push({ id, ...s });
     }
   }

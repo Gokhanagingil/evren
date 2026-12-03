@@ -31,6 +31,9 @@ topics:
   - {id: kurallar, file: 27-kural-merkezi.md, title: "Kural merkezi ve istisnalar",
      summary: "Kayıtların nasıl tanındığı, hangi kaynağın hangi alanı yazdığı, neyin CMDB'ye alınmadığı; kuralı etkisini görerek değiştirmek, geri almak, istisna açmak.",
      routes: [kurallar]}
+  - {id: kaynak-verisi, file: 35-kaynak-verisi.md, title: "Kaynak verisi",
+     summary: "Kaynağın gönderdiği ama Evren'in almadığı alanlar, alan sapması, bir kaydın neden CMDB'de olmadığı ve kaynağın değeri ile golden record.",
+     routes: [kaynak-verisi]}
   - {id: servicenow, file: 28-servicenow.md, title: "ServiceNow ile birlikte çalışmak",
      summary: "ServiceNow replikası, ServiceNow'da elle yapılan değişiklikler, ServiceNow'dan okunanlar ve eski araçlar.",
      routes: [replika]}

@@ -116,6 +116,20 @@ export async function admissionView(rule = '') {
   return api(`/api/v1/admission${rule ? `?rule=${encodeURIComponent(rule)}` : ''}`);
 }
 
+// Kaynak verisi gezgini (V2, ADR-0106): yalnız API modu; her erişim denetim izine yazılır
+export async function observationsSummary() {
+  if (!(await isApi())) return null;
+  return api('/api/v1/observations');
+}
+export const observationFields = (ds, type) => api(`/api/v1/observations/fields?data_source=${encodeURIComponent(ds)}&type=${encodeURIComponent(type)}`);
+export function observationRecords({ ds, type, mapped = null, q = '', offset = 0, limit = 50 }) {
+  const p = new URLSearchParams({ data_source: ds, type, offset: String(offset), limit: String(limit) });
+  if (mapped !== null) p.set('mapped', String(mapped));
+  if (q) p.set('q', q);
+  return api(`/api/v1/observations/records?${p}`);
+}
+export const observationRecord = (id) => api(`/api/v1/observations/records/${encodeURIComponent(id)}`);
+
 // Taban çizgileri (B1, ADR-0104): yalnız API modu
 export const baselines = (state = 'live') => api(`/api/v1/baselines?state=${encodeURIComponent(state)}`);
 export const baselineDetail = (id) => api(`/api/v1/baselines/${encodeURIComponent(id)}`);

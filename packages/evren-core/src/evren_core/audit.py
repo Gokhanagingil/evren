@@ -115,6 +115,7 @@ ACTIONS: dict[str, tuple[str, str]] = {
     "proposal_create": ("Yapay zekâ önerisi", "cmdb"), "proposal_decide": ("Öneri kararı", "cmdb"),
     "baseline_create": ("Taban çizgisi alındı", "cmdb"), "baseline_approve": ("Taban çizgisi onaylandı", "cmdb"),
     "baseline_retire": ("Taban çizgisi emekliye ayrıldı", "cmdb"),
+    "observation_read": ("Kaynak verisi gezgini okundu", "integration"),
 }
 _TASK_TR = {"created": "Görev açıldı", "delivered": "Görev kanala teslim edildi", "delivery_failed": "Görev teslim edilemedi",
             "kept_in_evren": "Görev Evren'de tutuldu", "synced": "Görev eşitlendi", "external_closed": "Görev kanalda kapatıldı",

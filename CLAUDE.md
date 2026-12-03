@@ -184,7 +184,7 @@ packages/evren-core/      Saf alan mantığı + testler
                           çakışma, geçmiş, dondurma, bayat CI), çakışma, planlanan ↔ gözlenen, "ne değişti?" (ADR-0065);
                           onay kuralları ve ServiceNow onayıyla karşılaştırma ("onay eksik", ADR-0067)
   policy_edit.py          kurum politikalarının değişiklik setiyle düzenlenmesi: set_policy işlemi, düzenlenebilen politika
-                          kataloğu (POLICIES: 16 politika, panel form tanımı), bölüm doğrulaması, tersi, Türkçe açıklama ve
+                          kataloğu (POLICIES: 17 politika, panel form tanımı), bölüm doğrulaması, tersi, Türkçe açıklama ve
                           bölüm özeti/farkı (ADR-0067)
   policy_layer.py         yürürlükteki politika: dağıtılmış metadata + yayınlanmış ama dağıtılmamış politika setleri
                           (meta.policy_in_force); API, görev çalışanı ve uzlaştırıcı aynı katmanı kullanır (Z1.3b, ADR-0067)
@@ -470,7 +470,7 @@ services/                 api, reconciler (çalışan + alım tüketicisi + outb
                           yalnız connector_read ile; etki provası notları admission_view.py; arayüzde Kural merkezi →
                           CMDB'ye alma, ADR-0103);
                           kurum politikaları /api/v1/policies, /schema/policy-preview; yayınlanan politika hemen yürürlükte
-                          (policy_state.py ve çekirdekte policy_layer: dağıtılmamış politika setleri katmanlanır; 16 politika;
+                          (policy_state.py ve çekirdekte policy_layer: dağıtılmamış politika setleri katmanlanır; 17 politika;
                           saklama süresi veritabanına onaylı setten uygulanır, ADR-0067)
 deploy/                   tek imaj (Dockerfile, evren.py giriş noktası), compose geliştirme yığını, Kafka konuları, connectors.dev.yaml;
                           server/ test sunucusu (yalıtılmış compose projesi lite/full, Caddy ters vekili internal/acme,

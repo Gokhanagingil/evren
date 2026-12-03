@@ -45,6 +45,7 @@ Yeni kaynak, veri modeli gibi değişiklik setiyle eklenir: [Yönetim Paneli](#/
 > **Devre kesici:** Bir çalışma eksik kalırsa veya kayıt sayısı birden düşerse Evren o çalışmada hiçbir şeyi emekliye ayırmaz ve hiçbir ilişkiyi kaldırmaz.
 
 Hangi kaynağın hangi alanı yazdığı ve kayıtların nasıl tanındığı [Kural merkezi](kilavuz:kurallar)'ndedir.
+Kaynağın gönderdiği ama Evren'in almadığı alanları ve eskisi kadar dolu gelmeyen alanları [Kaynak verisi](kilavuz:kaynak-verisi) gösterir.
 
 ## Self-service talepleri
 

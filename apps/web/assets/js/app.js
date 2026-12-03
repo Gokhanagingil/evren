@@ -46,6 +46,7 @@ import { renderWebhooks } from './pages/webhooks.js';
 import { renderExposure } from './pages/exposure.js';
 import { renderReview } from './pages/review.js';
 import { renderMasterData } from './pages/master-data.js';
+import { renderObservations } from './pages/observations.js';
 import { actionItems } from './pages/admin.js';
 
 const ROUTES = {
@@ -101,6 +102,8 @@ const ROUTES = {
     help: 'Evren ana kaynaktır, ServiceNow CMDB replikadır. Kapsamdaki CI\'lar ServiceNow\'a kimlik ve uzlaştırma API\'siyle (IRE) yazılır. Önce gölge modda çalışır: ServiceNow\'a yazılmaz, kayıtların nasıl tanınacağı denenir. Etkin modda bir CI\'ın ilk itmesi yine önce denenir; ServiceNow beklenenden başka bir kayıt bulursa yazılmaz, "Karar bekleyenler"e düşer. Tur sınırını aşan toplu değişiklik onay bekler. Konfigürasyon yöneticisi ve Platform yöneticisi yönetir.' },
   'olay-abonelikleri': { title: 'Olay Abonelikleri', tab: 'Olay abonelikleri', icon: 'bell', render: renderWebhooks,
     help: 'Dış sistemleri (ITSM, izleme, GRC) CI değişikliklerine abone edin: CI oluşturuldu, değişti, birleştirme ayrıldı. Her teslim imzalıdır (HMAC-SHA256); alıcı imzayı abonelik sırrıyla doğrular, olay kimliğiyle tekrarı ayıklar. Alıcı yalnız bağlı makine rolünün okuyabildiği sınıfları ve alanları alır. Alıcı hata verirse üstel aralıklarla yeniden denenir; 10 başarısızlıktan sonra abonelik askıya alınır ve uyarı açılır. Bir aboneliğe tıklayın: sınama, duraklatma, sır yenileme ve teslim geçmişi. Platform operatörü yönetir.' },
+  'kaynak-verisi': { title: 'Kaynak verisi', tab: 'Kaynak verisi', icon: 'layers', render: renderObservations, need: 'observation',
+    help: 'Kaynakların gönderdiği her şey: Evren neyi alıyor, neyi almıyor. Bir kaynağa, sonra nesne türüne tıklayın: Alanlar her alanın kaç nesnede geldiğini ve Evren\'in alıp almadığını (eşleme dosyasıyla), önceki tam çalışmaya göre doluluğu düşen alanı gösterir. Kayıtlar tek tek nesneyi açar: CMDB\'deki karşılığı, neden CI olmadığı ve kaynağın değeri ile golden record yan yana. Doğrulanmamış kaynak verisidir; buradan hiçbir şey yazılmaz. Sır, kişisel ve kısıtlı veri gözleme girmez; her erişim denetim izine yazılır.' },
   kaynaklar: { title: 'Veri Kaynakları', tab: 'Veri kaynakları', icon: 'plug', render: renderSources,
     help: 'Her veri kaynağı bir rolü doldurur. Kurallar role bağlı olduğu için ürün değiştiğinde kurallar değişmez. Devre kesici kısmi çalışmada yıkıcı işlemleri durdurur.' },
   politikalar: { title: 'Politikalar', icon: 'flag', render: renderPolicies,
@@ -147,7 +150,7 @@ const HUBS = [
   { id: 'islerim', label: 'İşlerim', icon: 'inbox', routes: ['gorevler', 'kayitlar', 'onaylar', 'kuyruk', 'anomaliler', 'sahiplik-onayi', 'oneriler'], also: ['gozden-gecir'] },
   { id: 'cmdb', label: 'CMDB', icon: 'server', routes: ['cmdb', 'ci', 'iliski-haritasi', 'saglik', 'ana-veriler', 'veri-modeli', 'senaryo', 'taban', 'eskime', 'yasam-sonu', 'lisanslar', 'degisiklikler', 'maliyet', 'maruziyet'],
     more: ['senaryo', 'taban', 'eskime', 'yasam-sonu', 'lisanslar', 'degisiklikler', 'maliyet', 'maruziyet'], also: ['degisiklik-plani'] },
-  { id: 'kaynaklar', label: 'Kaynaklar', icon: 'plug', routes: ['kaynaklar', 'kurallar', 'replika', 'kontroller', 'golge-mod', 'olay-abonelikleri'],
+  { id: 'kaynaklar', label: 'Kaynaklar', icon: 'plug', routes: ['kaynaklar', 'kaynak-verisi', 'kurallar', 'replika', 'kontroller', 'golge-mod', 'olay-abonelikleri'],
     more: ['golge-mod', 'olay-abonelikleri'] },
   { id: 'yonetim', label: 'Yönetim', icon: 'gear', routes: ['yonetim', 'kullanicilar', 'politikalar', 'denetim', 'sistem-durumu', 'sema', 'yapay-zeka', 'surec-tanimi'],
     more: ['sema', 'yapay-zeka', 'surec-tanimi'] },
