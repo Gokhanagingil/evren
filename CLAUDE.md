@@ -351,7 +351,8 @@ db/migrations/            0001 çekirdek · 0002 rol/izin tohumu · 0003 güvenl
 services/                 api, reconciler (çalışan + alım tüketicisi + outbox; dağıtım sonrası yeniden uzlaştırma, ADR-0047;
                           müşteri kapsamından şirket: Platform rolüyle en düşük öncelik, tek kapsam ve tek müşteri, ADR-0102;
                           kaydın müşteri kapsamı _record_scope (örneğin kapsamı ya da yetkili kaynağın şirketi; T1.3);
-                          ayırmada bağımlıların taşınması, ADR-0050;
+                          ayırmada bağımlıların taşınması, ADR-0050; bağımlı CI'ın şirketi ana CI'dan Platform rolüyle,
+                          ana CI'ın şirketi değişince bağımlılar yeniden uzlaştırılır (T1.6, ADR-0102);
                           mükerrer birleştirme ve geri alma, ADR-0094; kurum dizini: kişi ve grubu kimlikle devralma,
                           görülmeyen dizin satırının pasifleşmesi, ADR-0101), ingest-gateway (alım geçidi), indexer (arama),
                           connector-runner (şimdi çalıştır + zamanlama; kaynak sırları yalnızca burada, ADR-0021),
@@ -372,6 +373,8 @@ services/                 api, reconciler (çalışan + alım tüketicisi + outb
                           bildirimde yalnız kişiye gönderilen ve okunabilen CI'la ilgili olanlar, paylaşılan altyapı
                           (sağlayıcının CI'ı) ayrıntı ilişkisinde, ilişki haritasında ve etkide yalnız ad, sınıf ve durumla
                           (deps.shared_infra; haritada genişlenmez), arama dizini koşulla süzülür (deps.search_filter; T1.5);
+                          CI ayrıntısı müşteriye en az veriyle (routers/ci.py CUSTOMER_DETAIL), /me customer bayrağı,
+                          arayüzde yalnız CMDB başlangıcı, CI listesi ve ilişki haritası (app.js CUSTOMER_ROUTES; T1.6);
                           Evren MCP sunucusu ayrı servis değil, API'de POST /mcp (araçlar çağıranın rolleriyle; öneriler
                           ai.proposal, insan karar verir; ADR-0043); /api/v1 taşıyıcı belirteçle yalnız okunur, belirteçli
                           istemciye istek sınırı, ad/IP çakışma denetimi GET /api/v1/identity/check (self-service, ADR-0064;

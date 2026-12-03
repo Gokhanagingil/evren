@@ -155,12 +155,19 @@ let frozen = new Map();
 const frozenReady = frozenModules()
   .then((mods) => { frozen = new Map(mods.flatMap((m) => m.routes.map((r) => [r, m]))); markNav(parseHash().route); })
   .catch(() => {});
-const visible = (r) => !frozen.has(r) && (!ROUTES[r].need || Boolean(caps?.[ROUTES[r].need]));
+// Müşteri personeli (T1.6, ADR-0102): yalnız kendi CI'ları, ilişki haritası ve CMDB başlangıcı. Öteki ekranlar
+// gösterilmez ve çağrılmaz (API onlara 403 musteri_kapsami_disi verir).
+const CUSTOMER_ROUTES = new Set(['cmdb', 'ci', 'iliski-haritasi']);
+let customer = false;
+const identityReady = backend().then((b) => { customer = Boolean(b.me?.customer); }).catch(() => {});
+const visible = (r) => (customer ? CUSTOMER_ROUTES.has(r)
+  : !frozen.has(r) && (!ROUTES[r].need || Boolean(caps?.[ROUTES[r].need])));
 
 function buildNav(queueCount = queuePending) {
   queuePending = queueCount;
   const nav = clear(document.getElementById('nav'));
   for (const hub of HUBS) {
+    if (customer && !hub.routes.some(visible)) continue;
     nav.append(h('a', { class: 'hub', href: `#/${lastRoute[hub.id] || hub.routes[0]}`, dataset: { hub: hub.id } },
       h('span', { class: 'hub-icon' }, icon(hub.icon),
         hub.id === 'islerim' && queueCount ? h('span', { class: 'nav-count', 'aria-label': `${queueCount} bekleyen` }, String(queueCount)) : null),
@@ -204,8 +211,17 @@ function setupAccount() {
 
 function parseHash() {
   const raw = decodeURIComponent(location.hash.replace(/^#\/?/, ''));
-  const [route = 'genel-bakis', ...rest] = raw.split('/').filter(Boolean);
-  return { route: ROUTES[route] ? route : 'genel-bakis', param: rest.join('/') || null };
+  const home = customer ? 'cmdb' : 'genel-bakis';
+  const [route = home, ...rest] = raw.split('/').filter(Boolean);
+  return { route: ROUTES[route] ? route : home, param: rest.join('/') || null };
+}
+
+/** Müşteri personeline açık olmayan ekran (T1.6): sayfa yüklenmez, uç çağrılmaz. */
+function customerNote(view, route) {
+  view.append(h('section', { class: 'panel', id: 'customerNotice', 'aria-labelledby': 'customerNoticeTitle' },
+    h('div', { class: 'panel-title' }, h('h2', { id: 'customerNoticeTitle' }, `${ROUTES[route].title}: size açık değil`)),
+    h('p', {}, 'Müşteri personeli şirketinin CI\'larını, ilişkilerini ve etkisini görür. Bu ekran kurum içi bir iştir.'),
+    h('p', {}, h('a', { href: '#/ci', id: 'customerBack' }, 'CI\'larıma dön'))));
 }
 
 let current = null;
@@ -222,6 +238,7 @@ function frozenNote(view, route, m) {
 }
 
 async function navigate() {
+  await identityReady;
   const { route, param } = parseHash();
   const view = document.getElementById('view');
   await frozenReady;
@@ -233,9 +250,10 @@ async function navigate() {
   closeDetail({ silent: true });
   clear(view);
   setHeader({ title: ROUTES[route].title, crumbs: [[ROUTES[route].title]] });
-  if (frozen.has(route)) {
+  if (frozen.has(route) || (customer && !visible(route))) {
     current = { route };
-    frozenNote(view, route, frozen.get(route));
+    if (customer) customerNote(view, route);
+    else frozenNote(view, route, frozen.get(route));
     document.getElementById('main').focus({ preventScroll: true });
     return;
   }
@@ -260,7 +278,8 @@ async function searchItems(query = '') {
     .map(([id, r]) => ({ group: 'Sayfalar', label: r.title, kind: 'Sayfa', href: `#/${id}` }));
   try {
     const [cis, src, queue] = await Promise.all([
-      query ? globalSearch(query, 25) : Promise.resolve({ items: [] }), sourcesView(), queueView('open')]);
+      query ? globalSearch(query, 25) : Promise.resolve({ items: [] }),
+      customer ? { sources: [] } : sourcesView(), customer ? { items: [] } : queueView('open')]);
     const group = cis.degraded ? 'Konfigürasyon öğeleri (yedek arama)' : 'Konfigürasyon öğeleri';
     for (const c of cis.items) {
       items.push({ group, label: c.name, sub: [c.class_label, c.ip_address, c.fqdn].filter(Boolean).join(' · '),
@@ -283,10 +302,10 @@ async function openHelp() {
   const { route } = parseHash();
   const r = ROUTES[route];
   // Ekranın kılavuzdaki konusu (docs/kilavuz/kilavuz.yaml → routes); yoksa kılavuz başlangıcı
-  const g = await guide().catch(() => null);
+  const g = customer ? null : await guide().catch(() => null);
   const topicId = g?.route_topics?.[route];
   const topic = topicId && g.topics.find((x) => x.id === topicId);
-  const guideLink = h('p', { class: 'help-guide' }, icon('book'), ' ', topic
+  const guideLink = customer ? null : h('p', { class: 'help-guide' }, icon('book'), ' ', topic
     ? h('a', { href: `#/kilavuz/${topic.id}`, id: 'helpGuideLink', onclick: () => closeOverlay() }, `Kılavuzda aç: ${topic.title}`)
     : h('a', { href: '#/kilavuz', id: 'helpGuideLink', onclick: () => closeOverlay() }, 'Kullanım kılavuzunu aç'));
   dialog({
@@ -363,8 +382,8 @@ async function setupIdentity() {
   const flag = document.querySelector('.demo-flag');
   const box = document.querySelector('.identity');
   if (mode === 'api') {
-    const s = (await overview()).summary;
-    flag.hidden = !s.synthetic;
+    // Müşteri personeli kurum özetini çağırmaz (T1.6); sentetik veri bayrağı da kurum içi bilgidir
+    flag.hidden = me.customer ? true : !(await overview()).summary.synthetic;
     clear(box).append(h('strong', {}, me.name), h('span', {}, me.roles.map((r) => r.label_tr).join(', ') || 'Rol yok'));
     const avatar = document.getElementById('meButton');
     avatar.textContent = (me.name || '?').trim().charAt(0).toLocaleUpperCase('tr');
@@ -387,7 +406,10 @@ async function setupIdentity() {
 setupShell();
 buildNav(0);
 setupIdentity().catch(() => {});
-queueCounts().then((n) => buildNav(n)).catch(() => {});
+identityReady.then(() => {
+  buildNav(0);
+  if (!customer) queueCounts().then((n) => buildNav(n)).catch(() => {});
+  if (!location.hash) history.replaceState(null, '', customer ? '#/cmdb' : '#/genel-bakis');
+  navigate();
+});
 window.addEventListener('hashchange', navigate);
-if (!location.hash) history.replaceState(null, '', '#/genel-bakis');
-navigate();

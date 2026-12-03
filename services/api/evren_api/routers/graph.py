@@ -39,6 +39,8 @@ def _edges_around(ctx: Ctx, ids: list[str], at: datetime | None) -> set[Relation
 def ci_graph(sys_id: str, ctx: Ctx = Depends(context), depth: int = Query(2, ge=1, le=3),
              at: datetime | None = Query(None, description="Geçmiş bir an (ISO 8601, saat dilimiyle)")) -> dict[str, Any]:
     valid_sysid(sys_id)
+    if at is not None and ctx.customer:  # geçmiş an değişim geçmişini okur; müşteri personeline kapalı (T1.6)
+        raise ApiError(403, "musteri_kapsami_disi", "Geçmiş bir andaki ilişkiler müşteri personeline açık değil.")
     if at is not None:
         at = moment(at)
         require_online(ctx, at)

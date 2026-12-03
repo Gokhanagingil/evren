@@ -70,6 +70,8 @@ Bazı izinler yalnızca koşulu sağlayan CI'larda geçerlidir. Örneğin CI sah
 
 Bazı roller aynı kişide birleşemez: şema değişikliğini hazırlayan onaylayamaz, denetçi denetlediği veriyi değiştiremez, kimse kendine rol veremez. Bu kurallar veritabanında zorlanır.
 
+**Müşteri personeli ne görür?** Evren'i açınca yalnız CMDB bölümü görünür: başlangıç, şirketinin CI'ları ve ilişki haritası. CI panelinde öznitelikler, ilişkiler, bağımlı CI'lar ve etki vardır; değerin hangi kaynaktan geldiği, kimlik kararları, anomaliler ve bulgular kurum içidir, gösterilmez. CI'ının üzerinde çalıştığı paylaşılan altyapı yalnız adı, sınıfı ve durumuyla görünür, açılamaz. Ağ adaptörü ve disk gibi bağımlı CI'lar ana CI'ın şirketini taşır, bu yüzden müşteri kendi sunucusunun bağımlılarını da görür. Kurum içi bir ekranın bağlantısını açarsa "size açık değil" notu çıkar.
+
 **Müşteri görüntüleyici** rolü kurum personeli rolleriyle aynı kişide birleşemez. Rol verilirken reddedilir; kişi başka yoldan (ör. bir grup) iki rolü de alırsa hiçbir sayfayı açamaz. Müşteri personelinin şirketi kurum dizininden gelir; şirket müşteri değilse hiçbir CI görünmez. Bu rolün izni panelden değiştirilemez.
 
 ## Teknik ayrıntı

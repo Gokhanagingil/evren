@@ -229,6 +229,7 @@ const shown = (a) => (a.type === 'glide_date_time' ? formatDateTime(a.value) : a
 
 export async function renderCis(view, param) {
   const { mode, me } = await backend();
+  const cust = Boolean(me?.customer); // müşteri personeli: sade ayrıntı, kapalı uçlar çağrılmaz (T1.6)
   const frozen = await frozenRoutes(); // devredilen modüllere bağlantı verilmez (O1, ADR-0096)
   const [facets, customers] = await Promise.all([ciFacets(), ciCustomers().catch(() => ({ customers: [], provider: 0 }))]);
   const roleOf = Object.fromEntries(facets.sources.map((x) => [x.name, x.role]));
@@ -249,7 +250,8 @@ export async function renderCis(view, param) {
   const canEdit = mode === 'api' && me?.can?.edit_ci;
   setHeader({
     title: 'Konfigürasyon Öğeleri',
-    sub: 'Bir öğeye tıklayın: her değerin kaynağı ve gerekçesi görünür.',
+    sub: cust ? 'Şirketinizin CI\'ları. Bir öğeye tıklayın: verisi, ilişkileri ve etkisi görünür.'
+      : 'Bir öğeye tıklayın: her değerin kaynağı ve gerekçesi görünür.',
     crumbs: [['Konfigürasyon Öğeleri']],
     actions: [
       canEdit ? h('button', { class: 'btn secondary', type: 'button', id: 'ciBulkEdit', onclick: () => openBulkEditDialog(() => load()) }, 'Toplu güncelle…') : null,
@@ -549,7 +551,7 @@ export async function renderCis(view, param) {
       up.nodes.length ? impactList(up.nodes, 'ciImpactUp', 'Bu CI düşerse etkilenenler', true) : null, note(up),
       down.nodes.length ? h('p', { class: 'small' }, h('strong', {}, 'Bağımlı olduğu CI\'lar')) : null,
       down.nodes.length ? impactList(down.nodes, 'ciImpactDown', 'Bu CI\'ın bağımlılıkları', false) : null, note(down),
-      h('p', { class: 'muted small' }, 'Yön ilişki tipinden gelir (metadata/relationship_types.yaml → impact); fiziksel bağlantı ve sahiplik etki taşımaz.')]
+      cust ? null : h('p', { class: 'muted small' }, 'Yön ilişki tipinden gelir (metadata/relationship_types.yaml → impact); fiziksel bağlantı ve sahiplik etki taşımaz.')]
       .filter(Boolean);
   }
 
@@ -825,6 +827,38 @@ export async function renderCis(view, param) {
       h('div', { class: 'cell-sub' }, `${e.requested_by} · ${formatDateTime(e.requested_at)}`));
   }
 
+  /** Müşteri personelinin CI paneli (T1.6, ADR-0102): CI'ın verisi, ilişkileri (paylaşılan altyapı yalnız adı, sınıfı
+   * ve durumuyla), bağımlıları ve etkisi. Kaynak kayıtları, kimlik kararları, anomaliler ve bulgular sağlayıcının işletim
+   * bilgisidir; API döndürmez, panel göstermez. */
+  function openForCustomer(c, opener) {
+    selected = c.sys_id;
+    rememberCi({ sys_id: c.sys_id, name: c.name, class_label: c.class_label });
+    if (location.hash !== `#/ci/${c.sys_id}`) history.replaceState(null, '', `#/ci/${c.sys_id}`);
+    const impactBox = h('div', { id: 'ciImpact' }, h('p', { class: 'muted small' }, 'Yükleniyor…'));
+    openDetail({
+      kicker: `Konfigürasyon öğesi · ${c.class_label}`, title: c.name, opener,
+      onClose: () => { openSeq += 1; selected = null; history.replaceState(null, '', '#/ci'); table?.refreshSelection(); },
+      body: [
+        h('div', { class: 'panel-actions' },
+          h('a', { class: 'btn ghost small', id: 'ciMap', href: `#/iliski-haritasi/${c.sys_id}` }, 'İlişki haritası')),
+        h('div', { class: 'pills' }, pill(c.class_label, 'neutral'),
+          c.used_for ? pill(c.used_for_label || c.used_for, c.used_for === 'Production' ? 'good' : 'neutral') : null,
+          c.operational_status ? pill(c.operational_status, 'info') : null),
+        osLine(c.os_catalog),
+        networkLine(c.networks, c.used_for),
+        certificateLine(c.certificates),
+        lifecycleLine(c.lifecycle),
+        section('Öznitelikler', kv(c.attributes.map((a) => [a.label, shown(a)]))),
+        relationSection(c, opener),
+        dependentSection(c),
+        section('Etki', impactBox),
+      ],
+    });
+    table?.refreshSelection();
+    ciImpact(c.sys_id).then((doc) => { if (impactBox.isConnected) clear(impactBox).append(...impactView(doc)); })
+      .catch(() => clear(impactBox).append(h('p', { class: 'muted small' }, 'Etki analizi yüklenemedi.')));
+  }
+
   // Panel isteği sırası: kullanıcı paneli kapattıktan veya başka CI açıldıktan sonra yanıtlanan eski istek paneli
   // yeniden açmaz (bağlantı tıklaması + hash değişimi gibi ardışık açılışlarda yarış).
   let openSeq = 0;
@@ -832,6 +866,10 @@ export async function renderCis(view, param) {
     const seq = ++openSeq;
     const c = await ciDetail(id);
     if (!c || seq !== openSeq) return;
+    if (c.customer) {
+      openForCustomer(c, opener);
+      return;
+    }
     selected = id;
     rememberCi({ sys_id: id, name: c.name, class_label: c.class_label });
     if (location.hash !== `#/ci/${id}`) history.replaceState(null, '', `#/ci/${id}`);
@@ -1148,12 +1186,14 @@ export async function renderCis(view, param) {
       footer: [h('button', { class: 'btn secondary', type: 'button', onclick: closeOverlay }, 'Vazgeç'), yes], focus: yes });
   });
 
-  if (mode === 'api') {
+  // Müşteri personeli (T1.6, ADR-0102): doğal dil sorgusu, kaynak ve kapsam süzgeçleri kurum içidir
+  if (mode === 'api' && !cust) {
     view.append(h('div', { class: 'ask-box' }, h('div', { class: 'filters' }, askInput, askGo),
       h('p', { class: 'muted small', id: 'ciAskHelp' }, 'Doğal dille sorun; Evren sorunuzu süzgeçlere çevirir ve önce size gösterir. Liste yetkinizle süzülür.'),
       askPlan, askActive));
   }
-  view.append(h('div', { class: 'toolbar' }, h('div', { class: 'filters' }, search, selCls, selSrc, selScope, selCustomer), count));
+  view.append(h('div', { class: 'toolbar' }, h('div', { class: 'filters' }, search, selCls, cust ? null : selSrc, cust ? null : selScope,
+    selCustomer), count));
   if (mode === 'api') {
     view.append(h('div', { class: 'toolbar list-tools', role: 'toolbar', 'aria-label': 'Liste araçları' },
       h('div', { class: 'filters' }, filterBtn, columnsBtn, viewSel, viewSave, viewDelete), exportLink), filterLine);

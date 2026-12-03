@@ -736,6 +736,8 @@ export async function ciFacets() {
     d.cis.forEach((c) => seen.set(c.class, c.class_label));
     return { classes: [...seen].map(([name, label]) => ({ name, label_tr: label })), sources: d.sources };
   }
+  // Müşteri personeli kaynak listesini görmez (T1.6, ADR-0102; uç kurum içidir)
+  if ((await backend()).me?.customer) return { classes: await api('/api/v1/meta/classes'), sources: [] };
   const [classes, src] = await Promise.all([api('/api/v1/meta/classes'), api('/api/v1/sources')]);
   return { classes, sources: src.sources };
 }

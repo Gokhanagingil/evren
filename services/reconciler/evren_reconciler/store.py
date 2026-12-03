@@ -1610,6 +1610,24 @@ class ReconcilerStore:
         self._scope_names[company] = scope
         return SourceValues(platform, {"company": company}, observed)
 
+    def _parent_company_input(self, cur: psycopg.Cursor[Any], ci: str) -> SourceValues | None:
+        """Bağımlı CI'ın şirketi (T1.6, ADR-0102): ana CI'ın şirketi Platform rolüyle en düşük öncelikte ``company``
+        adayıdır. Ağ adaptörü, disk ya da arayüz ana CI'ın parçasıdır; kimin olduğu ana CI'dan bellidir. Şirketi boş
+        kalırsa müşteri personeli kendi sunucusunun bağımlılarını göremez. Yalnız tek ana CI'ı olan ve ana CI'ın şirketi
+        dolu olan bağımlıda; elle, ITSM ve hazırlama kaynağının şirketi her zaman kazanır (Platform türetmesi, kural 5)."""
+        platform = self._platform_source()
+        if platform is None:
+            return None
+        cur.execute("""SELECT DISTINCT c.sys_id, c.company, coalesce(c.name, '(adsız)'), c.sys_updated_on
+                         FROM ingest.dependent_key k JOIN cmdb.cmdb_ci c ON c.sys_id = k.parent_ci_sys_id
+                        WHERE k.ci_sys_id = %s""", (ci,))
+        parents = cur.fetchall()
+        if len(parents) != 1 or not parents[0][1]:
+            return None
+        _, company, name, updated = parents[0]
+        self._parent_names = {**self.__dict__.get("_parent_names", {}), company: name}
+        return SourceValues(platform, {"company": company}, updated or self.clock())
+
     def _record_scope(self, cur: psycopg.Cursor[Any], record: IngestRecord) -> str | None:
         """Kaydın müşteri kapsamı (T1.3, ADR-0102): kimlik bu kapsamda aranır.
 
@@ -1678,12 +1696,16 @@ class ReconcilerStore:
                 ORDER BY sr.data_source, sr.source_key""", (ci,))
         rows = cur.fetchall()
         scope_input = self._customer_scope_input(cur, rows)
+        # Bağımlı CI ana CI'ın şirketini taşır (T1.6); kaynak örneğinin bildirdiği kapsam varsa o kullanılır
+        parent_input = self._parent_company_input(cur, ci) if scope_input is None else None
         blocks = self._attribute_blocks(cur, ci)
         digest_input: list[Any] = [[r[0], r[3], r[2].isoformat()] for r in rows]
         if blocks:  # istisna yoksa özet eskisiyle aynı kalır (gereksiz yeniden uzlaştırma yok)
             digest_input.append(["istisna", sorted(blocks)])
         if scope_input is not None:  # kapsamın çözüldüğü şirket değişince yeniden uzlaştırılır (ADR-0102)
             digest_input.append(["kapsam", sorted(scope_input.values.items())])
+        if parent_input is not None:  # ana CI'ın şirketi değişince bağımlı yeniden uzlaştırılır (T1.6)
+            digest_input.append(["ana", sorted(parent_input.values.items())])
         input_hash = hashlib.sha256(json.dumps(digest_input).encode()).hexdigest()
         with self.conn.cursor(row_factory=dict_row) as dcur:
             dcur.execute("SELECT * FROM cmdb.cmdb_ci WHERE sys_id = %s FOR UPDATE", (ci,))
@@ -1710,6 +1732,8 @@ class ReconcilerStore:
                                if blocks else r[1], r[2]) for r in rows]
         if scope_input is not None:  # müşteri kapsamı (ADR-0102): Platform rolüyle en düşük öncelik
             inputs.append(scope_input)
+        if parent_input is not None:  # bağımlının şirketi ana CI'dan (T1.6): Platform rolüyle en düşük öncelik
+            inputs.append(parent_input)
         report = self.reconciler.reconcile_report(cls, inputs, self.clock())
         fields = self.md.fields_of(cls)
         columns: dict[str, Any] = {}
@@ -1733,6 +1757,9 @@ class ReconcilerStore:
                 # Müşteri kapsamı (ADR-0102): değerin nereden geldiği açık yazılır
                 winners[name]["reason"] = (f"Müşteri kapsamı: kaynak örneği müşteriyi bildirdi "
                                            f"({self._scope_names.get(d.value, '?')}); elle, ITSM ve talep önce gelir")
+            if parent_input is not None and name == "company" and d.data_source == parent_input.data_source:
+                winners[name]["reason"] = (f"Ana CI'dan: bağımlı CI ana CI'ın şirketini taşır "
+                                           f"({self._parent_names.get(d.value, '?')}); elle, ITSM ve talep önce gelir")
             if resolved is not d.value:  # kaynağın yazdığı ad (ör. "HPE"): "bu değer nereden geldi?" sorusunda görünür
                 winners[name]["normalized_from"] = d.value
             excepted = sorted(src for attr, src in blocks if attr == name)
@@ -1798,7 +1825,25 @@ class ReconcilerStore:
             self._outbox(cur, ci, "cmdb.ci.changed.v1", {
                 "sys_id": ci, "class": cls, "run_id": str(run_id) if run_id else None,
                 "changes": [{k: ch[k] for k in ("attribute", "old", "new", "source")} for ch in changes]})
+        if any(ch["attribute"] == "company" for ch in changes):
+            self._cascade_company(cur, ci, run_id)
         return changes
+
+    def _cascade_company(self, cur: psycopg.Cursor[Any], ci: str, run_id: UUID | None) -> None:
+        """Ana CI'ın şirketi değişti: bağımlıları yeniden uzlaştırılır (T1.6; girdi özetlerinde ana CI'ın şirketi var,
+        değişmeyen bağımlı yazılmaz). Bağımlının bağımlısı da aynı yoldan; derinlik sınırlıdır."""
+        depth = self.__dict__.get("_cascade_depth", 0)
+        if depth >= 3:
+            return
+        cur.execute("SELECT DISTINCT ci_sys_id FROM ingest.dependent_key WHERE parent_ci_sys_id = %s AND ci_sys_id <> %s",
+                    (ci, ci))
+        dependents = [r[0] for r in cur.fetchall()]
+        self._cascade_depth = depth + 1
+        try:
+            for dep in dependents:
+                self._reconcile(cur, dep, run_id)
+        finally:
+            self._cascade_depth = depth
 
     def _outbox(self, cur: psycopg.Cursor[Any], ci: str, event_type: str, payload: dict[str, Any]) -> None:
         cur.execute("INSERT INTO events.outbox (aggregate_type, aggregate_id, event_type, payload) "

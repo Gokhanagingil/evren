@@ -49,6 +49,8 @@ def me(ctx: Ctx = Depends(context)) -> dict[str, Any]:
     ho = ctx.state.settings.handover
     itsm_on = not ho.frozen("itsm")
     return {"id": p.id, "name": p.name, "mode": p.mode, "roles": roles,
+            # Müşteri personeli (T1.6, ADR-0102): arayüz yalnız açık ekranları gösterir, kapalı uçları çağırmaz
+            "customer": ctx.customer,
             "frozen": [m.to_json() for m in ho.frozen_modules()],
             "permissions": ctx.state.authorizer.summary(ctx.perms),
             "can": {"review_match": ctx.grant("match_queue", "review_match").allowed,
@@ -428,10 +430,15 @@ def _ingest_status(cur: Any) -> dict[str, Any]:
 
 @router.get("/meta/classes")
 def classes(ctx: Ctx = Depends(context)) -> list[dict[str, Any]]:
-    """Golden record'da kaydı olan sınıflar (filtre seçenekleri için); okunamayan sınıflar listelenmez."""
-    ctx.require("cmdb_ci", "read")
+    """Golden record'da kaydı olan sınıflar (filtre seçenekleri için); okunamayan sınıflar listelenmez. Koşullu okumada
+    (ör. müşteri personeli, T1.6) sayılar yalnız okunabilen kayıtlardandır: envanterin toplamı sızmaz."""
+    _, row_filter = ctx.listing_grant("cmdb_ci", "ci")  # hiç okuma yoksa 403
     pres = ctx.state.presenter
+    where, params = (f"WHERE {row_filter[0]}", row_filter[1]) if row_filter else ("", [])
     with ctx.conn.cursor() as cur:
-        cur.execute("SELECT sys_class_name, count(*) FROM cmdb.cmdb_ci GROUP BY 1 ORDER BY 1")
+        # Süzgeç parçaları sözlükten ve parametreli (deps.read_filter)
+        cur.execute(f"SELECT ci.sys_class_name, count(*) FROM cmdb.cmdb_ci ci {where} GROUP BY 1 ORDER BY 1",  # noqa: S608  # nosec B608
+                    params)
         rows = cur.fetchall()
-    return [{"name": n, "label_tr": pres.class_label(n), "count": c} for n, c in rows if ctx.grant(n, "read").allowed]
+    return [{"name": n, "label_tr": pres.class_label(n), "count": c} for n, c in rows
+            if ctx.grant(n, "read").allowed or ctx.grant(n, "read").conditional]

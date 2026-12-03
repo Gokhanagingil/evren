@@ -726,7 +726,7 @@ def get_ci(sys_id: str, ctx: Ctx = Depends(context)) -> dict[str, Any]:
     coverage = {flag: any(role in rs for role in roles.values()) for flag, rs in COVERAGE_ROLES.items()}
     posture = _security_posture(ctx, sys_id, grant)
     change_control = _change_control(ctx, sys_id, fields, grant, pres, refs)
-    return {
+    out = {
         "sys_id": sys_id, "class": cls, "class_label": pres.class_label(cls), "name": doc.get("name") or "(adsız)",
         "fqdn": doc.get("fqdn"), "ip_address": doc.get("ip_address"), "os": doc["class_attributes"].get("os"),
         "used_for": doc.get("used_for"), "used_for_label": pres.choice("used_for", doc.get("used_for")),
@@ -769,6 +769,25 @@ def get_ci(sys_id: str, ctx: Ctx = Depends(context)) -> dict[str, Any]:
         "golden_version": doc.get("golden_version"), "sys_updated_on": doc.get("sys_updated_on"),
         **({"security_posture": posture} if posture is not None else {}),
     }
+    return _customer_view(out) if ctx.customer else out
+
+
+#: Müşteri personeline CI ayrıntısında dönen alanlar (T1.6, ADR-0102): CI'ın verisi (öznitelikler görme sınırıyla),
+#: ilişkileri (paylaşılan altyapı sınırlı), bağımlıları, ağı, sertifikası ve yaşam sonu durumu. Kaynak kayıtları ve kimlik
+#: kararları, elle düzenleyen personel, değer kaynakları, anomaliler, bulgular, istisnalar, lisans atamaları, mükerrer
+#: adayları ve kapsam sağlayıcının işletim bilgisidir; dönmez (veri en aza indirilir).
+CUSTOMER_DETAIL = ("sys_id", "class", "class_label", "name", "used_for", "used_for_label", "operational_status",
+                   "lifecycle", "os_catalog", "networks", "certificates", "dependents", "depends_on", "sys_updated_on")
+_CUSTOMER_ATTR = ("attribute", "label", "value", "type", "display")
+_CUSTOMER_REL = ("type", "direction", "target", "target_name", "hidden", "shared")
+
+
+def _customer_view(full: dict[str, Any]) -> dict[str, Any]:
+    out = {k: full[k] for k in CUSTOMER_DETAIL if k in full}
+    out["customer"] = True
+    out["attributes"] = [{k: a[k] for k in _CUSTOMER_ATTR if k in a} for a in full["attributes"]]
+    out["relations"] = [{k: r[k] for k in _CUSTOMER_REL if k in r} for r in full["relations"]]
+    return out
 
 
 def _iso(value: Any) -> str | None:

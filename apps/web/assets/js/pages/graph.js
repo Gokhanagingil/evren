@@ -77,7 +77,8 @@ function edgePath(a, b) {
 }
 
 export async function renderGraph(view, param) {
-  const { mode } = await backend();
+  const { mode, me } = await backend();
+  const cust = Boolean(me?.customer); // müşteri personeli: geçmiş an (değişim geçmişi) kurum içidir (T1.6)
   setHeader({
     title: 'İlişki Haritası',
     sub: 'Bir CI\'ın bağımlıları ve bağımlılıkları.',
@@ -129,8 +130,8 @@ export async function renderGraph(view, param) {
   atClear.addEventListener('click', () => { atInput.value = ''; if (state.id) go(); });
 
   view.append(
-    h('div', { class: 'map-toolbar' }, search, depth, h('span', { class: 'sep' }), h('label', { class: 'field-inline', for: 'graphAt' }, 'An'),
-      atInput, atApply, atClear, h('span', { class: 'sep' }),
+    h('div', { class: 'map-toolbar' }, search, depth, h('span', { class: 'sep' }),
+      cust ? null : [h('label', { class: 'field-inline', for: 'graphAt' }, 'An'), atInput, atApply, atClear, h('span', { class: 'sep' })],
       h('label', { class: 'check', for: 'graphPhysical' }, physical, 'Etki taşımayan bağlantılar')),
     results,
     h('div', { class: 'legend', 'aria-label': 'Gösterim' },

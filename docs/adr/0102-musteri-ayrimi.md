@@ -114,7 +114,7 @@ CI'ın şirketi ServiceNow'a `company` alanıyla gider. Şirketin ServiceNow kar
    - iki müşterili yalıtım testleri.
 5. **T1.5** arama dizini, olay aboneliği, bildirimler; paylaşılan altyapının hizmet zincirinde sınırlı alanla
    görünmesi.
-6. **T1.6** arayüz (müşteri personelinin sade görünümü), tehdit modeli, kılavuz, belgeler, önizleme.
+6. **T1.6** bağımlı CI'ın şirketi, arayüz (müşteri personelinin sade görünümü), tehdit modeli, kılavuz, belgeler.
 
 ## Uygulama notu: T1.2 müşteri kapsamı verisi (03.12.2026)
 
@@ -235,6 +235,40 @@ CI'ın şirketi ServiceNow'a `company` alanıyla gider. Şirketin ServiceNow kar
 - **Bilinen sınır:** bağımlı CI'ların (ağ adaptörü, disk, arayüz) şirketi çoğu zaman boştur. Bu yüzden müşteri
   personeli kendi sunucusunun bağımlılarını göremez. Çözüm, bağımlının şirketi ana CI'dan türetmesidir (Platform türetmesi,
   kural 5'e uygun). T1.6'da ele alınacak.
+
+## Uygulama notu: T1.6 bağımlının şirketi ve müşteri arayüzü (03.12.2026)
+
+- **Bağımlı CI'ın şirketi ana CI'dan.** Ağ adaptörü, disk ya da arayüz ana CI'ın parçasıdır. Şirketi boşsa ana CI'ın
+  şirketi Platform rolüyle en düşük öncelikte yazılır (gerekçe "Ana CI'dan"). Elle, ITSM ve hazırlama kaynağının şirketi
+  her zaman kazanır; keşif kaynağının şirketi yetkisiz kalır (kural 5).
+  - Ana CI'ın şirketi değişince bağımlıları yeniden uzlaştırılır. Girdi özetinde ana CI'ın şirketi vardır; değişmeyen
+    bağımlı yazılmaz.
+  - Birden çok ana CI'ı olan bağımlıya şirket yazılmaz. Kaynak örneğinin bildirdiği müşteri kapsamı varsa o kullanılır.
+- **CI ayrıntısı müşteriye en az veriyle.** Müşteri oturumunda yanıt yalnız CI'ın verisini taşır:
+  - öznitelikler (görme sınırıyla; değerin kaynağı ve gerekçesi olmadan);
+  - ilişkiler (paylaşılan altyapı sınırlı) ve bağımlılar;
+  - ağ, sertifika ve yaşam sonu durumu.
+
+  Kaynak kayıtları ve kimlik kararları, elle düzenleyen personel, anomaliler, bulgular, istisnalar, lisans atamaları,
+  mükerrer adayları ve kapsam dönmez (`routers/ci.py`, `CUSTOMER_DETAIL`). Bunlar müşterinin CI'ı hakkında olsa da
+  sağlayıcının işletim bilgisidir.
+- **Sınıf kataloğu** (`/api/v1/meta/classes`) koşullu okuyana açıldı. Sayılar yalnız okunabilen kayıtlardandır; önceden
+  koşulsuz okuma istiyordu ve envanterin toplamını verirdi.
+- **Geçmiş an müşteriye kapalı.** İlişki haritasının geçmiş an seçeneği değişim geçmişini okur. Müşteriye 403
+  `musteri_kapsami_disi` döner; zaman çizelgesi zaten kapalıydı.
+- **Arayüz** (`/me` → `customer`):
+  - Kabuk yalnız CMDB başlangıcını, CI listesini ve ilişki haritasını gösterir. Kapalı uçlar hiç çağrılmaz: genel bakış,
+    kuyruk sayısı, kaynaklar, kılavuz.
+  - Kapalı bir ekran doğrudan açılırsa "size açık değil" notu çıkar.
+  - CI listesinde doğal dil sorgusu, kaynak ve kapsam süzgeçleri yoktur.
+  - CI paneli sadedir: öznitelikler, ilişkiler, bağımlılar, etki.
+- **Sınamalar:**
+  - Uzlaştırıcı: bağımlı ana CI'ın şirketini alır, ana CI değişince izler, şirketsiz ana CI'da yazılmaz.
+  - API: izin listesindeki her GET ucu müşteriye 200 döner; ayrıntı en az veriyle döner; geçmiş an 403.
+  - Tarayıcı: müşteri oturumu konsolda hiçbir hata (403 dahil) olmadan açılır; klavye ve telefon genişliği denetlenir.
+- **Kapsam dışı bırakılan:** müşteriye sahiplik onayı. Müşteri rolüne yazmaya benzer bir işlem açar ve proje sahibi böyle
+  bir ihtiyaç söylemedi; açık soru olarak soruldu. Senaryo ve tek hata noktası, sağlayıcının planlama aracı olarak
+  kapalı kaldı.
 
 ## Değerlendirilen seçenekler
 

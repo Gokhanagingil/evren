@@ -269,6 +269,8 @@ def test_shared_infrastructure_is_visible_in_limited_form(world):
         assert set(nodes) == {f"{tag}-ci-a1", shared_name} and nodes[shared_name]["shared"] is True
         assert graph["hidden"] == 2 and nodes[shared_name]["production"] is False
         assert all(e["sources"] == [] for e in graph["edges"])
+        past = c.get(f"/api/v1/ci/{world['ci_a1']}/graph", params={"at": "2026-01-01T00:00:00+00:00"})
+        assert past.status_code == 403 and past.json()["error"]["code"] == "musteri_kapsami_disi"  # T1.6
         impact = c.get(f"/api/v1/ci/{world['ci_a1']}/impact").json()
         down = {n["sys_id"]: n for n in impact["downstream"]["nodes"]}
         assert set(down) == {world["ci_s"]} and down[world["ci_s"]]["shared"] is True
@@ -279,3 +281,49 @@ def test_shared_infrastructure_is_visible_in_limited_form(world):
         graph = staff.get(f"/api/v1/ci/{world['ci_a1']}/graph", params={"depth": 2}).json()
         assert {n["name"] for n in graph["nodes"]} >= {shared_name, f"{tag}-ci-b"}
         assert not any(n.get("shared") for n in graph["nodes"])
+
+
+def test_every_allowlisted_get_route_works_for_the_customer(world):
+    """T1.6: izin listesindeki her GET ucu müşteri personeline çalışır (403 vermez); arayüz bunlarla kurulur. Koşulsuz
+    okuma isteyen uç koşullu okuyana açılırken sayıları da süzülür (ör. sınıf kataloğu yalnız kendi CI'larından)."""
+    from evren_api.deps import CUSTOMER_PATHS
+
+    ci, tag = world["ci_a1"], world["tag"]
+    samples = {"/api/v1/ci/[0-9a-f]{32}": f"/api/v1/ci/{ci}", "/api/v1/ci/[0-9a-f]{32}/(graph|impact)": None,
+               "/api/v1/ci/(columns|customers|export)": None, "/api/v1/notifications(/count)?": None,
+               "/api/now(/v2)?/table/[a-z0-9_]+(/[0-9a-f]{32})?": f"/api/now/table/cmdb_ci/{ci}"}
+    urls: list[str] = []
+    for method, pat in CUSTOMER_PATHS:
+        if method != "GET":
+            continue
+        if pat.pattern in samples:
+            if samples[pat.pattern]:
+                urls.append(samples[pat.pattern])
+        elif not any(ch in pat.pattern for ch in "[(?"):
+            urls.append(pat.pattern)
+    urls += [f"/api/v1/ci/{ci}/graph", f"/api/v1/ci/{ci}/impact", "/api/v1/ci/columns", "/api/v1/ci/customers",
+             "/api/v1/ci/export", "/api/v1/notifications", "/api/v1/notifications/count", "/api/now/table/cmdb_ci"]
+    with customer(world) as c:
+        for url in urls:
+            r = c.get(url, params={"q": tag})
+            assert r.status_code == 200, (url, r.status_code, r.text[:200])
+        classes = c.get("/api/v1/meta/classes").json()
+        assert classes == [{"name": CLS, "label_tr": classes[0]["label_tr"], "count": 2}]
+
+
+def test_customer_ci_detail_is_minimal(world):
+    """T1.6: müşteri personeline CI ayrıntısı yalnız CI'ın verisiyle döner: öznitelikler (değer kaynağı ve gerekçesi
+    olmadan), ilişkiler, bağımlılar, ağ, sertifika, yaşam sonu. Kaynak kayıtları, kimlik kararları, elle düzenleyenler,
+    anomaliler, bulgular, istisnalar, lisans atamaları, mükerrer adayları ve kapsam sağlayıcının işletim bilgisidir."""
+    with customer(world) as c:
+        d = c.get(f"/api/v1/ci/{world['ci_a1']}").json()
+    assert d["customer"] is True and d["name"] == f"{world['tag']}-ci-a1"
+    internal = {"links", "edits", "splits", "pending_relations", "change_control", "unauthorized_changes", "findings",
+                "exceptions", "dedup", "licenses", "sn_edits", "coverage", "staleness", "attestation", "rejected",
+                "trust_summary", "intent", "sources", "support_group", "owned_by", "fqdn", "ip_address"}
+    assert not internal & set(d), internal & set(d)
+    assert d["attributes"] and all(set(a) <= {"attribute", "label", "value", "type", "display"} for a in d["attributes"])
+    assert all(set(r) <= {"type", "direction", "target", "target_name", "hidden", "shared"} for r in d["relations"])
+    with make_client(("evren_reader",), "salt-okuyucu") as staff:
+        full = staff.get(f"/api/v1/ci/{world['ci_a1']}").json()
+    assert "customer" not in full and "links" in full and "source" in full["attributes"][0]
