@@ -4,3 +4,8 @@
 # c73f4d7 (D1.1): test_preflight.py'de servis yükleyicisinin reddettiği uydurma "geçersiz anahtar" metni
 # (gecersiz-anahtar-degeri-…); hiçbir sisteme ait değil. Sonraki commit'te değişmez kaldırıldı.
 c73f4d7691ee1dfd159bd02c27bcb43a86138ec6:packages/evren-core/tests/test_preflight.py:generic-api-key:341
+
+# 22c438c (V2.1): test_observation.py'de gözlemcinin sır biçimli değeri düşürdüğünü sınayan JWT biçimli örnek
+# (jwt.io'nun herkese açık örnek belirteci; hiçbir sisteme ait değil). Sonraki commit'te değer çalışma anında
+# parçalardan kurulur, düz metin kaldırıldı.
+22c438ca13bccac94559bbf69563da36e0557223:packages/evren-core/tests/test_observation.py:jwt:94

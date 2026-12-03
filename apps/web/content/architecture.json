@@ -2,7 +2,7 @@
   "title": "Evren CMDB",
   "heading": "Konfigürasyon evreni — kaynaktan karara",
   "width": 1280,
-  "height": 2652,
+  "height": 2771,
   "generated_from": "apps/web/content/architecture.yaml",
   "chapters": [
     {
@@ -11,14 +11,14 @@
       "title": "Kaynaklar ve alım",
       "lead": "Her kaynak bir bağlayıcı ve bir eşleme dosyasıyla eklenir. Keşif aracı değişse de sonraki katmanlar etkilenmez.",
       "y": 186,
-      "height": 471
+      "height": 590
     },
     {
       "id": "sense",
       "number": "02",
       "title": "Anlamlandırma — ara katman",
       "lead": "Milyonlarca gözlem değişmeyenler elenerek süzülür. Kimlik çözülür, öznitelikler kurallarla uzlaştırılır, şüpheli olan insana sorulur.",
-      "y": 675,
+      "y": 794,
       "height": 471
     },
     {
@@ -26,7 +26,7 @@
       "number": "03",
       "title": "Kayıt sistemi",
       "lead": "ServiceNow veri deseniyle aynı yüzey, daha güçlü bir motor. Her değerin kaynağı ve gerekçesi saklanır.",
-      "y": 1164,
+      "y": 1283,
       "height": 352
     },
     {
@@ -34,7 +34,7 @@
       "number": "04",
       "title": "Tüketim ve entegrasyon",
       "lead": "Tek API, iki dil — yerel REST ve ServiceNow uyumlu uç noktalar. Yapay zekâ ajanları kurumun kendi MCP katmanından bağlanır.",
-      "y": 1534,
+      "y": 1653,
       "height": 352
     },
     {
@@ -42,7 +42,7 @@
       "number": "05",
       "title": "ServiceNow ile geçiş deseni",
       "lead": "Evren ana kaynaktır, ServiceNow CMDB replikadır. Task kayıtları SN'deki CI'ları göstermeye devam eder; business rule değişmez.",
-      "y": 1904,
+      "y": 2023,
       "height": 352
     },
     {
@@ -50,7 +50,7 @@
       "number": "06",
       "title": "Güvenlik ve yönetişim",
       "lead": "Varsayılan reddet, en az yetki, her değişiklik iz bırakır. Yapay zekâ önerir, insan karar verir.",
-      "y": 2274,
+      "y": 2393,
       "height": 352
     }
   ],
@@ -242,7 +242,7 @@
     "kafka": {
       "label": "Olay omurgası (Kafka)",
       "sub": [
-        "ingest.record · ingest.run",
+        "ingest.record · run · observation",
         "yeniden oynatılabilir"
       ],
       "kind": "store",
@@ -358,6 +358,33 @@
         "adres",
         "unvan alınmaz)",
         "Alım Evren üyeliği yazamaz (tetikleyici)"
+      ]
+    },
+    "source_observation": {
+      "label": "Kaynak gözlemi",
+      "sub": [
+        "Kaynak ne gönderdi, Evren neyi almadı;",
+        "alan sapması · OpenSearch, saklama süreli"
+      ],
+      "kind": "store",
+      "kind_label": "Veri deposu",
+      "chapter": "sources",
+      "phase": "F1",
+      "text": "Bağlayıcı her ham nesneyi eşlemeden önce gözlemler — eşlemenin almadığı alanlar dahil. Gözlemler alım geçidinden Kafka gözlem konusuna, oradan dizinleyiciyle OpenSearch'e (nesne başına son hâl, saklama süreli) gider; çalışmanın profili (tür → nesne, alan → kaç nesnede geldi; değer yok) çalışma kaydına bir kez yazılır. Kaynak verisi gezgini kaynağın gönderip Evren'in almadığı alanları, önceki tam çalışmaya göre doluluğu düşen alanları (alan sapması anomalisi) ve bir kaydın neden CI olmadığını gösterir; kaynağın değerini golden record'la yan yana koyar. Golden record değildir, buradan hiçbir şey yazılmaz (V2, ADR-0106).",
+      "tech": [
+        "evren_core.observation (Observer, mapping_paths, drift)",
+        "POST /ingest/v1/runs/{id}/observations, /profile",
+        "Kafka evren.ingest.observation.v1 (3 gün)",
+        "services/indexer ObservationIndexer · OpenSearch evren-observations",
+        "ingest.source_run.observation_profile (göç 0105)",
+        "GET /api/v1/observations* · Kaynaklar → Kaynak verisi",
+        "metadata/observation.yaml (panelden: Kaynak gözlemi)"
+      ],
+      "security": [
+        "Sır alanı ve sır biçimli değer yazılmaz; bağlayıcı ve dizinleyici ayrı süzer",
+        "Güvenlik duruşu ve kurum dizini rolünün değeri yazılmaz (kısıtlı ve kişisel veri)",
+        "Yalnız Konfigürasyon yöneticisi (gizli düzey); her erişim denetim izinde",
+        "Değerler dizinlenmez ve toplanmaz; saklama süresi, kapatılınca silinir"
       ]
     },
     "change_filter": {

@@ -25,11 +25,12 @@ chapters:
       - {id: src_servicenow, kind: servicenow, col: 5, row: 0, label: ServiceNow, sub: ["CMDB + hizmet katmanı,", "Change kayıtları"]}
       - {id: connectors, kind: engine, col: 1, row: 1, span: 4, label: Bağlayıcı çalıştırıcı + eşleme dosyaları, sub: ["Şimdi çalıştır ve zamanlama · çekme, sayfalama · kaynak JSON → ServiceNow alan adları"]}
       - {id: ingest_gateway, kind: security, col: 1, row: 2, span: 2, label: Alım geçidi, sub: ["mTLS · şema doğrulama ·", "kaynak başına yetki"]}
-      - {id: kafka, kind: store, col: 3, row: 2, span: 2, label: Olay omurgası (Kafka), sub: ["ingest.record · ingest.run", "yeniden oynatılabilir"]}
+      - {id: kafka, kind: store, col: 3, row: 2, span: 2, label: Olay omurgası (Kafka), sub: ["ingest.record · run · observation", "yeniden oynatılabilir"]}
       - {id: raw_archive, kind: store, col: 5, row: 2, label: Ham yük arşivi, sub: ["Şifreli parçalar, saklama", "süresi, yeniden işleme"]}
       - {id: manual_input, kind: human, col: 0, row: 2, label: Elle girdi, sub: ["CI, ilişki, CSV, onay →", "Manual kaynağı"]}
       - {id: src_provisioning, kind: source, col: 0, row: 1, label: Self-service + Atomic, sub: ["Hazırlama rolü: talep", "niyeti, otomasyon işi"]}
       - {id: src_directory, kind: source, col: 5, row: 1, label: Kurum dizini (Entra ID), sub: ["Dizin rolü: kişi, grup,", "üyelik, kişinin şirketi"]}
+      - {id: source_observation, kind: store, col: 3, row: 3, span: 2, label: Kaynak gözlemi, sub: ["Kaynak ne gönderdi, Evren neyi almadı;", "alan sapması · OpenSearch, saklama süreli"]}
     edges:
       - {from: src_vcenter, to: connectors}
       - {from: src_bmc, to: connectors}
@@ -42,6 +43,7 @@ chapters:
       - {from: connectors, to: ingest_gateway}
       - {from: ingest_gateway, to: kafka}
       - {from: connectors, to: raw_archive}
+      - {from: kafka, to: source_observation}
 
   - id: sense
     number: "02"
@@ -229,6 +231,11 @@ details:
     text: Bağlayıcının çektiği ham nesneler çalıştırıcı tarafında şifreli parça dosyalarına yazılır; kayıtlar raw_ref ile arşive bağlanır. Eşleme düzeltilince kaynağa gitmeden arşivden yeniden işlenir (yeni çalışma, geçit ve uzlaştırıcıdan geçer); panelden yalnız çalışma kimliğiyle istenir, API arşivi okumaz (ADR-0091). Saklama süresi dolanlar günde bir kez silinir.
     tech: ["evren_core.connectors.archive (ADR-0024)", "Fernet (cryptography; yeni bağımlılık yok)", "connector_run.py --from-archive · evren connector-archive · panel: Arşivden yeniden işle…", "Dosya sistemi (kurum şifreli birimi); S3 yazıcısı sonra"]
     security: ["Şifreleme zorunlu, anahtar dosyadan, anahtar döndürme", "Parça özeti manifestte; kurcalama açık hata", "Kısıtlı veri sınıfı: API ve arayüzde gösterilmez", "Saklama süresi (EVREN_ARCHIVE_RETENTION_DAYS)"]
+  source_observation:
+    phase: F1
+    text: Bağlayıcı her ham nesneyi eşlemeden önce gözlemler — eşlemenin almadığı alanlar dahil. Gözlemler alım geçidinden Kafka gözlem konusuna, oradan dizinleyiciyle OpenSearch'e (nesne başına son hâl, saklama süreli) gider; çalışmanın profili (tür → nesne, alan → kaç nesnede geldi; değer yok) çalışma kaydına bir kez yazılır. Kaynak verisi gezgini kaynağın gönderip Evren'in almadığı alanları, önceki tam çalışmaya göre doluluğu düşen alanları (alan sapması anomalisi) ve bir kaydın neden CI olmadığını gösterir; kaynağın değerini golden record'la yan yana koyar. Golden record değildir, buradan hiçbir şey yazılmaz (V2, ADR-0106).
+    tech: ["evren_core.observation (Observer, mapping_paths, drift)", "POST /ingest/v1/runs/{id}/observations, /profile", "Kafka evren.ingest.observation.v1 (3 gün)", "services/indexer ObservationIndexer · OpenSearch evren-observations", "ingest.source_run.observation_profile (göç 0105)", "GET /api/v1/observations* · Kaynaklar → Kaynak verisi", "metadata/observation.yaml (panelden: Kaynak gözlemi)"]
+    security: ["Sır alanı ve sır biçimli değer yazılmaz; bağlayıcı ve dizinleyici ayrı süzer", "Güvenlik duruşu ve kurum dizini rolünün değeri yazılmaz (kısıtlı ve kişisel veri)", "Yalnız Konfigürasyon yöneticisi (gizli düzey); her erişim denetim izinde", "Değerler dizinlenmez ve toplanmaz; saklama süresi, kapatılınca silinir"]
   change_filter:
     phase: F0
     text: Her kaynak kaydının normalleştirilmiş içerik özeti tutulur. Değişmeyen kayıtlar uzlaştırmaya girmez. Günlük hacmin büyük kısmı böylece maliyetsiz geçer.

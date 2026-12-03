@@ -272,6 +272,24 @@ açısından fiziksel ayrım gerekip gerekmediği kurumla netleşecek.
 | I | Müşterinin kendi CI'ı üzerinden sağlayıcının işletim bilgisini görmesi (kaynak kayıtları, elle düzenleyen personel, anomali, bulgu, istisna, lisans ataması, mükerrer adayı) | Müşteri oturumunda CI ayrıntısı izin listesindeki alanlarla döner (`CUSTOMER_DETAIL`); sınıf kataloğu sayıları okuma süzgeciyle; ilişki haritasında geçmiş an 403 (T1.6, testli) | `routers/ci.py`, `routers/platform.py`, `routers/graph.py`, test_api_customer_isolation |
 | E | Müşteri rolünün makine rolü yapılıp olay aboneliğine bağlanması | Rol hem makine hem müşteri olamaz (CHECK); abonelik yalnız makine rolüne bağlanır; koşullu izinli rol olay almaz (T1.5, testli) | göç 0102, göç 0058 |
 
+### Kaynak gözlem katmanı ve Kaynak verisi gezgini (ADR-0106)
+
+Yeni veri yolu ve depo: bağlayıcı çalıştırıcı → alım geçidi (`POST /ingest/v1/runs/{id}/observations`, `/profile`) →
+Kafka `evren.ingest.observation.v1` → dizinleyici → OpenSearch `evren-observations`. Kaynak alanlarının **değerleri**
+(eşlemenin almadıkları dahil) saklama süresiyle tutulur; PostgreSQL'e yalnız değersiz profil yazılır. Yeni okuma
+yüzeyi: `/api/v1/observations*` (gizli düzey, yalnız Konfigürasyon yöneticisi; denetçi ve Platform yöneticisi `*`).
+
+| Tehdit | Senaryo | Denetim | Nerede |
+| --- | --- | --- | --- |
+| I | Kaynak yanıtındaki sırrın (parola, belirteç, anahtar) gözlem deposuna yazılması | Adında sır deseni geçen alan ve sır biçimli değer (PEM, Bearer, JWT) yazılmaz, yalnız adı "dışlandı" olarak görünür; bağlayıcı ve dizinleyici ayrı ayrı süzer (eski sürüm bağlayıcı süzmese de) (testli) | `observation.py` (`BASE_EXCLUDED_FIELDS`, `_SECRET_VALUE`), `ObservationIndexer`, test_observation, test_observation_indexer_pg |
+| I | Kısıtlı verinin (zafiyet, maruziyet) `cmdb.ci_security_posture` dışına çıkması | Güvenlik duruşu yazan rolün ve kurum dizini rolünün değerleri hiç yazılmaz (rol yeteneği, ürün adı değil); `vulnerab`, `exposure`, `cve`, `exploit`, `riskscore` adlı alanlar her kaynakta dışlanır (testli) | `observation.values_allowed`, `ObservationIndexer.write`, test_observation_indexer_pg |
+| I | Kişisel verinin beklenmedik adlı alanda gelmesi | Kişi ve üyelik türleri, e-posta ve telefon adlı alanlar dışlanır; ek desen, tür ve rol politikayla eklenir, yayınlandığı an dizinleyicide geçerli (yürürlükteki politika); saklama süresi (öntanımlı 60 gün), görülmeyen belge silinir; kapatılınca dizin boşaltılır. Ad tabanlı dışlama kesin değildir: bilinen sınır (testli) | `metadata/observation.yaml`, `policy_layer`, `ObservationIndexer.purge` |
+| I | Yetkisiz kişinin kaynak verisini ya da golden değeri görmesi | `observation/read` yalnız Konfigürasyon yöneticisinde; her istek denetim izinde (`observation_read`); kayıt ayrıntısında CI yalnız okunabilirse adıyla, golden değer alanın hassasiyetini görebilene; müşteri, MCP ve Table API'ye kapalı (testli) | `routers/observations.py`, `deps.customer_gate`, test_api_observations, test_web_api |
+| I | Gözlem değerlerinin aranarak toplanması (dizin üzerinden değer sorgusu) | `fields` nesnesi dizinlenmez (`enabled: false`); arama yalnız anahtar ve metin değerinden kurulan `text` alanında, sayfalı (en çok 200, ofset 10 000) | `observation.INDEX_BODY`, `routers/observations.py` |
+| T/D | Bağlayıcının başka kaynağın ya da çalışmanın adına gözlem göndermesi; aşırı yükle diziyi doldurması | Belirteç kaynağa bağlı; gözlemin kaynağı ve çalışması belirteçle ve adresle aynı olmalı, ya hep ya hiç; toplu sınır ve dakikalık istek sınırı; nesne başına 300 alan, değer 256 karakter; profil 2 MB ve yalnız ad-sayı biçimi (testli) | `evren_gateway/app.py`, test_observation_gateway |
+| T | Çalışma profilinin sonradan değiştirilip sapma geçmişinin bozulması | Profil yalnız geçit rolüyle, çalışma açıkken ve bir kez yazılır (tetikleyici); görev çalışanı yalnız okur (testli) | göç 0105, test_observation_gateway |
+| D | Gözlem hattındaki hatanın CMDB alımını durdurması | Gözlemin reddi çalışmayı başarısız yapmaz (sayılır, raporlanır); dizinleyicide bozuk gözlem atlanır, depo hatasında ofset geri alınır (testli) | `connectors/runtime.py`, `IndexerWorker.poll_once`, test_observation_indexer_pg |
+
 ### ServiceNow uyumlu Table API (ADR-0044)
 
 Yeni dış arayüz: ServiceNow Table API'ye yazılmış betik ve entegrasyonlar → Evren, `GET /api/now/table/…` (salt okuma).
@@ -465,6 +483,7 @@ eksiği yazılı olandır. Sentetik veriyle yapılan testler canlı kabul sayıl
 - CMDB'deki kişisel veri iş gereğiyle sınırlıdır: CI sahibi ve destek grubu üyeleri.
 - `ref.sys_user` yalnızca gereken alanları tutar.
 - Kaynak kaydının bağlamında (`context`) yalnızca işin gerektirdiği kullanıcı adları durur: ServiceNow'da son güncelleyen (ADR-0051) ve self-service'te talep eden (ADR-0052).
+- Kaynak gözlemi (ADR-0106) kişi ve üyelik kayıtlarını, kurum dizini kaynağının değerlerini, e-posta ve telefon adlı alanları yazmaz; öteki değerler saklama süresiyle (öntanımlı 60 gün) tutulur ve yalnız Konfigürasyon yöneticisi, denetim izine yazılarak görür.
 - Loglarda kişisel veri tutulmaz.
 - Saklama süreleri veri sınıfına göre belirlenir.
 

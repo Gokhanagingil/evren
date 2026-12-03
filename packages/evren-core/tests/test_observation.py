@@ -91,7 +91,8 @@ def test_type_flatten_secret_and_personal_data_exclusion():
                              {"macAddress": "00:50:56:aa:bb:02"}]},
            "owner": {"email": "a.b@kurum.example", "phone": "+90"},
            "auth": {"header": "Bearer abcdefghijklmnop"}, "cert": "-----BEGIN PRIVATE KEY-----\nMII", "tags": [],
-           "jwt": "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c"}
+           # JWT biçimli uydurma değer çalışma anında kurulur (depoda sır tarayıcısına takılan düz metin olmasın)
+           "jwt": ".".join(["eyJhbGciOiJIUzI1NiJ9", "eyJzdWIiOiJzaW5hbWEifQ", "x" * 43])}
     assert observation_type(raw) == "VirtualMachine" and observation_type({"_kind": "Host"}) == "Host"
     assert observation_type({"_table": "cmdb_ci_server"}) == "cmdb_ci_server" and observation_type({"x": 1}) == ""
     fields, paths, excluded = flatten(raw, POLICY)

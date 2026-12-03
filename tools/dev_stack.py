@@ -371,10 +371,11 @@ def smoke_connector_run(token: str) -> None:
               "etkilenen CI (task_ci) bağı: CHG0030001 ist-app-02'de; olay kaydının satırı alınmadı")
 
         step("Bağlayıcı çalıştırıcı: Zabbix simülatörü (JSON-RPC) → geçit → uzlaştırıcı")
-        _connector_run("zabbix", token, 5)
+        zrep = _connector_run("zabbix", token, 5)
         detail = _find_ci("ank-db-14")
         check(any(lk["data_source"] == "Zabbix" and lk["source_key"] == "20504" for lk in detail.get("links") or []),
               f"Zabbix host'u CMDB'de, kaynak bağı 20504 ({detail['sys_id']})")
+        smoke_observations(zrep, detail["sys_id"])
 
         step("Bağlayıcı çalıştırıcı: vCenter simülatörü (VI/JSON) → vCenter ağacı, ESXi, VM, misafir sunucu ve ilişkiler")
         _connector_run("vcenter", vc_token, 17)  # C1.9a: vCenter, 2 veri merkezi, küme, 3 datastore eklendi
@@ -425,6 +426,28 @@ def _zabbix_source() -> dict[str, Any]:
     if status != 200:
         return {}
     return next((x for x in body["sources"] if x["name"] == "Zabbix"), {})
+
+
+def smoke_observations(report: dict[str, Any], ci_sys_id: str) -> None:
+    """Kaynak gözlemi (V2, ADR-0106): çalıştırıcı → geçit → Kafka gözlem konusu → dizinleyici → OpenSearch (katı eşleme)
+    → /api/v1/observations; profil çalışma kaydında, kayıt ayrıntısında CMDB karşılığı ve golden değer."""
+    step("Kaynak gözlemi: geçit → Kafka → dizinleyici → OpenSearch gözlem dizini → Kaynak verisi gezgini")
+    check(report.get("observed") == 5 and report.get("observation_failed") == 0,
+          f"Zabbix çalışması {report.get('observed')} nesneyi gözleme gönderdi (reddedilen {report.get('observation_failed')})")
+    status, body = http("GET", f"{API}/api/v1/observations")
+    zbx = next((s for s in (body or {}).get("sources") or [] if s["data_source"] == "Zabbix"), None) if status == 200 else None
+    check(zbx is not None and zbx["run"]["run_id"] == report["run_id"] and sum(t["objects"] for t in zbx["types"]) == 5,
+          "çalışmanın değersiz profili kayıtlı (5 nesne)")
+
+    def indexed() -> Any:
+        st, b = http("GET", f"{API}/api/v1/observations/records?data_source=Zabbix&q=20504")
+        return st == 200 and b["total"] >= 1 and b
+
+    got = wait_for("Zabbix gözlemi OpenSearch'te (dizinleyici gözlem konusunu işledi)", indexed, timeout=90)
+    st, d = http("GET", f"{API}/api/v1/observations/records/{got['items'][0]['id']}")
+    check(st == 200 and [c["sys_id"] for c in d["cis"]] == [ci_sys_id] and any(f["golden"] for f in d["fields"]),
+          "gözlem ayrıntısında CMDB karşılığı ve golden değer")
+    check(http("GET", f"{API}/api/v1/observations")[1]["store"]["available"] is True, "gözlem deposu erişilebilir")
 
 
 def smoke_connector_runner() -> None:

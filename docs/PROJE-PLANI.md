@@ -2,7 +2,7 @@
 
 > Bu dosya `apps/web/content/roadmap.json` dosyasından üretilir (`python tools/build_plan.py`); elle düzenlemeyin. Aynı plan uygulamadaki **Yol Haritası** sayfasında, mimari ise **Büyük Resim** ve **Mimari Harita** sayfalarındadır.
 
-**Son güncelleme:** 03.12.2026 · **Etkin faz:** F0 — Temel ve gölge mod · **İlerleme:** 79/106 adım tamamlandı · 8 adım başka uygulamaya devredildi (ADR-0095)
+**Son güncelleme:** 03.12.2026 · **Etkin faz:** F0 — Temel ve gölge mod · **İlerleme:** 81/106 adım tamamlandı · 8 adım başka uygulamaya devredildi (ADR-0095)
 
 ## Nasıl izlenir
 
@@ -14,7 +14,7 @@
 
 > Proje sahibinin beklentisi (25.11.2026): PostgreSQL, Kafka ve OpenSearch altyapısı kurulsun; kaynak verisi anlamlandırılarak akıl katmanından geçsin (elle girdi dahil); veri modeli oluşsun; büyük resim uçtan uca tamamlansın ve tek arayüzden yönetilsin. Fazlar yönetişim için kalır; sıra bu izlekle belirlenir. Dış girdiler (Entra, ServiceNow hesabı, kaynak hesapları, hedef ortam) en sondadır. Revizyon (30.11.2026, proje sahibinin isteği): izlek gelecekteki işleri de tahminleriyle listeler; tahmin yalnız Claude'un işidir (şirket sunucularına aktarım, Entra, hesaplar ve gerçek veriyle çalışma proje sahibindedir, U10). Bir adım bitince proje sahibi 30 dakika içinde dönmezse önerilen sıradaki adımla devam edilir (zamanlayıcıyla). Kurum tarafı maddeler (F2-02, F2-03, F2-04, F3-01; isteğe bağlı F2-15) izleğe girmez.
 
-**İzlek ilerlemesi:** 22/26 adım tamamlandı
+**İzlek ilerlemesi:** 23/26 adım tamamlandı
 
 - [x] **U1** Altyapı yığını: Evren konteyner imajı; tek komutla PostgreSQL + Kafka + OpenSearch + Evren servisleri; şema/rol kurulum aracı; CI'da yığın ayağa kalkar ve sağlık denetlenir — _Tamamlandı_ (ilgili: F0-10)
 - [x] **U2** Olay omurgası: alım geçidi (bağlayıcı kimliği) → Kafka → uzlaştırıcı tüketicisi → golden record → değişiklik olayları Kafka'ya (outbox yayını) — _Tamamlandı_ (ilgili: F0-10)
@@ -39,7 +39,7 @@
 - [x] **V1** CMDB'ye alma politikası: kaynak kaydının CI olup olmayacağı panelden kurallarla (etki provası, değişiklik seti); alınmayan kayıtlar nedenleriyle — _Tamamlandı_ (ilgili: F1-50)
 - [ ] **U10** Canlı kabul: Entra, ServiceNow, kaynak hesapları ve hedef ortam bilgileriyle bağlantılar ve kabul testleri — _Planlandı_ (ilgili: F0-07, F0-08, F0-09, F2-09, F1-27) — tahmin: proje sahibi: şirket sunucularına aktarım, Entra, hesaplar, gerçek veri (tahmine dahil değil; Evren tarafında destek)
   - Sizden gereken: Tek listede, öncelik ve kimden yazılı, kodlu maddelerle: docs/14-sizden-beklenenler.md — T1–T5 test sunucusu, K1–K12 kurulum ön koşulları, V1–V13 kaynak hesapları ve kanallar, Y1–Y5 yazma ve bağlantı onayları, P1–P7 kurum kararları, A1–A4 acele olmayanlar; bölüm 7 gerçek veriyle kabul
-- [ ] **V2** Kaynak gözlem katmanı ve Kaynak verisi gezgini (yalnız Konfigürasyon yöneticisi): Kafka gözlem konusu → OpenSearch gözlem dizini, saklama politikası, kısıtlı veri ve sır hariç; CMDB'ye hizmet eden analizler (gölge BT, kaynak çelişkisi, nüfus değişimi, alan sapması); arayüz tasarımı önce — _Planlandı_ (ilgili: F1-51, F1-52) — tahmin: ~16–20 saat
+- [x] **V2** Kaynak gözlem katmanı ve Kaynak verisi gezgini (yalnız Konfigürasyon yöneticisi): Kafka gözlem konusu → OpenSearch gözlem dizini, saklama politikası, kısıtlı veri ve sır hariç; CMDB'ye hizmet eden analizler (gölge BT, kaynak çelişkisi, nüfus değişimi, alan sapması); arayüz tasarımı önce — _Tamamlandı_ (ilgili: F1-51, F1-52)
 - [x] **B1** CMDB taban çizgisi: adlı ve kapsamlı taban, geçmişten yeniden kurma ve içerik özeti, saklama sınırında sıkıştırılmış kopya, karşılaştırma, sapmanın onaylı değişiklikle eşlenmesi, onaylı taban — _Tamamlandı_ (ilgili: F1-49)
 - [x] **X1** Sade ve role göre arayüz: role göre başlangıç, CMDB sekmelerinin azaltılması, tek 'Ana veriler' alanı, Ctrl+K ile eylemler, sade terimler; gerçek kullanıcıyla deneme — _Tamamlandı_ (ilgili: F1-53)
 - [ ] **G1** GRC devri (Evren tarafı): GRC sahibiyle liste, ölçüm ve kanıt sözleşmesi, GRC canlıya geçince Evren'den kaldırma; GRC deposundaki iş GRC izleğinde — _Planlandı_ (ilgili: F2-18, F2-19) — tahmin: ~5–7 saat (Evren tarafı)
@@ -151,7 +151,7 @@ Güvenli temel, ServiceNow CMDB'nin aynı sys_id'lerle yüklenmesi ve ilk iki ka
 
 ## F1 · Tüm kaynaklar ve uzlaştırma
 
-_Ay 3–6 · Mar – May 2027 (öneri)_ · 43/53 adım
+_Ay 3–6 · Mar – May 2027 (öneri)_ · 45/53 adım
 
 Beş kaynağın tamamı canlı. Öznitelik düzeyinde uzlaştırma, devre kesici, eskime, kaynak bilgisi ve sağlık ölçümü çalışır.
 
@@ -262,10 +262,10 @@ Beş kaynağın tamamı canlı. Öznitelik düzeyinde uzlaştırma, devre kesici
   - Not: 03.12.2026: proje sahibinin isteği. Kapsam süzgeci: ITIL konfigürasyon yönetiminin çekirdeği, kapsamda. Eleştiri: ServiceNow'un varsayılanı bütün cmdb_ci'nin fotoğrafı; amaçsız tam fotoğraf yer kaplar ve kullanılmaz. Taban, değişiklik öncesi ve sonrası doğrulama ile denetim kanıtı için kapsamlı olmalı. İzlek B1. · Tamam (03.12.2026, ADR-0104): kapsamlı taban, geçmişten kurulur ve özetle doğrulanır, nedenli karşılaştırma, dört gözlü onay, saklama sınırında kopya.
 - [x] **F1-50** CMDB'ye alma politikası: kaynak kaydının CI olup olmayacağına karar veren kurallar (sınıf, kaynak ve koşul; ör. kısa ömürlü konteyner ve VM, test ortamı, yönetilmeyen uç cihaz), panelden değişiklik setiyle ve etki provasıyla; alınmayan kayıtlar nedenleriyle tutulur (sayı ve kayıt bazında 'neden alınmadı?'); eşleme dosyası alanı anlamlandırır, politika almaya karar verir
   - Not: 03.12.2026: proje sahibi kaynak verisinin tamamının CMDB'ye girmesini istemiyor. Bugün tek süzgeç eşleme dosyasındaki koşul (YAML; panelde değil, gerekçesi kayıtlı değil). Etkin moda geçmeden önce gerekli: ilk canlı yükleme CMDB'yi kirletmesin. İzlek V1. · Tamam (03.12.2026, ADR-0103): kural sınıf, rol ve koşulla; alınmaz ya da görülmeye devam ederse alınır; alınmayanlar nedenleriyle Kural merkezinde.
-- [ ] **F1-51** Kaynak gözlem katmanı: her kaynağın gördüğü her şey (CMDB'ye alınmayan sınıf ve alanlar dahil; kısıtlı veri ve sır hariç) Kafka'daki gözlem konusundan OpenSearch gözlem dizinine; salt okunur, 'doğrulanmamış kaynak verisi' etiketli, saklama politikası (30–90 gün), yalnız Konfigürasyon yöneticisi görür, erişim denetim izinde; Kaynak verisi gezgini (kaynak → sınıf → kayıt; CMDB'deki karşılığı, neden alınmadığı, alan karşılaştırması) — _Planlandı_
-  - Not: 03.12.2026: proje sahibinin isteği; üç katman: ham arşiv → kaynak gözlemleri → golden record. Mimari öneri: Kafka taşır ve kısa süre tekrar oynatır, depo değildir (sorgu, alan bazında yetki, saklama ve silme yükümlülüğü için uygun değil); gözlem deposu yığında zaten olan OpenSearch. Metrik, olay ve log alınmaz (proje sahibi onayladı). İzlek V2.
-- [ ] **F1-52** Gözlem analizleri (yalnız CMDB'nin kalitesi ve kapsamı için): kaynakta görülüp CMDB'de olmayan (gölge BT), kaynaklar arası çelişki, sınıf ve kaynak bazında nüfus değişimi, alan sapması; bulgular kural merkezi ve anomalilerle aynı yolda — _Planlandı_
-  - Not: 03.12.2026: Kapsam süzgeci: toplu veride genel trend analizi (kapasite, kullanım) iş zekâsı ya da izleme platformunun işidir; analizler yalnız CMDB'ye hizmet edenle sınırlı. İzlek V2.
+- [x] **F1-51** Kaynak gözlem katmanı: her kaynağın gördüğü her şey (CMDB'ye alınmayan sınıf ve alanlar dahil; kısıtlı veri ve sır hariç) Kafka'daki gözlem konusundan OpenSearch gözlem dizinine; salt okunur, 'doğrulanmamış kaynak verisi' etiketli, saklama politikası (30–90 gün), yalnız Konfigürasyon yöneticisi görür, erişim denetim izinde; Kaynak verisi gezgini (kaynak → sınıf → kayıt; CMDB'deki karşılığı, neden alınmadığı, alan karşılaştırması)
+  - Not: 03.12.2026: proje sahibinin isteği; üç katman: ham arşiv → kaynak gözlemleri → golden record. Mimari öneri: Kafka taşır ve kısa süre tekrar oynatır, depo değildir (sorgu, alan bazında yetki, saklama ve silme yükümlülüğü için uygun değil); gözlem deposu yığında zaten olan OpenSearch. Metrik, olay ve log alınmaz (proje sahibi onayladı). İzlek V2. · Tamam (03.12.2026, ADR-0106): gözlem hattı, OpenSearch gözlem dizini, saklama politikası (öntanımlı 60 gün, panelden), sır, kısıtlı ve kişisel veri hariç (bağlayıcı ve dizinleyici ayrı süzer), Kaynak verisi gezgini; gerçek veriyle kabul U10'da.
+- [x] **F1-52** Gözlem analizleri (yalnız CMDB'nin kalitesi ve kapsamı için): kaynakta görülüp CMDB'de olmayan (gölge BT), kaynaklar arası çelişki, sınıf ve kaynak bazında nüfus değişimi, alan sapması; bulgular kural merkezi ve anomalilerle aynı yolda
+  - Not: 03.12.2026: Kapsam süzgeci: toplu veride genel trend analizi (kapasite, kullanım) iş zekâsı ya da izleme platformunun işidir; analizler yalnız CMDB'ye hizmet edenle sınırlı. İzlek V2. · Tamam (03.12.2026, ADR-0106): yeni olanlar eşlenmemiş alan (kaynak gönderiyor, Evren almıyor) ve alan doluluğunda sapma (anomali field_drift). Gölge BT (alma politikası, kuyruk, gezgindeki "neden CI değil"), kaynak çelişkisi (güven puanı, ADR-0063) ve nüfus değişimi (source_volume, source_decline) var olanla karşılandı.
 - [x] **F1-53** Sade ve role göre arayüz: role göre başlangıç (CI sahibi, eşleştirme analisti, konfigürasyon yöneticisi), CMDB sekmelerinin azaltılması (devredilenler çıkınca), tek 'Ana veriler' alanı (referans verileri, seçim listeleri, işletim sistemi ve üretici katalogları), Ctrl+K ile eylem arama, uzman terimlerin sadeleşmesi; beş gerçek kullanıcıyla görev bazlı deneme (U10'da)
   - Not: 03.12.2026: değerlendirmede bulunan bilgi mimarisi sorunu: seçim listeleri ile referans verileri ayrı bölümlerde ve farklı adlarla; CMDB bölümünde 13 sekme. İzlek X1. · Tamam (03.12.2026, ADR-0105): az sekme ve Daha fazla menüsü, tek Ana veriler alanı, role göre başlangıç, Ctrl+K eylemleri, sekme ipuçları; gerçek kullanıcı denemesi U10'da.
 

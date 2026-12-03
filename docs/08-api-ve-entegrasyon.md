@@ -549,6 +549,36 @@ Taban bir kapsamın alındığı andaki konfigürasyonudur. Saklanan: an, kapsam
 - `POST /api/v1/baselines/{id}/approve` (`note`): yalnız taslak; alan kişi 409 `dort_goz`; onaylı ya da emekli 409 `durum_uygun_degil`.
 - `POST /api/v1/baselines/{id}/retire` (`reason` 5–1000): taban silinmez, listeden kalkar.
 
+### Kaynak verisi (ADR-0106)
+
+Kaynağın gönderdiği, doğrulanmamış veri; golden record değildir ve bu uçlardan hiçbir şey yazılmaz. Yetki
+`observation/read` (gizli düzey): Konfigürasyon yöneticisi; denetçi ve Platform yöneticisi `*` okumasıyla. Her istek
+denetim izine yazılır (`audit.security_event`, eylem `observation_read`, ayrıntıda görünüm). Müşteri görüntüleyici
+giremez; MCP ve Table API'ye açık değildir. Alan kapsamı ve sapma çalışma profilinden (PostgreSQL, değer yok) gelir;
+kayıtlar gözlem deposundan (OpenSearch `evren-observations`).
+
+- `GET /api/v1/observations`: `sources` (son tam anlık görüntü çalışmasının profili olan her kaynak: `data_source`,
+  `label`, `role`, `values` kayıt değerleri yazılıyor mu, `run` {`run_id`, `started_at`, `finished_at`}, `drift`,
+  `types` [{`type`, `objects`, `mapped`, `unmapped`, `fields`, `unused`, `excluded`, `drift`, `classes`,
+  `class_labels`}]), `store` {`available`, `total` | `note`}, `policy` (yürürlükteki gözlem politikası; temel ve ek
+  dışlamalar), `note`.
+- `GET /api/v1/observations/fields?data_source=&type=`: `objects`, `mapped`, `run`, `previous` (önceki tam çalışma ya
+  da `null`), `counts` (`unused`, `used`, `excluded`), `drift`, `classes`, `rows` [{`path`, `count`, `pct`, `status`
+  `unused` | `used` | `excluded`, `status_label`, `targets` (eşlemenin Evren hedefleri), `before_pct`, `drift`}];
+  önceki çalışmada gelip bu çalışmada gelmeyen alan `count: 0`, `status_label: "Artık gelmiyor"`. Tanımsız kaynak 404
+  `kaynak_yok`, profili olmayan tür 404 `profil_yok`.
+- `GET /api/v1/observations/records?data_source=&type=&mapped=true|false&q=&limit=1–200&offset=0–10000`: `items`
+  [{`id`, `type`, `key`, `name`, `mapped`, `classes`, `class_labels`, `field_count`, `first_seen`, `last_seen`}],
+  `total`. `q` anahtar ve metin değerlerinde arar. Gözlem deposu yoksa ya da ulaşılamıyorsa 503 `gozlem_deposu_yok`.
+- `GET /api/v1/observations/records/{id}` (32 onaltılık): `key`, `source_keys`, `mapped`, `classes`, `first_seen`,
+  `last_seen`, `excluded` (değeri yazılmayan alan adları), `cis` (kimlik bağıyla okunabilen CI'lar: `sys_id`, `name`,
+  `class`, `class_label`), `hidden_cis`, `why` [{`kind` `admission` | `queue` | `pending` | `unmapped`, `text`,
+  `href`}], `fields` [{`path`, `value`, `targets`, `attribute`, `label`, `golden`}] (golden değer yalnız alanın
+  hassasiyetini görebilene), `note`. Saklama süresi dolan gözlem 404 `gozlem_yok`.
+- Politika `observation` (`set_policy`): `enabled` (kaynak değerleri yazılsın), `retention_days` (7–365), `drift`
+  (`drop_points`, `min_objects`), `extra_exclude` [{`kind` `field` | `type` | `role`, `value`, `reason`}]. Ek dışlama
+  yalnız ekler; temel dışlamalar kaldırılamaz.
+
 ### Yaşam sonu radarı (ADR-0068)
 
 - `GET /api/v1/lifecycle` (CI okuma): `summary`, `counts` (`ended`, `ending`, `extended`, `supported`, `unknown`) ve `counts_tr`, `warn_months`, `products` (ürün: `id`, `label`, `kind`, `support_end`, `mainstream_end`, `extended_until`, `end` (geçerli bitiş), `state`, `state_tr`, `source`, `cis`, `scope`), `services` (risk taşıyan hizmetler: `sys_id`, `name`, `criticality`, `impact`, `cis`, `products`, `worst`, `end`; en kritik ve en erken bitiş önce, en çok 30), `services_total`, `services_hidden` (görme yetkisi dışındaki hizmet sayısı; adı yazılmaz), `risky_unlinked` (hiçbir hizmete bağlı olmayan riskli CI), `unmatched` (kataloğa eşlenmeyen değerler), `rule` (yaşam sonu kalite kuralı), `can.policy`. Sayılar kişinin okuyabildiği CI'lardan.
@@ -873,10 +903,16 @@ Bağlayıcı `Authorization: Bearer evr_…` ile gelir. Belirteci `tools/connect
 | --- | --- | --- |
 | 1. Çalışmayı aç | `POST /ingest/v1/runs` gövde: `evren.ingest.run.started.v1` (`run_id`, `mode`: `snapshot` \| `delta`) | 201; aynı `run_id` tekrar: 200 `replayed` |
 | 2. Kayıtları gönder | `POST /ingest/v1/runs/{run_id}/records` gövde: `{"records": [evren.ingest.record.v1 …]}` (≤ 500) | 202 `accepted` — Kafka onayladıktan sonra |
+| 2a. Gözlemleri gönder (isteğe bağlı, V2) | `POST /ingest/v1/runs/{run_id}/observations` gövde: `{"observations": [gözlem …]}` (≤ 500) | 202 `accepted` — gözlem konusuna (`evren.ingest.observation.v1`) |
+| 2b. Profili gönder (isteğe bağlı, V2) | `POST /ingest/v1/runs/{run_id}/profile` gövde: `{"profile": {"version": 1, "values": …, "types": {…}}}` (≤ 2 MB) | 202; çalışma başına bir kez (tekrar 409 `profil_var`) |
 | 3. Kapanış iste | `POST /ingest/v1/runs/{run_id}/complete` gövde: `evren.ingest.run.completed.v1` (`record_count`, `completed`, `error_count`) | 202 `closing`; aynı değerlerle tekrar: 200 |
 | 4. Durumu izle | `GET /ingest/v1/runs/{run_id}` | `open` · `closing` · `finished` (+ `completed`, `breaker_state`) |
 
 - Toplu gönderim **ya hep ya hiç** işlenir. Bir kayıt reddedilirse hiçbiri alınmaz; `details` reddedilen kaydın sırasını, alanını ve nedenini verir: `kaynak_uyumsuz`, `calisma_uyumsuz`, `gelecek_tarih`, `kayit_buyuk`.
+- Gözlem ve profil (ADR-0106) kapanış istenmeden gönderilir; sonrasında 409 `calisma_kapali`. Gözlemler de ya hep ya hiç
+  işlenir (`gecersiz_gozlem`: `kaynak_uyumsuz`, `calisma_uyumsuz`, `gozlem_gecersiz`). Profil yalnız alan adı ve sayı
+  taşır (`gecersiz_profil`). Gözlemin reddi çalışmayı başarısız yapmaz; çalıştırıcı raporunda sayılır. Geçit gözlem
+  değerini PostgreSQL'e yazmaz.
 - `record_count` = çalışmada gönderilen **farklı** nesne sayısı. Aynı `source_key` bir çalışmada bir kez gönderilmelidir. `record_count` Kafka'ya teslim edilen sayıdan büyükse 409 döner.
 - Çalışma, uzlaştırıcı bildirilen kayıtları işleyince kapanır. 15 dakikada tamamlanmazsa eksik kapanır ve devre kesici yıkıcı işlemleri durdurur. Kapanış hiç istenmezse çalışma 24 saat sonra terk edilmiş sayılır.
 - Delta çalışmasında görülmeyen kayıt eksik sayılmaz. Hacim ve değişim oranı yalnızca tam (snapshot) çalışmada denetlenir.
@@ -903,6 +939,8 @@ Kafka `evren.cmdb.ci.changed.v1` (anahtar: `sys_id`, CloudEvents; outbox'tan yay
 - İnsan istekleri (elle düzenleme, ayırma …) `evren.cmdb.activity.v1` konusundadır.
 - Platform uyarısının ateşlenmesi, çözülmesi ve onayı `evren.cmdb.activity.v1` konusundadır: `type` = `evren.ops.alert.fired|resolved|acked` (kural, konu, önem, başlık, ayrıntı, değer).
 - Denetim izi `evren.audit.v1` konusundadır (1 yıl saklama, ADR-0039): `type` = `evren.audit.security_event` (kim, ne, nesne, izin/ret, kaynak IP, istek kimliği, ayrıntı), `evren.audit.seal` (akış, dönem, kayıt sayısı, özet, önceki zincir, zincir), `evren.audit.seal_check` (mühür, doğrulayan, sonuç, sorun). Kurum SIEM'i bu konuyu tüketir; mühür zincir değerleri veritabanı dışında tanık olur.
+- Kaynak gözlemleri `evren.ingest.observation.v1` konusundadır (anahtar `<kaynak>:<gözlem kimliği>`, 3 gün; ADR-0106).
+  İç konudur: geçit yazar, dizinleyici okur; dış tüketiciye açılmaz.
 - Dış sistemler aynı olayları Kafka'ya bağlanmadan imzalı HTTPS isteğiyle alabilir: aşağıda "Olay abonelikleri".
 
 ## Olay abonelikleri (webhook, ADR-0059)
