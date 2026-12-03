@@ -36,7 +36,7 @@ __all__ = [
     "SourceRole",
 ]
 
-ROLE_KINDS = frozenset({"discovery", "monitoring", "security", "itsm", "provisioning", "manual", "platform"})
+ROLE_KINDS = frozenset({"discovery", "monitoring", "security", "itsm", "provisioning", "manual", "platform", "directory"})
 #: CI'ı gerçekten gözleyen rol türleri: eskimede "görüyor mu" sorusuna yalnızca bunlar katılır (ADR-0028)
 OBSERVER_KINDS = frozenset({"discovery", "monitoring", "security"})
 LIFECYCLES = ("active", "shadow", "retiring", "retired")
@@ -58,6 +58,7 @@ class SourceRole:
     reference_source: bool = False  # ServiceNow referans tablolarını (grup, kişi, konum…) yazar (ADR-0022)
     posture_source: bool = False    # kısıtlı güvenlik duruşunu (cmdb.ci_security_posture) yazar (ADR-0023)
     change_source: bool = False     # değişiklik kayıtlarını (ref.sn_change_request, ref.sn_task_ci) yazar (ADR-0025)
+    directory_source: bool = False  # kişi, grup ve üyeliğin yetkili kaynağı (kurum dizini; M1.4, ADR-0101)
 
 
 @dataclass(frozen=True)
@@ -108,6 +109,7 @@ class SourceRegistry:
                 reference_source=bool(r.get("reference_source", False)),
                 posture_source=bool(r.get("posture_source", False)),
                 change_source=bool(r.get("change_source", False)),
+                directory_source=bool(r.get("directory_source", False)),
             )
             for r in document.get("source_roles", [])
         ]
@@ -151,6 +153,16 @@ class SourceRegistry:
         """Kaynak değişiklik kayıtlarını yazabilir mi (rolü değişiklik kaynağı, kaynak etkin/devrediliyor)."""
         src = self.source(name)
         return self.roles[src.role].change_source and src.lifecycle in ("active", "retiring")
+
+    def writes_directory(self, name: str) -> bool:
+        """Kaynak kişi, grup ve üyeliği dizin olarak yazar mı (rolü dizin kaynağı, kaynak etkin/devrediliyor; ADR-0101).
+        Dizin kaydı mevcut satıra Entra kimliğiyle ya da kullanıcı adıyla bağlanır; satırın kaynağı ``entra`` olur."""
+        src = self.source(name)
+        return self.roles[src.role].directory_source and src.lifecycle in ("active", "retiring")
+
+    def is_directory(self, name: str) -> bool:
+        """Kaynağın rolü dizin mi (yaşam döngüsünden bağımsız: gölgedeki dizin kaydı da dizin yoluna girer, yazmaz)."""
+        return name in self.sources and self.roles[self.source(name).role].directory_source
 
     def writes_role_table(self, name: str, writer: str) -> bool:
         """``ref.*`` tablosunu yazan rol yeteneği: ``reference`` (ITSM referansları) veya ``change`` (ADR-0025)."""

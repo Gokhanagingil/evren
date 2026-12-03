@@ -40,7 +40,7 @@ def test_invalid_reference_records_are_rejected_without_echoing_values(table, sy
 
 
 def test_reference_tables_carry_minimal_personal_data():
-    assert set(REFERENCE_TABLES["sys_user"].columns) == {"user_name", "name", "email", "department", "active"}
+    assert set(REFERENCE_TABLES["sys_user"].columns) == {"user_name", "name", "email", "department", "company", "active"}
     assert all(is_reference(t) for t in REFERENCE_TABLES) and not is_reference("cmdb_ci_server")
     assert REFERENCE_TABLES["sys_user"].fields[0] == "sys_id" and REFERENCE_TABLES["sys_user"].fields[-1] == "sys_updated_on"
 

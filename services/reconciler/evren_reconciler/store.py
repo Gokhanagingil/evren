@@ -60,12 +60,15 @@ from evren_core.normalization import company_key, resolve_company
 from evren_core.normalize import ascii_fold
 from evren_core.reconcile import Reconciler, SourceValues
 from evren_core.reference import (
+    DIRECTORY_TABLES,
     MEMBERSHIP_TABLES,
     OWNED_BY_EVREN,
     REFERENCE_TABLES,
     ROLE_TABLES,
     ReferenceDataError,
+    coerce_directory,
     coerce_reference,
+    directory_sys_id,
     evidence_sys_id,
     is_reference,
 )
@@ -333,7 +336,8 @@ class ReconcilerStore:
                     (data_source, run_id))
                 # Referans satırı CI değildir; eskime beklemez: ServiceNow'da silinen grup, kişi, maliyet merkezi
                 # pasifleşir, üyelik kalkar (C1.9d)
-                retired = self._retire_unseen_references(cur, run_id, data_source)
+                retired = {**self._retire_unseen_references(cur, run_id, data_source),
+                           **self._retire_unseen_directory(cur, run_id, data_source)}
             notes = "; ".join(n for n in (f"yeni kayıt: {new}" if new else None,
                                           f"biten ilişki: {ended}" if ended else None,
                                           f"görülmeyen referans: {sum(retired.values())}" if retired else None,
@@ -526,6 +530,8 @@ class ReconcilerStore:
         * Tam listede görülmeyip pasifleşen (ya da kaldırılan) satırın kaydı yeniden gelince aynı içerikle de yazılır.
         * Grup üyeliğinin grubu ya da kişisi henüz yazılmadıysa kayıt bekletilir (``reference_deferred``); çalışma
           kapanırken ve sonraki gelişinde yeniden denenir."""
+        if self.registry.is_directory(record.data_source):
+            return self._apply_directory(record)
         spec = ROLE_TABLES[record.class_hint]
         digest = content_hash(record)
         table = sql.Identifier("ref", spec.db_table)
@@ -632,6 +638,202 @@ class ReconcilerStore:
                                     "AND source = 'servicenow' AND active").format(target), (keys,))
             if cur.rowcount:
                 out[t.name] = cur.rowcount
+        return out
+
+    # ------------------------------------------------------------------ kurum dizini (M1.4, ADR-0101)
+    def _apply_directory(self, record: IngestRecord) -> ApplyResult:
+        """Kurum dizininin kaydı → kişi, grup, üyelik (Dizin rolü; kural 13: kişi, grup ve üyeliğin yetkili kaynağı).
+
+        * Kişi Entra nesne kimliğiyle, yoksa kullanıcı adıyla mevcut satıra bağlanır; ServiceNow'dan (ya da Evren'den)
+          gelmiş satır devralınır, sys_id'si korunur. Kullanıcı adı başka bir dizin kimliğine bağlıysa yazılmaz
+          (``reference_conflict``). Şirket adı tek ad anahtarıyla şirket kaydına çözülür; çözülemezse boş kalır ve
+          kayıt sonraki çalışmada yeniden denenir.
+        * Grup yalnız dizin grup kimliğiyle eşlenir (ad tek başına kimlik değildir, kural 7); eşleşmeyen grup yeni
+          satırdır. Aynı adlı ServiceNow grubu "Olası mükerrerler"de insan kararıyla kanonik kayda eşlenir.
+        * Üyelik dizin grubu ve kişisiyle çözülür; ikisinden biri henüz yazılmadıysa bekletilir. Aynı üyeliğin
+          ServiceNow satırı devralınır; Evren'de verilmiş üyelik korunur.
+        * Satırın kaynağı ``entra`` olur; ServiceNow alımı onu artık ezmez. Gölgedeki dizin yazmaz."""
+        digest = content_hash(record)
+        with self.conn.transaction(), self.conn.cursor() as cur:
+            cur.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                        (f"{record.data_source}:{record.source_key}",))
+            cur.execute("""SELECT content_hash, status FROM ingest.source_record
+                            WHERE data_source = %s AND source_key = %s""", (record.data_source, record.source_key))
+            row = cur.fetchone()
+            if row and row[0] == digest and (row[1] == "active" or record.deleted):
+                cur.execute("""UPDATE ingest.source_record SET last_seen = %s, last_run = %s, status = 'active'
+                                WHERE data_source = %s AND source_key = %s""",
+                            (record.observed_at, record.run_id, record.data_source, record.source_key))
+                return ApplyResult("unchanged")
+            self._upsert_source_record(cur, record, digest)
+            if record.class_hint not in DIRECTORY_TABLES:
+                return ApplyResult("reference_skipped", summary="Dizin yalnız kişi, grup ve grup üyeliği yazar")
+            if not self.registry.writes_directory(record.data_source):
+                return ApplyResult("reference_skipped", summary=f"{record.data_source} dizin verisi yazmaz "
+                                                               "(rol veya yaşam döngüsü)")
+            try:
+                values = coerce_directory(record.class_hint, record.attributes)
+            except ReferenceDataError as exc:
+                log.warning("Dizin kaydı yazılmadı: %s %s (%s)", record.class_hint, record.source_key, exc)
+                return ApplyResult("reference_invalid", summary=f"Dizin kaydı yazılmadı: {exc}")
+            if record.deleted:
+                n = self._directory_retire(cur, record.class_hint, values)
+                return ApplyResult("reference_deactivated" if n else "reference_kept")
+            if record.class_hint == "sys_user":
+                result = self._directory_user(cur, values)
+            elif record.class_hint == "sys_user_group":
+                result = self._directory_group(cur, values)
+            else:
+                result = self._directory_member(cur, values, record.source_key)
+            if result.outcome == "reference_deferred" or result.summary.startswith("Şirket çözülemedi"):
+                # Sonraki gelişte (ve çalışma kapanışında) yeniden denenir: içerik aynı olsa da yeniden işlenir
+                cur.execute("""UPDATE ingest.source_record SET content_hash = %s
+                                WHERE data_source = %s AND source_key = %s""",
+                            (DEFERRED_HASH, record.data_source, record.source_key))
+            return result
+
+    @staticmethod
+    def _directory_company(cur: psycopg.Cursor[Any], name: str | None) -> tuple[str | None, bool]:
+        """Dizindeki şirket adı → şirket kaydı (tek ad anahtarı, kanonik kayıtlar). Döner: (sys_id, çözülemedi_mi)."""
+        if not name:
+            return None, False
+        cur.execute("""SELECT sys_id FROM ref.core_company
+                        WHERE name_key = meta.name_key(%s, true) AND canonical IS NULL LIMIT 2""", (name,))
+        rows = cur.fetchall()
+        return (rows[0][0], False) if len(rows) == 1 else (None, True)
+
+    def _directory_user(self, cur: psycopg.Cursor[Any], v: dict[str, Any]) -> ApplyResult:
+        company, unresolved = self._directory_company(cur, v["company_name"])
+        cur.execute("SELECT sys_id, source, entra_oid::text FROM ref.sys_user WHERE entra_oid = %s::uuid",
+                    (v["entra_oid"],))
+        row = cur.fetchone()
+        if row is None:
+            cur.execute("SELECT sys_id, source, entra_oid::text FROM ref.sys_user WHERE lower(user_name) = lower(%s)",
+                        (v["user_name"],))
+            row = cur.fetchone()
+            if row and row[2] and row[2] != v["entra_oid"]:
+                return ApplyResult("reference_conflict", summary="Kullanıcı adı başka bir dizin kimliğine bağlı; "
+                                                                 "Kullanıcılar ekranında incelenmeli")
+        vals = (v["user_name"], v["name"], v["email"], v["active"], company, v["entra_oid"])
+        try:
+            with self.conn.transaction():
+                if row is None:
+                    cur.execute("""INSERT INTO ref.sys_user (sys_id, user_name, name, email, active, company, entra_oid,
+                                                             source, sys_updated_on)
+                                   VALUES (%s, %s, %s, %s, %s, %s, %s::uuid, 'entra', now())""",
+                                (directory_sys_id("sys_user", v["entra_oid"]), *vals))
+                    note = "Dizinden yeni kişi"
+                else:
+                    cur.execute("""UPDATE ref.sys_user SET user_name = %s, name = %s, email = %s, active = %s,
+                                          company = %s, entra_oid = %s::uuid, source = 'entra', sys_updated_on = now()
+                                    WHERE sys_id = %s
+                                      AND (user_name, name, email, active, company::text, entra_oid::text, source)
+                                          IS DISTINCT FROM (%s::text, %s::text, %s::text, %s::boolean, %s::text,
+                                                            %s::text, 'entra')""", (*vals, row[0], *vals))
+                    note = ("Kişi dizine devralındı (sys_id korundu)" if row[1] != "entra"
+                            else "Kişi güncellendi" if cur.rowcount else "")
+        except psycopg.errors.UniqueViolation:
+            log.warning("Dizin kişisi yazılmadı (kullanıcı adı çakışması): %s", v["entra_oid"])
+            return ApplyResult("reference_conflict", summary="Aynı kullanıcı adıyla başka bir kişi var")
+        if unresolved:
+            note = "Şirket çözülemedi (şirket kaydı yok ya da birden çok); şirket boş" + (f"; {note}" if note else "")
+        return ApplyResult("reference", summary=note)
+
+    def _directory_group(self, cur: psycopg.Cursor[Any], v: dict[str, Any]) -> ApplyResult:
+        cur.execute("SELECT sys_id, source FROM ref.sys_user_group WHERE entra_group_id = %s::uuid",
+                    (v["entra_group_id"],))
+        row = cur.fetchone()
+        try:
+            with self.conn.transaction():
+                if row is None:
+                    cur.execute("""INSERT INTO ref.sys_user_group (sys_id, name, email, active, entra_group_id, source,
+                                                                   sys_updated_on)
+                                   VALUES (%s, %s, %s, %s, %s::uuid, 'entra', now())""",
+                                (directory_sys_id("sys_user_group", v["entra_group_id"]), v["name"], v["email"],
+                                 v["active"], v["entra_group_id"]))
+                    return ApplyResult("reference", summary="Dizinden yeni grup")
+                vals = (v["name"], v["email"], v["active"])
+                cur.execute("""UPDATE ref.sys_user_group SET name = %s, email = %s, active = %s, source = 'entra',
+                                      sys_updated_on = now()
+                                WHERE sys_id = %s AND (name, email, active, source)
+                                      IS DISTINCT FROM (%s::text, %s::text, %s::boolean, 'entra')""",
+                            (*vals, row[0], *vals))
+        except psycopg.errors.UniqueViolation:
+            return ApplyResult("reference_conflict", summary="Grubun satır kimliği başka bir grupta kullanılıyor")
+        return ApplyResult("reference", summary="Grup dizine devralındı (sys_id korundu)" if row[1] != "entra"
+                           else "Grup güncellendi" if cur.rowcount else "")
+
+    def _directory_member(self, cur: psycopg.Cursor[Any], v: dict[str, Any], key: str) -> ApplyResult:
+        cur.execute("""SELECT (SELECT sys_id FROM ref.sys_user_group WHERE entra_group_id = %s::uuid),
+                              (SELECT sys_id FROM ref.sys_user WHERE entra_oid = %s::uuid)""",
+                    (v["entra_group_id"], v["entra_oid"]))
+        group, user = cur.fetchone()  # type: ignore[misc]
+        if not group or not user:
+            return ApplyResult("reference_deferred", summary="Grubu ya da kişisi henüz gelmedi; yeniden denenecek")
+        cur.execute('SELECT sys_id, source FROM ref.sys_user_grmember WHERE "group" = %s AND "user" = %s',
+                    (group, user))
+        row = cur.fetchone()
+        if row is None:
+            cur.execute("""INSERT INTO ref.sys_user_grmember (sys_id, "group", "user", source, sys_updated_on)
+                           VALUES (%s, %s, %s, 'entra', now())""",
+                        (directory_sys_id("sys_user_grmember", key), group, user))
+            return ApplyResult("reference", summary="Dizinden yeni üyelik")
+        if row[1] == "evren":
+            return ApplyResult("reference_protected", summary="Evren'de verilmiş üyelik korunur")
+        if row[1] == "servicenow":
+            cur.execute("UPDATE ref.sys_user_grmember SET source = 'entra', sys_updated_on = now() WHERE sys_id = %s",
+                        (row[0],))
+            return ApplyResult("reference", summary="Üyelik dizine devralındı")
+        return ApplyResult("reference")
+
+    @staticmethod
+    def _directory_retire(cur: psycopg.Cursor[Any], table: str, v: dict[str, Any]) -> int:
+        """Dizinde silinen tek kayıt: kişi ve grup pasifleşir, üyelik kalkar (yalnız dizin satırı)."""
+        if table == "sys_user":
+            cur.execute("""UPDATE ref.sys_user SET active = false, sys_updated_on = now()
+                            WHERE entra_oid = %s::uuid AND source = 'entra' AND active""", (v["entra_oid"],))
+        elif table == "sys_user_group":
+            cur.execute("""UPDATE ref.sys_user_group SET active = false, sys_updated_on = now()
+                            WHERE entra_group_id = %s::uuid AND source = 'entra' AND active""", (v["entra_group_id"],))
+        else:
+            cur.execute("""DELETE FROM ref.sys_user_grmember m USING ref.sys_user_group g, ref.sys_user u
+                            WHERE g.entra_group_id = %s::uuid AND u.entra_oid = %s::uuid
+                              AND m."group" = g.sys_id AND m."user" = u.sys_id AND m.source = 'entra'""",
+                        (v["entra_group_id"], v["entra_oid"]))
+        return cur.rowcount
+
+    def _retire_unseen_directory(self, cur: psycopg.Cursor[Any], run_id: UUID, data_source: str) -> dict[str, int]:
+        """Dizinin tam listesinde görülmeyen kişi ve grup pasifleşir, üyelik kalkar (M1.4). Yalnız bu çalışmada en az
+        bir kaydı gelen tablolar ve yalnız ``source = 'entra'`` satırları; çağıran tam çalışma ve devre kesici OK
+        (kural 4). Kaynak kaydı ``missing`` kalır; geri gelince satır yeniden etkinleşir."""
+        if not self.registry.writes_directory(data_source):
+            return {}
+        cur.execute("""SELECT DISTINCT class_hint FROM ingest.source_record
+                        WHERE data_source = %s AND last_run = %s AND class_hint = ANY(%s)""",
+                    (data_source, run_id, list(DIRECTORY_TABLES)))
+        present = {r[0] for r in cur.fetchall()}
+        statements = {
+            "sys_user": """UPDATE ref.sys_user u SET active = false, sys_updated_on = now() FROM ingest.source_record s
+                            WHERE s.data_source = %s AND s.class_hint = 'sys_user' AND s.status = 'missing'
+                              AND u.entra_oid::text = s.source_key AND u.source = 'entra' AND u.active""",
+            "sys_user_group": """UPDATE ref.sys_user_group g SET active = false, sys_updated_on = now()
+                                   FROM ingest.source_record s
+                                  WHERE s.data_source = %s AND s.class_hint = 'sys_user_group' AND s.status = 'missing'
+                                    AND g.entra_group_id::text = s.source_key AND g.source = 'entra' AND g.active""",
+            "sys_user_grmember": """DELETE FROM ref.sys_user_grmember m
+                                     USING ingest.source_record s, ref.sys_user_group g, ref.sys_user u
+                                     WHERE s.data_source = %s AND s.class_hint = 'sys_user_grmember'
+                                       AND s.status = 'missing'
+                                       AND g.entra_group_id::text = s.attributes->>'entra_group_id'
+                                       AND u.entra_oid::text = s.attributes->>'entra_oid'
+                                       AND m."group" = g.sys_id AND m."user" = u.sys_id AND m.source = 'entra'""",
+        }
+        out: dict[str, int] = {}
+        for table, stmt in statements.items():
+            if table in present:
+                cur.execute(stmt, (data_source,))
+                if cur.rowcount:
+                    out[table] = cur.rowcount
         return out
 
     @staticmethod

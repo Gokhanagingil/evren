@@ -1,0 +1,18 @@
+{
+  "_note": "Sentetik Microsoft Graph yanıtları (M1.4, ADR-0101). Gerçek kişi, kiracı ya da adres içermez.",
+  "users": [
+    {"id": "1a2b3c4d-0001-4a00-8000-00000000e001", "userPrincipalName": "ayse.demir@ornek.local", "displayName": "Ayşe Demir (SENTETİK)", "mail": "ayse.demir@ornek.local", "accountEnabled": true, "companyName": null},
+    {"id": "1a2b3c4d-0002-4a00-8000-00000000e002", "userPrincipalName": "mehmet.kaya@ornek.local", "displayName": "Mehmet Kaya (SENTETİK)", "mail": "mehmet.kaya@ornek.local", "accountEnabled": true, "companyName": null},
+    {"id": "1a2b3c4d-0003-4a00-8000-00000000e003", "userPrincipalName": "musteri.personel@musteri.ornek", "displayName": "Müşteri Personeli (SENTETİK)", "mail": "personel@musteri.ornek", "accountEnabled": true, "companyName": "Örnek Müşteri A.Ş."},
+    {"id": "1a2b3c4d-0004-4a00-8000-00000000e004", "userPrincipalName": "ayrilan.kisi@ornek.local", "displayName": "Ayrılan Kişi (SENTETİK)", "mail": null, "accountEnabled": false, "companyName": null}
+  ],
+  "groups": [
+    {"id": "2b3c4d5e-0001-4b00-8000-00000000f001", "displayName": "Linux Ekibi (SENTETİK)", "mail": "linux@ornek.local", "securityEnabled": true},
+    {"id": "2b3c4d5e-0002-4b00-8000-00000000f002", "displayName": "Ağ Ekibi (SENTETİK)", "mail": null, "securityEnabled": true},
+    {"id": "2b3c4d5e-0003-4b00-8000-00000000f003", "displayName": "Dağıtım Listesi (SENTETİK)", "mail": "liste@ornek.local", "securityEnabled": false}
+  ],
+  "members": {
+    "2b3c4d5e-0001-4b00-8000-00000000f001": ["1a2b3c4d-0001-4a00-8000-00000000e001", "1a2b3c4d-0002-4a00-8000-00000000e002"],
+    "2b3c4d5e-0002-4b00-8000-00000000f002": ["1a2b3c4d-0002-4a00-8000-00000000e002"]
+  }
+}

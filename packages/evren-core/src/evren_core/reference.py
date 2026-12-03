@@ -16,6 +16,7 @@ Kişisel veri en azdır: ``sys_user`` yalnızca kullanıcı adı, ad, e-posta, d
 from __future__ import annotations
 
 import re
+import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -26,6 +27,7 @@ __all__ = [
     "CHANGE_STATES",
     "CHANGE_TABLES",
     "CHANGE_TYPES",
+    "DIRECTORY_TABLES",
     "EVIDENCE_KINDS",
     "EVIDENCE_TABLES",
     "MEMBERSHIP_TABLES",
@@ -34,14 +36,17 @@ __all__ = [
     "ROLE_TABLES",
     "ReferenceDataError",
     "ReferenceTable",
+    "coerce_directory",
     "coerce_reference",
+    "directory_sys_id",
     "evidence_sys_id",
     "is_reference",
     "parse_sn_datetime",
 ]
 
-ColumnType = Literal["sysid", "text", "bool", "datetime", "choice"]
+ColumnType = Literal["sysid", "text", "bool", "datetime", "choice", "uuid"]
 _SYSID = re.compile(r"^[0-9a-f]{32}$")
+_GUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 MAX_TEXT = 1000
 
 # Evren'in değişiklik sözlüğü (ADR-0025). Ürünün kodu eşleme dosyasında buna çevrilir; tanınmayan değer ``other``.
@@ -81,8 +86,10 @@ class ReferenceTable:
 
 
 REFERENCE_TABLES: dict[str, ReferenceTable] = {t.name: t for t in (
+    # Şirket (M1.4, ADR-0101): müşteri personelinin şirketi (müşteri ayrımı T1); ServiceNow'da sys_user.company
     ReferenceTable("sys_user", {"user_name": "text", "name": "text", "email": "text", "department": "sysid",
-                                "active": "bool"}, required=("user_name",), has_source=True, has_active=True),
+                                "company": "sysid", "active": "bool"}, required=("user_name",), has_source=True,
+                   has_active=True),
     ReferenceTable("sys_user_group", {"name": "text", "manager": "sysid", "email": "text", "active": "bool"},
                    has_source=True, has_active=True),
     # Konum, şirket, departman: Evren'de elle girilen satırı ServiceNow ezmez (göç 0089, ADR-0090)
@@ -110,6 +117,21 @@ MEMBERSHIP_TABLES = ("sys_user_grmember",)
 #: (kişi, grup, şirket, departman, maliyet merkezi) yetkili kaynağından gelir; Evren'de oluşturulmaz, değiştirilmez.
 #: Göç 0095'in ``reference_edit_master_data`` kısıtı aynı kümeyi zorlar.
 OWNED_BY_EVREN = frozenset({"cmn_location"})
+
+#: Kurum dizininin kayıtları (Dizin rolü; M1.4, ADR-0101): kişi, güvenlik grubu, grup üyeliği. Kaynak anahtarı dizin
+#: nesne kimliğidir (üyelikte ``grup:kişi``); satırın sys_id'si ServiceNow'dan devralınan satırda korunur, dizinde doğan
+#: satırda kimlikten türetilir (``directory_sys_id``). Şirket metin olarak gelir; uzlaştırıcı şirket kaydına çözer.
+DIRECTORY_TABLES: dict[str, ReferenceTable] = {t.name: t for t in (
+    ReferenceTable("sys_user", {"entra_oid": "uuid", "user_name": "text", "name": "text", "email": "text",
+                                "active": "bool", "company_name": "text"}, required=("entra_oid", "user_name"),
+                   has_source=True, has_active=True, keyed=False,
+                   max_text={"user_name": 255, "name": 255, "email": 255, "company_name": 255}),
+    ReferenceTable("sys_user_group", {"entra_group_id": "uuid", "name": "text", "email": "text", "active": "bool"},
+                   required=("entra_group_id", "name"), has_source=True, has_active=True, keyed=False,
+                   max_text={"name": 255, "email": 255}),
+    ReferenceTable("sys_user_grmember", {"entra_group_id": "uuid", "entra_oid": "uuid"},
+                   required=("entra_group_id", "entra_oid"), has_source=True, keyed=False),
+)}
 
 # Değişiklik kayıtları (ADR-0025): onaylı pencere ve etkilenen CI'lar. Silinen kayıt satır olarak kalır.
 CHANGE_TABLES: dict[str, ReferenceTable] = {t.name: t for t in (
@@ -143,6 +165,51 @@ def evidence_sys_id(data_source: str, source_key: str) -> str:
     import hashlib
 
     return hashlib.sha256(f"{data_source}\x1f{source_key}".encode()).hexdigest()[:32]
+
+
+def directory_sys_id(table: str, key: str) -> str:
+    """Dizinde doğan satırın sys_id'si: tablo + dizin anahtarından kararlı (aynı nesne her çalışmada aynı satır)."""
+    return uuid.uuid5(uuid.NAMESPACE_URL, f"evren:directory:{table}:{key}").hex
+
+
+def coerce_directory(table: str, attributes: dict[str, Any]) -> dict[str, Any]:
+    """Dizin kaydının özniteliklerini doğrular (M1.4): nesne kimliği GUID (küçük harf), metin sınırları, zorunlu alanlar.
+    Bilinmeyen anahtar ya da bozuk kimlik hata verir (kayıt yazılmaz). Boş etkinlik "etkin" sayılır."""
+    spec = DIRECTORY_TABLES.get(table)
+    if spec is None:
+        raise ReferenceDataError("dizinde tanımsız tablo")
+    unknown = set(attributes) - set(spec.columns)
+    if unknown:
+        raise ReferenceDataError(f"tabloda olmayan sütunlar: {', '.join(sorted(unknown))}")
+    out: dict[str, Any] = {}
+    for column, kind in spec.columns.items():
+        value = attributes.get(column)
+        if value is None or value == "":
+            out[column] = None
+        elif kind == "uuid":
+            text = str(value).strip().lower()
+            if not _GUID.match(text):
+                raise ReferenceDataError(f"{column}: dizin nesne kimliği (GUID) bekleniyor")
+            out[column] = text
+        elif kind == "bool":
+            try:
+                out[column] = _bool(value)
+            except ReferenceDataError:
+                raise ReferenceDataError(f"{column}: mantıksal değer bekleniyor") from None
+        else:
+            text = str(value).strip()
+            limit = spec.max_text.get(column, MAX_TEXT)
+            if len(text) > limit:
+                raise ReferenceDataError(f"{column}: {limit} karakteri aşıyor")
+            out[column] = text or None
+    for column in spec.required:
+        if not out.get(column):
+            raise ReferenceDataError(f"{column} boş olamaz")
+    if spec.has_active and out.get("active") is None:
+        out["active"] = True
+    if out.get("email"):
+        out["email"] = out["email"].lower()
+    return out
 
 
 def is_reference(class_hint: str) -> bool:

@@ -428,7 +428,8 @@ def update(table: str, sys_id: str, body: RefEdit, ctx: Ctx = Depends(context)) 
 def duplicates(table: str, format: str = Query("json", pattern="^(json|csv)$"),
                ctx: Ctx = Depends(context)) -> dict[str, Any] | Response:
     """Olası mükerrerler (ADR-0099): aynı ad anahtarını taşıyan kanonik satırlar, grup başına önerilen kanonik kayıtla.
-    Öneri: konumda Evren satırı; öteki tablolarda kaynaktan gelen ve en çok CI'ın kullandığı satır. ``format=csv``
+    Öneri: konumda Evren satırı; öteki tablolarda kaynaktan gelen, önce kurum dizininin satırı (grupta yetkili kaynak,
+    ADR-0101), sonra en çok CI'ın kullandığı satır. ``format=csv``
     kaynak sahibine bildirmek içindir (formül enjeksiyonuna karşı korunmuş hücreler)."""
     ctx.require("cmdb_ci", "read")
     spec = _spec(table)
@@ -453,7 +454,7 @@ def duplicates(table: str, format: str = Query("json", pattern="^(json|csv)$"),
 
     def rank(r: dict[str, Any]) -> tuple[Any, ...]:
         own = r["source"] == "evren" if spec.evren_owned else r["source"] != "evren"
-        return (not own, -r["used_by"], -r["aliases"], r["name"])
+        return (not own, r["source"] != "entra", -r["used_by"], -r["aliases"], r["name"])
 
     out = [{"key": k, "rows": sorted(rows, key=rank), "suggested": min(rows, key=rank)["sys_id"]}
            for k, rows in groups.items()]

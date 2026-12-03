@@ -15,6 +15,8 @@ from ..http import HttpClient, Transport
 from .automic import AutomicClient, AutomicSimulator
 from .bmc_discovery import BMCDiscoveryClient, BMCDiscoverySimulator
 from .defender import DEFAULT_SCOPE, DefenderClient, DefenderSimulator
+from .entra import DEFAULT_SCOPE as GRAPH_SCOPE
+from .entra import EntraClient, EntraSimulator
 from .nnmi import NNMiClient, NNMiSimulator
 from .self_service import SelfServiceClient, SelfServiceSimulator
 from .servicenow import CHANGE_QUERIES, ServiceNowClient, ServiceNowSimulator
@@ -71,6 +73,14 @@ SOURCES: dict[str, SourceSpec] = {
             client_secret=opts["oauth"]["client_secret"], scope=opts["oauth"].get("scope") or DEFAULT_SCOPE,
             page_size=int(opts.get("page_size", 1000))),
         simulator=DefenderSimulator.from_dir, options=("page_size",), default_url=DefenderSimulator.API),
+    # Kurum dizini (M1.4, ADR-0101): kişi, güvenlik grubu ve üyelik; Graph istemci kimliği akışı (Defender ile aynı)
+    "entra": SourceSpec(
+        key="entra", data_source="EntraID", auth="oauth", mapping_dir="entra",
+        build=lambda http, opts: EntraClient(
+            http, opts["oauth"]["login"], tenant=opts["oauth"]["tenant"], client_id=opts["oauth"]["client_id"],
+            client_secret=opts["oauth"]["client_secret"], scope=opts["oauth"].get("scope") or GRAPH_SCOPE,
+            page_size=int(opts.get("page_size", 999))),
+        simulator=EntraSimulator.from_dir, options=("page_size",), default_url="https://graph.microsoft.com"),
     "nnmi": SourceSpec(
         key="nnmi", data_source="NNMi", auth="basic", mapping_dir="nnmi",
         build=lambda http, opts: NNMiClient(http, page_size=int(opts.get("page_size", 500))),

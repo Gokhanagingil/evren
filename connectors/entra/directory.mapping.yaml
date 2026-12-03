@@ -1,0 +1,35 @@
+# Microsoft Entra ID → Evren alım kaydı (M1.4, F1-42, ADR-0101)
+#
+# Çekme: Microsoft Graph v1.0, salt okunur (users, groups ?$filter=securityEnabled eq true, groups/{id}/members).
+# Kişisel veri en az: ad, kullanıcı adı (UPN), e-posta, etkinlik ve şirket adı (müşteri personeli için). Telefon,
+# adres, unvan, yönetici alınmaz.
+#
+# Kurallar:
+#   * class = tablo adı (sys_user, sys_user_group, sys_user_grmember): uzlaştırıcı dizin kaydını kimlik çözümlemesine
+#     sokmaz; Dizin rolünün yolundan yazar. Kişi Entra nesne kimliğiyle, yoksa kullanıcı adıyla mevcut satıra bağlanır
+#     (ServiceNow'dan gelmiş kişi devralınır, sys_id'si korunur); grup dizin grup kimliğiyle. Satırın kaynağı entra olur,
+#     ServiceNow alımı onu artık ezmez.
+#   * Dizin tam liste verir: görülmeyen kişi ve grup pasifleşir, görülmeyen üyelik kalkar (yalnız kaynağı entra olan
+#     satırlar; devre kesici OK iken).
+description: Kurum dizini (kişi, güvenlik grubu, grup üyeliği; salt okunur)
+verify: true
+data_source: EntraID
+source_key: key
+class: sys_user
+require:
+  - {from: _table, matches: "^(sys_user|sys_user_group|sys_user_grmember)$"}
+class_rules:
+  - when: {from: _table, matches: "^sys_user$"}
+    class: sys_user
+  - when: {from: _table, matches: "^sys_user_group$"}
+    class: sys_user_group
+  - when: {from: _table, matches: "^sys_user_grmember$"}
+    class: sys_user_grmember
+attributes:
+  entra_oid: {from: entra_oid, transform: lower}
+  entra_group_id: {from: entra_group_id, transform: lower}
+  user_name: {from: user_name, transform: strip}
+  name: {from: name, transform: strip}
+  email: {from: email, transform: lower}
+  active: {from: active}
+  company_name: {from: company_name, transform: strip}

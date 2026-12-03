@@ -63,3 +63,48 @@ def test_foreign_next_link_is_not_followed_and_secret_is_not_in_repr():
         EntraClient(HttpClient("https://graph.microsoft.com", transport=EntraSimulator(DATA)),
                     HttpClient("https://login.microsoftonline.com", transport=EntraSimulator(DATA)),
                     tenant="kötü kiracı", client_id="x", client_secret=SECRET)
+
+
+def test_mapping_turns_directory_into_reference_records_that_pass_validation(tmp_path):
+    from pathlib import Path
+
+    from evren_core.connectors.gateway import DryRunGateway
+    from evren_core.connectors.runtime import ConnectorRunner, load_mappings
+    from evren_core.reference import ReferenceDataError, coerce_directory, directory_sys_id
+
+    repo = Path(__file__).resolve().parents[3]
+    sim = EntraSimulator.from_dir(repo / "connectors/entra/samples")
+    gw = DryRunGateway(tmp_path / "o.jsonl")
+    report = ConnectorRunner(_client(sim, page_size=2), load_mappings(repo / "connectors" / "entra", "EntraID"), gw).run()
+    assert report.completed and report.by_class == {"sys_user": 4, "sys_user_group": 2, "sys_user_grmember": 3}
+    import json
+    recs = [json.loads(line) for line in (tmp_path / "o.jsonl").read_text(encoding="utf-8").splitlines()]
+    for r in recs:
+        coerce_directory(r["class_hint"], r["attributes"])      # örnek veri tablonun kurallarına uyar
+    customer = next(r for r in recs if r["class_hint"] == "sys_user" and r["attributes"].get("company_name"))
+    assert customer["attributes"]["company_name"] == "Örnek Müşteri A.Ş." and customer["source_key"] == customer[
+        "attributes"]["entra_oid"]
+    with pytest.raises(ReferenceDataError, match="GUID"):
+        coerce_directory("sys_user", {"entra_oid": "123", "user_name": "a@b"})
+    with pytest.raises(ReferenceDataError, match="boş olamaz"):
+        coerce_directory("sys_user_group", {"entra_group_id": G1})
+    with pytest.raises(ReferenceDataError, match="tabloda olmayan"):
+        coerce_directory("sys_user", {"entra_oid": U1, "user_name": "a@b", "mobilePhone": "555"})
+    with pytest.raises(ReferenceDataError, match="255"):
+        coerce_directory("sys_user", {"entra_oid": U1, "user_name": "a" * 256})
+    v = coerce_directory("sys_user", {"entra_oid": U1.upper(), "user_name": " Ayse@Ornek.Local ", "email": "A@B.C"})
+    assert (v["entra_oid"], v["user_name"], v["email"], v["active"]) == (U1, "Ayse@Ornek.Local", "a@b.c", True)
+    assert directory_sys_id("sys_user", U1) == directory_sys_id("sys_user", U1) != directory_sys_id("sys_user_group", U1)
+    assert len(directory_sys_id("sys_user", U1)) == 32
+
+
+def test_only_directory_role_writes_directory_and_shadow_does_not(metadata):
+    import dataclasses
+
+    reg = metadata.sources
+    assert reg.writes_directory("EntraID") and reg.is_directory("EntraID")
+    assert not any(reg.writes_directory(s) or reg.is_directory(s) for s in ("ServiceNow", "BMC", "Manual"))
+    assert not reg.writes_references("EntraID") and not reg.writes_attributes("EntraID")
+    shadow = dataclasses.replace(metadata, data_sources=[{**d, "lifecycle": "shadow"} if d["name"] == "EntraID" else d
+                                                         for d in metadata.data_sources])
+    assert shadow.sources.is_directory("EntraID") and not shadow.sources.writes_directory("EntraID")

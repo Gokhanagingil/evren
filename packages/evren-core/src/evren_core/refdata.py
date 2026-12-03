@@ -71,7 +71,7 @@ TABLES: dict[str, RefTable] = {t.name: t for t in (
              (RefField("name", "Ad", max_length=100), RefField("email", "E-posta", "email"),
               RefField("manager", "Yönetici", "ref", "sys_user", "user_name")),
              can_deactivate=True, ci_fields=("support_group", "assignment_group"),
-             authority="Entra ID (bugün ServiceNow'dan)"),
+             authority="Kurum dizini (Entra ID; bağlanana kadar ServiceNow'dan)"),
     RefTable("cmn_location", "Konumlar", "Konum",
              (RefField("name", "Ad", max_length=100), RefField("full_name", "Tam ad"),
               RefField("parent", "Üst konum", "ref", "cmn_location"), RefField("city", "Şehir", max_length=100),

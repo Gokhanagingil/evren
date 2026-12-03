@@ -67,6 +67,14 @@ source_roles:
     description_tr: >-
       Talepleri karşılayan otomasyon işlerinin geçmişi. CI özniteliği yazmaz; işin gerçekleşen penceresi, bağlı olduğu
       onaylı talep ile yetkisiz değişiklik tespitinde onaylı değişiklik kanıtıdır.
+  - name: Directory
+    label_tr: Kurum dizini (kişi, grup, üyelik)
+    kind: directory
+    ci_attribute_source: false
+    directory_source: true   # kişi, grup ve üyeliğin yetkili kaynağı (kural 13; M1.4, ADR-0101)
+    description_tr: >-
+      Kişi, grup ve grup üyeliğinin yetkili kaynağı. CI özniteliği yazmaz. Dizin kaydı ServiceNow'dan gelmiş kişiyi
+      kullanıcı adıyla, grubu bağlanmış dizin grup kimliğiyle devralır; ServiceNow karşılığı replikada korunur.
   - name: Manual
     label_tr: Elle giriş
     kind: manual
@@ -177,6 +185,18 @@ data_sources:
     schedule: "*/15 * * * *"
     authoritative_for_tr: Otomasyon işinin gerçekleşen penceresi (onaylı değişiklik kanıtı; onay bağlı olduğu talepten)
     open_question: AE sürümü, istemci (client) numarası, iş akışı adları ve değişken adları (hedef makine, talep numarası) kurumda doğrulanacak (U10).
+  - name: EntraID
+    label_tr: Microsoft Entra ID (kurum dizini)
+    role: Directory
+    role_rank: 1
+    # Sentetik pilotta etkin; kurumda Graph okuma izni (User.Read.All, GroupMember.Read.All) verilince bağlanır (docs/14)
+    lifecycle: active
+    product: {vendor: Microsoft, name: Entra ID, interface: "Microsoft Graph v1.0 (salt okunur: users, groups, members)"}
+    connector: entra
+    mappings: [connectors/entra/directory.mapping.yaml]
+    schedule: "20 * * * *"
+    authoritative_for_tr: Kişi (müşteri personeli dahil, şirketiyle), güvenlik grubu ve grup üyeliği
+    open_question: Kurumda Graph uygulama izni ve hangi grupların alınacağı (tümü ya da önekle süzülmüş) kurumda belirlenecek (F1-42, U10).
   - name: Manual
     label_tr: Evren arayüzünde elle giriş
     role: Manual

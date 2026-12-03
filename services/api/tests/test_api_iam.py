@@ -202,6 +202,25 @@ def test_in_entra_mode_people_come_from_the_directory(admin, monkeypatch):
     assert r.status_code == 200 and r.json()["changed"] == ["active"], r.text
 
 
+def test_directory_person_is_read_only_and_shows_customer_company(admin):
+    """ADR-0101: kurum dizininden eşitlenen kişinin kimliği, adı, e-postası ve durumu dizinde değişir; Evren'de
+    düzenlenmez (rolleri yönetilir). Müşteri personelinin şirketi ve müşteri bayrağı görünür (T1'in girdisi)."""
+    tag = uuid.uuid4().hex[:8]
+    sid, company, oid = uuid.uuid4().hex, uuid.uuid4().hex, str(uuid.uuid4())
+    with psycopg.connect(autocommit=True) as conn:
+        conn.execute("INSERT INTO ref.core_company (sys_id, name, customer) VALUES (%s, %s, true)",
+                     (company, f"Müşteri {tag} A.Ş."))
+        conn.execute("INSERT INTO ref.sys_user (sys_id, user_name, name, entra_oid, company, source) "
+                     "VALUES (%s, %s, 'Dizin Kişisi', %s, %s, 'entra')", (sid, f"dizin.{tag}@m.ornek", oid, company))
+    person = admin.get(f"/api/v1/iam/people/{sid}").json()
+    assert (person["source"], person["company"], person["customer"]) == ("entra", f"Müşteri {tag} A.Ş.", True)
+    for body in ({"entra_oid": str(uuid.uuid4()), "reason": "Kimlik değişikliği denemesi"},
+                 {"active": False, "reason": "Pasifleştirme denemesi"}, {"name": "Yeni Ad"}):
+        r = admin.patch(f"/api/v1/iam/people/{sid}", json=body, headers=CSRF)
+        assert r.status_code == 409 and r.json()["error"]["code"] == "dizin_kaydi", r.text
+    assert grant(admin, sid, "evren_reader").status_code == 201          # rolü Evren'de yönetilir
+
+
 def test_group_roles_need_entra_group_id_and_reach_members(admin):
     tag = uuid.uuid4().hex[:8]
     gid, gsys = str(uuid.uuid4()), uuid.uuid4().hex

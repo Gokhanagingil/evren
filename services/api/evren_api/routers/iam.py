@@ -114,13 +114,16 @@ def _principal_key(ctx: Ctx, user: dict[str, Any]) -> str | None:
 
 
 def _person_rows(cur: psycopg.Cursor[Any], where: str, params: tuple[Any, ...], limit: int, offset: int) -> list[dict[str, Any]]:
+    # Şirket (M1.4, ADR-0101): müşteri personelinin şirketi ve müşteri bayrağı (müşteri ayrımı T1'in girdisi)
     cur.execute(f"""SELECT u.sys_id, u.user_name, u.name, u.email, u.entra_oid, u.active, u.source,
-                           (SELECT count(*) FROM ref.sys_user_grmember m WHERE m."user" = u.sys_id)
-                      FROM ref.sys_user u WHERE {where}
+                           (SELECT count(*) FROM ref.sys_user_grmember m WHERE m."user" = u.sys_id),
+                           c.name, c.customer
+                      FROM ref.sys_user u LEFT JOIN ref.core_company c ON c.sys_id = u.company WHERE {where}
                      ORDER BY u.active DESC, lower(coalesce(u.name, u.user_name)) LIMIT %s OFFSET %s""",  # noqa: S608 - koşul sabit parçalardan
                 (*params, limit, offset))
     return [{"sys_id": a, "user_name": b, "name": c or b, "email": d, "entra_oid": str(e) if e else None, "active": f,
-             "source": g, "group_count": h} for a, b, c, d, e, f, g, h in cur.fetchall()]
+             "source": g, "group_count": h, "company": i, "customer": bool(j)}
+            for a, b, c, d, e, f, g, h, i, j in cur.fetchall()]
 
 
 def _assignments(ctx: Ctx, cur: psycopg.Cursor[Any], people: list[dict[str, Any]],
@@ -456,6 +459,10 @@ def update_person(sys_id: str, body: PersonPatch, ctx: Ctx = Depends(context)) -
             changes["active"] = body.active
         if not changes:
             return {"sys_id": sys_id, "changed": [], "message": "Değişiklik yok."}
+        if source == "entra":
+            # Dizinden gelen kişi (M1.4, ADR-0101): kimliği, adı, e-postası ve durumu kurum dizininin; Evren'de değişmez
+            raise ApiError(409, "dizin_kaydi", "Bu kişi kurum dizininden (Entra ID) eşitleniyor: kimliği, adı, e-postası "
+                                               "ve durumu dizinde değişir. Rolleri buradan yönetin.")
         if source != "evren" and set(changes) - {"entra_oid"}:
             raise ApiError(422, "kaynak_kisi", "Bu kişi ServiceNow veya Entra'dan geliyor; yalnızca Entra nesne kimliği "
                                                "bağlanabilir. Ad, e-posta ve durum kaynağında değiştirilmeli.")

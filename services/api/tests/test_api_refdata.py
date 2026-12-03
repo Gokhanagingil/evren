@@ -351,3 +351,27 @@ def test_company_shows_customer_and_parent_and_group_shows_members():
         assert "email" not in body["items"][0]                                # kişisel veri en az
         assert reader.get(f"/api/v1/refdata/core_company/{holding}/members").status_code == 404
         assert reader.get("/api/v1/refdata/sys_user_group/x'--/members").status_code == 404
+
+
+def test_directory_group_is_suggested_as_canonical_over_servicenow_duplicate():
+    """ADR-0101: grubun yetkili kaynağı kurum dizinidir. Dizinden gelen "Ağ Ekibi" ile ServiceNow'daki aynı adlı grup
+    olası mükerrerdir; CI'lar ServiceNow grubunu kullansa da kanonik önerisi dizin satırıdır (insan eşler)."""
+    tag = uuid.uuid4().hex[:6]
+    sn, entra = uuid.uuid4().hex, uuid.uuid4().hex
+    with psycopg.connect(autocommit=True) as conn:
+        conn.execute("INSERT INTO ref.sys_user_group (sys_id, name, source) VALUES (%s, %s, 'servicenow'), "
+                     "(%s, %s, 'entra')", (sn, f"Ağ Ekibi {tag}", entra, f"AG-EKIBI {tag}"))
+        ci = conn.execute("INSERT INTO cmdb.cmdb_ci (sys_class_name, name, support_group) VALUES "
+                          "('cmdb_ci_linux_server', %s, %s) RETURNING sys_id", (f"dir-{tag}", sn)).fetchone()[0]
+    try:
+        with make_client(MANAGER, "konum-giren") as maker:
+            body = maker.get("/api/v1/refdata/sys_user_group/duplicates").json()
+            group = next(g for g in body["groups"] if g["key"] == f"ag ekibi {tag}")
+            assert group["suggested"] == entra and group["rows"][0]["source_label"] == "Entra ID"
+            assert next(r for r in group["rows"] if r["sys_id"] == sn)["used_by"] == 1
+            summary = {t["table"]: t for t in maker.get("/api/v1/refdata").json()["tables"]}
+            assert summary["sys_user_group"]["authority"].startswith("Kurum dizini")
+    finally:
+        with psycopg.connect(autocommit=True) as conn:
+            conn.execute("UPDATE cmdb.cmdb_ci SET install_status = 7 WHERE sys_id = %s", (ci,))
+            conn.execute("UPDATE ref.sys_user_group SET active = false WHERE sys_id = ANY(%s)", ([sn, entra],))

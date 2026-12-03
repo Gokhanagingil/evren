@@ -306,16 +306,15 @@ def test_segregation_of_duties_enforced():
                                  "1, 1, 'x')"),
         ("evren_app_ingest", "SELECT ingest.revoke_connector_credential('x1', 'x')"),
         ("evren_app_indexer", "SELECT count(*) FROM ingest.connector_run_request"),
-        # 0020 (ADR-0022): uzlaştırıcı referansı yalnızca izinli sütunlarla yazar; kaynak, Entra alanları, grup üyeliği,
-        # silme ve değişiklik kayıtları yok
-        ("evren_app_reconciler", "UPDATE ref.sys_user SET source = 'servicenow' WHERE false"),
-        ("evren_app_reconciler", "UPDATE ref.sys_user SET entra_oid = NULL WHERE false"),
+        # 0020 (ADR-0022): uzlaştırıcı referansı yalnızca izinli sütunlarla yazar; satır kimliği, bağlanmış grup kimliği,
+        # silme ve değişiklik kayıtları yok. Kişinin kaynağı ve Entra kimliği dizin alımı içindir (0098, ADR-0101)
+        ("evren_app_reconciler", "UPDATE ref.sys_user SET sys_id = sys_id WHERE false"),
+        ("evren_app_reconciler", "UPDATE ref.cmn_cost_center SET source = 'evren' WHERE false"),
         ("evren_app_reconciler", "UPDATE ref.sys_user_group SET entra_group_id = NULL WHERE false"),
         ("evren_app_reconciler", "DELETE FROM ref.sys_user_group WHERE false"),
-        # 0092 (C1.9d): uzlaştırıcı üyeliği yalnız ServiceNow kaynağıyla yazar (kaynağı seçemez)
-        ("evren_app_reconciler", "INSERT INTO ref.sys_user_grmember (\"group\", \"user\", source) VALUES "
-                                 "(repeat('a', 32), repeat('b', 32), 'evren')"),
-        ("evren_app_reconciler", "UPDATE ref.sys_user_grmember SET source = 'evren' WHERE false"),
+        # 0092 (C1.9d), 0098: uzlaştırıcı üyeliğin satır kimliğini değiştiremez; Evren üyeliği yazamaz (tetikleyici,
+        # test_reconciler_removes_only_servicenow_memberships)
+        ("evren_app_reconciler", "UPDATE ref.sys_user_grmember SET sys_id = sys_id WHERE false"),
         ("evren_app_api", "DELETE FROM ref.sys_user_grmember WHERE false"),
         # 0021 (ADR-0025): değişiklik kayıtları yalnızca izinli sütunlarla, silme yok; gözlem tablosunu okuyucu ve MCP
         # okumaz (öznitelik geçmişi), API ve denetçi yazamaz, uzlaştırıcı silemez
@@ -393,8 +392,6 @@ def test_segregation_of_duties_enforced():
         ("evren_readonly", "SELECT count(*) FROM cmdb.cmdb_rel_ci_source"),
         ("evren_app_api", "SELECT last_error FROM sync.sn_ci_map"),
         ("evren_app_api", "UPDATE sync.sn_ci_map SET sn_sys_id = NULL WHERE false"),
-        ("evren_app_reconciler", "INSERT INTO ref.sys_user (sys_id, user_name, source) VALUES (repeat('e', 32), 'x', "
-                                 "'entra')"),
         ("evren_app_api", "UPDATE ref.sys_user_group SET name = 'x' WHERE false"),
         # 0031 (ADR-0035): görev çalışanı karar veremez, CMDB'ye ve kanal ayarına yazamaz; API teslim alanlarına yazamaz,
         # görev silemez; görevleri salt okur ve bağlayıcı göremez
@@ -487,7 +484,6 @@ def test_segregation_of_duties_enforced():
         ("evren_app_api", "DELETE FROM ref.sys_user WHERE false"),
         ("evren_app_api", "INSERT INTO ref.sys_user_grmember (\"group\", \"user\") SELECT sys_id, sys_id FROM ref.sys_user WHERE false"),
         ("evren_app_api", "DELETE FROM ref.sys_user_group WHERE false"),
-        ("evren_app_reconciler", "UPDATE ref.sys_user SET entra_oid = NULL WHERE false"),
         ("evren_app_reconciler", "UPDATE ref.sys_user_group SET entra_group_id = NULL WHERE false"),
         ("evren_auditor_ro", "INSERT INTO iam.principal_role (principal_type, principal_id, role, granted_by, justification) "
                              "VALUES ('user', 'x', 'evren_reader', 'y', 'z')"),
@@ -656,7 +652,7 @@ def test_segregation_of_duties_enforced():
         ("evren_app_reconciler", "SELECT ingest.decide_reference_edit(repeat('a', 32), 'x', true, NULL)"),
         ("evren_app_governance", "SELECT ingest.decide_reference_edit(repeat('a', 32), 'x', true, NULL)"),
         ("evren_auditor_ro", "SELECT ingest.decide_reference_edit(repeat('a', 32), 'x', true, NULL)"),
-        ("evren_app_reconciler", "UPDATE ref.sys_user_group SET source = 'evren' WHERE false"),
+        ("evren_app_reconciler", "UPDATE ref.cmn_department SET source = 'evren' WHERE false"),
         ("evren_app_reconciler", "UPDATE ref.core_company SET source = 'evren' WHERE false"),
         # 0096 (ADR-0099): kanonik eşlemeyi API ve replika yazamaz
         ("evren_app_api", "UPDATE ref.core_company SET canonical = NULL WHERE false"),
@@ -1350,7 +1346,7 @@ def test_reconciler_reference_grants_match_reference_tables():
     'evren'`` ile ekler. Kaynağı yalnız yetkili kaynağı Evren olan tabloda (konum) günceller: ServiceNow'dan gelen satırı
     onaylı ilk düzenlemede devralır (0095, ADR-0098)."""
     from evren_core.refdata import TABLES as PANEL_TABLES
-    from evren_core.reference import OWNED_BY_EVREN, ROLE_TABLES
+    from evren_core.reference import DIRECTORY_TABLES, OWNED_BY_EVREN, ROLE_TABLES
 
     rows = psql("""SELECT table_name || ':' || privilege_type || ':' || string_agg(column_name, ',' ORDER BY column_name)
                      FROM information_schema.column_privileges
@@ -1369,14 +1365,19 @@ def test_reconciler_reference_grants_match_reference_tables():
         # 0096 (ADR-0099): kanonik eşlemeyi yalnız uzlaştırıcı yazar (panelden yönetilen beş tablo)
         update = cols | ({"source"} if t.name in OWNED_BY_EVREN else set()) | ({"canonical"} if t.name in PANEL_TABLES
                                                                               else set())
+        # 0098 (ADR-0101): dizin alımı kişi, grup ve üyeliği bağlar ve kaynağını 'entra' yapar (devralma)
+        if t.name in DIRECTORY_TABLES:
+            directory = {"source"} | ({"entra_oid"} if t.name == "sys_user" else set())
+            insert |= directory | ({"entra_group_id"} if t.name == "sys_user_group" else set())
+            update |= directory
         expected += [f"{t.db_table}:INSERT:{','.join(sorted(insert))}",
                      f"{t.db_table}:UPDATE:{','.join(sorted(update))}"]
     assert rows == sorted(expected)
 
 
 def test_reconciler_removes_only_servicenow_memberships():
-    """0092 (C1.9d, ADR-0091): uzlaştırıcı ServiceNow üyeliğini kaldırabilir; Evren ve Entra üyeliğini değiştiremez ve
-    kaldıramaz (tetikleyici). Göçten önce var olan üyelik Evren üyeliğidir; yeni satırın varsayılanı ServiceNow."""
+    """0092 (C1.9d, ADR-0091), 0098 (ADR-0101): uzlaştırıcı ServiceNow ve dizin üyeliğini kaldırabilir; Evren üyeliğini
+    değiştiremez, kaldıramaz ve yazamaz (tetikleyici). Göçten önce var olan üyelik Evren üyeliğidir; yeni satırın varsayılanı ServiceNow."""
     setup = ("INSERT INTO ref.sys_user (sys_id, user_name) VALUES (repeat('7', 32), 'uyelik.sinama'); "
              "INSERT INTO ref.sys_user_group (sys_id, name) VALUES (repeat('8', 32), 'Üyelik sınama'); ")
     assert psql("BEGIN; " + setup + "INSERT INTO ref.sys_user_grmember (sys_id, \"group\", \"user\") VALUES "
@@ -1385,9 +1386,20 @@ def test_reconciler_removes_only_servicenow_memberships():
         == "servicenow"
     for statement in ("DELETE FROM ref.sys_user_grmember WHERE sys_id = repeat('9', 32)",
                       "UPDATE ref.sys_user_grmember SET sys_updated_on = now() WHERE sys_id = repeat('9', 32)"):
-        with pytest.raises(SqlError, match="ServiceNow dışı üyelik"):
+        with pytest.raises(SqlError, match="Evren üyeliği alımla değiştirilemez"):
             psql("BEGIN; " + setup + "INSERT INTO ref.sys_user_grmember (sys_id, \"group\", \"user\", source) VALUES "
                  "(repeat('9', 32), repeat('8', 32), repeat('7', 32), 'evren'); SET LOCAL ROLE evren_app_reconciler; "
+                 + statement + "; ROLLBACK")
+    # 0098 (ADR-0101): dizin üyeliği alımla kaldırılır; alım Evren üyeliği yazamaz ve ServiceNow üyeliğini Evren'e çeviremez
+    assert psql("BEGIN; " + setup + "INSERT INTO ref.sys_user_grmember (sys_id, \"group\", \"user\", source) VALUES "
+                "(repeat('9', 32), repeat('8', 32), repeat('7', 32), 'entra'); SET LOCAL ROLE evren_app_reconciler; "
+                "DELETE FROM ref.sys_user_grmember WHERE sys_id = repeat('9', 32) RETURNING source; ROLLBACK") == "entra"
+    for statement in ("INSERT INTO ref.sys_user_grmember (sys_id, \"group\", \"user\", source) VALUES "
+                      "(repeat('6', 32), repeat('8', 32), repeat('7', 32), 'evren')",
+                      "UPDATE ref.sys_user_grmember SET source = 'evren' WHERE sys_id = repeat('9', 32)"):
+        with pytest.raises(SqlError, match="Alım Evren üyeliği yazamaz"):
+            psql("BEGIN; " + setup + "INSERT INTO ref.sys_user_grmember (sys_id, \"group\", \"user\") VALUES "
+                 "(repeat('9', 32), repeat('8', 32), repeat('7', 32)); SET LOCAL ROLE evren_app_reconciler; "
                  + statement + "; ROLLBACK")
 
 

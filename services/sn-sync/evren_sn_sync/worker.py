@@ -55,9 +55,10 @@ log = logging.getLogger("evren.sn_sync")
 CHANNEL = "evren_replica"
 REPO_ROOT = Path(__file__).resolve().parents[3]
 #: Referans tabloları (ServiceNow'dan aynı sys_id ile gelir). ``True``: ``source`` sütunu var; yalnız ServiceNow'da
-#: karşılığı olan satır gönderilir: kaynağı ServiceNow olan ya da ServiceNow'dan gelip Evren'e devralınan (alım kaydı
-#: duran) satır (ADR-0098). Evren'de veya Entra'da doğan kaydın ServiceNow'da karşılığı yoktur; alan gönderilmez ve
-#: CI'ın atlanan alanlarında görünür (karşılık eşlemesi M1.4).
+#: karşılığı olan satır gönderilir: kaynağı ServiceNow olan ya da ServiceNow'dan gelip Evren'e veya dizine devralınan
+#: (alım kaydı duran) satır (ADR-0098). Evren'de veya dizinde doğan satırın karşılığı ``ref.sn_counterpart`` ile aranır
+#: (M1.4, ADR-0101): kişide aynı kullanıcı adlı ServiceNow kaydı, eşlenmiş tablolarda ServiceNow'da karşılığı olan takma
+#: ad satırı. Karşılık yoksa alan gönderilmez ve CI'ın atlanan alanlarında görünür.
 REF_TABLES = {"sys_user": True, "sys_user_group": True, "cmn_cost_center": True, "cmn_location": True,
               "core_company": True, "cmn_department": True, "cmdb_model": False}
 _IN_SERVICENOW = sql.SQL(" AND (r.source = 'servicenow' OR EXISTS (SELECT 1 FROM ingest.source_record s "
@@ -196,6 +197,9 @@ class ReplicaWorker:
                 if REF_TABLES[table]:
                     q, params = q + _IN_SERVICENOW, (sys_id, table)
                 value = sys_id if conn.execute(q, params).fetchone() else None
+                if value is None and REF_TABLES[table]:
+                    row = conn.execute("SELECT ref.sn_counterpart(%s, %s)", (table, sys_id)).fetchone()
+                    value = row[0] if row else None
             elif table.startswith("cmdb_ci"):
                 row = conn.execute("SELECT sn_sys_id FROM sync.sn_ci_map WHERE evren_sys_id = %s AND state = 'in_sync'",
                                    (sys_id,)).fetchone()

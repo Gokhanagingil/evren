@@ -99,7 +99,8 @@ _LICENSE_FIELDS: dict[str, Field] = {
     "sys_created_by": ("l.created_by", "string", None),
     "sys_updated_on": ("coalesce(l.updated_at, l.created_at)", "glide_date_time", None)}
 # referans tablolarında sys_id sütunlarının gösterdiği tablo (ServiceNow sözlüğü)
-_REF_TARGETS = {("sys_user", "department"): "cmn_department", ("sys_user_group", "manager"): "sys_user",
+_REF_TARGETS = {("sys_user", "department"): "cmn_department", ("sys_user", "company"): "core_company",
+                ("sys_user_group", "manager"): "sys_user",
                 ("cmn_location", "parent"): "cmn_location", ("cmn_department", "company"): "core_company",
                 ("cmn_cost_center", "manager"): "sys_user", ("cmn_cost_center", "parent"): "cmn_cost_center",
                 ("cmdb_model", "manufacturer"): "core_company", ("core_company", "parent"): "core_company"}

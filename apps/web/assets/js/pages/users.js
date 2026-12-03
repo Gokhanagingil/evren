@@ -324,7 +324,7 @@ function openEditDialog(meta, person, onDone) {
   dialog({
     title: `Kişiyi düzenle: ${person.name}`,
     body: [
-      own ? null : h('p', { class: 'notice' }, `Bu kişi ${SOURCE_TR[person.source] || person.source}'dan geliyor: ad, e-posta ve durum orada değişir. Burada yalnızca Entra nesne kimliği bağlanır.`),
+      own ? null : h('p', { class: 'notice' }, `Bu kişi ${SOURCE_TR[person.source] || person.source}'dan geliyor: ad, e-posta ve durum orada değişir. Burada yalnızca Entra nesne kimliği bağlanır; dizin eşitlemesi açılınca kişi kimliğiyle dizine devralınır.`),
       own && !dataEditable ? h('p', { class: 'notice', id: 'editLegacy' }, 'Kişinin yetkili kaynağı kurum dizinidir (Entra ID): ad ve e-posta orada değişir. Bu kayıt kural değişmeden önce Evren\'de açılmıştı; Entra nesne kimliğini bağlayın ya da pasifleştirin.') : null,
       dataEditable ? [h('label', { class: 'field', for: 'editName' }, 'Ad soyad'), name, h('label', { class: 'field', for: 'editEmail' }, 'E-posta'), email] : null,
       h('label', { class: 'field', for: 'editOid' }, 'Entra nesne kimliği'), oid,
@@ -682,7 +682,8 @@ export async function renderUsers(view, param) {
             p.login.active ? 'Girişi kapat' : 'Girişi aç'));
         }
       }
-      footer.push(h('button', { class: 'btn secondary', type: 'button', id: 'personEdit', onclick: () => openEditDialog(meta, p, refresh) }, 'Düzenle'));
+      // Dizinden eşitlenen kişi (ADR-0101): kimlik, ad, e-posta ve durum dizinde değişir; düzenlenecek alan yok
+      if (p.source !== 'entra') footer.push(h('button', { class: 'btn secondary', type: 'button', id: 'personEdit', onclick: () => openEditDialog(meta, p, refresh) }, 'Düzenle'));
     }
     openDetail({
       kicker: 'Kişi', title: p.name, opener,
@@ -693,7 +694,9 @@ export async function renderUsers(view, param) {
         local && p.login?.locked ? h('p', { class: 'notice bad' }, 'Hesap art arda hatalı denemeler yüzünden geçici olarak kilitli. "Parolayı sıfırla" kilidi kaldırır.') : null,
         !local && !p.can_sign_in ? h('p', { class: 'notice warn' }, 'Entra nesne kimliği bağlı değil: kişi Evren\'e giremez ve rol alamaz. "Düzenle" ile bağlayın.') : null,
         !p.active ? h('p', { class: 'notice warn' }, 'Pasif kişi: rol verilmez.') : null,
+        p.source === 'entra' ? h('p', { class: 'notice', id: 'personDirectory' }, 'Kurum dizininden (Entra ID) eşitleniyor: ad, e-posta, şirket ve durum dizinde değişir; dizinde kapatılan hesap burada da pasifleşir.') : null,
         section('Kişi', kv([['Kullanıcı adı', p.user_name], ['E-posta', p.email || '—'], ['Kaynak', SOURCE_TR[p.source] || p.source],
+          ['Şirket', p.company ? (p.customer ? `${p.company} (müşteri)` : p.company) : '—'],
           ['Entra nesne kimliği', p.entra_oid ? h('span', { class: 'mono' }, p.entra_oid) : '—'], ['Durum', p.active ? 'Etkin' : 'Pasif'],
           ...(local ? [['Yerel giriş', loginPill(p)], ['Son giriş', p.login?.last_login_at ? formatDateTime(p.login.last_login_at) : '—']] : [])])),
         section('Roller', roles),
