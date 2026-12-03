@@ -2756,6 +2756,45 @@ def test_rule_center_shows_live_impact_and_where_values_came_from(page, base_url
     shot(page, "api_rule_center")
 
 
+def test_rule_center_lists_records_not_admitted_with_reasons_by_keyboard(page, base_url):
+    """V1 (F1-50, ADR-0103): Kural merkezi → CMDB'ye alma: kurallar Türkçe cümleyle, durumları ve kural başına bekleyen
+    kayıt; Veri sorumlusu kayıtları nedeniyle görür ve kurala göre süzer. Kuralı değiştirme yeri politikadır. Klavyeyle."""
+    import uuid as _uuid
+
+    import psycopg
+
+    tag = _uuid.uuid4().hex[:6]
+    key = f"web-adm-{tag}"
+    with psycopg.connect(autocommit=True) as conn:
+        conn.execute("""INSERT INTO ingest.source_record (data_source, source_key, class_hint, content_hash, last_seen,
+                                                           attributes)
+                        VALUES ('vCenter', %s, 'cmdb_ci_linux_server', 'x', now(), jsonb_build_object('name', %s::text))""",
+                     (key, f"tmp-web-{tag}"))
+        conn.execute("""INSERT INTO ingest.admission_hold (data_source, source_key, class_name, rule_id, rule_label, action,
+                                                            reason)
+                        VALUES ('vCenter', %s, 'cmdb_ci_linux_server', 'gecici-sunucu', 'Geçici sunucu adı', 'exclude',
+                                'Deneme sunucusu kurumun varlığı değil')""", (key,))
+    page.goto(base_url + "/#/kurallar/alma")
+    rules = page.locator("#admissionRules")
+    expect(rules).to_contain_text("Geçici sunucu adı")
+    expect(rules).to_contain_text("Sunucu sınıfındaki kayıt, Ad \"tmp-\" ile başlar: CMDB'ye alınmaz.")
+    expect(page.locator("#admissionPolicyLink")).to_have_attribute("href", "#/politikalar/admission")
+    page.locator("#admShow-gecici-sunucu").focus()
+    page.keyboard.press("Enter")
+    items = page.locator("#admissionItems")
+    expect(items).to_contain_text(f"tmp-web-{tag}")
+    expect(items).to_contain_text("Deneme sunucusu kurumun varlığı değil")
+    expect(page.locator("#admShow-gecici-sunucu")).to_have_attribute("aria-pressed", "true")
+    shot(page, "api_rule_center_admission")
+    with psycopg.connect(autocommit=True) as conn:
+        conn.execute("DELETE FROM ingest.admission_hold WHERE source_key = %s", (key,))
+    # Politika sayfası: kurallar okunur özetle (değiştirmek Politika yöneticisinindir)
+    page.locator("#admissionPolicyLink").click()
+    expect(page.locator("#pageTitle")).to_contain_text("Politikalar")
+    expect(page.locator("#view")).to_contain_text("CMDB'ye alma")
+    expect(page.locator("#view")).to_contain_text("Kısa ömürlü konteyner")
+
+
 def test_rule_change_needs_a_dry_run_before_draft_and_locks_governance_fields(page, base_url):
     """K1.2 (ADR-0047): Şema tasarımcısı kuralı Kural merkezi'nden değiştirir. "Taslak oluştur" yalnızca güncel girdilerle
     yapılmış etki provasından sonra açılır; girdi değişince kapanır. Yönetişim alanlarında keşif rolleri kilitlidir

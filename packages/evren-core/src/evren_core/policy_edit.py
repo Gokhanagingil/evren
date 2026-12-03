@@ -196,30 +196,6 @@ _ADM_EDIT = [_choice("Durum", _ADM_ON, "enabled"), _choice("Eylem", _ADM_ACTION,
              _text("Neden (alınmayanlar listesinde görünür)", 5, 300, "reason", multiline=True)]
 
 POLICIES: dict[str, PolicySpec] = {
-    "admission": PolicySpec(
-        "admission", "CMDB'ye alma",
-        "Kaynak kaydının CI olup olmayacağı (uzlaştırıcı, yeni CI açmadan önce): kısa ömürlü kayıtlar bekletilir, kurumun "
-        "varlığı olmayanlar alınmaz; nedenleri Kural merkezi → CMDB'ye alınmayanlar'da. Var olan CI'a dokunulmaz; kimlikle "
-        "var olan CI'a bağlanan kayıt yine bağlanır. Yayınlanınca bekleyen kayıtlar yeniden değerlendirilir.",
-        {"rules": "Kurallar"},
-        _v_admission,
-        {"rules": {"kind": "rows", "key": "id", "label": "label", "per_row": True, "removable": True,
-                   "fields": _ADM_EDIT,
-                   # Sınıf, rol ve koşul yalnız eklerken girilir; değiştirmek için kural kaldırılıp yeniden eklenir
-                   "add": {"key_from": "label", "fields": [
-                       _text("Ad (ör. Kısa ömürlü konteyner)", 3, 80, "label"),
-                       {"path": ["class"], "label": "Sınıf (alt sınıfları dahil)", "type": "class", "root": "cmdb_ci"},
-                       {"path": ["role"], "label": "Kaynak rolü (boş: her rol)", "type": "source_role",
-                        "optional": True},
-                       _text("Koşul alanı (ör. name; boş: sınıftaki her kayıt)", 2, 60, "attribute")
-                       | {"optional": True},
-                       _choice("Koşul", _ADM_OPS, "op") | {"optional": True},
-                       _text("Değer (boştur/doludur koşulunda boş)", 1, 120, "value") | {"optional": True},
-                       _choice("Eylem", _ADM_ACTION, "action"),
-                       _int("Bekleme (yalnız 'görülmeye devam ederse')", 1, 720, "saat", "wait_hours")
-                       | {"optional": True},
-                       _text("Neden (alınmayanlar listesinde görünür)", 5, 300, "reason", multiline=True),
-                       _choice("Durum", _ADM_ON, "enabled")]}}}),
     "change_risk": PolicySpec(
         "change_risk", "Değişiklik politikası",
         "Değişikliklerin risk düzeyi, dondurma takvimi ve risk düzeyine göre gereken onay (Değişiklikler sekmesi).",
@@ -353,6 +329,30 @@ POLICIES: dict[str, PolicySpec] = {
              "fields": [_text("Şirket kaydının adı", 2, 100, "name")],
              "add": {"fields": [_text("Kaynağın yazdığı ad (ör. HPE)", 1, 100, "alias"),
                                 _text("Şirket kaydının adı (ör. Hewlett Packard Enterprise)", 2, 100, "name")]}}}),
+    "admission": PolicySpec(
+        "admission", "CMDB'ye alma",
+        "Kaynak kaydının CI olup olmayacağı (uzlaştırıcı, yeni CI açmadan önce): kısa ömürlü kayıtlar bekletilir, kurumun "
+        "varlığı olmayanlar alınmaz; nedenleri Kural merkezi → CMDB'ye alınmayanlar'da. Var olan CI'a dokunulmaz; kimlikle "
+        "var olan CI'a bağlanan kayıt yine bağlanır. Yayınlanınca bekleyen kayıtlar yeniden değerlendirilir.",
+        {"rules": "Kurallar"},
+        _v_admission,
+        {"rules": {"kind": "rows", "key": "id", "label": "label", "per_row": True, "removable": True,
+                   "fields": _ADM_EDIT,
+                   # Sınıf, rol ve koşul yalnız eklerken girilir; değiştirmek için kural kaldırılıp yeniden eklenir
+                   "add": {"key_from": "label", "fields": [
+                       _text("Ad (ör. Kısa ömürlü konteyner)", 3, 80, "label"),
+                       {"path": ["class"], "label": "Sınıf (alt sınıfları dahil)", "type": "class", "root": "cmdb_ci"},
+                       {"path": ["role"], "label": "Kaynak rolü (boş: her rol)", "type": "source_role",
+                        "optional": True},
+                       _text("Koşul alanı (ör. name; boş: sınıftaki her kayıt)", 2, 60, "attribute")
+                       | {"optional": True},
+                       _choice("Koşul", _ADM_OPS, "op") | {"optional": True},
+                       _text("Değer (boştur/doludur koşulunda boş)", 1, 120, "value") | {"optional": True},
+                       _choice("Eylem", _ADM_ACTION, "action"),
+                       _int("Bekleme (yalnız 'görülmeye devam ederse')", 1, 720, "saat", "wait_hours")
+                       | {"optional": True},
+                       _text("Neden (alınmayanlar listesinde görünür)", 5, 300, "reason", multiline=True),
+                       _choice("Durum", _ADM_ON, "enabled")]}}}),
     "cost": PolicySpec(
         "cost", "Maliyet",
         "CI maliyetinin anlamı ve hizmetlere dağıtımı (Maliyet sekmesi): para birimi, dönem ve kapsama oranında "

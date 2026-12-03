@@ -6,9 +6,10 @@ import { icon } from '../lib/icons.js';
 import { backend, changeSets, rulesView, rulesImpact, sourcesView, srcChip } from '../lib/data.js';
 import { editIdentification, editReconciliation, editRefresh, editStaleness } from './rule-edit.js';
 import { exceptionsPanel } from './rule-exceptions.js';
+import { admissionPanel } from './admission.js';
 
 const DAYS = 7;
-const TABS = ['ozet', 'tanimlama', 'uzlastirma', 'tazeleme', 'istisnalar'];
+const TABS = ['ozet', 'tanimlama', 'uzlastirma', 'tazeleme', 'alma', 'istisnalar'];
 const FAMILY_ICON = { identification: 'key', reconciliation: 'layers', refresh: 'clock', staleness: 'calendar',
   relations: 'graph', quality: 'heart', change_control: 'shield', exceptions: 'flag' };
 const ENFORCEMENT_TR = { warn: 'uyarır', enforce: 'engeller' };
@@ -263,10 +264,12 @@ export async function renderRules(view, param) {
         { id: 'tanimlama', label: 'Tanımlama (IRE)', count: rules.identification.length },
         { id: 'uzlastirma', label: 'Uzlaştırma', count: rules.reconciliation.length },
         { id: 'tazeleme', label: 'Tazeleme ve eskime' },
+        { id: 'alma', label: 'CMDB\'ye alma' },
         { id: 'istisnalar', label: 'İstisnalar', count: impact ? impact.exceptions.pending + impact.exceptions.active : undefined }],
       tab, (t) => { tab = t; history.replaceState(null, '', `#/kurallar/${t}`); render(); }, 'Kural ailesi'),
       tab === 'ozet' ? overview() : tab === 'tanimlama' ? identification() : tab === 'uzlastirma' ? reconciliation()
-        : tab === 'istisnalar' ? exceptionsPanel({ onRules: () => go('uzlastirma') }) : refresh(),
+        : tab === 'istisnalar' ? exceptionsPanel({ onRules: () => go('uzlastirma') })
+          : tab === 'alma' ? admissionPanel() : refresh(),
     ]);
   }
   view.append(box);

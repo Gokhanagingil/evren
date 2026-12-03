@@ -394,7 +394,13 @@ def _licensing_notes(ctx: Ctx, before: Any, after: Any, out: dict[str, Any]) -> 
         out["notes"].append("Ürünlerin uyum durumu ve kullanımı değişmez.")
 
 
-_NOTES = {"priority": _priority_notes, "exposure": _exposure_notes, "attestation": _attestation_notes,
+def _admission_notes(ctx: Ctx, before: Any, after: Any, out: dict[str, Any]) -> None:
+    from .admission_view import admission_notes
+    admission_notes(ctx, before, after, out)
+
+
+_NOTES = {"admission": _admission_notes, "priority": _priority_notes, "exposure": _exposure_notes,
+          "attestation": _attestation_notes,
           "retention": _retention_notes, "alerts": _alert_notes, "lifecycle": _lifecycle_notes, "cost": _cost_notes,
           "ai_governance": _ai_notes, "licensing": _licensing_notes}
 _EFFECT_ONLY = {

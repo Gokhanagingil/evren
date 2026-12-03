@@ -111,7 +111,7 @@ const ROUTES = {
   sema: { title: 'Şema ve Değişiklikler', tab: 'Şema', icon: 'key', render: renderSchema,
     help: 'Sınıf, alan, seçim listesi ve veri kaynağı yaşam döngüsü değişiklikleri taslak → onay → yayın akışıyla yapılır. Hazırlayan onaylayamaz. Yayınlanan set metadata/changes/ altına değişiklik dosyası olarak PR ile eklenir.' },
   kurallar: { title: 'Kural merkezi', tab: 'Kural merkezi', icon: 'sliders', render: renderRules,
-    help: 'Akıl katmanının bütün kuralları tek yerde: tanımlama (IRE), uzlaştırma (rol önceliği), veri tazeleme, eskime; ilişki, kalite ve kapsam, yetkisiz değişiklik kurallarına bağlantı. Her kuralın son 7 günde ne yaptığı ve "bu değer nereden geldi?" (bugünkü kayıtlarda kazanan rol). Kurallar metadata dosyalarındadır ve değişiklik setiyle yayınlanır; kalite ve kapsam kuralları panelden tanımlanır.' },
+    help: 'Akıl katmanının bütün kuralları tek yerde: tanımlama (IRE), uzlaştırma (rol önceliği), veri tazeleme, eskime, CMDB\'ye alma (kaynak kaydının CI olup olmayacağı; alınmayan kayıtlar nedenleriyle); ilişki, kalite ve kapsam, yetkisiz değişiklik kurallarına bağlantı. Her kuralın son 7 günde ne yaptığı ve "bu değer nereden geldi?" (bugünkü kayıtlarda kazanan rol). Kurallar metadata dosyalarındadır ve değişiklik setiyle yayınlanır; kalite ve kapsam kuralları panelden tanımlanır.' },
   yonetim: { title: 'Yönetim Paneli', tab: 'Panel', icon: 'gear', render: renderAdmin,
     help: 'Bütün yönetim işlerinin başlangıç noktası. Bir görev seçin: Evren ilgili pencereyi veya sayfayı açar. Yetkiniz olmayan görev gri görünür ve hangi rolün gerektiğini söyler. "Size düşen işler" sizin karar vermeniz gereken bekleyen işlerdir.' },
   gorevler: { title: 'Görevler', icon: 'check', render: renderTasks,

@@ -110,6 +110,12 @@ export function ruleChangePreview(changes) {
 }
 
 /** Kural istisnaları (K1.3, ADR-0047). Demo modunda istisna kaydı yok (null). */
+/** CMDB'ye alma (V1, ADR-0103): kurallar, kural başına bekleyen kayıt ve (yetkiliye) kayıt listesi; demo modunda yok. */
+export async function admissionView(rule = '') {
+  if (!(await isApi())) return null;
+  return api(`/api/v1/admission${rule ? `?rule=${encodeURIComponent(rule)}` : ''}`);
+}
+
 export async function ruleExceptions(status = 'open') {
   if (!(await isApi())) return null;
   return api(`/api/v1/rules/exceptions?status=${encodeURIComponent(status)}`);
