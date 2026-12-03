@@ -13,6 +13,7 @@ import threading
 import time
 from datetime import timedelta
 from pathlib import Path
+from typing import Any
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -35,6 +36,10 @@ from evren_api.config import Settings  # noqa: E402
 SHOTS = os.environ.get("EVREN_SHOTS")
 
 
+#: Sunucudaki uygulama (sınamada metadata'yı geçici değiştirmek için; M1.5)
+APP: dict[str, Any] = {}
+
+
 @pytest.fixture(scope="module")
 def base_url():
     with socket.socket() as s:
@@ -45,7 +50,8 @@ def base_url():
     settings = Settings.from_env({"EVREN_ENABLE_HANDOVER": "all", "EVREN_AUTH_MODE": "dev", "EVREN_DEV_ROLES": roles,
                                   "EVREN_DEV_USER": "arayuz-testi", "EVREN_DEV_NAME": "Arayüz Testi",
                                   "EVREN_DB_POOL_SIZE": "4"})
-    server = uvicorn.Server(uvicorn.Config(create_app(settings), host="127.0.0.1", port=port, log_level="warning"))
+    APP["app"] = create_app(settings)
+    server = uvicorn.Server(uvicorn.Config(APP["app"], host="127.0.0.1", port=port, log_level="warning"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
     for _ in range(100):
@@ -3130,6 +3136,76 @@ def test_choice_lists_are_managed_from_data_model_with_keyboard(page, base_url, 
     finally:
         with psycopg.connect(autocommit=True) as conn:
             conn.execute("UPDATE cmdb.cmdb_ci SET install_status = 7 WHERE sys_id = %s", (ci,))
+
+
+def test_free_text_field_is_converted_and_wizard_warns_about_similar_fields(page, base_url):
+    """M1.5 (F1-48): Değer listeleri'nden Evren'in serbest metin alanı seçim listesine çevrilir (aynı yazılan yazımlar
+    birleşir, boş bırakılan liste dışı kalır; prova farklı yazım sayısını söyler); değeri olmayan seçim listesi boş liste
+    olarak görünür; "Seçim listeli alan ekle…" sihirbazı seçim listesi işaretli açar ve benzer alan ile "tür" bilgisi
+    için uyarır. Klavyeyle."""
+    import uuid as _uuid
+
+    import psycopg
+
+    from evren_core.changeset import Change, apply_changes
+
+    tag = _uuid.uuid4().hex[:6]
+    field = f"u_yer_{tag}"
+    app = APP["app"]
+    md = app.state.metadata
+    with psycopg.connect(autocommit=True) as conn:
+        conn.execute("""INSERT INTO meta.sys_dictionary (name, element, label_tr, internal_type, max_length)
+                        VALUES ('cmdb_ci_server', %s, 'Bulunduğu yer', 'string', 255)""", (field,))
+        ids = [conn.execute("""INSERT INTO cmdb.cmdb_ci (sys_class_name, name, class_attributes)
+                               VALUES ('cmdb_ci_linux_server', %s, jsonb_build_object(%s::text, %s::text))
+                               RETURNING sys_id""", (f"yer-{tag}-{i}", field, v)).fetchone()[0]
+               for i, v in enumerate(["Lobi", "lobi", "Depo"])]
+    try:
+        with_field = apply_changes(md, [Change("add_field", "cmdb_ci_server", field,
+                                               {"type": "string", "label_tr": "Bulunduğu yer"})])
+        app.state.metadata = with_field
+        page.goto(base_url + "/#/veri-modeli/degerler")
+        page.wait_for_selector("#choiceToolbar")
+        page.locator("#choiceConvert").focus()
+        page.keyboard.press("Enter")
+        expect(page.locator("#chConvField")).to_be_focused()
+        page.select_option("#chConvField", label=f"Sunucu › Bulunduğu yer ({field})")
+        table = page.locator("#chConvTable")
+        expect(table).to_contain_text("Depo")
+        expect(page.locator("#chConvTable tr", has_text="lobi").last.locator("input")).to_have_value("Lobi")
+        expect(page.locator("#chConvValues")).not_to_contain_text("null")
+        page.locator("#chConvTable tr", has_text="Depo").locator("input").fill("")
+        page.click("#ruleImpactBtn")
+        expect(page.locator("#rulePreviewNotes")).to_contain_text("3 farklı yazım")
+        expect(page.locator("#rulePreviewNotes")).to_contain_text("seçim listesine çevrilir")
+        expect(page.locator("#ruleCreate")).to_be_enabled()
+        shot(page, "web_api_choice_convert")
+        page.keyboard.press("Escape")
+        # Çevrilmiş, değeri yok: boş liste görünür ve oradan değer eklenir
+        app.state.metadata = apply_changes(with_field, [Change("modify_field", "cmdb_ci_server", field, {"choice": True})])
+        page.reload()
+        expect(page.locator(f"#choices-cmdb_ci_server-{field}-empty")).to_contain_text("henüz değeri yok")
+        expect(page.locator(f"#chAdd-cmdb_ci_server-{field}")).to_be_visible()
+        # Seçim listeli alan sihirbazı: seçim listesi işaretli; benzer alan ve tür uyarısı
+        page.click("#choiceFieldAdd")
+        expect(page.locator("#wizStepTitle")).to_contain_text("Hangi sınıf?")
+        page.click("#wizNext")
+        expect(page.locator("#wf0-choice")).to_be_checked()
+        page.locator("#wf0-label").fill("Seri numarası bilgisi")
+        expect(page.locator("#wf0-advice")).to_contain_text("serial_number")
+        page.locator("#wf0-label").fill("Kiosk tipi")
+        expect(page.locator("#wf0-advice")).to_contain_text("Bir tür mü anlatıyorsunuz?")
+        expect(page.locator("#wf0-advice")).not_to_contain_text("Benzer alan")  # "tipi" genel sözcük: CPU tipi benzer değil
+        shot(page, "web_api_field_wizard_advice")
+        page.locator("#wf0-label").fill("Ekran parlaklığı")
+        expect(page.locator("#wf0-advice")).to_be_hidden()
+        page.keyboard.press("Escape")
+    finally:
+        app.state.metadata = md
+        with psycopg.connect(autocommit=True) as conn:
+            conn.execute("""UPDATE cmdb.cmdb_ci SET install_status = 7, class_attributes = class_attributes - %s
+                             WHERE sys_id = ANY(%s::bpchar[])""", (field, ids))
+            conn.execute("DELETE FROM meta.sys_dictionary WHERE name = 'cmdb_ci_server' AND element = %s", (field,))
 
 
 def test_reference_duplicates_are_mapped_to_a_canonical_with_keyboard(page, base_url):

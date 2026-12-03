@@ -71,19 +71,56 @@ function classPicker(model, selected, onPick, label) {
   return h('div', {}, search, list, info);
 }
 
+// "Bu ihtiyaç bir alt sınıfla ya da var olan alanla karşılanabilir mi?" (M1.5, F1-48): her ihtiyaç için yeni alan açmak
+// CMDB'yi şişirir. Tür bildiren ad çoğu zaman alt sınıf ya da kategori/alt kategoridir; benzer adlı alan zaten olabilir.
+const TYPE_WORDS = new Set(['tur', 'turu', 'tip', 'tipi', 'type', 'subtype', 'kategori', 'kategorisi', 'cesit', 'cesidi', 'sinif',
+  'sinifi', 'model', 'modeli', 'class', 'kind']);
+const words = (text) => slug(text, 200).split('_').filter((w) => w.length >= 3);
+
+// Benzerlikte sayılmayan genel sözcükler ("CPU tipi" ile "Kiosk tipi" benzer değildir)
+const GENERIC = new Set([...TYPE_WORDS, 'adi', 'bilgi', 'bilgisi', 'numarasi', 'sayisi', 'tarihi', 'durumu', 'degeri', 'name',
+  'date', 'number', 'status']);
+
+/** Etikete benzeyen devralınan alanlar: ortak sözcük (en az 4 harf) ya da ortak kök (ilk 5 harf); genel sözcükler hariç. */
+export function similarFields(inherited, label) {
+  const mine = words(label).filter((w) => !GENERIC.has(w));
+  if (!mine.length) return [];
+  return inherited.filter((f) => {
+    const theirs = [...words(f.label_tr || ''), ...f.name.split('_').filter((w) => w.length >= 3)].filter((w) => !GENERIC.has(w));
+    return mine.some((w) => theirs.some((t) => (w.length >= 4 && w === t) || (w.length >= 5 && t.length >= 5 && w.slice(0, 5) === t.slice(0, 5))));
+  }).slice(0, 5);
+}
+
 /** Alan satırı: etiket → önerilen ad, tip, uzunluk/referans/seçim değerleri, hassasiyet. ``read()`` işlemleri döner. */
-function fieldRow(cat, index, onRemove) {
+function fieldRow(cat, index, onRemove, { choice: preset = false, inherited = [] } = {}) {
   const id = (k) => `wf${index}-${k}`;
   const label = input(id('label'), { maxlength: '80', placeholder: 'Ör. Ekran boyutu' });
   const name = input(id('name'), { maxlength: '62', class: 'mono', placeholder: 'u_ekran_boyutu' });
   let touched = false;
-  label.addEventListener('input', () => { if (!touched) name.value = label.value.trim() ? `u_${slug(label.value)}` : ''; });
+  const advice = h('div', { class: 'notice small', id: id('advice'), role: 'status', hidden: true });
+  const paintAdvice = () => {
+    const text = label.value.trim();
+    const sim = text.length >= 3 ? similarFields(inherited, text) : [];
+    const typeLike = words(text).some((w) => TYPE_WORDS.has(w));
+    clear(advice);
+    advice.hidden = !sim.length && !typeLike;
+    if (sim.length) {
+      advice.append(h('p', {}, h('strong', {}, 'Benzer alan zaten var: '), 'aynı bilgiyse yeni alan açmayın, var olanı kullanın.'),
+        h('ul', { class: 'mini' }, sim.map((f) => h('li', {}, `${f.label_tr} `, h('span', { class: 'cell-sub mono' }, `${f.name} · ${f.from}`)))));
+    }
+    if (typeLike) {
+      advice.append(h('p', {}, h('strong', {}, 'Bir tür mü anlatıyorsunuz? '),
+        'Türler çoğu zaman alt sınıfla (Yönetim → Yeni sınıf) ya da var olan Kategori ve Alt kategori seçim listesiyle karşılanır. '
+        + 'Yeni alan her CI\'da boş bir sütun daha demektir.'));
+    }
+  };
+  label.addEventListener('input', () => { if (!touched) name.value = label.value.trim() ? `u_${slug(label.value)}` : ''; paintAdvice(); });
   name.addEventListener('input', () => { touched = true; });
   const type = h('select', { id: id('type') }, cat.field_types.map((t) => h('option', { value: t }, TYPE_HELP[t]?.[0] || t)));
   const len = h('input', { type: 'number', id: id('len'), min: '1', max: '4000', value: '255' });
   const ref = h('select', { id: id('ref') }, cat.reference_tables.map((t) => h('option', { value: t.name }, t.label_tr)));
   const sens = h('select', { id: id('sens') }, cat.sensitivities.map((v) => h('option', { value: v, selected: v === 'internal' }, SENS_HELP[v] || v)));
-  const choice = h('input', { type: 'checkbox', id: id('choice') });
+  const choice = h('input', { type: 'checkbox', id: id('choice'), checked: preset });
   const values = h('textarea', { id: id('values'), rows: '3', maxlength: '2000', placeholder: 'Her satıra bir değer: Lobi\nOfis\nDepo' });
   const help = h('p', { class: 'muted small', id: id('typeHelp') });
   const lenBox = wfield('Uzunluk', len);
@@ -102,7 +139,7 @@ function fieldRow(cat, index, onRemove) {
   const remove = h('button', { class: 'btn ghost small', type: 'button', onclick: () => onRemove(row) }, 'Kaldır');
   const row = h('fieldset', { class: 'field-row', dataset: { row: String(index) } }, h('legend', { class: 'sr-only' }, `Alan ${index + 1}`),
     h('div', { class: 'wiz-grid' }, wfield('Türkçe etiket', label), wfield('Teknik ad', name, 'u_ ile başlar; etiketten önerilir.'),
-      h('div', {}, wfield('Tip', type), help)),
+      h('div', {}, wfield('Tip', type), help)), advice,
     h('div', { class: 'wiz-grid' }, lenBox, refBox, wfield('Hassasiyet', sens)), choiceBox, valuesBox, h('div', { class: 'link-actions' }, remove));
   sync();
   row.read = (table) => {
@@ -132,8 +169,10 @@ function fieldsStep(cat, model, getTable, required) {
     id: 'alanlar', title: required ? 'Alanlar' : 'Alanlar (isteğe bağlı)', render: (st) => {
       const rows = h('div', { class: 'field-rows', id: 'wizFieldRows' });
       st.n = st.n || 0;
+      const inh = inherited(model, st.parent || st.table);
       const add = () => {
-        const r = fieldRow(cat, st.n++, (row) => { row.remove(); st.rows = st.rows.filter((x) => x !== row); });
+        const r = fieldRow(cat, st.n++, (row) => { row.remove(); st.rows = st.rows.filter((x) => x !== row); },
+          { choice: !!st.choice, inherited: inh });
         st.rows.push(r);
         rows.append(r);
         r.querySelector('input')?.focus();
@@ -141,8 +180,6 @@ function fieldsStep(cat, model, getTable, required) {
       st.rows = st.rows || [];
       if (st.rows.length) rows.append(...st.rows); // geri dönülünce girilenler kalır
       else if (required) add();
-      const parent = st.parent || st.table;
-      const inh = inherited(model, parent);
       return h('div', {},
         h('p', {}, required ? 'Eklenecek alanlar. Alanlar alt sınıflara da kalıtılır; mevcut CI\'lar değişmez, değer kaynak eşlemesi veya elle girişle dolar.'
           : 'Yeni sınıfa özel alanlar. Üst sınıfın alanları zaten devralınır; aynı bilgiyi ikinci kez eklemeyin.'),
@@ -244,11 +281,11 @@ export async function openClassWizard() {
   });
 }
 
-export async function openFieldWizard({ table = null } = {}) {
+export async function openFieldWizard({ table = null, choice = false } = {}) {
   const [cat, model] = await Promise.all([schemaCatalog(), dataModel()]);
-  const st = { table: table && model.classes.some((c) => c.name === table) ? table : 'cmdb_ci_server', rows: [] };
+  const st = { table: table && model.classes.some((c) => c.name === table) ? table : 'cmdb_ci_server', rows: [], choice };
   return wizard({
-    title: 'Sınıfa alan ekle', state: st, finishLabel: 'Oluştur', start: table ? 1 : 0,
+    title: choice ? 'Seçim listeli alan ekle' : 'Sınıfa alan ekle', state: st, finishLabel: 'Oluştur', start: table ? 1 : 0,
     onFinish: async (s) => { await finish(s); },
     steps: [
       { id: 'sinif', title: 'Hangi sınıf?', render: (s) => h('div', {},

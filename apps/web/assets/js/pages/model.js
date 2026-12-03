@@ -6,7 +6,7 @@ import { closeDetail, openDetail, setHeader } from '../lib/shell.js';
 import { dataModel } from '../lib/data.js';
 import { openFieldWizard } from './schema-wizard.js';
 import { IMPACT_TR, addRelationRule, addRelationType, editRelationType, removeRelationRule } from './relation-edit.js';
-import { addChoice, editChoice, mapUnlisted } from './choice-edit.js';
+import { addChoice, convertToChoice, convertibleFields, editChoice, mapUnlisted } from './choice-edit.js';
 
 const TYPE_TR = { string: 'Metin', integer: 'Tam sayı', decimal: 'Ondalık', boolean: 'Evet/hayır', reference: 'Referans',
   glide_date: 'Tarih', glide_date_time: 'Tarih-saat' };
@@ -220,7 +220,16 @@ export async function renderModel(view, param) {
 
   function valuesTab() {
     const lifecycleFirst = [...m.choices].sort((a, b) => Number(!a.element.startsWith('life_cycle')) - Number(!b.element.startsWith('life_cycle')));
-    return lifecycleFirst.map((ch) => {
+    // Yeni seçim listesi (M1.5, F1-48): seçim listeli alan ekle ya da Evren'in serbest metin alanını çevir
+    const convertible = m.can_draft ? convertibleFields(m.classes) : [];
+    const head = m.can_draft ? h('div', { class: 'toolbar', id: 'choiceToolbar' },
+      h('button', { class: 'btn secondary', type: 'button', id: 'choiceFieldAdd', onclick: () => openFieldWizard({ choice: true }) },
+        'Seçim listeli alan ekle…'),
+      h('button', { class: 'btn ghost', type: 'button', id: 'choiceConvert', disabled: !convertible.length,
+        title: convertible.length ? null : 'Çevrilebilecek serbest metin alanı (u_) yok',
+        onclick: (ev) => convertToChoice({ fields: convertible, opener: ev.currentTarget }) }, 'Metin alanını seçim listesine çevir…'),
+      h('span', { class: 'muted small' }, 'Değişiklik setiyle: etki provası, onay ve yayın; hazırlayan onaylayamaz.')) : null;
+    return [head, ...lifecycleFirst.map((ch) => {
       const parent = ch.depends_on ? m.choices.find((x) => x.table === ch.table && x.element === ch.depends_on) : null;
       const pLabel = (v) => parent?.values.find((x) => x.value === v)?.label_tr || v;
       const legacyLabel = (el, v) => m.choices.find((x) => x.table === ch.table && x.element === el)?.values.find((x) => x.value === v)?.label_tr || v;
@@ -234,6 +243,11 @@ export async function renderModel(view, param) {
           onclick: (ev) => addChoice({ list: ch, parent, opener: ev.currentTarget }) }, 'Değer ekle…'),
         h('button', { class: 'btn small ghost', type: 'button', id: `chUnlisted-${key}`,
           onclick: (ev) => mapUnlisted({ list: ch, parent, opener: ev.currentTarget }) }, 'Liste dışı değerler…')) : null;
+      if (ch.empty) {
+        return section(`${ch.label_tr}`, h('p', { class: 'muted small' }, h('span', { class: 'mono' }, `${ch.table}.${ch.element}`)),
+          h('p', { class: 'notice warn', id: `choices-${key}-empty` }, 'Seçim listeli alan ama henüz değeri yok: formda boş açılır liste görünür. '
+            + 'İlk değerleri "Değer ekle…" ile girin; kaynakların gönderdiği yazımlar "Liste dışı değerler…"de.'), tools);
+      }
       return section(`${ch.label_tr}`,
         h('p', { class: 'muted small' }, h('span', { class: 'mono' }, `${ch.table}.${ch.element}`),
           parent ? ` · ${parent.label_tr} değerine bağımlı` : '', ch.verify ? ' ' : '', verifyPill(ch.verify)),
@@ -251,7 +265,7 @@ export async function renderModel(view, param) {
             hasAliases ? h('td', { class: 'small' }, (v.aliases || []).join(', ') || '—') : null,
             edit ? h('td', {}, h('button', { class: 'btn small ghost', type: 'button', 'aria-label': `Düzenle: ${v.label_tr}`,
               onclick: (ev) => editChoice({ list: ch, value: v, opener: ev.currentTarget }) }, 'Düzenle…')) : null))))));
-    });
+    })];
   }
 
   function relationsTab() {

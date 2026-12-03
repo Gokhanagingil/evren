@@ -2,10 +2,12 @@
 // kullanımdan kaldırma ve eşlenen eski değerler. Kod (ServiceNow'da saklanan değer) ve üst değer değişmez; anlamı aynı
 // kalır. Akış ilişki ve kural değişikliğiyle aynı: "Etkiyi gör" (doğrulama + CMDB'de sayım, yazmaz) → "Taslak oluştur"
 // (değişiklik seti) → başka biri onaylar ve yayımlar (kural 6). Liste dışı değerler penceresi kaynakların gönderdiği
-// serbest metni listeye eşler ya da yeni değer olarak ekler.
-import { h, formatNumber } from '../lib/dom.js';
+// serbest metni listeye eşler ya da yeni değer olarak ekler. Evren'in serbest metin alanı (u_) seçim listesine çevrilir
+// (M1.5, F1-48): bugünkü yazımlar listeye değer olur ya da bir değere eşlenir; boş bırakılan yazım liste dışı kalır.
+import { h, clear, fold, formatNumber } from '../lib/dom.js';
 import { choiceUnlisted, validateChangeSet } from '../lib/data.js';
 import { openFlow } from './rule-edit.js';
+import { slug } from './schema-wizard.js';
 
 function impactBox(res) {
   if (!res.ok) {
@@ -146,5 +148,84 @@ export async function mapUnlisted({ list, parent, opener }) {
       return { changes, name: `${list.label_tr}: liste dışı değerlerin eşlenmesi`.slice(0, 120) };
     },
     focus: rows[0]?.sel,
+  }, opener);
+}
+
+/** Seçim listesine çevrilebilen alanlar: Evren'in u_ önekli metin alanı (JSONB), seçim listesi değil, kullanımda. */
+export function convertibleFields(classes) {
+  return classes.flatMap((c) => (c.fields || []).filter((f) => f.name.startsWith('u_') && (f.type || 'string') === 'string'
+    && f.storage === 'jsonb' && !f.choice && !f.deprecated)
+    .map((f) => ({ table: c.name, element: f.name, label_tr: f.label_tr, class_label: c.label_tr })));
+}
+
+/** Serbest metni seçim listesine çevir: alan → bugünkü yazımlar → her yazımın liste değeri (aynı yazılanlar birleşir). */
+export function convertToChoice({ fields, opener }) {
+  const sel = h('select', { id: 'chConvField', 'aria-label': 'Çevrilecek alan' }, h('option', { value: '' }, 'Alan seçin…'),
+    fields.map((f, i) => h('option', { value: String(i) }, `${f.class_label} › ${f.label_tr} (${f.element})`)));
+  const box = h('div', { id: 'chConvValues', 'aria-live': 'polite' });
+  let rows = [];
+  let current = null;
+  sel.addEventListener('change', async () => {
+    rows = [];
+    current = fields[Number(sel.value)] || null;
+    clear(box);
+    if (!current) return;
+    box.append(h('p', { class: 'muted small' }, 'Bugünkü yazımlar okunuyor…'));
+    const data = await choiceUnlisted(current.table, current.element);
+    clear(box);
+    if (!data || !data.values.length) {
+      box.append(h('p', { class: 'notice', id: 'chConvEmpty' }, 'Bu alanda henüz değer yok. Çevirdikten sonra değerleri Değer listeleri\'nden ekleyin.'));
+      return;
+    }
+    const first = new Map(); // aynı yazım (büyük/küçük harf, Türkçe harf) ilk görülen biçimiyle önerilir
+    rows = data.values.map((u, i) => {
+      const k = fold(u.value);
+      if (!first.has(k)) first.set(k, u.value);
+      const inp = h('input', { type: 'text', id: `chConv-${i}`, maxlength: '80', value: first.get(k), autocomplete: 'off',
+        'aria-label': `"${u.value}" hangi liste değeri olsun?` });
+      return { u, inp };
+    });
+    box.append(...[
+      h('p', { class: 'small', id: 'chConvSummary' }, `${formatNumber(data.unlisted_cis)} CI'da ${formatNumber(data.total_values)} farklı yazım var. `
+        + 'Aynı değeri yazdığınız yazımlar tek liste değeri olur; boş bıraktığınız yazım liste dışı kalır (silinmez).'),
+      h('div', { class: 'tablewrap' }, h('table', { class: 'table compact', 'aria-label': 'Bugünkü yazımlar', id: 'chConvTable' },
+        h('thead', {}, h('tr', {}, h('th', {}, 'Bugünkü yazım'), h('th', { class: 'num' }, 'CI'), h('th', {}, 'Liste değeri'))),
+        h('tbody', {}, rows.map(({ u, inp }) => h('tr', {}, h('td', { class: 'mono' }, u.value),
+          h('td', { class: 'num' }, formatNumber(u.count)), h('td', {}, inp)))))),
+      data.total_values > data.values.length
+        ? h('p', { class: 'muted small' }, `En sık ${formatNumber(data.values.length)} yazım gösteriliyor; kalanlar liste dışı kalır, sonra eşlenir.`) : null,
+    ].filter(Boolean));
+  });
+  flow({
+    title: 'Metin alanını seçim listesine çevir',
+    intro: 'Yalnız Evren\'in kendi alanları (u_) çevrilir; ServiceNow alanının tipi değişmez. Yazımlar silinmez: listeye alınanlar '
+      + 've eşlenenler dağıtımdan sonra liste değerine çevrilir. Seçim listesi sonradan kaldırılamaz.',
+    fields: [field('Alan', sel, 'Serbest metin olarak tutulan, tekrar eden değerler (ör. bulunduğu yer, kullanım şekli).'), box],
+    read: () => {
+      if (!current) return { error: 'Çevrilecek alanı seçin.' };
+      const groups = new Map();
+      for (const { u, inp } of rows) {
+        const t = inp.value.trim();
+        if (!t) continue;
+        const k = fold(t);
+        if (!groups.has(k)) groups.set(k, { label: t, raws: [] });
+        groups.get(k).raws.push(u.value);
+      }
+      const changes = [{ op: 'modify_field', table: current.table, element: current.element, payload: { choice: true } }];
+      const used = new Set();
+      for (const { label, raws } of groups.values()) {
+        const base = slug(label, 40) || label;
+        let code = base;
+        for (let n = 2; used.has(code); n += 1) code = `${base}_${n}`;
+        used.add(code);
+        changes.push({ op: 'add_choice', table: current.table, element: current.element, payload: { value: code, label_tr: label } });
+        const aliases = [...new Set(raws.filter((r) => r !== code))];
+        if (aliases.length) {
+          changes.push({ op: 'modify_choice', table: current.table, element: current.element, payload: { value: code, aliases } });
+        }
+      }
+      return { changes, name: `${current.label_tr}: seçim listesine çevir`.slice(0, 120) };
+    },
+    focus: sel,
   }, opener);
 }

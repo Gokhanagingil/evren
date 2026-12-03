@@ -406,7 +406,8 @@ services/                 api, reconciler (çalışan + alım tüketicisi + outb
                           liste araçları: /api/v1/ci/columns, /ci?fields=&sort=, /ci/export (CSV), kayıtlı görünümler
                           /api/v1/list-views (routers/list_views.py; arayüzde ortak bileşen lib/listtools.js, ADR-0084);
                           seçim listeleri: liste dışı değerler GET /api/v1/choices/{tablo}/{alan}/unlisted (routers/choices.py),
-                          değer değişikliği modify_choice şema seti (Veri modeli → Değerler; ADR-0090);
+                          değer değişikliği modify_choice şema seti (Veri modeli → Değerler; ADR-0090); Evren'in u_ metin alanını
+                          seçim listesine çevirme modify_field choice, aynı uçta bugünkü yazımların provası (M1.5);
                           referans verileri /api/v1/refdata (routers/refdata.py): okuma; elle giriş ve CSV yalnız konumda
                           (öteki tablolar 409 ana_veri_kaynakta), onay bekleyenler /refdata/requests ve dört gözlü karar
                           /refdata/requests/{id}/decision (istek ingest.reference_edit, uzlaştırıcı yazar), geçmiş; Entra

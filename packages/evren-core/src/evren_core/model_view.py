@@ -89,13 +89,27 @@ def model_view(md: Metadata) -> dict[str, Any]:
     walk("cmdb_ci", 0)
 
     rr = md.relationship_rules or {}
+    choices = [{"table": ch["table"], "element": ch["element"], "depends_on": ch.get("depends_on"),
+                "verify": bool(ch.get("verify")),
+                "label_tr": (md.fields_of(ch["table"]).get(ch["element"]) or {}).get("label_tr", ch["element"]),
+                "values": [{k: v for k, v in val.items() if k in (
+                    "value", "label", "label_tr", "dependent_value", "legacy", "inactive", "aliases",
+                    "sequence")} for val in ch["values"]]}
+               for ch in md.choices]
+    # Seçim listeli ama henüz değeri olmayan alan da Değer listeleri'nde görünür; ilk değer oradan eklenir (M1.5, F1-48)
+    listed = {(ch["table"], ch["element"]) for ch in md.choices}
+    for cls in md.classes:
+        for f in cls.get("fields") or []:
+            if f.get("choice") and (cls["name"], f["name"]) not in listed:
+                choices.append({"table": cls["name"], "element": f["name"], "depends_on": None, "verify": False,
+                                "label_tr": f.get("label_tr", f["name"]), "values": [], "empty": True})
     return {
         "version": 1,
         "stats": {
             "classes": len(md.classes),
             "fields": sum(len(c.get("fields") or []) for c in md.classes),
             "core_columns": sum(1 for f in cmap["cmdb_ci"].get("fields") or [] if f.get("storage") == "column"),
-            "choice_lists": len(md.choices),
+            "choice_lists": len(choices),
             "relationship_types": len(md.relationship_types),
             "relationship_rules": len(rr.get("rules") or []),
             "identification_rules": len(md.identification),
@@ -103,13 +117,7 @@ def model_view(md: Metadata) -> dict[str, Any]:
             "to_verify": sum(len(v) for v in backlog.values()),
         },
         "classes": ordered,
-        "choices": [{"table": ch["table"], "element": ch["element"], "depends_on": ch.get("depends_on"),
-                     "verify": bool(ch.get("verify")),
-                     "label_tr": (md.fields_of(ch["table"]).get(ch["element"]) or {}).get("label_tr", ch["element"]),
-                     "values": [{k: v for k, v in val.items() if k in (
-                         "value", "label", "label_tr", "dependent_value", "legacy", "inactive", "aliases",
-                         "sequence")} for val in ch["values"]]}
-                    for ch in md.choices],
+        "choices": choices,
         "relationship_types": [{"name": t["name"], "label_tr": t.get("label_tr"), "verify": bool(t.get("verify")),
                                 "impact": t.get("impact") or "none"} for t in md.relationship_types],
         "relationship_rules": {

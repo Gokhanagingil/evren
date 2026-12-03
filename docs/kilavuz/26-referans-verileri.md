@@ -54,6 +54,13 @@ Kişiler bu sayfada değildir. Üretimde (Entra girişi) kişi kurum dizininden 
 
 Her biri değişiklik seti olur: **Etkiyi gör** kaç CI'ın etkileneceğini söyler, başka biri onaylar.
 
+Sekmenin başında iki düğme vardır:
+
+- **Seçim listeli alan ekle…**: alan sihirbazını seçim listesi işaretli açar. Etiketi yazarken benzer adlı bir alan zaten varsa gösterilir; aynı bilgiyse yeni alan açmayın. "… tipi" gibi bir tür anlatıyorsanız alt sınıf ya da Kategori ve Alt kategori önerilir.
+- **Metin alanını seçim listesine çevir…**: Evren'in kendi serbest metin alanı (adı `u_` ile başlar) açılır listeye çevrilir. Bugünkü yazımlar sayılarıyla listelenir. Aynı değeri yazdığınız yazımlar ("Lobi", "lobi") tek değer olur; boş bıraktığınız yazım silinmez, liste dışı kalır. ServiceNow'dan gelen alanlar çevrilmez; çevirme geri alınmaz.
+
+Değeri henüz olmayan seçim listesi de sekmede görünür ve "henüz değeri yok" uyarısı taşır; ilk değeri **Değer ekle…** ile girin.
+
 ## Teknik ayrıntı
 
 - [Ana veri yetkisi ve konumda dört göz (karar kaydı)](belge:adr/0098-ana-veri-yetkisi-ve-konumda-dort-goz)

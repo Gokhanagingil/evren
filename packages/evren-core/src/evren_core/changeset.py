@@ -9,7 +9,9 @@ temel dosyaların yorumları bozulmaz, her ortam aynı sonucu üretir ve geri al
 
 * ``add_class``            yeni sınıf (``u_`` önekli; ServiceNow özel tablo kuralı)
 * ``add_field``            yeni alan (``u_`` önekli, JSONB)
-* ``modify_field``         etiket, hassasiyet, uzunluk (yalnız artırma)
+* ``modify_field``         etiket, hassasiyet, uzunluk (yalnız artırma); Evren'in serbest metin alanını (``u_``, JSONB)
+                           seçim listesine çevirme (``choice: true``; M1.5, F1-48): var olan yazımlar silinmez, liste
+                           dışı değer olarak görünür ve aynı sette ya da sonra eşlenir (``modify_choice`` ``aliases``)
 * ``deprecate_field``      kullanımdan kaldır (alan kalır, düzenlemeden gizlenir)
 * ``add_choice``           seçim listesine değer (bağımlı listede üst değeriyle; isteğe bağlı sıra)
 * ``modify_choice``        seçim değerinin Türkçe etiketi, sırası, kullanımdan kaldırılması/geri alınması ve eşlenen
@@ -154,7 +156,8 @@ def describe(c: Change) -> str:
     if c.op == "add_field":
         return f"{c.table}.{c.element} alanı eklenir ({p.get('type')}, \"{p.get('label_tr')}\", {p.get('sensitivity', 'internal')})"
     if c.op == "modify_field":
-        parts = [f"{k} → {v}" for k, v in p.items()]
+        parts = ["serbest metinden seçim listesine çevrilir (var olan yazımlar kalır, liste dışı görünür)"
+                 if k == "choice" else f"{k} → {v}" for k, v in p.items()]
         return f"{c.table}.{c.element} alanı değişir: " + ", ".join(parts)
     if c.op == "deprecate_field":
         return f"{c.table}.{c.element} alanı kullanımdan kaldırılır (değerler kalır, düzenlenemez)"
@@ -316,9 +319,20 @@ def apply_changes(md: Any, changes: Iterable[Change]) -> Any:
                         raise ChangeError([f"{where}: fiziksel kolon (çekirdek alan) kullanımdan kaldırılamaz"])
                     field["deprecated"] = True
                 else:
-                    unknown = set(p) - {"label_tr", "sensitivity", "max_length"}
+                    unknown = set(p) - {"label_tr", "sensitivity", "max_length", "choice"}
                     if unknown or not p:
-                        raise ChangeError([f"{where}: yalnızca etiket, hassasiyet ve uzunluk değiştirilebilir"])
+                        raise ChangeError([f"{where}: yalnızca etiket, hassasiyet, uzunluk ve seçim listesi değiştirilebilir"])
+                    if "choice" in p:
+                        # Serbest metin → seçim listesi (M1.5): yalnız Evren'in kendi metin alanı; ServiceNow alanının tipi
+                        # değişmez. Geri dönüş yok: liste dışı yazım zaten saklandığı için gerek de yok.
+                        if p["choice"] is not True:
+                            raise ChangeError([f"{where}: seçim listesi yalnızca açılır (choice: true); kaldırılamaz"])
+                        if field.get("type") != "string" or field.get("storage", "jsonb") != "jsonb" \
+                                or not _CUSTOM.match(c.element or ""):
+                            raise ChangeError([f"{where}: yalnızca Evren'in u_ önekli metin alanı seçim listesine çevrilir"])
+                        if field.get("choice"):
+                            raise ChangeError([f"{where}: alan zaten seçim listeli"])
+                        field["choice"] = True
                     if "label_tr" in p:
                         if not (isinstance(p["label_tr"], str) and 1 <= len(p["label_tr"].strip()) <= 80):
                             raise ChangeError([f"{where}: Türkçe etiket 1–80 karakter olmalı"])

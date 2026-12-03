@@ -16,7 +16,7 @@ from evren_core.governance import NOT_RETIRED_SQL
 from evren_core.metadata import CORE_COLUMNS
 from evren_core.normalize import ascii_fold
 
-from ..deps import Ctx, context
+from ..deps import Ctx, context, field_visible
 from ..errors import ApiError
 
 router = APIRouter(prefix="/api/v1", tags=["seçim listeleri"])
@@ -44,11 +44,16 @@ def unlisted(table: str, element: str, ctx: Ctx = Depends(context)) -> dict[str,
     if table not in md.class_map:
         raise ApiError(404, "bulunamadi", "Sınıf tanımsız.")
     fdef = md.fields_of(table).get(element)
-    if not fdef or not fdef.get("choice"):
+    choice = bool(fdef and fdef.get("choice"))
+    # Serbest metni seçim listesine çevirmenin provası (M1.5, F1-48): Evren'in u_ önekli metin alanında bugünkü yazımlar
+    convertible = bool(fdef and not choice and fdef.get("type") == "string" and fdef.get("storage", "jsonb") == "jsonb"
+                       and element.startswith("u_"))
+    if not (choice or convertible):
         raise ApiError(404, "bulunamadi", "Bu alan seçim listeli değil.")
-    ch = md.choice_list(fdef.get("_table", table), element)
-    if ch is None:
-        raise ApiError(404, "bulunamadi", "Seçim listesi yok.")
+    if not field_visible(ctx, table, element):
+        raise ApiError(403, "yetki_yok", "Bu alanı görme yetkiniz yok.")
+    # Değeri henüz olmayan seçim listesi boş listedir: bütün yazımlar liste dışıdır
+    ch = (md.choice_list(fdef.get("_table", table), element) if choice else None) or {"values": [], "depends_on": None}
     f = ctx.read_filter(table, "c")
     classes = sorted(md.hierarchy.descendants(table) | {table})
     expr = _expr(md, table, element)
@@ -83,6 +88,7 @@ def unlisted(table: str, element: str, ctx: Ctx = Depends(context)) -> dict[str,
                            "suggestion_label": labels.get(suggestion or ""), "parent": top_parent})
     return {
         "table": fdef.get("_table", table), "element": element, "label": fdef.get("label_tr", element),
+        "choice": choice, "convertible": convertible,
         "depends_on": ch.get("depends_on"),
         "values": out_values[:MAX_VALUES], "total_values": len(out_values),
         "unlisted_cis": sum(v["count"] for v in out_values),

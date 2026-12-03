@@ -114,8 +114,7 @@ C1.8'deki teslim denetimi üç boşluk gösterdi:
 
 ## Bilinen sınırlar
 
-- Kişi ve grup üyeliği hâlâ ServiceNow ya da Entra eşitlemesinden gelir. Kurum dizini bağlayıcısı (F1-42) kurumun
-  dizin kararından sonra yazılır.
+- Kişi ve grup üyeliği kurum dizininden gelir (F1-42, ADR-0101; dizin bağlanana kadar ServiceNow'dan).
 - "ServiceNow'da da var" işaretinde Evren satırına bağlı CI'ların taşınması elle yapılır (toplu güncelleme). Otomatik
   taşıma bilinçli olarak yok.
 - Eşleme kaldırılınca liste değerine çevrilmiş CI'lar kendiliğinden eski yazıma dönmez. Kaynak kaydı değişip yeniden
@@ -124,3 +123,20 @@ C1.8'deki teslim denetimi üç boşluk gösterdi:
   eşlemek gerekir.
 - Referans tablolarının denetim izi `ingest.reference_edit`'tedir. ServiceNow'dan gelen değişikliklerin geçmişi kaynak
   kaydındadır (`ingest.source_record`); iki geçmiş tek ekranda birleşmez.
+
+## Ek: seçim listesi yönetiminin tamamlanması (M1.5, F1-48, 03.12.2026)
+
+- **Değeri olmayan seçim listesi görünür.** Seçim listeli işaretlenip henüz değeri girilmemiş alan Değer listeleri'nde
+  boş liste olarak, uyarıyla durur; ilk değer oradan eklenir. Önceden listeye hiç girmiyordu.
+- **Kısayol:** Değer listeleri'nde "Seçim listeli alan ekle…" alan sihirbazını seçim listesi işaretli açar.
+- **Serbest metin → seçim listesi.** Yalnız Evren'in kendi metin alanı (`u_`, JSONB) çevrilir (`modify_field`
+  `choice: true`). ServiceNow alanının tipi değişmez (kural 6 ve ServiceNow uyumu). Bugünkü yazımlar sayılarıyla
+  gösterilir; aynı yazılanlar tek değer olur ve eski yazımları o değere eşlenir (`add_choice` + `modify_choice`
+  `aliases`, aynı sette). Boş bırakılan yazım silinmez, liste dışı kalır. Seçim listesi sonradan kaldırılamaz: liste dışı
+  yazım zaten saklandığı için geri dönüşe gerek yoktur. Prova kaç CI'da kaç farklı yazım olduğunu söyler; dağıtımdan
+  sonra eşlenen yazımlar yeniden uzlaştırmayla değere çevrilir (`rule_rollout.value_match`).
+- **Alan sihirbazında yön gösterme.** Etiket yazılırken benzer adlı devralınan alanlar gösterilir ("aynı bilgiyse var
+  olanı kullanın"). Tür bildiren adlarda ("… tipi", "tür", "kategori") alt sınıf ya da Kategori ve Alt kategori seçim
+  listesi önerilir. Genel sözcükler ("tipi", "numarası") benzerlikte sayılmaz. Uyarı engel değildir; karar insanındır.
+- **Sınır:** Benzerlik sözcük ve köke dayanır, anlamı bilmez. Eşanlamlı ama farklı yazılan alanları ("Bulunduğu yer"
+  ile "Konum") yakalamaz.

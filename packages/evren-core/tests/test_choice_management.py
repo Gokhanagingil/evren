@@ -139,3 +139,35 @@ def test_choice_change_is_reversible_and_targets_one_value(metadata):
     # Değer eklemenin tersi yok: karışık set geri alınamaz (değer silinmez)
     assert inverse_changes(metadata, [*changes, Change("add_choice", "cmdb_ci", "used_for",
                                                          {"value": "Lab", "label_tr": "Laboratuvar"})]) is None
+
+
+def test_free_text_field_becomes_a_choice_list_only_for_evren_fields(metadata):
+    """M1.5 (F1-48): Evren'in u_ metin alanı seçim listesine çevrilir; yazımlar aynı sette değere eşlenir. ServiceNow
+    alanı, metin olmayan alan, zaten seçim listeli alan çevrilmez; seçim listesi kaldırılamaz."""
+    from evren_core.model_view import model_view
+
+    add = Change("add_field", "cmdb_ci_server", "u_bulundugu_yer", {"type": "string", "label_tr": "Bulunduğu yer"})
+    num = Change("add_field", "cmdb_ci_server", "u_adet", {"type": "integer", "label_tr": "Adet"})
+    md = apply_changes(metadata, [add, num])
+    conv = [Change("modify_field", "cmdb_ci_server", "u_bulundugu_yer", {"choice": True}),
+            Change("add_choice", "cmdb_ci_server", "u_bulundugu_yer", {"value": "lobi", "label_tr": "Lobi"}),
+            Change("modify_choice", "cmdb_ci_server", "u_bulundugu_yer", {"value": "lobi", "aliases": ["Lobi", "LOBİ"]})]
+    out = apply_changes(md, conv)
+    assert out.fields_of("cmdb_ci_server")["u_bulundugu_yer"]["choice"] is True
+    assert set(out.choice_aliases()[("cmdb_ci_server", "u_bulundugu_yer")].values()) == {"lobi"}  # yazımlar → "lobi"
+    assert "seçim listesine çevrilir" in describe(conv[0])
+    for change, fragment in (
+            (Change("modify_field", "cmdb_ci", "name", {"choice": True}), "kalıtılan alan|u_ önekli"),
+            (Change("modify_field", "cmdb_ci_server", "u_adet", {"choice": True}), "u_ önekli metin"),
+            (Change("modify_field", "cmdb_ci_server", "u_bulundugu_yer", {"choice": False}), "kaldırılamaz")):
+        with pytest.raises(ChangeError, match=fragment):
+            apply_changes(md, [change])
+    with pytest.raises(ChangeError, match="zaten seçim listeli"):
+        apply_changes(out, [conv[0]])
+    # Değeri henüz olmayan seçim listesi Değer listeleri'nde boş liste olarak görünür
+    empty = apply_changes(md, conv[:1])
+    view = model_view(empty)
+    entry = next(c for c in view["choices"] if c["element"] == "u_bulundugu_yer")
+    assert entry["empty"] is True and entry["values"] == [] and entry["label_tr"] == "Bulunduğu yer"
+    assert view["stats"]["choice_lists"] == len(metadata.choices) + 1
+    assert not any(c.get("empty") for c in model_view(metadata)["choices"])

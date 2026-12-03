@@ -120,3 +120,57 @@ def test_published_choice_change_can_be_reverted_through_four_eyes():
         assert back["changes"][0]["op"] == "modify_choice" and payload["value"] == "Demonstration"
         assert payload["label_tr"] != change["payload"]["label_tr"] and payload["sequence"] != 1
         publish(rv.json()["id"])  # sınamanın etkisi kalmaz
+
+
+def test_free_text_field_conversion_preview_and_values_after_conversion():
+    """M1.5 (F1-48): Evren'in u_ metin alanındaki bugünkü yazımlar seçim listesine çevrilmeden önce sayılır; prova
+    farklı yazım sayısını söyler. Çevrildikten sonra değeri olmayan liste boştur ve bütün yazımlar liste dışıdır.
+    ServiceNow alanı (name) çevrilemez ve yazımları bu uçtan okunamaz."""
+    from evren_core.changeset import Change, apply_changes
+
+    tag = uuid.uuid4().hex[:6]
+    field = f"u_yer_{tag}"
+    with make_client(("evren_reader", "evren_schema_designer"), "secim-cevirme") as designer:
+        md = designer.app.state.metadata
+        with_field = apply_changes(md, [Change("add_field", "cmdb_ci_server", field,
+                                               {"type": "string", "label_tr": "Bulunduğu yer"})])
+        with psycopg.connect(autocommit=True) as conn:  # alan yayımlanmış gibi sözlüğe girer (sınama sonunda çıkar)
+            conn.execute("""INSERT INTO meta.sys_dictionary (name, element, label_tr, internal_type, max_length)
+                            VALUES ('cmdb_ci_server', %s, 'Bulunduğu yer', 'string', 255)""", (field,))
+            ids = [conn.execute("""INSERT INTO cmdb.cmdb_ci (sys_class_name, name, class_attributes)
+                                   VALUES ('cmdb_ci_linux_server', %s, jsonb_build_object(%s::text, %s::text))
+                                   RETURNING sys_id""", (f"yer-{tag}-{i}", field, v)).fetchone()[0]
+                   for i, v in enumerate(["Lobi", "lobi", "Depo", "Lobi"])]
+        try:
+            designer.app.state.metadata = with_field
+            body = designer.get(f"/api/v1/choices/cmdb_ci_server/{field}/unlisted").json()
+            assert (body["choice"], body["convertible"]) == (False, True)
+            assert {v["value"]: v["count"] for v in body["values"]} == {"Lobi": 2, "lobi": 1, "Depo": 1}
+            assert body["unlisted_cis"] == 4
+            assert designer.get("/api/v1/choices/cmdb_ci/name/unlisted").status_code == 404
+            changes = [{"op": "modify_field", "table": "cmdb_ci_server", "element": field, "payload": {"choice": True}},
+                       {"op": "add_choice", "table": "cmdb_ci_server", "element": field,
+                        "payload": {"value": "lobi", "label_tr": "Lobi"}},
+                       {"op": "modify_choice", "table": "cmdb_ci_server", "element": field,
+                        "payload": {"value": "lobi", "aliases": ["Lobi"]}}]
+            res = designer.post("/api/v1/schema/change-sets/validate", headers=CSRF, json={"changes": changes}).json()
+            assert res["ok"], res
+            conv = res["impact"][0]
+            assert (conv["with_value"], conv["distinct_values"]) == (4, 3)
+            assert any("3 farklı yazım" in n and "silinmez" in n for n in conv["notes"])
+            core = designer.post("/api/v1/schema/change-sets/validate", headers=CSRF, json={"changes": [
+                {"op": "modify_field", "table": "cmdb_ci", "element": "name", "payload": {"choice": True}}]}).json()
+            assert core["ok"] is False and any("u_ önekli metin" in e for e in core["errors"])
+            # Çevrildi, değer yok: liste boş, bütün yazımlar liste dışı
+            designer.app.state.metadata = apply_changes(with_field, [Change(
+                "modify_field", "cmdb_ci_server", field, {"choice": True})])
+            after = designer.get(f"/api/v1/choices/cmdb_ci_server/{field}/unlisted").json()
+            assert (after["choice"], after["total_values"]) == (True, 3)
+            model = designer.get("/api/v1/schema/model").json()
+            assert any(c["element"] == field and c.get("empty") for c in model["choices"])
+        finally:
+            designer.app.state.metadata = md
+            with psycopg.connect(autocommit=True) as conn:
+                conn.execute("""UPDATE cmdb.cmdb_ci SET install_status = 7, class_attributes = class_attributes - %s
+                                 WHERE sys_id = ANY(%s::bpchar[])""", (field, ids))
+                conn.execute("DELETE FROM meta.sys_dictionary WHERE name = 'cmdb_ci_server' AND element = %s", (field,))

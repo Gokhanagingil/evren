@@ -185,6 +185,16 @@ def _impact(ctx: Ctx, cur: Any, changes: list[Change]) -> list[dict[str, Any]]:
                             (classes, c.element))
                 item["with_value"] = cur.fetchone()[0]
                 item["notes"].append(f"{item['with_value']} CI'da değer var; değerler kalır, alan düzenlenemez olur.")
+            if c.op == "modify_field" and c.payload.get("choice") is True and c.element:
+                # Serbest metin → seçim listesi (M1.5, F1-48): bugünkü yazımlar silinmez
+                cur.execute("""SELECT count(*), count(DISTINCT class_attributes->>%s) FROM cmdb.cmdb_ci
+                                WHERE sys_class_name = ANY(%s) AND coalesce(class_attributes->>%s, '') <> ''""",
+                            (c.element, classes, c.element))
+                n, distinct = cur.fetchone()
+                item["with_value"], item["distinct_values"] = n, distinct
+                item["notes"].append(f"{n} CI'da {distinct} farklı yazım var. Yazımlar silinmez: listeye alınanlar ve "
+                                     "eşlenenler dağıtımdan sonra liste değerine çevrilir, kalanlar Değer listeleri → "
+                                     "Liste dışı değerler'de görünür.")
             if c.op == "modify_field" and "sensitivity" in c.payload:
                 item["notes"].append("Hassasiyet değişir: okuma izni bu düzeyin altında kalan roller alanı göremez.")
         elif c.op in ("set_source_lifecycle", "add_data_source"):
