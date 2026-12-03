@@ -56,6 +56,13 @@ def test_wait_rule_admits_after_the_wait_and_role_and_conditions_narrow(md):
                   now=NOW, hierarchy=md.hierarchy)
     assert decide(contains, cls="cmdb_ci_server", role=None, attributes={}, first_seen=NOW, now=NOW,
                   hierarchy=md.hierarchy) is None  # alan yoksa "içerir" sağlanmaz
+    # Türkçe karakter ve büyük/küçük harf: "İŞ-" ile başlayan kural "is-deneme" adını da yakalar
+    turkish = [_rule(attribute="name", op="starts_with", value="İŞ-")]
+    for name in ("is-deneme", "İŞ-DENEME", "Iş-deneme"):
+        assert decide(turkish, cls="cmdb_ci_server", role=None, attributes={"name": name}, first_seen=NOW, now=NOW,
+                      hierarchy=md.hierarchy), name
+    assert decide(turkish, cls="cmdb_ci_server", role=None, attributes={"name": "isdeneme"}, first_seen=NOW, now=NOW,
+                  hierarchy=md.hierarchy) is None
 
 
 @pytest.mark.parametrize(("rule", "fragment"), [

@@ -15,6 +15,7 @@
 | Saklama | Değişim geçmişinin çevrimiçi ve arşivde ne kadar tutulacağı |
 | Yaşam sonu kataloğu | Ürünlerin destek bitişleri, kurumun ek sözleşmeleri |
 | Normalleştirme | İşletim sistemi kataloğu ve üretici takma adları |
+| CMDB'ye alma | Kaynaktan gelen hangi kayıtların CI olmayacağı ya da ancak belli bir süre görülmeye devam ederse CI olacağı ([Kural merkezi](kilavuz:kurallar)) |
 | Maliyet | Para birimi ve maliyetin anlamı |
 | Yapay zekâ yönetişimi | Kullanımların durumu, onaylı modeller, etki değerlendirmesi |
 | Lisans kataloğu | Ürünün CMDB'de nasıl tanınacağı ve ölçütü |

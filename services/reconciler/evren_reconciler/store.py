@@ -1582,8 +1582,22 @@ class ReconcilerStore:
         for row in rows:
             res = self.apply(_record_from_row(row))
             out["checked"] += 1
-            out["admitted"] += res.outcome != "not_admitted"
+            if res.outcome == "not_admitted":
+                continue
+            out["admitted"] += 1
+            if res.ci_sys_id:
+                self._admitted_relations(row["data_source"], row["source_key"])
         return out
+
+    def _admitted_relations(self, data_source: str, source_key: str) -> None:
+        """Bekletmeden alınan kaydın ilişkileri: ilişkiler kaynak çalışması kapanınca yazılır, ama yeniden
+        değerlendirmeyle alınan kayıt bir çalışmada değildir. Kaydın bildirdiği ilişkiler ve aynı kaynakta ona işaret
+        eden kayıtların ilişkileri hemen yazılır (iki uç da CI'a bağlıysa; başka kaynağın işaret ettikleri o kaynağın
+        bir sonraki çalışmasında)."""
+        with self.conn.transaction(), self.conn.cursor() as cur:
+            self._resolve_relations_of(cur, data_source, source_key)
+            self._write_relations(cur, data_source, sql.SQL("sr.relations @> %s::jsonb"),
+                                  json.dumps([{"target_source_key": source_key}]))
 
     def _ensure_ci(self, cur: psycopg.Cursor[Any], sys_id: str, record: IngestRecord) -> bool:
         if not _SYSID.match(sys_id):

@@ -5,6 +5,7 @@
 - **Tanımlama:** gelen kaydın hangi CI olduğuna hangi bilgilerle karar verildiği (seri numarası, UUID, FQDN…).
 - **Uzlaştırma:** kaynaklar farklı değer bildirdiğinde hangi kaynağın hangi alanda geçerli olduğu.
 - **Tazeleme ve eskime:** değerin ne zaman eski sayıldığı, CI'ın ne zaman emekliye ayırma adayı olduğu.
+- **CMDB'ye alma:** kaynaktan gelen kaydın CI olup olmayacağı (aşağıda).
 
 Her kural ailesinin kartı son 7 günde ne yaptığını söyler. **Uzlaştırma** sekmesindeki "Bu değer nereden geldi?" tablosu, bugünkü kayıtlarda her kuralın belirlediği değerleri ve kazanan kaynağı gösterir. Sarı uyarı, hiçbir kurala bağlı olmayan alanları listeler.
 
@@ -33,6 +34,17 @@ Kural doğru ama tek bir kayıtta yanlış sonuç veriyorsa kuralı değiştirme
 
 Gerekçe yazın ve en çok 365 günlük süre verin. İstisnayı başka bir Veri sorumlusu [İstisnalar](#/kurallar/istisnalar) sekmesinde onaylar. Süre dolunca istisna kendiliğinden kalkar; isterseniz daha önce **Geri al…** ile kaldırın. Aynı alanda istisnalar birikirse sayfa kuralı değiştirmenizi önerir. Bir CI'daki istisnalar CI panelinin **Kural istisnaları** bölümünde de görünür.
 
+## CMDB'ye alınmayanlar
+
+Kaynaklar gördükleri her şeyi bildirir; her şey CI olmamalıdır. Bir saat yaşayan konteyner, deneme sunucusu ya da sahipsiz uç cihaz CMDB'yi kirletir. Bunu **CMDB'ye alma** politikası belirler. Her kural bir sınıfa bakar; isteğe bağlı olarak kaynağın rolüne ve bir alana da (ör. ad "tmp-" ile başlar) bakar. Kuralın iki eylemi var:
+
+- **Alınmaz:** kayıt saklanır, CI açılmaz.
+- **Görülmeye devam ederse alınır:** kayıt belirtilen süre boyunca gelmeye devam ederse CI açılır. Daha önce kaybolan kayıt CMDB'ye hiç girmez.
+
+[CMDB'ye alma](#/kurallar/alma) sekmesi her kuralın bugün kaç kaydı beklettiğini gösterir. Bağlayıcıları görebilen roller kayıtları da görür: kaynak, ad ve neden. Bir kuralın satırındaki **Kayıtları göster** düğmesi listeyi o kurala daraltır.
+
+Politika yalnız **yeni** CI açılmasını durdurur. CMDB'de zaten olan bir CI kurala uysa da emekliye ayrılmaz; temizlemek ayrı bir karardır (eskime ya da elle emekliye ayırma). Kuralı değiştirmek için sekmedeki **Politikalar → CMDB'ye alma** bağlantısını kullanın ([Kurum politikaları](kilavuz:politikalar)). Etki provası, bekletilen kayıtlardan kaçının alınacağını ve yeni kurala uyup bugün CI'ı olan kayıt sayısını söyler. Kural kapanınca ya da kaldırılınca bekletilen kayıtlar en geç 10 dakika içinde alınır.
+
 ## Öteki kurallar
 
 - Kalite ve kapsam kuralları (bulgu ve görev açan kurallar): [CMDB sağlığı](kilavuz:saglik).
@@ -44,3 +56,4 @@ Gerekçe yazın ve en çok 365 günlük süre verin. İstisnayı başka bir Veri
 - [Kimlik çözümleme ve uzlaştırma](belge:03-kimlik-ve-uzlastirma)
 - [Kural merkezi (karar kaydı)](belge:adr/0047-kural-merkezi)
 - [Kaynak rolleri (karar kaydı)](belge:adr/0009-kaynak-rolleri-urun-bagimsizligi)
+- [CMDB'ye alma politikası (karar kaydı)](belge:adr/0103-cmdbye-alma-politikasi)

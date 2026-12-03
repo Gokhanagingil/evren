@@ -13,7 +13,11 @@ from datetime import timedelta
 
 from test_store_pg import NOW, fetch, rec
 
+from evren_core.envelope import IngestRecord, RelationRef
 from evren_reconciler import ReconcilerStore
+
+RUNS_ON = "Runs on::Runs"
+DEPENDS = "Depends on::Used by"
 
 RULES = [
     {"id": "gecici", "label": "Geçici sunucu", "class": "cmdb_ci_server", "attribute": "name", "op": "starts_with",
@@ -74,6 +78,32 @@ def test_wait_rule_admits_after_the_wait_without_a_new_run(as_reconciler, metada
     clock["now"] = NOW + timedelta(hours=25)
     out = store.recheck_admission(due_only=True)
     assert out["admitted"] >= 1 and _links(as_reconciler, f"vm-{tag}-w") and _hold(as_reconciler, f"vm-{tag}-w") is None
+
+
+def test_admitted_record_gets_its_relations_without_waiting_for_the_next_run(as_reconciler, metadata):
+    """İlişkiler çalışma kapanışında yazılır; bekletmeden alınan kaydın kendi bildirdiği ve aynı kaynakta ona işaret
+    eden ilişkiler alındığı anda yazılır."""
+    tag = uuid.uuid4().hex[:6]
+    clock = {"now": NOW}
+    store = ReconcilerStore(as_reconciler, _md(metadata), clock=lambda: clock["now"])
+    run = store.start_run(uuid.uuid4(), "vCenter", started_at=NOW)
+    host = store.apply(rec("vCenter", f"vh-{tag}", run, name=f"esx-{tag}", serial_number=f"ESX{tag}0001")).ci_sys_id
+    vm = IngestRecord(data_source="vCenter", run_id=run, source_key=f"vm-{tag}-r", class_hint="cmdb_ci_vmware_instance",
+                      attributes={"name": f"yeni-{tag}", "serial_number": f"VMR{tag}0001"},
+                      relations=[RelationRef(type=RUNS_ON, direction="parent", target_source_key=f"vh-{tag}")],
+                      observed_at=NOW)
+    assert store.apply(vm).outcome == "not_admitted"
+    store.apply(IngestRecord(data_source="vCenter", run_id=run, source_key=f"db-{tag}", class_hint="cmdb_ci_linux_server",
+                             attributes={"name": f"vt-{tag}", "serial_number": f"VTB{tag}0001"},
+                             relations=[RelationRef(type=DEPENDS, direction="parent", target_source_key=f"vm-{tag}-r")],
+                             observed_at=NOW))
+    store.finish_run(run)
+    rels = "SELECT count(*) FROM cmdb.cmdb_rel_ci WHERE child = %s OR parent = %s"
+    assert fetch(as_reconciler, rels, host, host)[0][0] == 0  # alınmayan kaydın ilişkisi yazılmadı
+    clock["now"] = NOW + timedelta(hours=25)
+    assert store.recheck_admission(due_only=True)["admitted"] >= 1
+    (ci,), = _links(as_reconciler, f"vm-{tag}-r")
+    assert fetch(as_reconciler, rels, ci, ci)[0][0] == 2  # sanal makine → host ve sunucu → sanal makine
 
 
 def test_policy_does_not_touch_existing_cis_and_keeps_excluded_records_out_of_the_queue(as_reconciler, metadata):
