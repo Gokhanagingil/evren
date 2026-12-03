@@ -53,12 +53,17 @@ def test_scope_fills_empty_company_with_lowest_priority(as_reconciler, metadata)
                                       "WHERE ci_sys_id = %s", ci)[0]
     assert winners["source"] == "Evren" and winners["role"] == "Platform"
     assert winners["reason"].startswith(f"Müşteri kapsamı: kaynak örneği müşteriyi bildirdi (ANADOLU LOJİSTİK {tag})")
-    # ITSM (ServiceNow) şirketi kapsamdan önce gelir: elle, ITSM ve hazırlama her zaman kazanır
     sn = store.start_run(uuid.uuid4(), "ServiceNow", started_at=NOW)
-    assert store.apply(rec("ServiceNow", f"sn-{tag}", sn, name=f"mus-{tag}", serial_number=f"MS{tag}",
-                           company=ids["b"])).ci_sys_id == ci
+    # ITSM başka bir müşteriyi söylüyor: kimlik müşteri kapsamında (T1.3), kayıt "farklı müşteri" kuyruğuna; şirket aynı
+    other = store.apply(rec("ServiceNow", f"sn-{tag}-b", sn, name=f"mus-{tag}", serial_number=f"MS{tag}",
+                            company=ids["b"]))
+    assert other.outcome == "review" and "Farklı müşteri" in other.summary and _company(as_reconciler, ci) == ids["a"]
+    # ITSM'in şirketi kapsamdan önce gelir (elle, ITSM ve hazırlama her zaman kazanır): müşteri olmayan şirket
+    # (sağlayıcının kendi kaydı) seriyle aynı CI'a bağlanır ve kapsamın yazdığı şirketi geçer; çelişkiyi kural gösterir
+    vendor = store.apply(rec("ServiceNow", f"sn-{tag}-v", sn, name=f"mus-{tag}", serial_number=f"MS{tag}",
+                             company=ids["vendor"]))
     store.finish_run(sn)
-    assert _company(as_reconciler, ci) == ids["b"]
+    assert vendor.ci_sys_id == ci and _company(as_reconciler, ci) == ids["vendor"]
 
 
 def test_unresolved_or_mixed_scope_writes_no_company(as_reconciler, metadata):

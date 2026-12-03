@@ -142,6 +142,40 @@ CI'ın şirketi ServiceNow'a `company` alanıyla gider. Şirketin ServiceNow kar
 - **Sınır:** iki müşterinin kapsamının tek CI'da buluşması bugün otomatik eşleşmeyle olabilir (seri ya da ad aynı). T1.3
   kimliği kapsamlı yapınca bu yalnız insan kararıyla (kuyruk, birleştirme) olabilecek; kural o durumda da yakalar.
 
+## Uygulama notu: T1.3 kimlik müşteri kapsamında (03.12.2026)
+
+- **Kaydın kapsamı** (uzlaştırıcı `_record_scope`): örneğin bildirdiği kapsamın müşteri şirketi; çözülmezse `?`
+  önekli belirteç (hiçbir CI'ın müşterisine eşit değildir). Kapsam yoksa ve kaynak şirket yazmaya yetkiliyse (elle,
+  ITSM, hazırlama) kaydın kendi şirketinin müşterisi. Yoksa kapsamsız.
+- **CI'ın müşterisi**: `ref.customer_of(company)` (göç 0100). Şirket ya da kanonik kaydı müşteri bayraklıysa kanonik
+  şirket; değilse yok. Kimlik profilinde saklanmaz, okuma anında türetilir; şirket elle düzeltilince kimlik de izler.
+- **Çözümleyici** (`scope_relation`):
+  - `same`: aynı kapsam, her anahtar geçerli;
+  - `open`: biri kapsamsız ve küresel kimlik ortak. Aynı fiziksel nesnedir, eşleşir. Örnek: paylaşılan izleme aracının
+    seriyle gördüğü müşteri sunucusu. Kapsamsız CI müşteri kaydıyla müşterinin olur;
+  - `cross`: iki farklı müşteri ve küresel kimlik ortak. Kuyruk, gerekçesi "Farklı müşteri";
+  - `out`: kapsamlar farklı, ortak küresel kimlik yok. Ad ya da IP kapsam dışına taşmaz; aday değildir.
+
+  Kapsamlı anahtarlar: ad, kısa ad, FQDN, IP. Küresel anahtarlar: seri, UUID, MAC, dış kimlik, sınıf anahtarı.
+- **Bağlı kayıt**: müşteri farkı kuyruk açmaz ve bağ değişmez. Çelişkiyi T1.2'nin kalite kuralı gösterir.
+- **Elle CI açma**: girilen şirketin kapsamında mükerrer denetimi yapılır.
+- **Tanımlama kuralı provası**: kayıtların kapsamıyla çözülür.
+- **Mükerrer**:
+  - FQDN paylaşımı yalnız aynı müşteride mükerrer adayıdır (göç 0100). Seri gibi küresel anahtar farklı müşteride de
+    adaydır.
+  - Birleştirmede yeni engel `musteri_farkli`. Sağlayıcının CI'ı müşterininkiyle birleştirilebilir.
+- **Ad/IP çakışma denetimi**: `customer` parametresi; verilirse yalnız o müşterinin CI'ları ve kaynak kayıtları sayılır.
+- **Ağ üyeliği** (CI ayrıntısı ve `network_mismatch` kuralı): CI'ın adresi yalnız kendi müşterisinin ya da sağlayıcının
+  (paylaşılan) ağında aranır. VLAN üyeliği ilişkisi açık bildirimdir, kapsamdan bağımsızdır.
+- **ITSM'in şirketi** başka müşteriyi söylüyorsa kayıt kuyruğa düşer; şirket sessizce değişmez. Müşteri olmayan şirket
+  (sağlayıcının kendi kaydı) seriyle bağlanır ve öncelik kuralıyla şirketi yazar.
+- **Bilinen sınır (paylaşılan araçlar)**: tek bir izleme ya da keşif örneği birden çok müşterinin sunucusunu kapsamsız
+  görüyorsa ve seri, UUID ya da MAC vermiyorsa, ad ve IP ile müşteri CI'ına bağlanamaz; sağlayıcının CI'ı olarak ayrı
+  açılır (mükerrer). Çözüm:
+  - müşteri başına ayrı örnek;
+  - ya da kapsamın eşleme dosyasından kayıt başına okunması (ör. Zabbix'te host grubu → müşteri). Bu ikincisi ayrı
+    adımdır; proje sahibine soruldu.
+
 ## Değerlendirilen seçenekler
 
 1. **ServiceNow'daki gibi alan ayrımı (`sys_domain`).** Her tabloya alan sütunu ve hiyerarşi gerekirdi. ServiceNow'da

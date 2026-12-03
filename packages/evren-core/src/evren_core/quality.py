@@ -553,7 +553,8 @@ _NETS = ("(SELECT * FROM (SELECT n.sys_id, n.name, n.sys_class_name, n.class_att
          "n.class_attributes->>'subnet' AS subnet, meta.try_inet(n.class_attributes->>'subnet') AS net, "
          "coalesce(nullif(n.used_for, ''), (SELECT v.used_for FROM cmdb.cmdb_rel_ci r JOIN cmdb.cmdb_ci v "
          "ON v.sys_id = r.parent WHERE r.child = n.sys_id AND v.sys_class_name = ANY(%s) AND coalesce(v.used_for, '') <> '' "
-         "AND r.type IN (SELECT sys_id FROM cmdb.cmdb_rel_type WHERE name = %s) ORDER BY v.name LIMIT 1)) AS purpose "
+         "AND r.type IN (SELECT sys_id FROM cmdb.cmdb_rel_type WHERE name = %s) ORDER BY v.name LIMIT 1)) AS purpose, "
+         "ref.customer_of(n.company::text) AS customer "
          "FROM cmdb.cmdb_ci n WHERE n.sys_class_name = ANY(%s) "
          "AND coalesce(n.life_cycle_stage, '') <> 'End of Life' AND coalesce(n.install_status, 0) <> 7) n0 "
          "WHERE n0.purpose IS NOT NULL)")
@@ -561,7 +562,8 @@ _IS_MEMBER = ("EXISTS (SELECT 1 FROM cmdb.cmdb_rel_ci m WHERE m.parent = n.sys_i
               "AND m.type IN (SELECT sys_id FROM cmdb.cmdb_rel_type WHERE name = %s))")
 #: CI'ın ağ adaptörlerinin adresleri (ağ cihazı hariç): (CI, adres). Parametreler: adaptör sınıfları, CI'ın kullanım
 #: amaçları, ağ cihazı sınıfları.
-_ADAPTER_IPS = ("SELECT ci.sys_id, meta.try_inet(a.ip_address) AS ip FROM cmdb.cmdb_ci a "  # noqa: S608  # nosec B608 - sabit
+_ADAPTER_IPS = ("SELECT ci.sys_id, meta.try_inet(a.ip_address) AS ip, ref.customer_of(ci.company::text) AS customer "  # nosec B608 - sabit
+                "FROM cmdb.cmdb_ci a "
                 "JOIN cmdb.cmdb_ci ci ON ci.sys_id = (a.class_attributes->>'cmdb_ci')::bpchar "
                 "WHERE a.class_attributes ? 'cmdb_ci' AND a.sys_class_name = ANY(%s) "
                 "AND " + not_retired_sql("a") + " AND coalesce(a.ip_address, '') <> '' "
@@ -569,6 +571,12 @@ _ADAPTER_IPS = ("SELECT ci.sys_id, meta.try_inet(a.ip_address) AS ip FROM cmdb.c
 #: Alt ağdan ağ: IP adresini içeren en dar alt ağ (eşit genişlikte VLAN önce). Geniş üretim bloğunun içindeki test
 #: alt ağı test ağıdır; blok ayrıca sayılmaz.
 _NARROWEST = "ORDER BY masklen(n.net) DESC, (n.sys_class_name = ANY(%s)) DESC, n.name"
+#: Müşteri kapsamında ağ (T1.3, ADR-0102): CI'ın adresi yalnız kendi müşterisinin ya da sağlayıcının (müşterisiz,
+#: paylaşılan) ağında aranır; iki müşterinin aynı özel alt ağı birbirine karışmaz. ``{cust}``: CI'ın müşterisi ifadesi.
+_NET_SCOPE = "(n.customer IS NULL OR n.customer = {cust})"
+
+
+_CI_CUST = "ref.customer_of(c.company::text)"
 
 
 def _choice_labels(md: Any, table: str, element: str) -> dict[str, str]:
@@ -601,8 +609,10 @@ def _network_plan(md: Any, scope_sql: str, scope_params: list[Any], params: Mapp
     nets = [vlans, CONTAINS_TYPE, net_classes]
     match = ("c.used_for = ANY(%s) AND c.sys_id IN ("  # noqa: S608 - sabit parçalar
              "SELECT b.sys_id FROM (SELECT DISTINCT ON (x.sys_id, x.ip) x.sys_id, n.purpose FROM (SELECT ci.sys_id, "
-             "meta.try_inet(ci.ip_address) AS ip FROM cmdb.cmdb_ci ci WHERE ci.used_for = ANY(%s) "
+             "meta.try_inet(ci.ip_address) AS ip, ref.customer_of(ci.company::text) AS customer "
+             "FROM cmdb.cmdb_ci ci WHERE ci.used_for = ANY(%s) "
              f"AND coalesce(ci.ip_address, '') <> '' UNION {_ADAPTER_IPS}) x JOIN {_NETS} n ON x.ip <<= n.net "
+             f"AND {_NET_SCOPE.format(cust='x.customer')} "
              "ORDER BY x.sys_id, x.ip, masklen(n.net) DESC, (n.sys_class_name = ANY(%s)) DESC, n.name) b "
              "WHERE b.purpose = ANY(%s) "
              f"UNION SELECT m.child FROM cmdb.cmdb_rel_ci m JOIN {_NETS} n ON n.sys_id = m.parent "
@@ -619,10 +629,12 @@ def _network_plan(md: Any, scope_sql: str, scope_params: list[Any], params: Mapp
               f"WHERE n.purpose = ANY(%s) AND {_IS_MEMBER} "
               f"UNION ALL SELECT * FROM (SELECT {cols}, false AS rel, 1 AS ord, c.ip_address::text AS ip, "
               f"NULL::text AS adapter FROM {_NETS} n "
-              f"WHERE meta.try_inet(c.ip_address) <<= n.net {_NARROWEST} LIMIT 1) t WHERE t.purpose = ANY(%s) "
+              f"WHERE meta.try_inet(c.ip_address) <<= n.net AND {_NET_SCOPE.format(cust=_CI_CUST)} "
+              f"{_NARROWEST} LIMIT 1) t WHERE t.purpose = ANY(%s) "
               f"UNION ALL SELECT * FROM (SELECT DISTINCT ON (a.ip_address) {cols}, false AS rel, 2 AS ord, "
               "a.ip_address::text AS ip, coalesce(nullif(a.name, ''), a.mac_address)::text AS adapter "
               f"FROM cmdb.cmdb_ci a JOIN {_NETS} n ON meta.try_inet(a.ip_address) <<= n.net "
+              f"AND {_NET_SCOPE.format(cust=_CI_CUST)} "
               "WHERE a.class_attributes ? 'cmdb_ci' AND (a.class_attributes->>'cmdb_ci') = c.sys_id::text "
               f"AND a.sys_class_name = ANY(%s) AND {not_retired_sql('a')} "
               "AND NOT c.sys_class_name = ANY(%s) "

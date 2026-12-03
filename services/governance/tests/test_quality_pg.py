@@ -1056,3 +1056,38 @@ def test_customer_scope_conflict_finds_differing_unresolved_and_mixed_scopes(wor
     cycle(worker)
     states = {f["ci_name"]: f["state"] for f in findings(rid)}
     assert states[f"{tag}-farkli"] == "resolved" and states[f"{tag}-karisik"] != "resolved"
+
+
+def test_network_mismatch_stays_within_the_customer(worker):
+    """T1.3 (ADR-0102): iki müşterinin aynı özel alt ağı birbirine karışmaz. Müşteri A'nın üretim sunucusu B'nin aynı
+    adresli test VLAN'ında sayılmaz; kendi test VLAN'ındaysa bulgu olur. Sağlayıcının (müşterisiz, paylaşılan) ağı her
+    CI için geçerlidir."""
+    tag = f"mag{uuid.uuid4().hex[:6]}"
+    a, b = uuid.uuid4().hex, uuid.uuid4().hex
+    with owner() as c:
+        oct2 = free_octet(c)
+        c.execute("INSERT INTO ref.core_company (sys_id, name, customer) VALUES (%s, %s, true), (%s, %s, true)",
+                  (a, f"Anadolu {tag}", b, f"Bora {tag}"))
+
+    def owned(sys_id: str, company: str | None) -> str:
+        with owner() as c:
+            c.execute("UPDATE cmdb.cmdb_ci SET company = %s WHERE sys_id = %s", (company, sys_id))
+        return sys_id
+
+    # Aynı alt ağ iki müşteride: A'da üretim, B'de test
+    owned(net_ci(f"{tag}-A-PROD", "cmdb_ci_vlan", used_for="Production",
+                 attrs={"vlan_id": "10", "subnet": f"10.{oct2}.10.0/24"}), a)
+    owned(net_ci(f"{tag}-B-TEST", "cmdb_ci_vlan", used_for="Test",
+                 attrs={"vlan_id": "10", "subnet": f"10.{oct2}.10.0/24"}), b)
+    # Sağlayıcının paylaşılan test ağı
+    net_ci(f"{tag}-ORTAK-TEST", "cmdb_ci_vlan", used_for="Test", attrs={"vlan_id": "99", "subnet": f"10.{oct2}.99.0/24"})
+    owned(net_ci(f"{tag}-a-app", "cmdb_ci_linux_server", used_for="Production", attrs={}, ip=f"10.{oct2}.10.5"), a)
+    owned(net_ci(f"{tag}-b-app", "cmdb_ci_linux_server", used_for="Production", attrs={}, ip=f"10.{oct2}.10.5"), b)
+    owned(net_ci(f"{tag}-a-ortak", "cmdb_ci_linux_server", used_for="Production", attrs={}, ip=f"10.{oct2}.99.5"), a)
+    rid = rule(tag, "network_mismatch", {"network_used_for": ["Test"], "ci_used_for": ["Production"]},
+               scope_class="cmdb_ci_server", dimension="compliance")
+    cycle(worker)
+    found = {f["ci_name"]: f["details"] for f in findings(rid)}
+    assert set(found) == {f"{tag}-b-app", f"{tag}-a-ortak"}, last_run(rid)
+    assert found[f"{tag}-b-app"]["network"] == f"{tag}-B-TEST"
+    assert found[f"{tag}-a-ortak"]["network"] == f"{tag}-ORTAK-TEST"

@@ -54,6 +54,9 @@ class MergeSide:
     relations: int = 0
     created: datetime | None = None
     in_servicenow: bool = False
+    #: CI'ın müşterisi (T1.3, ADR-0102): müşteri bayraklı kanonik şirketin sys_id'si ve adı; yoksa sağlayıcının
+    customer: str | None = None
+    customer_name: str | None = None
 
 
 #: Birleştirmenin taraflarını okuyan sorgu (API ve uzlaştırıcı ortak; parametre: sys_id dizisi). Tür ve güçlü
@@ -65,8 +68,12 @@ SELECT c.sys_id, c.sys_class_name, c.name, c.duplicate_of, {retired_sql('c')} AS
        (SELECT count(*) FROM cmdb.cmdb_rel_ci r WHERE r.parent = c.sys_id OR r.child = c.sys_id) AS relations,
        (EXISTS (SELECT 1 FROM ingest.identity_link l WHERE l.ci_sys_id = c.sys_id AND l.active AND l.method = 'import')
         OR EXISTS (SELECT 1 FROM sync.sn_ci_map m WHERE m.evren_sys_id = c.sys_id AND m.sn_sys_id IS NOT NULL))
-         AS in_servicenow
+         AS in_servicenow,
+       cust.sys_id::text AS customer, cust.name AS customer_name
   FROM cmdb.cmdb_ci c LEFT JOIN ingest.identity_profile p ON p.ci_sys_id = c.sys_id
+  LEFT JOIN LATERAL (SELECT k.sys_id, k.name FROM ref.core_company cc
+                       JOIN ref.core_company k ON k.sys_id = coalesce(cc.canonical, cc.sys_id)
+                      WHERE cc.sys_id = c.company AND k.customer) cust ON true
  WHERE c.sys_id = ANY(%s::bpchar[])"""  # noqa: S608  # nosec B608
 
 
@@ -78,7 +85,8 @@ def side_from_row(row: Mapping[str, Any]) -> MergeSide:
         duplicate_of=row.get("duplicate_of"), retired=bool(row.get("retired")),
         strong_keys={"serial": frozenset(keys.get("serials") or ()), "uuid": frozenset(keys.get("uuids") or ())},
         relations=int(row.get("relations") or 0), created=row.get("sys_created_on"),
-        in_servicenow=bool(row.get("in_servicenow")))
+        in_servicenow=bool(row.get("in_servicenow")), customer=row.get("customer"),
+        customer_name=row.get("customer_name"))
 
 
 @dataclass(frozen=True)
@@ -109,6 +117,12 @@ def blockers(main: MergeSide, dup: MergeSide) -> list[Blocker]:
     if main.family and dup.family and main.family != dup.family:
         out.append(Blocker("tur_farkli", "İki CI farklı türde (ör. fiziksel sunucu ile sanal makine); aynı nesne "
                                          "olamazlar."))
+    if main.customer and dup.customer and main.customer != dup.customer:
+        # Müşteri kapsamı (T1.3, ADR-0102): iki müşterinin verisi hiçbir koşulda tek kayda birleşmez
+        out.append(Blocker("musteri_farkli",
+                           f"İki CI farklı müşterilerin ({main.customer_name or main.customer} / "
+                           f"{dup.customer_name or dup.customer}); iki müşterinin verisi tek kayda birleştirilmez. "
+                           "Yanlış müşteride görünen CI'ın şirketini ya da kaynak örneğinin müşterisini düzeltin."))
     for key, label in CONFLICT_KEYS.items():
         a, b = main.strong_keys.get(key) or frozenset(), dup.strong_keys.get(key) or frozenset()
         if a and b and not a & b:

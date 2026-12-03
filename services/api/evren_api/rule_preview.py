@@ -88,12 +88,29 @@ class _ReadOnlyIndex:
         raise RuntimeError("Prova aday dizinine yazmaz")
 
 
-def _identify_cases(cur: Any, classes: list[str], limit: int) -> tuple[list[tuple[SourceRecord, str | None]], bool]:
-    """Bu sınıflardaki en son değişen kaynak kayıtları ve bugünkü bağlı CI'ları (uzlaştırıcının okuduğu alanlar)."""
-    cur.execute("""SELECT data_source, source_key, class_hint, attributes, lookup, external_ids, last_seen
-                     FROM ingest.source_record
-                    WHERE status IN ('active', 'missing') AND class_hint = ANY(%s)
-                    ORDER BY last_changed DESC, data_source, source_key LIMIT %s""", (classes, limit + 1))
+def _company_sources(md: Metadata) -> list[str]:
+    """Kök sınıfta şirket yazmaya yetkili veri kaynakları (elle, ITSM, hazırlama…): kaydın kendi şirketi müşteri
+    kapsamıdır (uzlaştırıcının ``_record_scope``'u ile aynı kural; T1.3, ADR-0102)."""
+    roles = {role for item in (md.reconciliation or {}).get("rules", []) if item.get("applies_to") == "cmdb_ci"
+             and "company" in (item.get("attributes") or []) for role in item.get("priorities", {})}
+    return sorted(d["name"] for d in md.data_sources if d.get("role") in roles)
+
+
+def _identify_cases(cur: Any, classes: list[str], limit: int,
+                    company_sources: list[str] | None = None) -> tuple[list[tuple[SourceRecord, str | None]], bool]:
+    """Bu sınıflardaki en son değişen kaynak kayıtları ve bugünkü bağlı CI'ları (uzlaştırıcının okuduğu alanlar).
+    Müşteri kapsamı (T1.3): örneğin bildirdiği kapsamın şirketi (çözülmezse ``?`` belirteci), yoksa şirket yazmaya
+    yetkili kaynakta kaydın kendi şirketinin müşterisi."""
+    cur.execute("""SELECT sr.data_source, sr.source_key, sr.class_hint, sr.attributes, sr.lookup, sr.external_ids,
+                          sr.last_seen,
+                          coalesce((SELECT coalesce(s.company, '?' || s.scope_key) FROM ingest.customer_scope_record s
+                                     WHERE s.data_source = sr.data_source AND s.source_key = sr.source_key),
+                                   CASE WHEN sr.data_source = ANY(%s) AND sr.attributes->>'company' ~ '^[0-9a-f]{32}$'
+                                        THEN ref.customer_of(sr.attributes->>'company') END) AS scope
+                     FROM ingest.source_record sr
+                    WHERE sr.status IN ('active', 'missing') AND sr.class_hint = ANY(%s)
+                    ORDER BY sr.last_changed DESC, sr.data_source, sr.source_key LIMIT %s""",
+                (company_sources or [], classes, limit + 1))
     rows = cur.fetchall()
     more, rows = len(rows) > limit, rows[:limit]
     if not rows:
@@ -102,8 +119,8 @@ def _identify_cases(cur: Any, classes: list[str], limit: int) -> tuple[list[tupl
                      JOIN unnest(%s::text[], %s::text[]) AS q(ds, sk) ON q.ds = l.data_source AND q.sk = l.source_key
                     WHERE l.active""", ([r[0] for r in rows], [r[1] for r in rows]))
     links = {(a, b): str(c) for a, b, c in cur.fetchall()}
-    out = [(SourceRecord(ds, sk, cls, attrs or {}, lookup or {}, ext or {}, seen), links.get((ds, sk)))
-           for ds, sk, cls, attrs, lookup, ext, seen in rows]
+    out = [(SourceRecord(ds, sk, cls, attrs or {}, lookup or {}, ext or {}, seen, scope), links.get((ds, sk)))
+           for ds, sk, cls, attrs, lookup, ext, seen, scope in rows]
     return out, more
 
 
@@ -171,7 +188,8 @@ def rule_dry_run(cur: Any, base: Metadata, proposed: Metadata, changes: Iterable
     independent = [c for c in classes["identify"] if c not in dep_classes
                    and any((r := g.for_class(c)) is not None and r.applies_to in tables for g in governed)]
     if independent:
-        cases, more = _identify_cases(cur, independent, min(limit, rule_center.IDENTITY_DRY_RUN_LIMIT))
+        cases, more = _identify_cases(cur, independent, min(limit, rule_center.IDENTITY_DRY_RUN_LIMIT),
+                                      _company_sources(base))
         ide = rule_center.identification_dry_run(base, proposed, cases, _ReadOnlyIndex(cur))
         names = _ci_names(cur, {x for s in ide["samples"] for x in (s["current_ci"], s["to_ci"]) if x})
         for smp in ide["samples"]:

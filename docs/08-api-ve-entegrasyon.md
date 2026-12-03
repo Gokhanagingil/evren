@@ -804,6 +804,9 @@ Self-service talep formu ihtiyacını Evren'den okur; Evren self-service'e veri 
   - `free`.
 - Görülemeyen CI'ın adı, sınıfı ve kimliği dönmez; yalnız durumu belirler.
 - IP için `free`, adresin ağda boş olduğunu göstermez (Evren IP adres yönetimi değildir).
+- `customer=<müşteri şirketinin sys_id'si>|saglayici` (T1.3, ADR-0102): ad ve IP müşteri içinde benzersizdir; verilirse
+  yalnız o müşterinin (`saglayici`: müşterisiz CI'ların) CI'ları ve kaynak kayıtları sayılır, başka müşterideki aynı ad
+  çakışma değildir. Verilmezse bütün kapsamlara bakılır (bugünkü tüketiciler). Yanıtta `customer` yinelenir.
 - Geçersiz girdi 400 döner; ileti değeri yansıtmaz.
 - Denetim bir andaki durumu söyler: self-service onay anında yeniden çağırmalıdır.
 - Aynı denetim Evren'in "Yeni CI" penceresinde ad, tam ad ve IP alanından çıkınca çalışır.

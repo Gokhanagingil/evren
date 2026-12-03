@@ -64,6 +64,17 @@ def test_seri_ve_uuid_celiskisi_iki_ayri_nesnedir():
     assert "SN1" in msg and "SN2" in msg and "Ayır" in msg
 
 
+def test_iki_musterinin_ci_si_birlestirilmez_saglayici_ile_musteri_birlestirilebilir():
+    """T1.3 (ADR-0102): farklı müşterilerin CI'ları tek kayda birleşmez; sağlayıcının (müşterisiz) CI'ı müşterininkiyle
+    birleştirilebilir (paylaşılan araçla açılmış mükerrer)."""
+    a = side(A, customer="c" * 32, customer_name="Anadolu")
+    b = side(B, customer="d" * 32, customer_name="Bora")
+    assert codes(a, b) == ["musteri_farkli"]
+    assert "Anadolu / Bora" in blockers(a, b)[0].message
+    assert codes(a, side(B)) == [] and codes(side(A), b) == []
+    assert codes(a, side(B, customer="c" * 32)) == []
+
+
 def test_ortak_anahtar_veya_tek_tarafli_anahtar_celiski_degildir():
     a = side(A, strong_keys={"serial": frozenset({"SN1", "SN2"})})
     assert codes(a, side(B, strong_keys={"serial": frozenset({"SN2"})})) == []

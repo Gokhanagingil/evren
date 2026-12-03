@@ -23,7 +23,7 @@ import json
 import logging
 import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
@@ -940,6 +940,7 @@ class ReconcilerStore:
                                           reason=change_reason or ("manual" if manual else "reconciliation"))
                 return ApplyResult("linked", attach_to, changes, "İlk yükleme" if created else "Elle bağlandı")
 
+            sr = replace(sr, customer_scope=self._record_scope(cur, record))  # kimlik müşteri kapsamında (T1.3)
             res = resolver.resolve(sr, keys)
             if res.outcome in (Outcome.RULE_MATCH, Outcome.SCORE_MATCH) and res.ci_sys_id in self._no_merge(
                     cur, record.data_source, record.source_key):
@@ -1609,6 +1610,30 @@ class ReconcilerStore:
         self._scope_names[company] = scope
         return SourceValues(platform, {"company": company}, observed)
 
+    def _record_scope(self, cur: psycopg.Cursor[Any], record: IngestRecord) -> str | None:
+        """Kaydın müşteri kapsamı (T1.3, ADR-0102): kimlik bu kapsamda aranır.
+
+        1. Bağlayıcı örneğinin bildirdiği kapsam (``context.customer_scope``) → müşteri bayraklı kanonik şirket;
+           çözülmezse ``?<anahtar>`` belirteci (hiçbir CI'ın müşterisine eşit değildir: adla eşleşmez, küresel kimlik
+           başka müşteriye uyarsa kuyruk).
+        2. Yoksa kaydın kendi şirketi, kaynağın rolü bu sınıfta şirket yazmaya yetkiliyse (elle, ITSM, hazırlama):
+           müşteri şirketiyse onun kanonik kaydı, değilse kapsamsız.
+        3. Yoksa kapsamsız (sağlayıcının ya da bilinmeyen)."""
+        scope = (record.context or {}).get("customer_scope")
+        if isinstance(scope, str) and scope.strip():
+            return self._customer_company(cur, scope) or "?" + ascii_fold(scope).strip().lower()
+        company = (record.attributes or {}).get("company")
+        if not isinstance(company, str) or not company.strip():
+            return None
+        auth = self.reconciler.authorized(record.class_hint, "company") or {}
+        if self.registry.role_of(record.data_source) not in auth:
+            return None
+        if re.fullmatch(r"[0-9a-f]{32}", company):
+            cur.execute("SELECT ref.customer_of(%s)", (company,))
+            row = cur.fetchone()
+            return row[0] if row else None
+        return self._customer_company(cur, company)
+
     def _customer_company(self, cur: psycopg.Cursor[Any], name: str) -> str | None:
         """Kapsamdaki müşteri adı → müşteri bayraklı kanonik şirket (tek ad anahtarı); bulunamaz ya da birden çoksa yok."""
         cache = self.__dict__.setdefault("_customer_cache", {})
@@ -2080,6 +2105,7 @@ class ReconcilerStore:
                 index = PostgresCandidateIndex(cur)
                 resolver = IdentityResolver(self.rules, index, PostgresLinkStore(cur))
                 sr = source_record_from_ingest(probe)
+                sr = replace(sr, customer_scope=self._record_scope(cur, probe))  # elle girilen şirketin kapsamında
                 keys = extract_keys(sr)
                 res = resolver.resolve(sr, keys)
                 if res.outcome in (Outcome.RULE_MATCH, Outcome.LINKED) and res.ci_sys_id:

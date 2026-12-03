@@ -52,6 +52,42 @@ class InMemoryLinkStore:
         return dict(self._links)
 
 
+#: Müşteri içinde benzersiz anahtarlar (T1.3, ADR-0102): iki müşteride aynı ad ya da aynı özel IP olağandır
+SCOPED_KEY_TYPES = frozenset({"name", "compact", "fqdn", "ip"})
+
+
+def _global_overlap(keys: IdentityKeys, other: IdentityKeys) -> bool:
+    """Küresel kimlik (seri, UUID, MAC, dış kimlik, sınıf anahtarı…) ortak mı? Fiziksel nesne iki müşteride birden
+    olamaz; ad ve IP bu soruya girmez."""
+    mine, theirs = keys.by_type(), other.by_type()
+    return any(mine[t] & theirs.get(t, frozenset()) for t in mine if t not in SCOPED_KEY_TYPES)
+
+
+def scope_relation(record_scope: str | None, keys: IdentityKeys, candidate: CandidateProfile) -> str:
+    """Kayıt ile adayın müşteri kapsamı ilişkisi (T1.3, ADR-0102):
+
+    * ``same``: aynı kapsam (ikisi de kapsamsız dahil) — her anahtar geçerli;
+    * ``open``: biri kapsamsız ve küresel kimlik ortak — aynı fiziksel nesne (ör. paylaşılan izleme aracının seriyle
+      gördüğü müşteri sunucusu); eşleşebilir;
+    * ``cross``: iki farklı müşteri ve küresel kimlik ortak — otomatik birleşmez, kuyruk ("farklı müşteri");
+    * ``out``: kapsamlar farklı ve ortak küresel kimlik yok — ad ya da IP tek başına kapsam dışına taşmaz; aday değil.
+    """
+    if record_scope == candidate.customer:
+        return "same"
+    if not _global_overlap(keys, candidate.keys):
+        return "out"
+    return "open" if record_scope is None or candidate.customer is None else "cross"
+
+
+def _customer_feature(candidate: CandidateProfile) -> Feature:
+    return Feature("customer_conflict", -10.0, "Farklı müşteri: küresel kimlik (seri, UUID, MAC) başka bir müşterinin "
+                                               f"CI'ına uyuyor ({candidate.ci_sys_id})")
+
+
+CROSS_CUSTOMER_REASON = ("Farklı müşteri: küresel kimlik başka bir müşterinin CI'ına uyuyor; iki müşterinin verisi "
+                         "kendiliğinden tek kayda birleşmez")
+
+
 def _qualified_fqdns(keys: IdentityKeys) -> set[str]:
     """En az iki etiketli alan adına sahip FQDN'ler (``host.local`` gibi sahte alanlar hariç)."""
     return {f for f in keys.fqdns if f.count(".") >= 2}
@@ -83,6 +119,8 @@ class IdentityResolver:
 
     def _conflicts(self, record: SourceRecord, keys: IdentityKeys, candidate: CandidateProfile) -> list[Feature]:
         found = contradictions(keys, candidate.keys, self.weights)
+        if scope_relation(record.customer_scope, keys, candidate) == "cross":
+            found.append(_customer_feature(candidate))
         a, b = _qualified_fqdns(keys), _qualified_fqdns(candidate.keys)
         if a and b and not (a & b):
             found.append(Feature("fqdn_conflict", -2.5, f"FQDN'ler farklı alanlarda: {sorted(a)} ≠ {sorted(b)}"))
@@ -130,7 +168,9 @@ class IdentityResolver:
         linked = self.links.get(record.data_source, record.source_key)
         if linked:
             profile = self.index.profile(linked)
-            conflicts = [f for f in self._conflicts(record, keys, profile) if f.code != "class_conflict"]
+            # Bağlı kayıtta müşteri farkı kuyruk açmaz: kalite kuralı (customer_scope_conflict) gösterir, bağ değişmez
+            conflicts = [f for f in self._conflicts(record, keys, profile)
+                         if f.code not in ("class_conflict", "customer_conflict")]
             if conflicts:
                 return Resolution(
                     Outcome.REVIEW, linked, features=tuple(conflicts), candidates=((linked, 0.0),),
@@ -152,17 +192,26 @@ class IdentityResolver:
                 found = self._lookup_entry(entry, keys, family)
                 if found is None or not found:
                     continue
+                # Müşteri kapsamı (T1.3): kapsam dışındaki aday (ad ya da IP başka müşteride) bu girdide eşleşme değildir
+                profiles = self._profiles(found)
+                for missing in sorted(found - profiles.keys())[:1]:
+                    self.index.profile(missing)  # kesin eşleşmenin profili yoksa dizin bozuktur: hata (eski davranış)
+                found = {c for c in found if c in profiles
+                         and scope_relation(record.customer_scope, keys, profiles[c]) != "out"}
+                if not found:
+                    continue
                 if len(found) == 1:
                     ci = next(iter(found))
-                    conflicts = self._conflicts(record, keys, self.index.profile(ci))
+                    conflicts = self._conflicts(record, keys, profiles[ci])
                     if conflicts:
+                        cross = any(f.code == "customer_conflict" for f in conflicts)
                         return Resolution(
                             Outcome.REVIEW, ci, rule=entry.label, features=tuple(conflicts),
                             candidates=((ci, 0.0),),
-                            reasons=("Kural eşleşti ancak güçlü çelişki var; otomatik birleştirilmedi",),
+                            reasons=(CROSS_CUSTOMER_REASON if cross
+                                     else "Kural eşleşti ancak güçlü çelişki var; otomatik birleştirilmedi",),
                         )
                     return Resolution(Outcome.RULE_MATCH, ci, rule=entry.label)
-                profiles = self._profiles(found)
                 ranked = sorted(
                     ((c, self._score(record, keys, profiles[c]).probability) for c in found),
                     key=lambda item: (-item[1], item[0]),
@@ -173,6 +222,14 @@ class IdentityResolver:
                 )
 
         profiles = self._profiles(self.index.blocking_candidates(keys, family))
+        # Müşteri kapsamı (T1.3): kapsam dışı adaylar düşer; başka müşterinin CI'ına küresel kimlikle uyan kayıt kuyruğa
+        relation = {c: scope_relation(record.customer_scope, keys, p) for c, p in profiles.items()}
+        cross = sorted(c for c, r in relation.items() if r == "cross")
+        if cross:
+            return Resolution(Outcome.REVIEW, cross[0] if len(cross) == 1 else None,
+                              features=tuple(_customer_feature(profiles[c]) for c in cross),
+                              candidates=tuple((c, 0.0) for c in cross[:5]), reasons=(CROSS_CUSTOMER_REASON,))
+        profiles = {c: p for c, p in profiles.items() if relation[c] != "out"}
         scored = sorted(
             ((c, self._score(record, keys, p)) for c, p in profiles.items()),
             key=lambda item: (-item[1].probability, item[0]),
@@ -238,5 +295,6 @@ class IdentityEngine:
                 class_name = hierarchy.more_specific(class_name, current.class_name)
             else:
                 class_name = current.class_name
-        index.upsert(CandidateProfile(ci, class_name, self.resolver._family(class_name), keys))
+        customer = record.customer_scope if current is None or current.customer is None else current.customer
+        index.upsert(CandidateProfile(ci, class_name, self.resolver._family(class_name), keys, customer))
         self.resolver.links.set(record.data_source, record.source_key, ci)

@@ -62,9 +62,16 @@ def _visible_ids(ctx: Ctx, rows: list[tuple[Any, ...]]) -> set[str]:
 @router.get("/identity/check")
 def name_check(ctx: Ctx = Depends(context),
                name: list[str] = Query([], max_length=10, description="Önerilen ad veya tam ad (FQDN); en çok 5"),
-               ip: list[str] = Query([], max_length=10, description="Önerilen IP; en çok 5")) -> dict[str, Any]:
+               ip: list[str] = Query([], max_length=10, description="Önerilen IP; en çok 5"),
+               customer: str | None = Query(None, pattern=r"^([0-9a-f]{32}|saglayici)$",
+                                            description="Müşteri kapsamı: müşteri şirketinin sys_id'si ya da "
+                                                        "saglayici (T1.3, ADR-0102); verilmezse bütün kapsamlar"),
+               ) -> dict[str, Any]:
     """Önerilen ad ve IP'ler için durum: kullanımda, ayrılmış (onaylı başka talep), kaynakta görülüyor (kuyrukta),
-    emekli CI'da, boş. Okunabilen eşleşmeler ayrıntılı, okunamayanlar yalnız sayıyla döner."""
+    emekli CI'da, boş. Okunabilen eşleşmeler ayrıntılı, okunamayanlar yalnız sayıyla döner.
+
+    Ad ve IP müşteri içinde benzersizdir (ADR-0102): ``customer`` verilirse yalnız o müşterinin (``saglayici``:
+    müşterisiz) CI'ları ve kaynak kayıtları sayılır; başka müşteride aynı adın olması çakışma değildir."""
     g = ctx.grant("cmdb_ci", "read")
     if not (g.allowed or g.conditional):
         ctx.require("cmdb_ci", "read")  # reddi denetim izine yazar
@@ -91,9 +98,12 @@ def name_check(ctx: Ctx = Depends(context),
                JOIN cmdb.cmdb_ci c ON c.sys_id = (a.class_attributes->>'cmdb_ci')::bpchar
               WHERE a.sys_class_name = ANY(%(adapters)s) AND a.class_attributes ? 'cmdb_ci'
                 AND {live_a}) u
+            WHERE %(cust)s::text IS NULL
+               OR (SELECT ref.customer_of(x.company::text) FROM cmdb.cmdb_ci x WHERE x.sys_id = u.sys_id)
+                  IS NOT DISTINCT FROM nullif(%(cust)s::text, 'saglayici')
             ORDER BY 1, 3
             LIMIT %(limit)s""".replace("{live_a}", not_retired_sql("a")),
-        {"types": types, "values": values, "adapters": adapters, "limit": MAX_HITS}).fetchall()
+        {"types": types, "values": values, "adapters": adapters, "limit": MAX_HITS, "cust": customer}).fetchall()
     visible = _visible_ids(ctx, rows)
     hits: list[Hit] = []
     for probe in probes:
@@ -118,10 +128,16 @@ def name_check(ctx: Ctx = Depends(context),
                                    sr.attributes->>'dns_name')) LIKE ANY(%s::text[])
                    OR sr.attributes->>'ip_address' = ANY(%s::text[])
                    OR sr.lookup->'ip_addresses' ?| %s::text[])
-            LIMIT %s""", (patterns, ips, ips, MAX_SIGHTINGS)).fetchall() if patterns or ips else []
+              AND (%s::text IS NULL
+                   OR (SELECT s.company FROM ingest.customer_scope_record s
+                        WHERE s.data_source = sr.data_source AND s.source_key = sr.source_key)
+                      IS NOT DISTINCT FROM nullif(%s::text, 'saglayici'))
+            LIMIT %s""", (patterns, ips, ips, customer, customer, MAX_SIGHTINGS)).fetchall() if patterns or ips else []
     sightings = [Sighting(p.index, m, str(label)) for label, attrs, lookup in records for p in probes
                  if (m := matches_record(p, attrs or {}, lookup or {})) is not None]
     results = evaluate(probes, hits, sightings, ctx.state.presenter.class_label)
-    return {"results": results, "conflict": any(r["conflict"] for r in results),
+    return {"results": results, "conflict": any(r["conflict"] for r in results), "customer": customer,
             "note": "Karşılaştırma Evren'in bildiği kayıtlarla yapılır (CMDB, emekli CI'lar, eşleştirme kuyruğu). "
-                    "Görme yetkiniz olmayan kayıtlar yalnız sayıyla belirtilir."}
+                    "Görme yetkiniz olmayan kayıtlar yalnız sayıyla belirtilir."
+                    + (" Yalnız seçilen müşteri kapsamı sayıldı: ad ve IP müşteri içinde benzersizdir." if customer
+                       else "")}

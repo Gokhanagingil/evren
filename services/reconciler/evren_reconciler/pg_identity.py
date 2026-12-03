@@ -36,6 +36,11 @@ def _postings(keys: IdentityKeys) -> list[tuple[str, str]]:
     return sorted(set(rows))
 
 
+#: CI'ın müşterisi (T1.3, ADR-0102): şirketi ya da şirketinin kanonik kaydı müşteri bayraklıysa kanonik şirketin
+#: sys_id'si. Profilde saklanmaz, okuma anında CI'ın şirketinden türetilir (şirket elle değişince kimlik de izler).
+_CUSTOMER = "(SELECT ref.customer_of(c.company::text) FROM cmdb.cmdb_ci c WHERE c.sys_id = p.ci_sys_id)"
+
+
 class PostgresCandidateIndex:
     def __init__(self, cur: psycopg.Cursor[Any]) -> None:
         self.cur = cur
@@ -48,20 +53,21 @@ class PostgresCandidateIndex:
         return {row[0] for row in self.cur.fetchall()}
 
     def profile(self, ci_sys_id: str) -> CandidateProfile:
-        self.cur.execute("SELECT class_name, family, keys FROM ingest.identity_profile WHERE ci_sys_id = %s",
-                         (ci_sys_id,))
+        self.cur.execute("SELECT class_name, family, keys, " + _CUSTOMER  # noqa: S608 - sabit parça
+                         + " FROM ingest.identity_profile p WHERE p.ci_sys_id = %s", (ci_sys_id,))
         row = self.cur.fetchone()
         if row is None:
             raise KeyError(ci_sys_id)
-        return CandidateProfile(ci_sys_id, row[0], row[1], keys_from_json(row[2]))
+        return CandidateProfile(ci_sys_id, row[0], row[1], keys_from_json(row[2]), row[3])
 
     def profiles(self, ci_sys_ids: Iterable[str]) -> dict[str, CandidateProfile]:
         ids = sorted(set(ci_sys_ids))
         if not ids:
             return {}
-        self.cur.execute("SELECT ci_sys_id, class_name, family, keys FROM ingest.identity_profile "
-                         "WHERE ci_sys_id = ANY(%s::bpchar[])", (ids,))
-        return {row[0]: CandidateProfile(row[0], row[1], row[2], keys_from_json(row[3])) for row in self.cur.fetchall()}
+        self.cur.execute("SELECT ci_sys_id, class_name, family, keys, " + _CUSTOMER  # noqa: S608 - sabit parça
+                         + " FROM ingest.identity_profile p WHERE p.ci_sys_id = ANY(%s::bpchar[])", (ids,))
+        return {row[0]: CandidateProfile(row[0], row[1], row[2], keys_from_json(row[3]), row[4])
+                for row in self.cur.fetchall()}
 
     def blocking_candidates(self, keys: IdentityKeys, family: str | None, limit: int = 50) -> set[str]:
         """Kesin anahtar eşleşmesi 10, ad öneki 1 puan; en yüksek ``limit`` aday.

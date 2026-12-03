@@ -31,6 +31,10 @@ class SourceRecord:
     lookup: Mapping[str, Sequence[Any]] = field(default_factory=dict)
     external_ids: Mapping[str, str] = field(default_factory=dict)
     observed_at: datetime | None = None
+    #: Müşteri kapsamı (T1.3, ADR-0102): kaydın ait olduğu müşteri (kanonik müşteri şirketinin sys_id'si; çözülemeyen
+    #: kapsamda ``?`` önekli belirteç). ``None``: kapsamsız (sağlayıcının ya da bilinmeyen). Ad, FQDN ve IP yalnız aynı
+    #: kapsamın CI'larıyla eşleşir; seri, UUID ve MAC küreseldir ama başka müşterinin CI'ına otomatik bağlanmaz.
+    customer_scope: str | None = None
 
 
 @dataclass(frozen=True)

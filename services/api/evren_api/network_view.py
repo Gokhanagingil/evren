@@ -30,7 +30,8 @@ _NETS = """WITH nets AS (
          coalesce(nullif(n.used_for, ''), (SELECT v.used_for FROM cmdb.cmdb_rel_ci r JOIN cmdb.cmdb_ci v ON v.sys_id = r.parent
                      WHERE r.child = n.sys_id AND v.sys_class_name = ANY(%(vlans)s) AND coalesce(v.used_for, '') <> ''
                        AND r.type IN (SELECT sys_id FROM cmdb.cmdb_rel_type WHERE name = %(contains)s)
-                     ORDER BY v.name LIMIT 1)) AS purpose
+                     ORDER BY v.name LIMIT 1)) AS purpose,
+         ref.customer_of(n.company::text) AS customer
     FROM cmdb.cmdb_ci n
    WHERE n.sys_class_name = ANY(%(nets)s) AND {live_n}),
 ips AS (
@@ -51,6 +52,9 @@ SELECT * FROM (
   (SELECT DISTINCT ON (i.ip) n.sys_id, n.name, n.sys_class_name, n.vlan_id, n.subnet, n.purpose, false AS rel,
           i.ord, i.ip_text, i.adapter
      FROM ips i JOIN nets n ON i.ip <<= n.net
+      -- müşteri kapsamında (T1.3, ADR-0102): yalnız CI'ın müşterisinin ya da sağlayıcının (paylaşılan) ağı
+      AND (n.customer IS NULL
+           OR n.customer = (SELECT ref.customer_of(c.company::text) FROM cmdb.cmdb_ci c WHERE c.sys_id = %(ci)s))
     ORDER BY i.ip, masklen(n.net) DESC, (n.sys_class_name = ANY(%(vlans)s)) DESC, n.name, i.ord)) x
 ORDER BY x.rel DESC, x.ord, x.adapter NULLS FIRST, x.name LIMIT %(limit)s""".replace(
     "{live_n}", not_retired_sql("n")).replace("{live_a}", not_retired_sql("a"))  # emeklinin tek tanımı (C1.10)

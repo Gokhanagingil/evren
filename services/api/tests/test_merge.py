@@ -157,3 +157,24 @@ def test_merge_blockers(client):
     assert client.post(f"/api/v1/merges/{'0' * 32}/undo", json={"note": "Geri alınsın lütfen",
                                                                  "idempotency_key": _key()},
                        headers=CSRF).status_code == 404
+
+
+def test_two_customers_cis_are_never_merged(client):
+    """T1.3 (ADR-0102): iki müşterinin CI'ı birleştirilemez (önizlemede engel, istekte 409); sağlayıcının CI'ı
+    müşterininkiyle birleştirilebilir."""
+    main, dup, _ = make_duplicate_pair()
+    a, b = uuid.uuid4().hex, uuid.uuid4().hex
+    tag = a[:6]
+    with psycopg.connect(autocommit=True) as conn:
+        conn.execute("INSERT INTO ref.core_company (sys_id, name, customer) VALUES (%s, %s, true), (%s, %s, true)",
+                     (a, f"Anadolu {tag}", b, f"Bora {tag}"))
+        conn.execute("UPDATE cmdb.cmdb_ci SET company = %s WHERE sys_id = %s", (a, main))
+    open_ = client.get(f"/api/v1/ci/{main}/merge-preview", params={"other": dup, "main": main}).json()
+    assert "musteri_farkli" not in [x["code"] for x in open_["blockers"]]  # sağlayıcının CI'ı birleşebilir
+    with psycopg.connect(autocommit=True) as conn:
+        conn.execute("UPDATE cmdb.cmdb_ci SET company = %s WHERE sys_id = %s", (b, dup))
+    pv = client.get(f"/api/v1/ci/{main}/merge-preview", params={"other": dup, "main": main}).json()
+    assert "musteri_farkli" in [x["code"] for x in pv["blockers"]] and pv["allowed"] is False
+    assert f"Anadolu {tag} / Bora {tag}" in next(x["message"] for x in pv["blockers"] if x["code"] == "musteri_farkli")
+    r = client.post(f"/api/v1/ci/{main}/merge", json=_body(dup), headers=CSRF)
+    assert r.status_code == 409 and r.json()["error"]["code"] == "musteri_farkli"

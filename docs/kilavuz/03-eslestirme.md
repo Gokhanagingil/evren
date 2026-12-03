@@ -21,6 +21,8 @@ Kaydı açınca en üstte **Neden kuyrukta?** bölümü bulunur. Burada şunlar 
 
 Öneri birleştirmeyse aday seçili gelir. Karar yine sizindir.
 
+**Farklı müşteri** gerekçesi: kaydın seri numarası, UUID'si ya da MAC'i başka bir müşterinin CI'ına uyuyor. Evren iki müşterinin verisini kendiliğinden birleştirmez. Çoğu zaman bağlayıcı örneğinin müşterisi yanlış yazılmıştır ya da CI'ın şirketi yanlıştır; önce onu düzeltin. Ad ve IP müşteri içinde aranır: iki müşterinin aynı adlı sunucusu iki ayrı CI'dır.
+
 **Yapay zekâya sor** düğmesi, bu kurulumda onaylı bir model varsa görünür. Model kararı **Öneriler**'e yazar; siz kabul ya da ret edersiniz. Model emin değilse öneri açılmaz.
 
 ## Çok kayıt birden
@@ -51,7 +53,7 @@ Aynı sunucu iki CI olarak kayıtlıysa (ör. vCenter eski adla ikinci kayıt a�
 
 Değerler alan alan seçilmez. Mükerrerin kaynak kayıtları ana CI'a taşınır, değeri kaynak önceliği belirler. Mükerrerde elle girilmiş bir değer yalnız ana CI'da o alan boşsa aktarılır. Mükerrer **silinmez**: emekliye ayrılır ve panelinde ana CI'ı gösteren bir şerit görünür.
 
-Evren şu durumlarda birleştirmez ve nedenini yazar: iki CI farklı türde (fiziksel sunucu ile sanal makine), seri numaraları ya da UUID'ler farklı (bunlar iki ayrı nesnedir; yanlış bağlanmış kaydı önce **Ayır…** ile ayırın), ana CI emekli ya da bir birleştirme yasağı istisnası var.
+Evren şu durumlarda birleştirmez ve nedenini yazar: iki CI farklı türde (fiziksel sunucu ile sanal makine), seri numaraları ya da UUID'ler farklı (bunlar iki ayrı nesnedir; yanlış bağlanmış kaydı önce **Ayır…** ile ayırın), iki CI farklı müşterilerin, ana CI emekli ya da bir birleştirme yasağı istisnası var.
 
 **Geri almak için:** birleştirme geçmişinde ya da mükerrerin şeridinde **Geri al…**. Taşınan kayıtlar ve hâlâ açık süreç kayıtları mükerrere döner, mükerrer yeniden etkin olur. Birleştirmeden sonra başka bir CI'a taşınmış kayda dokunulmaz.
 

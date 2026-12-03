@@ -22,6 +22,8 @@ class CandidateProfile:
     class_name: str
     family: str | None
     keys: IdentityKeys
+    #: CI'ın müşterisi (T1.3, ADR-0102): şirketi müşteri bayraklıysa kanonik şirketin sys_id'si; yoksa ``None``
+    customer: str | None = None
 
 
 class CandidateIndex(Protocol):
@@ -50,7 +52,8 @@ class InMemoryCandidateIndex:
     def upsert(self, profile: CandidateProfile) -> None:
         existing = self._profiles.get(profile.ci_sys_id)
         keys = existing.keys.merged(profile.keys) if existing else profile.keys
-        merged = CandidateProfile(profile.ci_sys_id, profile.class_name, profile.family, keys)
+        customer = profile.customer if profile.customer is not None else (existing.customer if existing else None)
+        merged = CandidateProfile(profile.ci_sys_id, profile.class_name, profile.family, keys, customer)
         self._profiles[profile.ci_sys_id] = merged
         for key_type, values in keys.by_type().items():
             for value in values:
