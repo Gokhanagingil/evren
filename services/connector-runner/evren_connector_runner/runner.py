@@ -349,6 +349,8 @@ class Runner:
              archived: str | None = None) -> list[str]:
         args = [*self.command(inst), "--connector", inst.connector, "--name", inst.name, "--mode", mode,
                 "--run-id", str(run_id)]
+        if inst.customer:  # müşteri kapsamı arşivden yeniden işlemede de aynı (ADR-0102)
+            args += ["--customer", inst.customer]
         if archived is not None:  # kaynağa bağlanılmaz: simülatör ve sayfa ayarı uygulanmaz
             return [*args, "--from-archive", archived]
         if mode == "delta" and since is not None:

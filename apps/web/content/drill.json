@@ -15,7 +15,7 @@
  },
  "note": "Sentetik tatbikat: Keşif-B gerçek bir ürün değildir. Aynı adımlar gerçek bir ürün değişiminde data_sources.yaml'daki yaşam döngüsü değişiklikleriyle (taslak → onay → yayın) uygulanır.",
  "rules_sha256": {
-  "metadata/reconciliation_rules.yaml": "c2d63361c43384204b3c05228c41b156706467cfd70681a58ec4455f96e2a427",
+  "metadata/reconciliation_rules.yaml": "9f9d967a5e8c3c3b59354795b69c9106e99c87de241aa2b76b3b8599df106ea8",
   "metadata/identification_rules.yaml": "6ab7e70aa9212eb0dd0483439da9da0cc6e8ecf841727698c3462826d3bee863"
  },
  "phases": [
@@ -47,7 +47,7 @@
    "retire_preview": [],
    "orphaned_by_attribute": [],
    "rules_sha256": {
-    "metadata/reconciliation_rules.yaml": "c2d63361c43384204b3c05228c41b156706467cfd70681a58ec4455f96e2a427",
+    "metadata/reconciliation_rules.yaml": "9f9d967a5e8c3c3b59354795b69c9106e99c87de241aa2b76b3b8599df106ea8",
     "metadata/identification_rules.yaml": "6ab7e70aa9212eb0dd0483439da9da0cc6e8ecf841727698c3462826d3bee863"
    },
    "may_create_ci": {
@@ -150,7 +150,7 @@
    "retire_preview": [],
    "orphaned_by_attribute": [],
    "rules_sha256": {
-    "metadata/reconciliation_rules.yaml": "c2d63361c43384204b3c05228c41b156706467cfd70681a58ec4455f96e2a427",
+    "metadata/reconciliation_rules.yaml": "9f9d967a5e8c3c3b59354795b69c9106e99c87de241aa2b76b3b8599df106ea8",
     "metadata/identification_rules.yaml": "6ab7e70aa9212eb0dd0483439da9da0cc6e8ecf841727698c3462826d3bee863"
    },
    "may_create_ci": {
@@ -381,7 +381,7 @@
    ],
    "orphaned_by_attribute": [],
    "rules_sha256": {
-    "metadata/reconciliation_rules.yaml": "c2d63361c43384204b3c05228c41b156706467cfd70681a58ec4455f96e2a427",
+    "metadata/reconciliation_rules.yaml": "9f9d967a5e8c3c3b59354795b69c9106e99c87de241aa2b76b3b8599df106ea8",
     "metadata/identification_rules.yaml": "6ab7e70aa9212eb0dd0483439da9da0cc6e8ecf841727698c3462826d3bee863"
    },
    "may_create_ci": {
@@ -677,7 +677,7 @@
     }
    ],
    "rules_sha256": {
-    "metadata/reconciliation_rules.yaml": "c2d63361c43384204b3c05228c41b156706467cfd70681a58ec4455f96e2a427",
+    "metadata/reconciliation_rules.yaml": "9f9d967a5e8c3c3b59354795b69c9106e99c87de241aa2b76b3b8599df106ea8",
     "metadata/identification_rules.yaml": "6ab7e70aa9212eb0dd0483439da9da0cc6e8ecf841727698c3462826d3bee863"
    },
    "may_create_ci": {

@@ -264,7 +264,7 @@ class RuleIn(BaseModel):
     description: str = Field(default="", max_length=2000)
     check_kind: Literal["no_relation", "missing_fields", "not_seen_by_role", "matches_condition", "relation_not_allowed",
                         "coverage_gap", "provisioning_gap", "lifecycle_risk", "network_mismatch",
-                        "certificate_expiry"]
+                        "certificate_expiry", "customer_scope_conflict"]
     params: dict[str, Any] = Field(default_factory=dict)
     scope_class: str = Field(pattern=r"^[a-z][a-z0-9_]{1,79}$")
     scope_query: str = Field(default="", max_length=2000)

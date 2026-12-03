@@ -31,9 +31,16 @@ rules:
   - applies_to: cmdb_ci
     description: Yönetişim öznitelikleri
     attributes: [support_group, assignment_group, change_control, owned_by, managed_by, assigned_to,
-                 used_for, location, company, department, short_description, comments,
+                 used_for, location, department, short_description, comments,
                  life_cycle_stage, life_cycle_stage_status, category, subcategory, asset_tag, cost_center, cost, cost_cc]
     priorities: {Manual: 10, ITSM: 50, Provisioning: 60}
+
+  # Müşteri (T1, ADR-0102): CI'ın şirketi yönetişim alanıdır; keşif yazamaz. Bağlayıcı örneğinin bildirdiği müşteri
+  # kapsamı Platform rolüyle en düşük öncelikte gelir: elle, ITSM ya da hazırlama kaynağının şirketi her zaman kazanır.
+  - applies_to: cmdb_ci
+    description: Müşteri (şirket)
+    attributes: [company]
+    priorities: {Manual: 10, ITSM: 50, Provisioning: 60, Platform: 90}
 
   - applies_to: cmdb_ci_service
     description: İş kritikliği — iş kararıdır; keşif yazamaz (C1.7, ADR-0088)

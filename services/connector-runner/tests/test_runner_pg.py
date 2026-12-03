@@ -185,6 +185,12 @@ def test_rerun_from_archive_replays_without_the_source(tmp_path, metadata, gatew
         assert original["summary"]["archive"] == {"records": 5, "segments": 1, "completed": True}
         argv = runner.argv(runner.instances[PREFIX + "zbx"], "snapshot", None, uuid.uuid4(), "Zabbix/x/y")
         assert argv[-2:] == ["--from-archive", "Zabbix/x/y"] and "--simulate" not in argv  # kaynağa gidilmez
+        # Müşteri kapsamı (T1.2, ADR-0102): kaynaktan da arşivden de aynı kapsamla
+        scoped = dataclasses.replace(runner.instances[PREFIX + "zbx"], customer="Anadolu Lojistik A.Ş.")
+        for archived in (None, "Zabbix/x/y"):
+            args = runner.argv(scoped, "snapshot", None, uuid.uuid4(), archived)
+            assert args[args.index("--customer") + 1] == "Anadolu Lojistik A.Ş."
+        assert "--customer" not in argv
         again = api_request(PREFIX + "zbx", from_archive=original["run_id"])
         assert runner.cycle(conn)["started"] == 1
         drive(runner, conn)

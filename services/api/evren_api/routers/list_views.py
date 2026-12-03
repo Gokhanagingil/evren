@@ -36,6 +36,7 @@ class ViewDefinition(BaseModel):
     class_name: str | None = Field(None, max_length=80)
     scope: str | None = Field(None, max_length=80)
     source: str | None = Field(None, max_length=64)
+    customer: str | None = Field(None, pattern=r"^([0-9a-f]{32}|saglayici)$")
     q: str | None = Field(None, max_length=200)
     sort: str | None = Field(None, max_length=80)
 

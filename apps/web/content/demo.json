@@ -1492,10 +1492,6 @@
       "label": "Konum"
      },
      {
-      "name": "company",
-      "label": "Şirket"
-     },
-     {
       "name": "department",
       "label": "Departman"
      },
@@ -1557,6 +1553,38 @@
      ]
     },
     "sentence": "Önce Elle giriş, sonra ITSM / mevcut CMDB, Hazırlama (talep ve otomasyon)."
+   },
+   {
+    "applies_to": "cmdb_ci",
+    "class_label": "Konfigürasyon Öğesi",
+    "description": "Müşteri (şirket)",
+    "attributes": [
+     {
+      "name": "company",
+      "label": "Şirket"
+     }
+    ],
+    "priorities": {
+     "Manual": 10,
+     "ITSM": 50,
+     "Provisioning": 60,
+     "Platform": 90
+    },
+    "sources": {
+     "Manual": [
+      "Manual"
+     ],
+     "ITSM": [
+      "ServiceNow"
+     ],
+     "Provisioning": [
+      "SelfService"
+     ],
+     "Platform": [
+      "Evren"
+     ]
+    },
+    "sentence": "Önce Elle giriş, sonra ITSM / mevcut CMDB, Hazırlama (talep ve otomasyon), Evren platform kuralları."
    },
    {
     "applies_to": "cmdb_ci_service",

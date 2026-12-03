@@ -116,6 +116,32 @@ CI'ın şirketi ServiceNow'a `company` alanıyla gider. Şirketin ServiceNow kar
    görünmesi.
 6. **T1.6** arayüz (müşteri personelinin sade görünümü), tehdit modeli, kılavuz, belgeler, önizleme.
 
+## Uygulama notu: T1.2 müşteri kapsamı verisi (03.12.2026)
+
+- **Örnek tanımı:** `customer: <şirket adı>` (1–200 karakter, tek satır). Yalnız CI kaydı veren kaynakta geçerlidir;
+  dizin kaynağı (EntraID) CI yazmadığı için reddedilir. Entegrasyon sihirbazı alanı gösterir ve ad müşteri işaretli bir
+  şirkete çözülmezse uyarır. Çalıştırıcı `--customer` ile verir; arşivden yeniden işlemede de aynı kapsam gider.
+- **Zarf:** kapsam her kaydın bağlamındadır (`context.customer_scope`), öznitelik değildir. Keşif aracının kendi
+  `company` değeri hâlâ yetkisizdir (kural 5).
+- **Uzlaştırıcı:** bağlı kaynak kayıtlarının bildirdiği kapsam **tek** ise ve tek ad anahtarıyla müşteri bayraklı tek bir
+  kanonik şirkete çözülüyorsa, `company` adayı Platform rolüyle (öncelik 90) eklenir. Elle (10), ITSM (50) ve hazırlama
+  (60) her zaman önce gelir. Kapsam çözülmezse ya da iki farklı kapsam varsa aday üretilmez ve var olan değer korunur
+  (uzlaştırıcının genel kuralı: yetkili değer yoksa mevcut kalır). Kapsamın çözüldüğü şirket değişince CI yeniden
+  uzlaştırılır (özet girdisinde).
+- **Kalite kuralı `customer_scope_conflict`** (şablon "Müşteri kapsamı ile şirket çelişiyor"; doğruluk, yüksek). Üç
+  neden:
+  - `multiple`: iki müşterinin kapsamı tek CI'da;
+  - `unresolved`: kapsam müşteri bayraklı tek bir şirkete çözülmüyor;
+  - `differs`: CI'ın şirketi kapsamın müşterisinden farklı (takma ad kanonik kayda çözülür).
+
+  Şirketi boş CI bulgu değildir; uzlaştırıcı yazar. Görev çalışanı kaynak kaydını değil, yalnız kapsamı ve çözüldüğü
+  şirketi gösteren dar görünümü okur (`ingest.customer_scope_record`, göç 0099).
+- **CI listesi:** "Müşteri" süzgeci (`customer=<sys_id>` ya da `saglayici`). Liste, dışa aktarma ve kayıtlı görünüm aynı
+  süzgeci taşır; `#/ci/musteri=<sys_id>` bağlantısı da çalışır. `GET /api/v1/ci/customers` yalnız çağıranın görebildiği,
+  emekli olmayan CI'ı olan müşterileri sayısıyla verir (satır süzgeci uygulanır). Şirket sütunu sütun seçicidedir.
+- **Sınır:** iki müşterinin kapsamının tek CI'da buluşması bugün otomatik eşleşmeyle olabilir (seri ya da ad aynı). T1.3
+  kimliği kapsamlı yapınca bu yalnız insan kararıyla (kuyruk, birleştirme) olabilecek; kural o durumda da yakalar.
+
 ## Değerlendirilen seçenekler
 
 1. **ServiceNow'daki gibi alan ayrımı (`sys_domain`).** Her tabloya alan sütunu ve hiyerarşi gerekirdi. ServiceNow'da

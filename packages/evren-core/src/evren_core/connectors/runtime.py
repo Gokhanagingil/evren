@@ -97,10 +97,13 @@ class RunReport:
 class ConnectorRunner:
     def __init__(self, client: SourceClient, mappings: Sequence[FieldMapping], gateway: GatewayPort, *,
                  clock: Callable[[], datetime] = lambda: datetime.now(UTC),
-                 archive: Callable[[dict[str, Any]], str] | None = None) -> None:
+                 archive: Callable[[dict[str, Any]], str] | None = None, customer_scope: str | None = None) -> None:
         if any(m.data_source != client.data_source for m in mappings):
             raise MappingError("Eşleme dosyası başka bir veri kaynağına ait")
         self.client, self.mappings, self.gateway, self.clock, self.archive = client, list(mappings), gateway, clock, archive
+        # Müşteri kapsamı (T1, ADR-0102): örnek müşterinin ağını tarıyorsa her kayıt bağlamında taşınır; kimlik bu
+        # kapsamda aranır, CI'ın şirketi boşsa en düşük öncelikle buradan yazılır. Öznitelik değildir.
+        self.customer_scope = customer_scope
 
     def _records(self, raw: dict[str, Any], run_id: UUID, observed: datetime, report: RunReport) -> list[IngestRecord]:
         out: list[IngestRecord] = []
@@ -117,7 +120,10 @@ class ConnectorRunner:
                     report.notes.append(f"eşleme hatası: {type(exc).__name__}")
                 continue
             if rec is not None:
-                out.append(rec.model_copy(update={"raw_ref": raw_ref}) if raw_ref else rec)
+                update: dict[str, Any] = {"raw_ref": raw_ref} if raw_ref else {}
+                if self.customer_scope:
+                    update["context"] = {**rec.context, "customer_scope": self.customer_scope}
+                out.append(rec.model_copy(update=update) if update else rec)
         return out
 
     def run(self, mode: Literal["snapshot", "delta"] = "snapshot", since: datetime | None = None,

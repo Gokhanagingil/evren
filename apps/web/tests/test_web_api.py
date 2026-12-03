@@ -1914,6 +1914,7 @@ def test_integration_wizard_from_catalog_to_trial_run(page, base_url, browser):
         expect(page.locator("#wizError")).to_contain_text("https://")
         page.fill("#intUrl", "https://zabbix.kurum.local/api_jsonrpc.php")
         page.fill("#int-token_file", f"/run/secrets/{name}_token")
+        page.fill("#intCustomer", "Bilinmeyen Müşteri A.Ş.")  # müşteri kapsamı (T1.2): çözülmezse uyarılır
         shot(page, "web_api_integration_connection")
         page.click("#wizNext")
         page.locator("label[for=intSchedule-manual]").click()
@@ -1927,6 +1928,8 @@ def test_integration_wizard_from_catalog_to_trial_run(page, base_url, browser):
         page.click("#wizNext")
         expect(page.locator("#intYaml")).to_contain_text(f"name: {name}")
         expect(page.locator("#intYaml")).to_contain_text("schedule: null")
+        expect(page.locator("#intYaml")).to_contain_text("customer: Bilinmeyen Müşteri A.Ş.")
+        expect(page.locator(".notice.warn", has_text="müşteri işaretli bir şirkete çözülmüyor")).to_be_visible()
         expect(page.locator("#intSecrets tbody tr")).to_have_count(2)
         expect(page.locator("#intSecrets")).to_contain_text("Evren alım geçidi belirteci")
         shot(page, "web_api_integration_package")
@@ -5625,3 +5628,43 @@ def test_handed_over_modules_are_hidden_and_explained(browser, frozen_url, page)
     pg.wait_for_selector("#frozenNotice")
     assert pg.evaluate("document.scrollingElement.scrollWidth - window.innerWidth") <= 1
     context.close()
+
+
+def test_ci_list_customer_filter_with_keyboard_deep_link_and_export(page, base_url):
+    """T1.2 (ADR-0102): müşteri süzgeci yalnız görülebilen CI'ı olan müşterileri sayısıyla listeler; takma adlı şirketin
+    CI'ı kanonik müşteride sayılır; "Sağlayıcı ve paylaşılan" ayrı seçenektir. Süzgeç klavyeyle seçilir, dışa aktarma
+    aynı süzgeci taşır, #/ci/musteri=<sys_id> bağlantısı süzülmüş listeyi açar."""
+    import uuid
+
+    import psycopg
+
+    tag = uuid.uuid4().hex[:6]
+    cust, alias = uuid.uuid4().hex, uuid.uuid4().hex
+    with psycopg.connect(autocommit=True) as conn:
+        conn.execute("INSERT INTO ref.core_company (sys_id, name, customer) VALUES (%s, %s, true)",
+                     (cust, f"Anadolu Lojistik {tag}"))
+        conn.execute("INSERT INTO ref.core_company (sys_id, name, canonical) VALUES (%s, %s, %s)",
+                     (alias, f"Anadolu Loj. {tag}", cust))
+        for i, company in enumerate((cust, alias)):
+            conn.execute("INSERT INTO cmdb.cmdb_ci (sys_class_name, name, company) VALUES ('cmdb_ci_linux_server', %s, %s)",
+                         (f"anl-{tag}-{i}", company))
+    pg = page
+    pg.goto(base_url + "/#/ci")
+    sel = pg.locator("#ciCustomer")
+    expect(sel).to_be_visible()
+    expect(sel.locator("option", has_text="Sağlayıcı ve paylaşılan")).to_have_count(1)
+    option = sel.locator("option", has_text=f"Anadolu Lojistik {tag} (2)")
+    expect(option).to_have_count(1)
+    expect(sel.locator("option", has_text=f"Anadolu Loj. {tag}")).to_have_count(0)  # takma ad ayrı müşteri değil
+    sel.focus()
+    pg.select_option("#ciCustomer", cust)  # odaklı seçim kutusunda klavye seçimiyle aynı change olayı
+    expect(pg.locator("#ciCount")).to_have_text(re.compile(r"^2 kayıt"))
+    expect(pg.locator("#view tbody tr .cell-primary")).to_have_text([f"anl-{tag}-0", f"anl-{tag}-1"])
+    with pg.expect_download() as dl:
+        pg.click("#ciExport")  # bağlantı tıklanınca güncel süzgeçle kurulur
+    assert f"customer={cust}" in (pg.locator("#ciExport").get_attribute("href") or "")
+    assert len(open(dl.value.path(), encoding="utf-8-sig").read().strip().splitlines()) == 3  # başlık + 2 CI
+    pg.goto(base_url + f"/#/ci/musteri={cust}")
+    expect(pg.locator("#ciCustomer")).to_have_value(cust)
+    expect(pg.locator("#ciCount")).to_have_text(re.compile(r"^2 kayıt"))
+    shot(pg, "t12_customer_filter")

@@ -70,6 +70,26 @@ def test_plan_renders_runner_block_and_never_accepts_secret_values(steward):
     assert nothing["started"] is False and nothing["steps"]["credential"]["state"] == "missing" and not nothing["complete"]
 
 
+def test_plan_carries_customer_scope_and_warns_when_it_does_not_resolve(steward):
+    """T1.2 (ADR-0102): müşterinin ağını tarayan örnek müşteriyi bildirir; ad müşteri işaretli bir şirkete çözülmezse
+    uyarılır. Dizin kaynağı CI yazmadığı için müşteri kapsamı taşımaz (katalogda da alan yok)."""
+    name = f"zabbix-{uuid.uuid4().hex[:6]}"
+    cust = uuid.uuid4().hex
+    with psycopg.connect(autocommit=True) as conn:
+        conn.execute("INSERT INTO ref.core_company (sys_id, name, customer) VALUES (%s, %s, true)",
+                     (cust, f"Anadolu Lojistik {name} A.Ş."))
+    ok = steward.post("/api/v1/integrations/plan", json=plan(name, customer=f"ANADOLU LOJİSTİK {name}"),
+                      headers=CSRF).json()
+    assert f"    customer: ANADOLU LOJİSTİK {name}\n" in ok["yaml"] and not any("müşteri" in w for w in ok["warnings"])
+    unknown = steward.post("/api/v1/integrations/plan", json=plan(name, customer="Bilinmeyen Müşteri"),
+                           headers=CSRF).json()
+    assert any("müşteri işaretli bir şirkete çözülmüyor" in w for w in unknown["warnings"])
+    bad = steward.post("/api/v1/integrations/plan", json=plan(name, customer="A\nB"), headers=CSRF)
+    assert bad.status_code == 422 and "customer" in bad.json()["error"]["message"]
+    cat = {c["id"]: c for c in steward.get("/api/v1/integrations").json()["connectors"]}
+    assert cat["zabbix"]["customer_scope"] is True and cat["entra"]["customer_scope"] is False
+
+
 def test_status_follows_credential_runner_report_and_test_run(steward):
     name = f"zabbix-{uuid.uuid4().hex[:6]}"
     issued = steward.post("/api/v1/sources/Zabbix/credentials", json={"name": name, "idempotency_key": key()},

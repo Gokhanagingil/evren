@@ -320,6 +320,21 @@ def test_dry_run_writes_records_and_sends_nothing(tmp_path):
     assert lines[0]["attributes"]["name"] == "ABC_1" and lines[2]["class_hint"] == "cmdb_ci_netgear"
 
 
+def test_customer_scope_travels_in_context_not_in_attributes(tmp_path):
+    """T1.2 (ADR-0102): örnek müşterinin ağını tarıyorsa her kayıt bağlamında müşteri kapsamı taşır; öznitelik değildir
+    (keşif ``company`` yazamaz, kural 5). Kapsamsız örneğin kayıtlarında bağlam yoktur."""
+    out = tmp_path / "kapsamli.ndjson"
+    ConnectorRunner(zabbix(), load_mappings(REPO / "connectors" / "zabbix", "Zabbix"), DryRunGateway(out),
+                    customer_scope="Anadolu Lojistik A.Ş.").run()
+    lines = [json.loads(x) for x in out.read_text(encoding="utf-8").splitlines()]
+    assert lines and all(x["context"]["customer_scope"] == "Anadolu Lojistik A.Ş." for x in lines)
+    assert all("company" not in x["attributes"] and "customer_scope" not in x["attributes"] for x in lines)
+    plain = tmp_path / "kapsamsiz.ndjson"
+    ConnectorRunner(zabbix(), load_mappings(REPO / "connectors" / "zabbix", "Zabbix"), DryRunGateway(plain)).run()
+    assert all("customer_scope" not in (json.loads(x).get("context") or {})
+               for x in plain.read_text(encoding="utf-8").splitlines())
+
+
 def test_every_registered_source_has_mappings_and_a_simulator():
     for spec in SOURCES.values():
         assert load_mappings(REPO / "connectors" / spec.mapping_dir, spec.data_source)

@@ -54,7 +54,22 @@ def test_manual_only_schedule_and_secret_list(md):
     assert [s["key"] for s in secret_files(raw)] == ["token_file", "ca_file", "gateway_token_file"]
 
 
+def test_customer_scope_is_part_of_the_instance_definition(md):
+    """T1.2 (ADR-0102): müşterinin ağını tarayan örnek müşteriyi bildirir; tanımda adın hemen altında yazılır."""
+    raw = zabbix(customer="  Anadolu Lojistik A.Ş. ")
+    assert parse_instance(raw, md, check_files=False).customer == "Anadolu Lojistik A.Ş."
+    assert render_instance(raw).startswith("  - name: zabbix-dc2\n    connector: zabbix\n    customer: ")
+    assert parse_instance(zabbix(), md, check_files=False).customer is None  # sağlayıcının altyapısı
+    entra = {"name": "entra-kurum", "connector": "entra", "tenant_id": "t", "client_id": "c",
+             "client_secret_file": "/run/secrets/entra", "gateway_token_file": "/run/secrets/gw", "customer": "Anadolu"}
+    with pytest.raises(ConfigError, match="CI yazmaz"):  # dizin kaynağı CI kaydı vermez
+        parse_instance(entra, md, check_files=False)
+
+
 @pytest.mark.parametrize(("raw", "needle"), [
+    (zabbix(customer="A\nB"), "customer müşteri şirketinin adı"),
+    (zabbix(customer=" "), "customer müşteri şirketinin adı"),
+    (zabbix(customer=42), "customer müşteri şirketinin adı"),
     ({**zabbix(), "token": "çok-gizli"}, "sır dosyaya yazılmaz"),
     ({**zabbix(), "token_file": "secrets/tok"}, "mutlak dosya yolu"),
     ({**zabbix(), "token_file": "/run/../etc/shadow"}, "mutlak dosya yolu"),

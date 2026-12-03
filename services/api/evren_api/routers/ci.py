@@ -149,9 +149,27 @@ def _like(q: str) -> str:
     return "%" + q.lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
 
 
+#: CI listesinde müşteri süzgeci (T1.2, ADR-0102): sağlayıcının CI'ı (şirketi boş ya da müşteri değil)
+PROVIDER = "saglayici"
+#: CI'ın şirketinin kanonik kaydı (takma ad satırı kanonik kayda çözülür; ADR-0099)
+_CI_CUSTOMER = ("(SELECT coalesce(cc.canonical, cc.sys_id) FROM ref.core_company cc WHERE cc.sys_id = ci.company "
+                "AND (cc.customer OR EXISTS (SELECT 1 FROM ref.core_company k WHERE k.sys_id = cc.canonical "
+                "AND k.customer)))")
+
+
+def _customer_filter(customer: str) -> tuple[sql.Composable, list[Any]]:
+    """``saglayici``: şirketi boş ya da müşteri bayraklı olmayan CI (kurumun kendi ve paylaşılan altyapısı).
+    ``<sys_id>``: CI'ın şirketi bu müşteri ya da onun takma adı."""
+    if customer == PROVIDER:
+        return sql.SQL(f"{_CI_CUSTOMER} IS NULL"), []
+    if not re.fullmatch(_SYSID, customer):
+        raise ApiError(400, "gecersiz_musteri", "Müşteri süzgeci bir şirket sys_id'si ya da 'saglayici' olmalı.")
+    return sql.SQL(f"{_CI_CUSTOMER} = %s"), [customer]
+
+
 def _list_filters(ctx: Ctx, cls: str | None, source: str | None, scope: str | None, query: str | None,
-                  q: str | None) -> tuple[list[sql.Composable], list[Any]]:
-    """CI listesinin süzgeçleri (sınıf, kaynak, kapsam, alan koşulları, serbest arama); liste, dışa aktarma ve
+                  q: str | None, customer: str | None = None) -> tuple[list[sql.Composable], list[Any]]:
+    """CI listesinin süzgeçleri (sınıf, kaynak, kapsam, müşteri, alan koşulları, serbest arama); liste, dışa aktarma ve
     karşılama sayfası aynı süzgeci kullanır. Satır süzgeci (ABAC) her zaman ilk koşuldur."""
     md = ctx.state.metadata
     if cls and cls not in md.hierarchy:  # girdi doğrulaması yetki denetiminden önce: yazım hatası "ret" kaydı üretmez
@@ -166,6 +184,10 @@ def _list_filters(ctx: Ctx, cls: str | None, source: str | None, scope: str | No
     if cls:
         where.append(sql.SQL("ci.sys_class_name IN (SELECT descendant FROM meta.class_closure WHERE ancestor = %s)"))
         params.append(cls)
+    if customer:
+        c_sql, c_params = _customer_filter(customer)
+        where.append(c_sql)
+        params += c_params
     if source:
         if source not in md.sources.sources:
             raise ApiError(400, "gecersiz_kaynak", "Veri kaynağı tanımsız.")
@@ -313,10 +335,12 @@ def list_cis(ctx: Ctx = Depends(context), q: str | None = Query(None, max_length
              source: str | None = Query(None, max_length=64), scope: str | None = Query(None, max_length=80),
              query: str | None = Query(None, max_length=4000),
              fields: str | None = Query(None, max_length=1500), sort: str | None = Query(None, max_length=80),
+             customer: str | None = Query(None, max_length=32),
              cursor: str | None = Query(None, max_length=512), limit: int = Query(100, ge=1, le=1000)) -> dict[str, Any]:
     """CI listesi. ``fields``: ek sütunlar (sözlük alanları, en çok 20; görülemeyen atlanır, ``skipped_fields``).
-    ``sort``: ``alan`` ya da ``-alan`` (öntanımlı ad sırası); sıralamalı listede sayfalama ilk 10.000 kayıtla sınırlı."""
-    where, params = _list_filters(ctx, cls, source, scope, query, q)
+    ``sort``: ``alan`` ya da ``-alan`` (öntanımlı ad sırası); sıralamalı listede sayfalama ilk 10.000 kayıtla sınırlı.
+    ``customer``: müşteri şirketinin sys_id'si ya da ``saglayici`` (ADR-0102)."""
+    where, params = _list_filters(ctx, cls, source, scope, query, q, customer)
     plan = _list_plan(ctx, cls) if (fields or sort) else None
     extra, skipped = _pick_fields(plan, fields) if plan else ([], [])
     spec = _sort_spec(plan, sort) if plan else None
@@ -433,15 +457,30 @@ def list_columns(ctx: Ctx = Depends(context),
             "max_fields": MAX_LIST_FIELDS}
 
 
+@router.get("/ci/customers")
+def list_customers(ctx: Ctx = Depends(context)) -> dict[str, Any]:
+    """CI listesinin müşteri süzgeci (T1.2, ADR-0102): çağıranın görebildiği emekli olmayan CI'ı olan müşteriler ve
+    sağlayıcının CI sayısı. Satır süzgeci (ABAC) uygulanır: görülemeyen CI'ın müşterisi listede çıkmaz."""
+    where, params = _list_filters(ctx, None, None, None, None, None)
+    where.append(sql.SQL(not_retired_sql("ci")))
+    rows = ctx.conn.execute(sql.SQL(
+        "SELECT x.customer, k.name, x.n FROM (SELECT " + _CI_CUSTOMER + " AS customer, count(*) AS n "  # noqa: S608
+        "FROM cmdb.cmdb_ci ci WHERE {f} GROUP BY 1) x LEFT JOIN ref.core_company k ON k.sys_id = x.customer "
+        "ORDER BY x.customer IS NOT NULL, k.name").format(f=sql.SQL(" AND ").join(where)), params).fetchall()
+    customers = [{"sys_id": str(r[0]).strip(), "name": r[1], "count": r[2]} for r in rows if r[0] is not None]
+    provider = next((r[2] for r in rows if r[0] is None), 0)
+    return {"customers": customers, "provider": provider}
+
+
 @router.get("/ci/export")
 def export_cis(ctx: Ctx = Depends(context), q: str | None = Query(None, max_length=200),
                cls: str | None = Query(None, alias="class", max_length=80),
                source: str | None = Query(None, max_length=64), scope: str | None = Query(None, max_length=80),
                query: str | None = Query(None, max_length=4000), fields: str | None = Query(None, max_length=1500),
-               sort: str | None = Query(None, max_length=80)) -> Response:
+               sort: str | None = Query(None, max_length=80), customer: str | None = Query(None, max_length=32)) -> Response:
     """Listenin o anki hâli CSV olarak (aynı süzgeç, sütun ve sıra; en çok 10.000 satır). Hücreler formül olarak
     yorumlanmaz; her dışa aktarma denetim izine yazılır (kim, hangi süzgeç, kaç satır)."""
-    where, params = _list_filters(ctx, cls, source, scope, query, q)
+    where, params = _list_filters(ctx, cls, source, scope, query, q, customer)
     filters = sql.SQL(" AND ").join(where)
     plan = _list_plan(ctx, cls)
     extra, _skipped = _pick_fields(plan, fields or ",".join(DEFAULT_COLUMNS))
@@ -460,7 +499,7 @@ def export_cis(ctx: Ctx = Depends(context), q: str | None = Query(None, max_leng
         w.writerow([sid, *(safe_cell(str((row.get(c) or {}).get("display_value") or "")) for c in columns)])
     ctx.security_event("ci_export", "allow", cls or "cmdb_ci",
                        {"rows": len(ids), "truncated": truncated, "class": cls, "scope": scope, "source": source,
-                        "query": (query or "")[:500], "search": bool(q), "fields": columns})
+                        "customer": customer, "query": (query or "")[:500], "search": bool(q), "fields": columns})
     stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M")
     return Response("\ufeff" + buf.getvalue(), media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": f'attachment; filename="evren-ci-{stamp}.csv"',

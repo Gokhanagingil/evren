@@ -3,7 +3,7 @@
 import { h, clear, dataTable, formatDate, formatDateTime, fromIstanbulInput, kv, pill, section, toIstanbulInput } from '../lib/dom.js';
 import { closeDetail, closeOverlay, dialog, openDetail, setHeader, toast } from '../lib/shell.js';
 import { spofView } from './scenario.js';
-import { OUTCOME, ROLE_TR, attest, backend, frozenRoutes, ciAsOf, ciColumns, ciDetail, ciExportUrl, ciFacets, ciImpact, ciRecentChanges, ciSearch, ciSpof, ciTimeline, deleteListView, interpretQuestion, interpretWithAi, listViews, reviewAnomaly, saveListView, splitCi, srcChip, updateListView } from '../lib/data.js';
+import { OUTCOME, ROLE_TR, attest, backend, frozenRoutes, ciAsOf, ciColumns, ciCustomers, ciDetail, ciExportUrl, ciFacets, ciImpact, ciRecentChanges, ciSearch, ciSpof, ciTimeline, deleteListView, interpretQuestion, interpretWithAi, listViews, reviewAnomaly, saveListView, splitCi, srcChip, updateListView } from '../lib/data.js';
 import { conditionCount, describeQuery, openColumnChooser, openConditionBuilder, openSaveView } from '../lib/listtools.js';
 import { rememberCi } from '../lib/recent.js';
 import { STATE_TONE, openRejectDialog, waitForRequests } from './attestation.js';
@@ -230,9 +230,9 @@ const shown = (a) => (a.type === 'glide_date_time' ? formatDateTime(a.value) : a
 export async function renderCis(view, param) {
   const { mode, me } = await backend();
   const frozen = await frozenRoutes(); // devredilen modüllere bağlantı verilmez (O1, ADR-0096)
-  const facets = await ciFacets();
+  const [facets, customers] = await Promise.all([ciFacets(), ciCustomers().catch(() => ({ customers: [], provider: 0 }))]);
   const roleOf = Object.fromEntries(facets.sources.map((x) => [x.name, x.role]));
-  const state = { q: '', cls: '', src: '', scope: '', query: '', columns: null, sort: '' };
+  const state = { q: '', cls: '', src: '', scope: '', customer: '', query: '', columns: null, sort: '' };
   let colMeta = null;      // { fields, default } — sınıfa göre (API modunda)
   let views = { items: [], can_share: false };
   let currentView = null;
@@ -266,6 +266,14 @@ export async function renderCis(view, param) {
     h('option', { value: '' }, 'Kaynak: tümü'), facets.sources.filter((x) => x.stats.records).map((x) => h('option', { value: x.name }, x.label_tr)));
   const selScope = h('select', { class: 'compact', id: 'ciScope', 'aria-label': 'Kapsam' },
     Object.entries(SCOPES).map(([v, l]) => h('option', { value: v }, l)));
+  // Müşteri süzgeci (T1.2, ADR-0102): yalnız görülebilen CI'ı olan müşteriler; müşteri yoksa gösterilmez
+  const selCustomer = h('select', { class: 'compact', id: 'ciCustomer', 'aria-label': 'Müşteri', hidden: !customers.customers.length },
+    h('option', { value: '' }, 'Müşteri: tümü'),
+    h('option', { value: 'saglayici' }, `Sağlayıcı ve paylaşılan (${customers.provider})`),
+    customers.customers.map((c) => h('option', { value: c.sys_id }, `${c.name} (${c.count})`)));
+  const ensureCustomerOption = (v) => {
+    if (v && !selCustomer.querySelector(`option[value="${CSS.escape(v)}"]`)) selCustomer.append(h('option', { value: v }, 'Seçilen müşteri'));
+  };
   const count = h('span', { class: 'count', id: 'ciCount', 'aria-live': 'polite' });
   const listBox = h('div');
   const more = h('button', { class: 'btn secondary', type: 'button', id: 'ciMore', onclick: () => load(true) }, 'Daha fazla yükle');
@@ -926,14 +934,17 @@ export async function renderCis(view, param) {
       await open(p);
     } else if (p === 'yeni' && canCreate) {
       openCreateDialog(async (ciId) => { await load(); await open(ciId); });
-    } else if (p && /^(sinif|sorgu|kaynak|ara|gorunum)=/.test(p)) {
+    } else if (p && /^(sinif|sorgu|kaynak|ara|musteri|gorunum)=/.test(p)) {
       // Karşılama sayfasından süzülmüş liste (C1.3b): #/ci/sinif=…&sorgu=…&kaynak=…&ara=…  ya da gorunum=<sys_id>
       const u = new URLSearchParams(p);
       if (u.get('gorunum') && mode === 'api') {
         await refreshViews(u.get('gorunum'));
         await applyView(currentView);
       } else {
-        Object.assign(state, { cls: u.get('sinif') || '', query: u.get('sorgu') || '', src: u.get('kaynak') || '', q: u.get('ara') || '', scope: '' });
+        const cust = u.get('musteri') || '';
+        Object.assign(state, { cls: u.get('sinif') || '', query: u.get('sorgu') || '', src: u.get('kaynak') || '', q: u.get('ara') || '', scope: '',
+          customer: /^([0-9a-f]{32}|saglayici)$/.test(cust) ? cust : '' });
+        ensureCustomerOption(state.customer); selCustomer.value = state.customer;
         if (state.cls && !selCls.querySelector(`option[value="${CSS.escape(state.cls)}"]`)) {
           selCls.append(h('option', { value: state.cls }, facets.classes.find((c) => c.name === state.cls)?.label_tr || state.cls));
         }
@@ -1041,6 +1052,7 @@ export async function renderCis(view, param) {
   selCls.addEventListener('change', async () => { dropAsk(); state.cls = selCls.value; await refreshColumns(); load(); });
   selSrc.addEventListener('change', () => { dropAsk(); state.src = selSrc.value; load(); });
   selScope.addEventListener('change', () => { dropAsk(); state.scope = selScope.value; load(); });
+  selCustomer.addEventListener('change', () => { state.customer = selCustomer.value; load(); });
 
   // ------------------------------------------------------------------ liste araçları (C1.3, ADR-0084; yalnız API modunda)
   const filterBtn = h('button', { class: 'btn secondary small', type: 'button', id: 'ciFilter', 'aria-haspopup': 'dialog',
@@ -1058,7 +1070,7 @@ export async function renderCis(view, param) {
 
   function definition() {
     return { columns: chosenColumns(), query: state.query || undefined, class_name: state.cls || undefined,
-      scope: state.scope || undefined, source: state.src || undefined, q: state.q || undefined, sort: state.sort || undefined };
+      scope: state.scope || undefined, source: state.src || undefined, customer: state.customer || undefined, q: state.q || undefined, sort: state.sort || undefined };
   }
   function exportHref() {
     const fields = chosenColumns().filter((c) => c !== 'name' && c !== '_sources');
@@ -1097,8 +1109,9 @@ export async function renderCis(view, param) {
   async function applyView(v) {
     const d = v?.definition || {};
     Object.assign(state, { columns: d.columns?.length ? d.columns : null, query: d.query || '', cls: d.class_name || '',
-      scope: d.scope || '', src: d.source || '', q: d.q || '', sort: d.sort || '' });
+      scope: d.scope || '', src: d.source || '', customer: d.customer || '', q: d.q || '', sort: d.sort || '' });
     selCls.value = state.cls; ensureScopeOption(state.scope); selScope.value = state.scope; selSrc.value = state.src; search.value = state.q;
+    ensureCustomerOption(state.customer); selCustomer.value = state.customer;
     clear(askActive); clear(askPlan);
     await refreshColumns();
     paintFilter();
@@ -1136,7 +1149,7 @@ export async function renderCis(view, param) {
       h('p', { class: 'muted small', id: 'ciAskHelp' }, 'Doğal dille sorun; Evren sorunuzu süzgeçlere çevirir ve önce size gösterir. Liste yetkinizle süzülür.'),
       askPlan, askActive));
   }
-  view.append(h('div', { class: 'toolbar' }, h('div', { class: 'filters' }, search, selCls, selSrc, selScope), count));
+  view.append(h('div', { class: 'toolbar' }, h('div', { class: 'filters' }, search, selCls, selSrc, selScope, selCustomer), count));
   if (mode === 'api') {
     view.append(h('div', { class: 'toolbar list-tools', role: 'toolbar', 'aria-label': 'Liste araçları' },
       h('div', { class: 'filters' }, filterBtn, columnsBtn, viewSel, viewSave, viewDelete), exportLink), filterLine);

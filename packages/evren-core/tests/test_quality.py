@@ -347,3 +347,30 @@ def test_network_and_certificate_texts():
     gone = {"cn": "eski", "valid_to": "2026-11-30T08:00:00+00:00", "used_by": [], "used_by_total": 0}
     assert describe_details("certificate_expiry", gone, now=now) == ("eski: süresi 2 gün önce doldu (30.11.2026); "
                                                                      "kullanan CI kayıtlı değil (ilişki yok).")
+
+
+def test_customer_scope_rule_has_no_params_and_reads_only_the_narrow_view(md):
+    """T1.2 (ADR-0102): kural parametresizdir; görev çalışanı kaynak kaydını değil dar görünümü okur."""
+    plan = compile_rule(md, "cmdb_ci", "", "customer_scope_conflict", {})
+    assert plan.summary == "Müşteri kapsamı ile şirket çelişiyor"
+    assert plan.detail_sql.count("%s") == len(plan.detail_params) and plan.match_sql.count("%s") == 0
+    assert "ingest.customer_scope_record" in plan.match_sql and "ingest.source_record" not in plan.match_sql
+    assert "source_record" not in plan.detail_sql
+    with pytest.raises(ValueError, match="olmayan parametre"):
+        compile_rule(md, "cmdb_ci", "", "customer_scope_conflict", {"customer": "x"})
+    assert any(t["check_kind"] == "customer_scope_conflict" for t in TEMPLATES)
+
+
+def test_customer_scope_texts():
+    differs = {"reason": "differs", "scopes": ["Anadolu"], "sources": ["vCenter-A"], "expected": "Anadolu Lojistik A.Ş.",
+               "company": "Bora Enerji"}
+    assert describe_details("customer_scope_conflict", differs) == (
+        "CI'ın şirketi Bora Enerji, ama vCenter-A onu Anadolu Lojistik A.Ş. müşterisinin kapsamında görüyor.")
+    unresolved = {"reason": "unresolved", "scopes": ["Anadolu Lojstk"], "unresolved": ["Anadolu Lojstk"],
+                  "sources": ["Zabbix"]}
+    assert describe_details("customer_scope_conflict", unresolved).startswith(
+        "Kapsamdaki müşteri bir şirkete çözülemedi: Anadolu Lojstk.")
+    mixed = {"reason": "multiple", "scopes": ["Anadolu", "Bora"], "sources": ["vCenter-A", "vCenter-B"]}
+    assert describe_details("customer_scope_conflict", mixed) == (
+        "İki müşterinin kapsamında görülüyor: Anadolu, Bora. Farklı müşterilerin kayıtları tek CI'a bağlanmış olabilir; "
+        "kaynaklar: vCenter-A, vCenter-B.")

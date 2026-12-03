@@ -426,6 +426,11 @@ export async function openRuleDialog(meta, onDone, existing = null) {
         h('p', { class: 'muted small' }, 'Kapsam sınıfı Sertifika olmalı. 0 yalnız süresi dolanları bulur. Bulgu kalan günü ve sertifikayı kullanan CI\'ları yazar; '
           + 'sertifikanın sahibi boşsa görev onu kullanan CI\'ın sahibine açılır.'));
       readParams = () => ({ days: Number(days.value) });
+    } else if (k === 'customer_scope_conflict') {
+      // Müşteri kapsamı (T1.2, ADR-0102): parametre yok; kapsam bağlayıcı örneğinin tanımındadır
+      paramBox.append(h('p', { class: 'muted small' }, 'Parametre yok. Müşteri kapsamını bağlayıcı örneği bildirir (örnek tanımında müşteri). '
+        + 'Şirketi boş CI bulgu olmaz: uzlaştırıcı kapsamın şirketini en düşük öncelikle yazar. Elle, ServiceNow ya da talep kaynağının şirketi kapsamdan farklıysa bulgu olur; değer kendiliğinden değişmez.'));
+      readParams = () => ({});
     } else if (k === 'matches_condition') {
       const cond = h('input', { type: 'text', id: 'ruleCondition', class: 'mono', maxlength: '2000', value: params.condition || '',
         placeholder: 'Ör. install_status=7^operational_status=1' });
@@ -631,6 +636,7 @@ async function rulesTab(body, { onRoute }) {
           : x.check_kind === 'network_mismatch' ? `${(p.ci_used_for || ['Production']).map(usedFor).join(', ')} CI · ${(p.network_used_for || ['Test', 'Development', 'QA']).map(usedFor).join(', ')} ağında`
           : x.check_kind === 'certificate_expiry' ? (p.days ? `Süresi dolan veya ${p.days} gün içinde dolacak` : 'Süresi dolan')
           : x.check_kind === 'lifecycle_risk' ? `Yaşam sonu: ${(p.states || ['ended', 'ending']).map((v) => LIFE_STATES.find(([k2]) => k2 === v)?.[1] || v).join(', ')} · ${(p.kinds || LIFE_KINDS.map(([v]) => v)).map((v) => LIFE_KINDS.find(([k2]) => k2 === v)?.[1] || v).join(', ')}`
+          : x.check_kind === 'customer_scope_conflict' ? 'Bağlayıcı örneğinin müşteri kapsamı ile CI\'ın şirketi'
           : x.check_kind === 'matches_condition' ? `Koşul: ${p.condition}` : 'İzinli ilişki kuralları';
     const lastBad = x.runs[0] && ['failed', 'inconclusive'].includes(x.runs[0].status) ? x.runs[0] : null;
     openDetail({

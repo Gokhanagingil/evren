@@ -96,6 +96,13 @@ CHECK_KINDS: dict[str, dict[str, str]] = {
                 "günü ve sertifikayı kullanan sunucu, uygulama ve hizmetleri yazar. Sertifikanın sahibi boşsa görev onu "
                 "kullanan CI'ın sahibine açılır.",
     },
+    "customer_scope_conflict": {
+        "label": "Müşteri kapsamı ile şirket çelişiyor",
+        "help": "CI'ı gören bağlayıcı örneği müşteri kapsamı bildiriyorsa (ör. müşteri A'nın vCenter'ı) üç durumda bulgu "
+                "olur: CI'ın şirketi kapsamın müşterisinden farklı; kapsamdaki ad müşteri bayraklı tek bir şirkete "
+                "çözülmüyor; iki farklı müşterinin kapsamı aynı CI'da (farklı müşterilerin kayıtları tek CI'a bağlanmış). "
+                "Değer kendiliğinden değişmez; şirketi, örnek tanımını ya da eşleşmeyi insan düzeltir.",
+    },
     "relation_not_allowed": {
         "label": "İzinli olmayan ilişki",
         "help": "CI'ın ebeveyn olduğu bir ilişki izinli ilişki kurallarına uymuyorsa (tip izinsiz veya yön ters) "
@@ -231,6 +238,16 @@ TEMPLATES: list[dict[str, Any]] = [
                           "parmak izi) yeni bir CI olur; eskisi artık görülmeyince eskime kuralıyla emekliye ayrılır, "
                           "isterseniz hemen elle emekliye ayırın. Sertifikanın sahibi boşsa görev onu kullanan sistemin "
                           "sahibine açılır; sertifikaya sahip girin."},
+    {"id": "musteri-kapsami", "name": "Müşteri kapsamı ile şirket çelişiyor",
+     "description": "CI'ın şirketi, onu gören bağlayıcı örneğinin müşteri kapsamıyla uyuşmuyor ya da iki müşterinin "
+                    "kapsamı aynı CI'da. Müşteri personeli bu CI'ı yanlış görür ya da hiç göremez.",
+     "check_kind": "customer_scope_conflict", "scope_class": "cmdb_ci", "scope_query": "", "params": {},
+     "dimension": "correctness", "severity": "high",
+     "task_title": "CI'ın müşterisini doğrulayın",
+     "task_instructions": "Bulguda yazan kapsamla CI'ın şirketini karşılaştırın. Şirket yanlışsa CI'da elle düzeltin. "
+                          "Kapsam yanlışsa bağlayıcı örneğinin müşteri adını düzeltin. Kapsam bir şirkete çözülmüyorsa "
+                          "şirket kaydında müşteri işaretini ya da adı denetleyin. İki müşterinin kapsamı tek CI'daysa "
+                          "kayıtları CI'dan ayırın (Ayır…)."},
     {"id": "izinsiz-iliski", "name": "İzinli olmayan ilişki",
      "description": "CI'ın bir ilişkisi izinli ilişki kurallarına uymuyor (tip izinsiz veya yön ters).",
      "check_kind": "relation_not_allowed", "scope_class": "cmdb_ci", "scope_query": "", "params": {},
@@ -318,7 +335,7 @@ def compile_rule(md: Any, scope_class: str, scope_query: str, check_kind: str, p
                "coverage_gap": {"roles", "fresh_days", "observed_by", "observed_within_hours"},
                "provisioning_gap": {"check", "after_days", "observed_by", "fresh_days", "since", "tolerance_pct"},
                "lifecycle_risk": {"states", "kinds"}, "network_mismatch": {"network_used_for", "ci_used_for"},
-               "certificate_expiry": {"days"}}
+               "certificate_expiry": {"days"}, "customer_scope_conflict": set()}
     unknown = set(params) - allowed[check_kind]
     if unknown:
         raise ValueError(f"Bu kural türünde olmayan parametre: {', '.join(sorted(unknown))}")
@@ -394,6 +411,9 @@ def compile_rule(md: Any, scope_class: str, scope_query: str, check_kind: str, p
 
     if check_kind == "certificate_expiry":
         return _certificate_plan(md, scope_class, scope_sql, scope_params, params)
+
+    if check_kind == "customer_scope_conflict":
+        return _customer_scope_plan(scope_sql, scope_params)
 
     if check_kind == "matches_condition":
         cond = params.get("condition")
@@ -652,6 +672,38 @@ def _certificate_plan(md: Any, scope_class: str, scope_sql: str, scope_params: l
     when = "süresi dolan" if days == 0 else f"süresi dolan veya {days} gün içinde dolacak"
     return RulePlan(scope_sql, scope_params, match, [days], detail, [days, MAX_CERT_USERS],
                     summary=_tr_capital(f"{when} sertifika"))
+
+
+#: CI'a bağlı, müşteri kapsamı bildiren kaynak kayıtları (T1.2, ADR-0102). Görev çalışanı dar görünümü okur (göç 0099).
+_SCOPE_LINKS = ("FROM ingest.identity_link l JOIN ingest.customer_scope_record s USING (data_source, source_key) "
+                "WHERE l.ci_sys_id = c.sys_id AND l.active")
+#: CI'ın şirketinin kanonik kaydı (takma ad satırı kanonik kayda çözülür; ADR-0099)
+_CI_COMPANY = "(SELECT coalesce(cc.canonical, cc.sys_id)::text FROM ref.core_company cc WHERE cc.sys_id = c.company)"
+MAX_SCOPES = 5
+
+
+def _customer_scope_plan(scope_sql: str, scope_params: list[Any]) -> RulePlan:
+    """Müşteri kapsamı ile şirket çelişkisi (T1.2, ADR-0102). Üç neden (önem sırasıyla): ``multiple`` iki müşterinin
+    kapsamı tek CI'da; ``unresolved`` kapsamdaki ad müşteri bayraklı tek bir şirkete çözülmüyor; ``differs`` CI'ın
+    şirketi kapsamın müşterisinden farklı. Şirketi boş CI bulgu değildir: uzlaştırıcı kapsamın şirketini yazar."""
+    multiple = f"(SELECT count(DISTINCT s.scope_key) {_SCOPE_LINKS}) > 1"
+    unresolved = f"EXISTS (SELECT 1 {_SCOPE_LINKS} AND s.company IS NULL)"
+    differs = (f"c.company IS NOT NULL AND EXISTS (SELECT 1 {_SCOPE_LINKS} AND s.company IS NOT NULL "  # noqa: S608
+               f"AND s.company IS DISTINCT FROM {_CI_COMPANY})")
+    match = f"({multiple} OR {unresolved} OR ({differs}))"
+    detail = ("jsonb_build_object('reason', CASE WHEN " + multiple + " THEN 'multiple' WHEN " + unresolved  # noqa: S608
+              + " THEN 'unresolved' ELSE 'differs' END, "
+              "'scopes', (SELECT coalesce(jsonb_agg(x.customer_scope ORDER BY x.customer_scope), '[]'::jsonb) FROM "
+              "(SELECT DISTINCT ON (s.scope_key) s.customer_scope " + _SCOPE_LINKS
+              + " ORDER BY s.scope_key, s.customer_scope LIMIT %s) x), "
+              "'unresolved', (SELECT coalesce(jsonb_agg(DISTINCT s.customer_scope), '[]'::jsonb) " + _SCOPE_LINKS
+              + " AND s.company IS NULL), "
+              "'sources', (SELECT coalesce(jsonb_agg(DISTINCT s.data_source), '[]'::jsonb) " + _SCOPE_LINKS + "), "
+              "'expected', (SELECT e.name FROM ref.core_company e WHERE e.sys_id::text = (SELECT min(s.company) "
+              + _SCOPE_LINKS + ")), "
+              "'company', (SELECT co.name FROM ref.core_company co WHERE co.sys_id = c.company))")
+    return RulePlan(scope_sql, scope_params, match, [], detail, [MAX_SCOPES],
+                    summary="Müşteri kapsamı ile şirket çelişiyor")
 
 
 #: Talep ile keşif karşılaştırması (S1.5b, ADR-0053): denetim → Türkçe ad
@@ -975,6 +1027,8 @@ def describe_details(check_kind: str, details: Mapping[str, Any], field_labels: 
         return _describe_network(details)
     if check_kind == "certificate_expiry" and details.get("valid_to"):
         return _describe_certificate(details, now=now)
+    if check_kind == "customer_scope_conflict" and details.get("reason"):
+        return _describe_customer_scope(details)
     if check_kind == "missing_fields":
         names = [str((field_labels or {}).get(f, f)) for f in details.get("empty", [])]
         return "Boş alan: " + ", ".join(names) if names else "Alanlar boş."
@@ -999,6 +1053,21 @@ def _describe_network(d: Mapping[str, Any]) -> str:
     ci_for = d.get("ci_used_for_tr") or d.get("ci_used_for") or "?"
     net_for = _tr_lower(str(d.get("network_used_for_tr") or d.get("network_used_for") or "?"))
     return f"{ci_for} CI'ı {net_for} amaçlı {where}: {d['network']}" + (f" ({inner})" if inner else "") + f"; {how}."
+
+
+def _describe_customer_scope(d: Mapping[str, Any]) -> str:
+    """Müşteri kapsamı bulgusunun Türkçe cümlesi (T1.2, ADR-0102)."""
+    scopes = ", ".join(str(x) for x in d.get("scopes") or [])
+    sources = ", ".join(str(x) for x in d.get("sources") or [])
+    if d.get("reason") == "multiple":
+        return (f"İki müşterinin kapsamında görülüyor: {scopes}. Farklı müşterilerin kayıtları tek CI'a bağlanmış "
+                f"olabilir; kaynaklar: {sources}.")
+    if d.get("reason") == "unresolved":
+        names = ", ".join(str(x) for x in d.get("unresolved") or []) or scopes
+        return (f"Kapsamdaki müşteri bir şirkete çözülemedi: {names}. Müşteri işaretli bu adda tek bir şirket kaydı "
+                f"yok; kaynaklar: {sources}.")
+    return (f"CI'ın şirketi {d.get('company') or '?'}, ama {sources} onu {d.get('expected') or scopes} "
+            f"müşterisinin kapsamında görüyor.")
 
 
 def _describe_certificate(d: Mapping[str, Any], *, now: datetime | None = None) -> str:

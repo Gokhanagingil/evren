@@ -684,6 +684,9 @@ def test_segregation_of_duties_enforced():
         ("evren_app_sync", "UPDATE ref.change_evidence SET approval = 'approved' WHERE false"),
         ("evren_app_governance", "SELECT context FROM ingest.source_record LIMIT 1"),
         ("evren_app_connector", "SELECT count(*) FROM ingest.provisioning_record"),
+        # 0099 (ADR-0102): kapsam görünümü bağlayıcıya ve replikaya kapalı; görünüm bağlamın kalanını açmaz
+        ("evren_app_connector", "SELECT count(*) FROM ingest.customer_scope_record"),
+        ("evren_app_sync", "SELECT count(*) FROM ingest.customer_scope_record"),
         # 0056 (ADR-0057): yedek kaydını yalnızca yedek aracı ekler, kimse değiştiremez; yedek rolü veri okuyamaz
         ("evren_app_api", "INSERT INTO ops.backup_event (kind, status, started_at, actor) "
                           "SELECT 'drill', 'ok', now(), 'sahte' WHERE false"),
@@ -1001,6 +1004,9 @@ def test_least_privilege_boundaries(role, statement):
         ("evren_app_api", "SELECT number, kind, approval FROM ref.change_evidence LIMIT 1"),
         ("evren_auditor_ro", "SELECT count(*) FROM ref.change_evidence"),
         ("evren_app_governance", "SELECT request_number, requested_cpu, status FROM ingest.provisioning_record LIMIT 1"),
+        # 0099 (ADR-0102): görev çalışanı ve API müşteri kapsamının dar görünümünü okur
+        ("evren_app_governance", "SELECT customer_scope, scope_key, company FROM ingest.customer_scope_record LIMIT 1"),
+        ("evren_app_api", "SELECT count(*) FROM ingest.customer_scope_record"),
         ("evren_app_reconciler", "SELECT context FROM ingest.source_record LIMIT 1"),
         ("evren_app_api", "SELECT attribute, outcome, edited_by FROM sync.sn_edit LIMIT 1"),
         ("evren_auditor_ro", "SELECT attribute, outcome, repushed_at FROM sync.sn_edit LIMIT 1"),

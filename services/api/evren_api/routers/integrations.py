@@ -75,6 +75,7 @@ def catalog(ctx: Ctx = Depends(context)) -> dict[str, Any]:
             "url_required": spec.default_url is None, "url_example": URL_EXAMPLES.get(key, spec.default_url or ""),
             "default_schedule": ds.get("schedule"), "instances": [n for n, d in reported if d == src.name],
             "available": src.lifecycle != "retired",
+            "customer_scope": role.ci_attribute_source,  # müşteri kapsamı yalnız CI kaydı veren kaynakta (ADR-0102)
         })
     return {"connectors": items, "pending": pending, "timezone": _TZ}
 
@@ -93,6 +94,7 @@ class PlanIn(BaseModel):
     scope: str | None = Field(default=None, max_length=300)
     ca_file: str | None = Field(default=None, max_length=500)
     gateway_token_file: str = Field(max_length=500)
+    customer: str | None = Field(default=None, max_length=200)
     schedule: str | None = Field(default=None, max_length=100)
     schedule_choice: Literal["default", "custom", "manual"] = "default"
     schedule_mode: Literal["snapshot", "delta"] = "snapshot"
@@ -135,6 +137,12 @@ def plan(body: PlanIn, ctx: Ctx = Depends(context)) -> dict[str, Any]:
                         "Etkinleştirmek ayrı bir değişiklik setidir.")
     if src.lifecycle == "retired":
         warnings.append("Veri kaynağı emekli: çalıştırma istekleri reddedilir.")
+    if inst.customer and not ctx.conn.execute(
+            "SELECT 1 FROM ref.core_company WHERE name_key = meta.name_key(%s, true) AND canonical IS NULL AND customer",
+            (inst.customer,)).fetchone():
+        # Müşteri kapsamı (T1.2, ADR-0102): çözülmeyen ad CI'a şirket yazmaz; kalite kuralı bulgu açar
+        warnings.append(f"\"{inst.customer}\" müşteri işaretli bir şirkete çözülmüyor: bu örneğin CI'larına şirket "
+                        "yazılmaz ve Müşteri kapsamı kuralı bulgu açar. Şirket kaydını ya da adı denetleyin.")
     upcoming: list[str] = []
     expr = inst.schedule.expression if inst.schedule is not None else None
     if expr:

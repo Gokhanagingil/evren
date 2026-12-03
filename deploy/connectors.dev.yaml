@@ -7,6 +7,7 @@
 # Üretim örneği (sır DEĞERİ yazılmaz; yalnızca kasadan bağlanan dosyanın YOLU):
 #   - name: zabbix-dc1
 #     connector: zabbix
+#     customer: Anadolu Lojistik A.Ş.  # yalnız müşterinin ağını tarıyorsa (ADR-0102); yoksa kurumun ve paylaşılan altyapı
 #     url: https://zabbix.kurum.local/api_jsonrpc.php
 #     token_file: /run/secrets/zabbix_dc1_api_token
 #     ca_file: /etc/evren/kurum-ca.pem

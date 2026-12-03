@@ -32,7 +32,7 @@ function planBody(s) {
     schedule_choice: s.schedule_choice === 'preset' ? 'custom' : s.schedule_choice,
     schedule: s.schedule_choice === 'preset' ? s.preset : s.schedule_choice === 'custom' ? s.schedule : null,
     schedule_mode: s.schedule_mode, max_runtime_minutes: Number(s.max_runtime_minutes) || 120 };
-  for (const k of ['url', 'ca_file', ...s.connector.auth_fields.map((f) => f.key)]) if (s[k]) b[k] = s[k];
+  for (const k of ['url', 'ca_file', 'customer', ...s.connector.auth_fields.map((f) => f.key)]) if (s[k]) b[k] = s[k];
   for (const o of s.connector.options) if (s[o.key]) b[o.key] = o.key === 'api_release' ? s[o.key] : Number(s[o.key]);
   return b;
 }
@@ -80,6 +80,12 @@ export async function openIntegrationWizard({ resume = null } = {}) {
       const name = input('intName', { value: st.name, maxlength: '64' });
       name.addEventListener('input', () => { st.name = name.value.trim(); });
       fields.push(wfield('Örnek adı', name, 'Geçmişte ve listelerde görünür. Ör. zabbix-dc2. Harf veya rakamla başlar; harf, rakam, nokta, tire, alt çizgi.'));
+      if (c.customer_scope) {
+        // Müşteri kapsamı (T1.2, ADR-0102): örnek bir müşterinin ağını tarıyorsa müşteri şirketinin adı
+        const cust = input('intCustomer', { value: st.customer || '', maxlength: '200', placeholder: 'Ör. Anadolu Lojistik A.Ş.' });
+        cust.addEventListener('input', () => { st.customer = cust.value.trim(); });
+        fields.push(wfield('Müşteri (isteğe bağlı)', cust, 'Bu örnek bir müşterinin ağını tarıyorsa müşteri şirketinin adı. Boş bırakılırsa kurumun kendi ve paylaşılan altyapısıdır. Bulunan CI\'ların şirketi boşsa bu müşteri yazılır; elle, ServiceNow ya da talep kaynağının şirketi her zaman önceliklidir.'));
+      }
       const url = input('intUrl', { value: st.url || '', maxlength: '500', placeholder: c.url_example, class: 'mono' });
       url.addEventListener('input', () => { st.url = url.value.trim(); });
       fields.push(wfield(c.url_required ? 'Kaynak adresi' : 'Kaynak adresi (isteğe bağlı)', url,

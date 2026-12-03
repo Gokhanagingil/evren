@@ -1004,3 +1004,55 @@ def test_certificate_expiry_names_users_and_routes_task_to_user_owner(worker):
     states = {f["ci_name"]: f["state"] for f in findings(rid)}
     assert states[f"{tag}-portal"] == "resolved" and states[f"{tag}-eski"] != "resolved"
     assert expired
+
+
+def test_customer_scope_conflict_finds_differing_unresolved_and_mixed_scopes(worker):
+    """T1.2 (ADR-0102): bağlayıcı örneğinin müşteri kapsamı ile CI'ın şirketi çelişirse, kapsam müşteri bayraklı tek bir
+    şirkete çözülmezse ya da iki müşterinin kapsamı tek CI'daysa bulgu olur. Şirketi kapsamla uyan (takma ad kanonik
+    kayda çözülür), şirketi boş (uzlaştırıcı yazacak) ve kapsamsız CI bulgu olmaz. Görev çalışanı dar görünümü okur."""
+    tag = f"msk{uuid.uuid4().hex[:6]}"
+    a, alias, b = (uuid.uuid4().hex for _ in range(3))
+    with owner() as c:
+        c.execute("INSERT INTO ref.core_company (sys_id, name, customer) VALUES (%s, %s, true), (%s, %s, true)",
+                  (a, f"Anadolu {tag}", b, f"Bora {tag}"))
+        c.execute("INSERT INTO ref.core_company (sys_id, name, canonical) VALUES (%s, %s, %s)", (alias, f"Ana {tag}", a))
+
+    def scoped(name: str, company: str | None, *scopes: str) -> str:
+        ci_id = ci(name, "cmdb_ci_linux_server")
+        with owner() as c:
+            c.execute("UPDATE cmdb.cmdb_ci SET company = %s WHERE sys_id = %s", (company, ci_id))
+            for i, scope in enumerate(scopes):
+                key = f"{name}-{i}"
+                c.execute("""INSERT INTO ingest.source_record (data_source, source_key, class_hint, content_hash,
+                                                                last_seen, context)
+                             VALUES ('vCenter', %s, 'cmdb_ci_linux_server', 'x', now(),
+                                     jsonb_build_object('customer_scope', %s::text, 'diger', 'gizli'))""", (key, scope))
+                c.execute("""INSERT INTO ingest.identity_link (data_source, source_key, ci_sys_id, method, decided_by)
+                             VALUES ('vCenter', %s, %s, 'rule', 'test')""", (key, ci_id))
+        return ci_id
+
+    scoped(f"{tag}-uyan", alias, f"ANADOLU {tag}")               # takma ad kanonik müşteriye çözülür: uyumlu
+    scoped(f"{tag}-bos", None, f"Bora {tag}")                     # şirket boş: uzlaştırıcı yazar, bulgu değil
+    ci(f"{tag}-saglayici", "cmdb_ci_linux_server")                # kapsamsız: paylaşılan altyapı
+    farkli = scoped(f"{tag}-farkli", b, f"Anadolu {tag}")
+    scoped(f"{tag}-cozulmez", None, f"Bilinmeyen {tag}")
+    scoped(f"{tag}-karisik", a, f"Anadolu {tag}", f"Bora {tag}")
+    rid = rule(tag, "customer_scope_conflict", {}, scope_class="cmdb_ci", dimension="correctness")
+    cycle(worker)
+    found = {f["ci_name"]: f for f in findings(rid)}
+    assert set(found) == {f"{tag}-farkli", f"{tag}-cozulmez", f"{tag}-karisik"}, last_run(rid)
+    assert found[f"{tag}-farkli"]["details"]["reason"] == "differs"
+    assert found[f"{tag}-farkli"]["details"]["text"] == \
+        f"CI'ın şirketi Bora {tag}, ama vCenter onu Anadolu {tag} müşterisinin kapsamında görüyor."
+    assert found[f"{tag}-cozulmez"]["details"]["reason"] == "unresolved"
+    assert f"Bilinmeyen {tag}" in found[f"{tag}-cozulmez"]["details"]["text"]
+    mixed = found[f"{tag}-karisik"]["details"]
+    assert mixed["reason"] == "multiple" and mixed["scopes"] == [f"Anadolu {tag}", f"Bora {tag}"]
+    assert "gizli" not in str(found)  # bağlamın kalanı bulguya girmez
+    # İnsan şirketi düzeltince bulgu kapanır
+    with owner() as c:
+        c.execute("UPDATE cmdb.cmdb_ci SET company = %s WHERE sys_id = %s", (a, farkli))
+    request_run(rid)
+    cycle(worker)
+    states = {f["ci_name"]: f["state"] for f in findings(rid)}
+    assert states[f"{tag}-farkli"] == "resolved" and states[f"{tag}-karisik"] != "resolved"

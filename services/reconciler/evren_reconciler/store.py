@@ -1585,6 +1585,38 @@ class ReconcilerStore:
             return value
         return self._canonical_map()[target].get(value, value)
 
+    def _platform_source(self) -> str | None:
+        """Platform rolündeki etkin veri kaynağı (eskime, yaşam döngüsü ve müşteri kapsamı değerlerini taşır)."""
+        if not hasattr(self, "_platform_name"):
+            self._platform_name = next(
+                (d["name"] for d in self.md.data_sources
+                 if self.registry.roles[d["role"]].kind == "platform" and d.get("lifecycle", "active") == "active"), None)
+        return self._platform_name
+
+    def _customer_scope_input(self, cur: psycopg.Cursor[Any], rows: Sequence[Any]) -> SourceValues | None:
+        """Bağlı kaynak kayıtlarının bildirdiği müşteri kapsamı (T1, ADR-0102) → ``company`` adayı. Yalnız tek bir kapsam
+        varsa ve müşteri bayraklı tek bir şirkete çözülüyorsa; elle, ITSM ve hazırlama kaynağı her zaman kazanır."""
+        scopes = {r[5] for r in rows if len(r) > 5 and r[5]}
+        platform = self._platform_source()
+        if len(scopes) != 1 or platform is None:
+            return None
+        company = self._customer_company(cur, next(iter(scopes)))
+        if company is None:
+            return None
+        observed = max((r[2] for r in rows if len(r) > 5 and r[5]), default=self.clock())
+        return SourceValues(platform, {"company": company}, observed)
+
+    def _customer_company(self, cur: psycopg.Cursor[Any], name: str) -> str | None:
+        """Kapsamdaki müşteri adı → müşteri bayraklı kanonik şirket (tek ad anahtarı); bulunamaz ya da birden çoksa yok."""
+        cache = self.__dict__.setdefault("_customer_cache", {})
+        if name not in cache:
+            cur.execute("""SELECT sys_id FROM ref.core_company
+                            WHERE name_key = meta.name_key(%s, true) AND canonical IS NULL AND customer LIMIT 2""",
+                        (name,))
+            found = cur.fetchall()
+            cache[name] = found[0][0] if len(found) == 1 else None
+        return cache[name]
+
     def _resolve_choice(self, fdef: Mapping[str, Any] | None, attribute: str, value: Any) -> Any:
         """Seçim alanında liste dışı değer eşlenen eski değerse liste değerine çevrilir (C1.8b, ADR-0090). Listedeki ya
         da eşlemesi olmayan değer olduğu gibi kalır (ServiceNow da seçim alanında serbest metni saklar)."""
@@ -1610,16 +1642,20 @@ class ReconcilerStore:
         ve izlenen özniteliklerdeki golden record değişimi ``insight.config_change``'e gözlem olarak yazılır.
         """
         cur.execute(
-            """SELECT sr.data_source, sr.attributes, sr.last_seen, sr.content_hash, sr.first_seen
+            """SELECT sr.data_source, sr.attributes, sr.last_seen, sr.content_hash, sr.first_seen,
+                      sr.context->>'customer_scope'
                  FROM ingest.identity_link l
                  JOIN ingest.source_record sr USING (data_source, source_key)
                 WHERE l.ci_sys_id = %s AND l.active AND sr.status IN ('active', 'missing')
                 ORDER BY sr.data_source, sr.source_key""", (ci,))
         rows = cur.fetchall()
+        scope_input = self._customer_scope_input(cur, rows)
         blocks = self._attribute_blocks(cur, ci)
         digest_input: list[Any] = [[r[0], r[3], r[2].isoformat()] for r in rows]
         if blocks:  # istisna yoksa özet eskisiyle aynı kalır (gereksiz yeniden uzlaştırma yok)
             digest_input.append(["istisna", sorted(blocks)])
+        if scope_input is not None:  # kapsamın çözüldüğü şirket değişince yeniden uzlaştırılır (ADR-0102)
+            digest_input.append(["kapsam", sorted(scope_input.values.items())])
         input_hash = hashlib.sha256(json.dumps(digest_input).encode()).hexdigest()
         with self.conn.cursor(row_factory=dict_row) as dcur:
             dcur.execute("SELECT * FROM cmdb.cmdb_ci WHERE sys_id = %s FOR UPDATE", (ci,))
@@ -1644,6 +1680,8 @@ class ReconcilerStore:
         # İstisna (K1.3): engellenen (alan, kaynak) değeri uzlaştırmaya girmez; sıradaki yetkili kaynak kazanır
         inputs = [SourceValues(r[0], {k: v for k, v in (r[1] or {}).items() if (k, r[0]) not in blocks}
                                if blocks else r[1], r[2]) for r in rows]
+        if scope_input is not None:  # müşteri kapsamı (ADR-0102): Platform rolüyle en düşük öncelik
+            inputs.append(scope_input)
         report = self.reconciler.reconcile_report(cls, inputs, self.clock())
         fields = self.md.fields_of(cls)
         columns: dict[str, Any] = {}

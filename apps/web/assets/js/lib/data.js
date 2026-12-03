@@ -434,19 +434,20 @@ const SCOPE_TEST = {
 };
 
 /** CI arama: API'de sunucu tarafında sayfalanır (imleç); demoda istemcide süzülür. */
-function ciParams({ q = '', cls = '', src = '', scope = '', query = '', fields = [], sort = '' }) {
+function ciParams({ q = '', cls = '', src = '', scope = '', customer = '', query = '', fields = [], sort = '' }) {
   const p = new URLSearchParams();
   if (q) p.set('q', q);
   if (cls) p.set('class', cls);
   if (src) p.set('source', src);
   if (scope) p.set('scope', scope);
+  if (customer) p.set('customer', customer);
   if (query) p.set('query', query);
   if (fields?.length) p.set('fields', fields.join(','));
   if (sort) p.set('sort', sort);
   return p;
 }
 
-export async function ciSearch({ q = '', cls = '', src = '', scope = '', query = '', fields = [], sort = '', cursor = null, limit = 100 } = {}) {
+export async function ciSearch({ q = '', cls = '', src = '', scope = '', customer = '', query = '', fields = [], sort = '', cursor = null, limit = 100 } = {}) {
   if (!(await isApi())) {
     const d = await demo();
     const n = fold(q);
@@ -455,10 +456,17 @@ export async function ciSearch({ q = '', cls = '', src = '', scope = '', query =
       && (!n || fold([c.name, c.fqdn, c.ip_address, c.os, c.sys_id, c.class_label].join(' ')).includes(n)));
     return { items, count: items.length, next_cursor: null };
   }
-  const p = ciParams({ q, cls, src, scope, query, fields, sort });
+  const p = ciParams({ q, cls, src, scope, customer, query, fields, sort });
   p.set('limit', String(limit));
   if (cursor) p.set('cursor', cursor);
   return api(`/api/v1/ci?${p}`);
+}
+
+/** CI listesinin müşteri süzgeci (T1.2, ADR-0102): görülebilen CI'ı olan müşteriler ve sağlayıcının CI sayısı. Demo
+ * verisinde müşteri yoktur. */
+export async function ciCustomers() {
+  if (!(await isApi())) return { customers: [], provider: 0 };
+  return api('/api/v1/ci/customers');
 }
 
 /** CMDB karşılama sayfası (C1.3b): envanter özeti (demo modunda demo.json'daki aynı hesap). */

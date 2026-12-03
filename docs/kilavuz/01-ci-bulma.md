@@ -37,6 +37,8 @@ Listenin üstündeki araç çubuğu:
 - **Sütunlar:** alan ekleyin, çıkarın, ↑ ↓ ile sıralayın. Sütun başlığına tıklamak listeyi o alana göre sıralar.
 - **Görünümü kaydet:** sütunlar, süzgeç, sınıf ve sıra birlikte saklanır; açılır listeden tek tıkla geri gelir.
   Konfigürasyon yöneticisi görünümü herkesle paylaşabilir.
+- **Müşteri:** yalnız bir müşterinin CI'ları ya da **Sağlayıcı ve paylaşılan** (şirketi boş ya da müşteri olmayan CI'lar).
+  Yalnız müşteri tanımlıysa görünür. Şirketi müşterinin eski adıyla (takma ad) girilmiş CI'lar da o müşteride sayılır.
 - **Dışa aktar (CSV):** listenin o anki hâli Excel'de açılır (en çok 10.000 satır).
 
 Göremediğiniz alanlar ne sütun ne süzgeç olarak listede çıkar.

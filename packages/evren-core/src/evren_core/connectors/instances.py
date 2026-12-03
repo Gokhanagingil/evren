@@ -33,7 +33,7 @@ ENV_KEYS = {
     "lookback_days": "EVREN_SOURCE_LOOKBACK_DAYS",  # değişiklik kayıtlarında geriye bakış (ADR-0025)
 }
 OTHER_KEYS = {"name", "connector", "schedule", "schedule_mode", "page_size", "api_release", "max_runtime_minutes",
-              "enabled", "simulate"}
+              "enabled", "simulate", "customer"}
 SECRET_WORDS = ("password", "passwd", "token", "secret", "api_key", "apikey", "credential")
 REQUIRED_AUTH = {"bearer": ("token_file",), "basic": ("user", "password_file"), "login": ("user", "password_file"),
                  "oauth": ("tenant_id", "client_id", "client_secret_file")}
@@ -56,6 +56,7 @@ class InstanceConfig:
     max_runtime_minutes: int = 120
     enabled: bool = True
     simulate: Path | None = None
+    customer: str | None = None  # müşteri kapsamı (müşteri şirketinin adı; ADR-0102); yoksa sağlayıcının altyapısı
 
     @property
     def spec(self) -> SourceSpec:
@@ -152,8 +153,14 @@ def parse_instance(raw: Any, md: Metadata, *, allow_simulate: bool = False, chec
     enabled = raw.get("enabled", True)
     if not isinstance(enabled, bool):
         raise ConfigError(f"{name}: enabled true/false olmalı")
+    customer = raw.get("customer")
+    if customer is not None and (not isinstance(customer, str) or not 1 <= len(customer.strip()) <= 200
+                                 or any(ch in customer for ch in "\r\n\t")):
+        raise ConfigError(f"{name}: customer müşteri şirketinin adı olmalı (1–200 karakter, tek satır)")
+    if customer is not None and not md.sources.roles[src["role"]].ci_attribute_source:
+        raise ConfigError(f"{name}: customer yalnız CI kaydı veren kaynakta anlamlıdır ({spec.data_source} CI yazmaz)")
     return InstanceConfig(name, connector, spec.data_source, settings, schedule, mode, page_size, release, runtime,
-                          enabled, simulate)
+                          enabled, simulate, customer.strip() if customer else None)
 
 
 #: Sihirbazda kimlik türüne göre sorulan alanlar: (anahtar, Türkçe etiket, sır dosyası mı)
@@ -171,7 +178,7 @@ URL_EXAMPLES = {
     "bmc_discovery": "https://discovery.kurum.local", "nnmi": "https://nnmi.kurum.local",
     "self_service": "https://selfservice.kurum.local", "automic": "https://awi.kurum.local:8088/ae/api/v1/100",
 }
-_ORDER = ("name", "connector", "url", "user", "token_file", "password_file", "tenant_id", "client_id",
+_ORDER = ("name", "connector", "customer", "url", "user", "token_file", "password_file", "tenant_id", "client_id",
           "client_secret_file", "scope", "login_url", "ca_file", "gateway_token_file", "schedule", "schedule_mode",
           "page_size", "api_release", "lookback_days", "max_runtime_minutes", "enabled")
 _FILE_TR = {"token_file": "API belirteci", "password_file": "parola", "client_secret_file": "istemci sırrı",

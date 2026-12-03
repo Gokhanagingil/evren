@@ -143,6 +143,13 @@ def gateway(args: argparse.Namespace, env: dict[str, str]) -> GatewayClient | Dr
     return GatewayClient(http, args.name or args.connector, batch_size=args.batch_size)
 
 
+def _customer(value: str) -> str:
+    text = value.strip()
+    if not 1 <= len(text) <= 200 or any(ch in text for ch in "\r\n\t"):
+        raise argparse.ArgumentTypeError("müşteri adı 1–200 karakter, tek satır olmalı")
+    return text
+
+
 def main(argv: list[str] | None = None, env: dict[str, str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--connector", required=True, choices=sorted(SOURCES), help="kaynak istemcisi")
@@ -150,6 +157,8 @@ def main(argv: list[str] | None = None, env: dict[str, str] | None = None) -> in
     ap.add_argument("--mode", choices=["snapshot", "delta"], default="snapshot")
     ap.add_argument("--since", type=datetime.fromisoformat, help="delta için başlangıç (ISO 8601)")
     ap.add_argument("--run-id", type=uuid.UUID, help="çalışma kimliği (çalıştırıcı servisi verir; varsayılan: yeni)")
+    ap.add_argument("--customer", type=_customer, help="müşteri kapsamı: örnek müşterinin ağını tarıyorsa müşteri "
+                                                     "şirketinin adı (ADR-0102); verilmezse sağlayıcının altyapısı")
     src = ap.add_mutually_exclusive_group()
     src.add_argument("--simulate", metavar="KLASÖR", help="kaynak yerine simülatör (örnek veri klasörü)")
     src.add_argument("--replay", metavar="KLASÖR", help="kaydedilmiş yanıtları oynat")
@@ -202,7 +211,8 @@ def main(argv: list[str] | None = None, env: dict[str, str] | None = None) -> in
     report = None
     manifest: dict | None = None
     try:
-        report = ConnectorRunner(client, mappings, port, archive=archive_hook).run(mode, args.since, run_id)
+        report = ConnectorRunner(client, mappings, port, archive=archive_hook,
+                                 customer_scope=args.customer).run(mode, args.since, run_id)
     except HttpError as exc:  # çalışma geçitte açılamadı
         print(f"Çalışma açılamadı: {exc}", file=sys.stderr)
         return 1

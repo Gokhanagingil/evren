@@ -7,11 +7,20 @@ Evren'e veri bağlayıcılarla gelir. Her kaynak bir **rolü** doldurur (keşif,
 [Yönetim Paneli](#/yonetim)'nde **Yeni entegrasyon kur** sihirbazı altı adımda ilerler:
 
 1. **Kaynak türü:** vCenter, Zabbix, NNMi, keşif, Defender, ServiceNow…
-2. **Bağlantı:** adres ve sırrın dosya yolu. Sır (parola, belirteç) hiçbir adımda yazılmaz; yalnızca sır kasasındaki değerin dosya yolu verilir.
+2. **Bağlantı:** adres ve sırrın dosya yolu. Sır (parola, belirteç) hiçbir adımda yazılmaz; yalnızca sır kasasındaki değerin dosya yolu verilir. Örnek bir müşterinin ağını tarıyorsa **Müşteri** alanına müşteri şirketinin adını yazın (bkz. aşağıda).
 3. **Zamanlama:** tam liste ve yalnız değişenler için ne sıklıkla çalışacağı.
 4. **Geçit kimliği:** bağlayıcının Evren'e bağlanacağı belirteç.
 5. **Kurulum paketi:** çalıştırıcının örnek dosyasına eklenecek blok.
 6. **Doğrulama:** deneme çalışması. Hata varsa **Yeniden dene**.
+
+## Müşterinin ağını tarayan örnek
+
+Bir örnek (ör. müşteri A'nın vCenter'ı) yalnız bir müşterinin ağını tarıyorsa tanımına müşteriyi yazın: `customer: Anadolu Lojistik A.Ş.`
+
+- Bulunan CI'ın şirketi boşsa bu müşteri yazılır. Elle, ServiceNow ya da talep kaynağının girdiği şirket her zaman önce gelir.
+- Ad, şirket kaydındaki adla aynı olmak zorunda değil: büyük/küçük harf ve "A.Ş." gibi ekler fark etmez. Ama müşteri işaretli bir şirkete çözülmelidir; çözülmezse sihirbaz uyarır ve şirket yazılmaz.
+- Müşteri alanı boş örnek kurumun kendi ve **paylaşılan altyapıyı** tarar; bu CI'ların şirketi yazılmaz.
+- Kapsam ile CI'ın şirketi çelişirse değer kendiliğinden değişmez. [Kalite kurallarında](kilavuz:saglik) **Müşteri kapsamı ile şirket çelişiyor** şablonu bunu bulgu olarak açar.
 
 ## Bir kaynağı çalıştırmak
 

@@ -135,3 +135,39 @@ def test_views_personal_and_shared_with_permissions():
                                            "'dev:gorunum-yonetici' AND action LIKE 'list_view%%' AND id > %s ORDER BY id",
                                            (start,)).fetchall()]
     assert acts == ["list_view_share", "list_view_share", "list_view_unshare"]
+
+
+def test_customer_filter_lists_visible_customers_and_follows_aliases():
+    """T1.2 (ADR-0102): müşteri süzgeci CI'ın şirketini kanonik müşteriye çözer (takma ad dahil); ``saglayici`` şirketi
+    boş ya da müşteri olmayan CI'lardır (paylaşılan altyapı). Müşteri listesi emekli CI'ı saymaz."""
+    tag = uuid.uuid4().hex[:6]
+    cust, alias, vendor = (uuid.uuid4().hex for _ in range(3))
+    cis = {k: uuid.uuid4().hex for k in ("a", "b", "vendor", "shared", "retired")}
+    with psycopg.connect(autocommit=True) as conn:
+        conn.execute("INSERT INTO ref.core_company (sys_id, name, customer) VALUES (%s, %s, true), (%s, %s, false)",
+                     (cust, f"Anadolu {tag}", vendor, f"Tedarikçi {tag}"))
+        conn.execute("INSERT INTO ref.core_company (sys_id, name, canonical) VALUES (%s, %s, %s)",
+                     (alias, f"Ana {tag}", cust))
+        conn.execute("SET ROLE evren_app_reconciler")
+        for key, company, status in (("a", cust, 1), ("b", alias, 1), ("vendor", vendor, 1),
+                                     ("shared", None, 1), ("retired", cust, 7)):
+            conn.execute("INSERT INTO cmdb.cmdb_ci (sys_id, sys_class_name, name, company, install_status, "
+                         "sys_created_by, sys_updated_by) VALUES (%s, %s, %s, %s, %s, 't', 't')",
+                         (cis[key], CLS, f"mus-{tag}-{key}", company, status))
+    with make_client(("evren_reader",), "musteri-suzgeci") as c:
+        doc = c.get("/api/v1/ci/customers").json()
+        mine = next(x for x in doc["customers"] if x["sys_id"] == cust)
+        assert mine == {"sys_id": cust, "name": f"Anadolu {tag}", "count": 2}  # takma ad dahil, emekli hariç
+        assert all(x["sys_id"] not in (alias, vendor) for x in doc["customers"]) and doc["provider"] >= 2
+        names = {x["name"] for x in c.get("/api/v1/ci", params={"customer": cust, "q": f"mus-{tag}"}).json()["items"]}
+        assert names == {f"mus-{tag}-a", f"mus-{tag}-b", f"mus-{tag}-retired"}
+        names = {x["name"] for x in c.get("/api/v1/ci", params={"customer": "saglayici", "q": f"mus-{tag}"}).json()["items"]}
+        assert names == {f"mus-{tag}-vendor", f"mus-{tag}-shared"}
+        bad = c.get("/api/v1/ci", params={"customer": "Anadolu"})
+        assert bad.status_code == 400 and bad.json()["error"]["code"] == "gecersiz_musteri"
+        r = c.get("/api/v1/ci/export", params={"customer": cust, "q": f"mus-{tag}"})
+        assert r.status_code == 200 and len(r.text.strip().splitlines()) == 4
+        view = {"name": f"Müşteri {tag}", "definition": {"customer": cust, "columns": ["name", "company"]}}
+        assert c.post("/api/v1/list-views", json=view, headers=CSRF).status_code == 201
+        assert c.post("/api/v1/list-views", json={**view, "name": "bozuk", "definition": {"customer": "x"}},
+                      headers=CSRF).status_code == 422
