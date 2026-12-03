@@ -73,7 +73,7 @@ Ayrıntılar ve komutlar [docs/17](17-kurulum-ve-yukseltme.md)'dedir; "Not" süt
 | V5 | BMC Helix Discovery API kullanıcısı; kurulum on-prem mi SaaS mı | Keşif ekibi | F1-01 |
 | V6 | NNMi web servis kullanıcısı ve NNMi sürümü | Ağ ekibi | F1-03 |
 | V7 | Defender: Entra uygulama izinleri `Machine.Read.All`, `Vulnerability.Read.All`; vekil sunucu çıkış izni | Güvenlik ekibi + Kimlik ekibi | F1-02, F2-12 |
-| V8 | Kurum dizini (kişi ve grup): Graph `User.Read.All` ve `GroupMember.Read.All` uygulama izni ya da on-prem AD için salt okunur LDAPS bağlama hesabı; hangisinin esas olacağı | Kimlik ekibi | F1-42 |
+| V8 | Kurum dizini (kişi, grup, üyelik; bağlayıcı hazır, ADR-0101): Graph uygulama izni `User.Read.All` ve `GroupMember.Read.All` (yalnız okuma), kiracı ve istemci kimliği, istemci sırrı dosyası; hangi güvenlik gruplarının alınacağı (tümü ya da önekle); ServiceNow'da `user_name` ile Entra UPN'inin aynı olduğunun teyidi (aynı değilse eşleme e-postayla yapılmalı, söyleyin) | Kimlik ekibi + ServiceNow ekibi | F1-42 |
 | V9 | Self-service ve Automic: veri erişimi (API ya da salt okunur görünüm), Automic salt okuma hesabı, talep türleri ve form alanları | Self-service ve otomasyon ekipleri | F1-31 |
 | V10 | E-posta ve Teams: SMTP aktarıcısı, Teams gelen webhook adresi; izleme sistemi kararı (Prometheus/OpenTelemetry) | Mesajlaşma + İzleme ekibi | F1-15 |
 | V11 | SIEM: ürün ve teslim biçimi (Kafka'dan doğrudan, HEC ya da Syslog/CEF); harici zaman damgası hizmeti (RFC 3161) | Güvenlik (SOC) | F1-16 |

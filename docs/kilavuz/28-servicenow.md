@@ -21,7 +21,8 @@ Geçiş döneminde ServiceNow'da elle yapılan değişiklikleri Evren çeker:
 
 ## ServiceNow'dan okunanlar
 
-- **Referans verileri:** destek grubu, konum, departman, şirket ve grup üyelikleri ServiceNow'dan gelir. Evren'de girilmez; konum tek istisnadır: yetkili kaynağı Evren'dir, [Referans verileri](kilavuz:referans-verileri) sayfasında girilir ve onaylanır.
+- **Referans verileri:** departman, şirket ve maliyet merkezi ServiceNow'dan gelir. Kişi, destek grubu ve grup üyeliği kurum dizini bağlanana kadar ServiceNow'dan gelir; bağlanınca dizinden gelir ve ServiceNow'un kişisi aynı kimlikle dizine devralınır. Evren'de girilmez; konum tek istisnadır: yetkili kaynağı Evren'dir, [Referans verileri](kilavuz:referans-verileri) sayfasında girilir ve onaylanır.
+- **Replikada kişi ve grup:** ServiceNow'a giden CI'da kişi ve grup alanı ServiceNow'daki karşılıkla yazılır. Dizinde doğan kişinin karşılığı aynı kullanıcı adlı ServiceNow kaydıdır; eşlenmiş grubun karşılığı ServiceNow'daki takma adıdır. Karşılık yoksa alan gönderilmez ve CI'ın atlanan alanlarında görünür.
 - **Değişiklik kayıtları:** onaylı değişiklikler okunur; keşfin gördüğü bir değişikliğin kaydı yoksa [yetkisiz değişiklik](kilavuz:anomaliler) açılır.
 - **Görevler:** yönetişim görevleri ServiceNow'da açılabilir; kanalın Evren'e devri: [Yönetişim görevleri](kilavuz:gorevler).
 

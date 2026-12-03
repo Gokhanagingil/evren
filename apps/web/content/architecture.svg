@@ -43,6 +43,7 @@
 <path data-edge="src_defender:connectors" d="M940.0 376.0V416.0" stroke="#637b89" stroke-width="2" fill="none" stroke-linejoin="round" marker-end="url(#arrow)"/>
 <path data-edge="src_servicenow:connectors" d="M1066.0 376.0V396.0H1014.0V416.0" stroke="#637b89" stroke-width="2" fill="none" stroke-linejoin="round" marker-end="url(#arrow)"/>
 <path data-edge="src_provisioning:connectors" d="M230.0 465.0H250.0" stroke="#637b89" stroke-width="2" fill="none" stroke-linejoin="round" marker-end="url(#arrow)" stroke-dasharray="6 5"/>
+<path data-edge="src_directory:connectors" d="M1050.0 465.0H1030.0" stroke="#637b89" stroke-width="2" fill="none" stroke-linejoin="round" marker-end="url(#arrow)"/>
 <path data-edge="connectors:ingest_gateway" d="M614.0 514.0V554.0" stroke="#637b89" stroke-width="2" fill="none" stroke-linejoin="round" marker-end="url(#arrow)"/>
 <path data-edge="ingest_gateway:kafka" d="M630.0 593.5H650.0" stroke="#637b89" stroke-width="2" fill="none" stroke-linejoin="round" marker-end="url(#arrow)"/>
 <path data-edge="connectors:raw_archive" d="M1014.0 514.0V534.0H1066.0V554.0" stroke="#637b89" stroke-width="2" fill="none" stroke-linejoin="round" marker-end="url(#arrow)"/>
@@ -142,6 +143,15 @@
 <text x="64.0" y="461.0" fill="#173a52" font-size="14" font-weight="700" text-anchor="start">Atomic</text>
 <text x="64.0" y="479.0" fill="#3d5a6c" font-size="12" font-weight="400" text-anchor="start">Hazırlama rolü: talep</text>
 <text x="64.0" y="495.0" fill="#3d5a6c" font-size="12" font-weight="400" text-anchor="start">niyeti, otomasyon işi</text>
+</g>
+<g class="node" id="n-src_directory" data-node="src_directory" data-chapter="sources" tabindex="0" role="button" aria-label="Kurum dizini (Entra ID): Dizin rolü: kişi, grup, üyelik, kişinin şirketi">
+<rect x="1050.0" y="416.0" width="180.0" height="98.0" rx="10" fill="#e9f2f7" stroke="#2a617d" stroke-width="1.6"/>
+<rect x="1190.0" y="425.0" width="30" height="18" rx="9" fill="#3f7f5f"/>
+<text x="1205.0" y="438.0" fill="#ffffff" font-size="11" font-weight="700" text-anchor="middle">F1</text>
+<text x="1064.0" y="442.0" fill="#173a52" font-size="14" font-weight="700" text-anchor="start">Kurum dizini</text>
+<text x="1064.0" y="461.0" fill="#173a52" font-size="14" font-weight="700" text-anchor="start">(Entra ID)</text>
+<text x="1064.0" y="479.0" fill="#3d5a6c" font-size="12" font-weight="400" text-anchor="start">Dizin rolü: kişi, grup,</text>
+<text x="1064.0" y="495.0" fill="#3d5a6c" font-size="12" font-weight="400" text-anchor="start">üyelik, kişinin şirketi</text>
 </g>
 </g>
 <g id="ch-sense" data-chapter="sense">

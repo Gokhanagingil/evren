@@ -34,6 +34,17 @@ Kişiler kurum dizininden (Entra ID) gelir; Evren'de açılmaz, adı ve e-postas
 
 ServiceNow'dan gelen grup üyelikleri kişi panelinde "ServiceNow üyeliği: iş yönlendirmesi için, rol vermez" diye görünür. Görev atamasında ve koşullu izinlerde kullanılır, ama rol vermez. Rol veren üyeliği burada ya da Entra'da verin. ServiceNow'da silinen grup ve kişi Evren'de pasifleşir.
 
+## Kurum dizininden gelen kişi ve grup
+
+Dizin bağlandığında kişi, güvenlik grubu ve üyelik her saat Entra ID'den gelir. Kişi panelinde kaynak "Entra" olur ve "Kurum dizininden eşitleniyor" yazar.
+
+- ServiceNow'dan gelmiş kişi aynı kullanıcı adıyla dizine devralınır. Kişinin kimliği değişmez; CI'lar ve görevler aynı kişiyi gösterir.
+- Dizin kişisinin adı, e-postası, şirketi ve durumu dizinde değişir. Evren'de **Düzenle** düğmesi yoktur; rolleri burada verirsiniz.
+- Dizinde kapatılan hesap bir sonraki eşitlemede Evren'de de pasifleşir.
+- Müşteri personelinin şirketi kişi panelinde "Şirket" satırında, "(müşteri)" işaretiyle görünür.
+- Dizin grubu ServiceNow grubuyla ad üzerinden kendiliğinden birleşmez. Aynı adlı iki grup **Yönetim → Referans verileri → Olası mükerrerler**'de görünür; önerilen kanonik kayıt dizin grubudur. Siz eşlersiniz, başka biri onaylar.
+- Kullanıcı adı başka bir dizin kimliğine bağlı kişi yazılmaz. **Kaynaklar** ekranında EntraID çalışmasının ayrıntısında görünür; kişiyi burada inceleyin.
+
 ## Parola ile giriş (Entra öncesi)
 
 - **İlk giriş:** yetki yöneticisinin verdiği geçici parolayla girin; Evren sizden yeni parola ister. En az 12 karakter;

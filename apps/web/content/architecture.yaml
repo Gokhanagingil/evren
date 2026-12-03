@@ -29,6 +29,7 @@ chapters:
       - {id: raw_archive, kind: store, col: 5, row: 2, label: Ham yük arşivi, sub: ["Şifreli parçalar, saklama", "süresi, yeniden işleme"]}
       - {id: manual_input, kind: human, col: 0, row: 2, label: Elle girdi, sub: ["CI, ilişki, CSV, onay →", "Manual kaynağı"]}
       - {id: src_provisioning, kind: source, col: 0, row: 1, label: Self-service + Atomic, sub: ["Hazırlama rolü: talep", "niyeti, otomasyon işi"]}
+      - {id: src_directory, kind: source, col: 5, row: 1, label: Kurum dizini (Entra ID), sub: ["Dizin rolü: kişi, grup,", "üyelik, kişinin şirketi"]}
     edges:
       - {from: src_vcenter, to: connectors}
       - {from: src_bmc, to: connectors}
@@ -37,6 +38,7 @@ chapters:
       - {from: src_defender, to: connectors}
       - {from: src_servicenow, to: connectors}
       - {from: src_provisioning, to: connectors, style: dashed}
+      - {from: src_directory, to: connectors}
       - {from: connectors, to: ingest_gateway}
       - {from: ingest_gateway, to: kafka}
       - {from: connectors, to: raw_archive}
@@ -187,6 +189,11 @@ details:
     text: Microsoft Defender for Endpoint. Uç nokta koruma durumu ve maruziyet bilgisi. Kapsam sunucularla sınırlıdır. Güvenlik verisi ayrı ve kısıtlı tabloda tutulur.
     tech: ["Defender Machines API (/api/machines, @odata.nextLink)", "Entra istemci kimliği (client credentials)", "connectors/defender/mapping.yaml", "connectors/sources/defender.py"]
     security: [Kısıtlı veri sınıfı, Yalnızca güvenlik rolleri okur]
+  src_directory:
+    phase: F1
+    text: "Kişi, güvenlik grubu ve grup üyeliğinin yetkili kaynağı (kural 13; M1.4, ADR-0101). Dizin rolündedir; bugünkü ürün Microsoft Entra ID, başka bir dizin aynı role yeni kaynak olarak girer. Kişi Entra nesne kimliğiyle, yoksa kullanıcı adıyla ServiceNow'dan gelmiş satırı devralır (sys_id korunur; CI, görev ve replika bağları kopmaz). Grup yalnız bağlanmış dizin grup kimliğiyle eşlenir; aynı adlı ServiceNow grubu olası mükerrerde insanla kanonik kayda eşlenir. Dizin satırını ServiceNow alımı ezmez, Evren'de düzenlenmez; dizinde kapanan ya da görülmeyen hesap pasifleşir. Müşteri personelinin şirketi tek ad anahtarıyla şirket kaydına çözülür (sys_user.company). Replika, dizinde doğan kişinin ServiceNow karşılığını bulur (ref.sn_counterpart)."
+    tech: ["Microsoft Graph v1.0 (users, groups, groups/{id}/members)", "Entra istemci kimliği (client credentials)", "connectors/entra/directory.mapping.yaml", "connectors/sources/entra.py"]
+    security: ["Uygulama izni yalnız okuma: User.Read.All, GroupMember.Read.All", Kişisel veri en az (telefon, adres, unvan alınmaz), Alım Evren üyeliği yazamaz (tetikleyici)]
   src_provisioning:
     phase: F1
     text: "Kurumun self-service uygulaması ve arkasındaki Atomic (UC4) iş akışları (plan F1-31, F2-14, F4-11). Kaynak olarak Hazırlama rolündedir: talepten niyet verisi (talep eden, sahip, uygulama/hizmet, ortam, maliyet merkezi, istenen boyut, talep numarası) ve Atomic iş geçmişinden yapılan işlem (kaynak artırma vb.) onaylı değişiklik kanıtı olarak gelir; talep ile keşif karşılaştırılır (hazırlandı ama görülmüyor, görülüyor ama talebi yok). Tüketici olarak formlarındaki seçim listelerini, sahipliği ve etkiyi Evren'den okur. Atomic iş akışları ileride ESM hizmet kataloğunun yürütme motorudur; Evren'den tetikleme ayrı karar ve insan onayı gerektirir. S1.5 (ADR-0052): self-service bağlayıcısı ve Hazırlama rolü hazır; onaylı yeni sunucu talebi \"kurulum bekliyor\" CI'ı olarak sahip, maliyet merkezi, ortam ve uygulama hizmeti bağıyla doğar, keşif makineyi görünce FQDN kuralıyla aynı CI'a bağlanır. Talep numarası, durumu ve talep eden kaynak kaydının bağlamındadır (kimlik değil). S1.5b (ADR-0053): Automic (UC4) iş geçmişi ve self-service kaynak artırma talebi onaylı değişiklik kanıtıdır (ref.change_evidence; işin onayı bağlı talepten); talep ile keşif dört kural denetimiyle karşılaştırılır."

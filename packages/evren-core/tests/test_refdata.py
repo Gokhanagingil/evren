@@ -103,7 +103,7 @@ def test_only_location_is_owned_by_evren_and_each_table_names_its_authority():
     """Kural 13: ana veri Evren'de oluşturulmaz; her tablo yetkili kaynağını söyler, kaynağı başka olan tabloda CSV
     planı kaynaktaki kaydı "dokunulmaz" sayar (API zaten 409 döner; savunma derinliği)."""
     assert [t.name for t in TABLES.values() if t.evren_owned] == ["cmn_location"]
-    assert TABLES["sys_user_group"].authority.startswith("Entra ID")
+    assert TABLES["sys_user_group"].authority.startswith("Kurum dizini (Entra ID")
     assert TABLES["core_company"].authority == "ServiceNow (ileride CRM)"
     grp = TABLES["sys_user_group"]
     plan = plan_csv(grp, [{"name": "Ağ Ekibi", "email": "ag@ornek.local"}],

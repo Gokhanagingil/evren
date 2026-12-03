@@ -335,6 +335,31 @@
         "Bağlam kimliğe girmez"
       ]
     },
+    "src_directory": {
+      "label": "Kurum dizini (Entra ID)",
+      "sub": [
+        "Dizin rolü: kişi, grup,",
+        "üyelik, kişinin şirketi"
+      ],
+      "kind": "source",
+      "kind_label": "Kaynak sistem",
+      "chapter": "sources",
+      "phase": "F1",
+      "text": "Kişi, güvenlik grubu ve grup üyeliğinin yetkili kaynağı (kural 13; M1.4, ADR-0101). Dizin rolündedir; bugünkü ürün Microsoft Entra ID, başka bir dizin aynı role yeni kaynak olarak girer. Kişi Entra nesne kimliğiyle, yoksa kullanıcı adıyla ServiceNow'dan gelmiş satırı devralır (sys_id korunur; CI, görev ve replika bağları kopmaz). Grup yalnız bağlanmış dizin grup kimliğiyle eşlenir; aynı adlı ServiceNow grubu olası mükerrerde insanla kanonik kayda eşlenir. Dizin satırını ServiceNow alımı ezmez, Evren'de düzenlenmez; dizinde kapanan ya da görülmeyen hesap pasifleşir. Müşteri personelinin şirketi tek ad anahtarıyla şirket kaydına çözülür (sys_user.company). Replika, dizinde doğan kişinin ServiceNow karşılığını bulur (ref.sn_counterpart).",
+      "tech": [
+        "Microsoft Graph v1.0 (users, groups, groups/{id}/members)",
+        "Entra istemci kimliği (client credentials)",
+        "connectors/entra/directory.mapping.yaml",
+        "connectors/sources/entra.py"
+      ],
+      "security": [
+        "Uygulama izni yalnız okuma: User.Read.All, GroupMember.Read.All",
+        "Kişisel veri en az (telefon",
+        "adres",
+        "unvan alınmaz)",
+        "Alım Evren üyeliği yazamaz (tetikleyici)"
+      ]
+    },
     "change_filter": {
       "label": "Değişim süzgeci",
       "sub": [
