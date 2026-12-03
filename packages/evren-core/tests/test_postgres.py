@@ -658,6 +658,9 @@ def test_segregation_of_duties_enforced():
         ("evren_auditor_ro", "SELECT ingest.decide_reference_edit(repeat('a', 32), 'x', true, NULL)"),
         ("evren_app_reconciler", "UPDATE ref.sys_user_group SET source = 'evren' WHERE false"),
         ("evren_app_reconciler", "UPDATE ref.core_company SET source = 'evren' WHERE false"),
+        # 0096 (ADR-0099): kanonik eşlemeyi API ve replika yazamaz
+        ("evren_app_api", "UPDATE ref.core_company SET canonical = NULL WHERE false"),
+        ("evren_app_sync", "UPDATE ref.sys_user_group SET canonical = NULL WHERE false"),
         # 0044 (ADR-0047 K1.5): kural izini ve yeniden uzlaştırma işini yalnız uzlaştırıcı yazar; işin kapsamı değişmez
         ("evren_app_api", "INSERT INTO meta.rule_rollout (classes) VALUES ('{cmdb_ci}')"),
         ("evren_app_api", "UPDATE meta.rule_rollout SET status = 'done' WHERE false"),
@@ -1347,7 +1350,7 @@ def test_reconciler_reference_grants_match_reference_tables():
     'evren'`` ile ekler. Kaynağı yalnız yetkili kaynağı Evren olan tabloda (konum) günceller: ServiceNow'dan gelen satırı
     onaylı ilk düzenlemede devralır (0095, ADR-0098)."""
     from evren_core.refdata import TABLES as PANEL_TABLES
-    from evren_core.reference import EVREN_OWNED, ROLE_TABLES
+    from evren_core.reference import OWNED_BY_EVREN, ROLE_TABLES
 
     rows = psql("""SELECT table_name || ':' || privilege_type || ':' || string_agg(column_name, ',' ORDER BY column_name)
                      FROM information_schema.column_privileges
@@ -1363,7 +1366,9 @@ def test_reconciler_reference_grants_match_reference_tables():
                          f"{t.db_table}:UPDATE:{','.join(sorted(cols))}"]
             continue
         insert = cols | {"sys_id"} | ({"source"} if t.name in PANEL_TABLES else set())
-        update = cols | ({"source"} if t.name in EVREN_OWNED else set())
+        # 0096 (ADR-0099): kanonik eşlemeyi yalnız uzlaştırıcı yazar (panelden yönetilen beş tablo)
+        update = cols | ({"source"} if t.name in OWNED_BY_EVREN else set()) | ({"canonical"} if t.name in PANEL_TABLES
+                                                                              else set())
         expected += [f"{t.db_table}:INSERT:{','.join(sorted(insert))}",
                      f"{t.db_table}:UPDATE:{','.join(sorted(update))}"]
     assert rows == sorted(expected)

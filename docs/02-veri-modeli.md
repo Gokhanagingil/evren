@@ -100,7 +100,7 @@ ServiceNow hangi sınıfın hangi sınıfa hangi tiple bağlanacağını yalnız
 - Kopuk referanslar CMDB sağlığında "yetim referans" metriği olarak izlenir.
 
 **Ana veri yetkisi (M1.1, ADR-0098; ADR-0090'ın elle giriş bölümünün yerine).** Ana veri Evren'de oluşturulmaz ve
-değiştirilmez (kural 13). Yetkili kaynağı Evren olan tek tablo konumdur (`reference.EVREN_OWNED`).
+değiştirilmez (kural 13). Yetkili kaynağı Evren olan tek tablo konumdur (`reference.OWNED_BY_EVREN`).
 
 - Grup, şirket, departman ve maliyet merkezi salt okunurdur: API 409 `ana_veri_kaynakta`, göç 0095'in
   `reference_edit_master_data` kısıtı ve uzlaştırıcı aynı kuralı uygular. ADR-0090'dan kalan Evren satırı yalnız

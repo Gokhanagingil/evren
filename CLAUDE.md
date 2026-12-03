@@ -167,7 +167,7 @@ packages/evren-core/      Saf alan mantığı + testler
                           sözlüğü (ADR-0022, ADR-0025); ServiceNow dışı onaylı değişiklik kanıtı (EVIDENCE_TABLES:
                           self-service talebi, otomasyon işi; ADR-0053); grup üyeliği sys_user_grmember (MEMBERSHIP_TABLES;
                           bekletilir, tam listede görülmeyince kalkar; rol vermez, C1.9d, ADR-0091); yetkili kaynağı Evren
-                          olan tek tablo EVREN_OWNED = konum (kural 13'ün istisnası, M1.1, ADR-0098)
+                          olan tek tablo OWNED_BY_EVREN = konum (kural 13'ün istisnası, M1.1, ADR-0098)
   change_control.py       yetkisiz değişiklik: kural dosyası (metadata/change_control.yaml), onaylı pencere,
                           değerlendirme (ADR-0025)
   change_risk.py          değişiklik zekâsı: gerekçeli risk düzeyi (metadata/change_risk.yaml; en kritik hizmet, tür,

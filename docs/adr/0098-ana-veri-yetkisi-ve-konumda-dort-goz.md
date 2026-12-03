@@ -26,7 +26,7 @@ Kod bu kurala uymuyordu:
 
 ### 1. Tablo başına yetkili kaynak
 
-`evren_core.reference.EVREN_OWNED = {"cmn_location"}` yetkili kaynağı Evren olan tek tabloyu söyler.
+`evren_core.reference.OWNED_BY_EVREN = {"cmn_location"}` yetkili kaynağı Evren olan tek tabloyu söyler.
 `evren_core.refdata.TABLES` her tabloya ekranda gösterilen bir yetkili kaynak etiketi verir.
 
 | Tablo | Yetkili kaynak | Evren'de |

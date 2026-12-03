@@ -9,7 +9,7 @@ departman, maliyet merkezi, şirket. Saf mantık; veritabanına dokunmaz.
   aynı dosyada tekrar, geçersiz. Ad karşılaştırması ASCII'ye katlanmış küçük harf.
 
 Kural 13 (ADR-0098): ana veri Evren'de oluşturulmaz ve değiştirilmez; her tablonun yetkili kaynağı ``authority``
-alanındadır. Tek istisna konumdur (``reference.EVREN_OWNED``): konum Evren'de girilir ve dört gözle onaylanır;
+alanındadır. Tek istisna konumdur (``reference.OWNED_BY_EVREN``): konum Evren'de girilir ve dört gözle onaylanır;
 ServiceNow'dan ilk yüklemeyle gelen konum onaylı ilk düzenlemede Evren'e devralınır. Öteki tablolarda ADR-0090
 döneminden kalan Evren satırı yalnız pasifleşir ya da yeniden etkinleşir. Evren satırını ServiceNow ezemez. Aynı adla
 ikinci kayıt açılmaz.
@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from .normalize import ascii_fold
-from .reference import EVREN_OWNED, REFERENCE_TABLES
+from .reference import OWNED_BY_EVREN, REFERENCE_TABLES
 
 __all__ = ["MAX_CSV_ROWS", "TABLES", "RefField", "RefTable", "clean_values", "fold_name", "parse_csv", "plan_csv"]
 
@@ -61,7 +61,7 @@ class RefTable:
     @property
     def evren_owned(self) -> bool:
         """Kayıt Evren'de oluşturulur ve değişir (yalnız konum; kural 13'ün istisnası)."""
-        return self.name in EVREN_OWNED
+        return self.name in OWNED_BY_EVREN
 
 
 TABLES: dict[str, RefTable] = {t.name: t for t in (
@@ -93,7 +93,7 @@ TABLES: dict[str, RefTable] = {t.name: t for t in (
 # Elle girilebilen her sütun alımın da yazdığı sütundur (iki yol aynı sütun kümesi)
 assert all(f.name in REFERENCE_TABLES[t.name].columns for t in TABLES.values() for f in t.fields)  # nosec B101
 # Yetkili kaynağı Evren olan tablo yalnız konum; ekrandaki etiket aynı kümeyi söyler
-assert {t.name for t in TABLES.values() if t.authority == "Evren"} == set(EVREN_OWNED)  # nosec B101
+assert {t.name for t in TABLES.values() if t.authority == "Evren"} == set(OWNED_BY_EVREN)  # nosec B101
 
 
 def fold_name(name: Any) -> str:

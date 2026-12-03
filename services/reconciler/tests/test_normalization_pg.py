@@ -18,8 +18,7 @@ from evren_reconciler import ReconcilerStore
 
 def _company(conn, name: str, maker: bool = True) -> str:
     sid = uuid.uuid4().hex
-    conn.execute("RESET ROLE")
-    conn.execute("SET ROLE evren_app_sync")
+    conn.execute("RESET ROLE")  # şirket referans verisidir: fikstür sahip rolüyle yazar (replika rolü ref'e yazamaz)
     conn.execute("INSERT INTO ref.core_company (sys_id, name, manufacturer) VALUES (%s, %s, %s)", (sid, name, maker))
     conn.execute("RESET ROLE")
     conn.execute("SET ROLE evren_app_reconciler")

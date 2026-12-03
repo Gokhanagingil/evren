@@ -59,8 +59,8 @@ from evren_core.normalization import company_key, resolve_company
 from evren_core.normalize import ascii_fold
 from evren_core.reconcile import Reconciler, SourceValues
 from evren_core.reference import (
-    EVREN_OWNED,
     MEMBERSHIP_TABLES,
+    OWNED_BY_EVREN,
     REFERENCE_TABLES,
     ROLE_TABLES,
     ReferenceDataError,
@@ -2878,7 +2878,7 @@ class ReconcilerStore:
         uygulanır; onay dört gözle API'de verilir (``ingest.decide_reference_edit``).
 
         * Ana veri Evren'de oluşturulmaz ve değiştirilmez (kural 13): yalnız yetkili kaynağı Evren olan tabloda
-          (``EVREN_OWNED``: konum) yeni kayıt ve alan düzenlemesi uygulanır. Öteki tablolarda ADR-0090'dan kalan Evren
+          (``OWNED_BY_EVREN``: konum) yeni kayıt ve alan düzenlemesi uygulanır. Öteki tablolarda ADR-0090'dan kalan Evren
           satırı yalnız pasifleşir ya da yeniden etkinleşir; eski dönemden kalmış bir oluşturma ya da düzenleme
           isteği gerekçeyle reddedilir (göç 0095 kısıtının savunma derinliği).
         * Satır ``source = 'evren'`` ile yazılır; ServiceNow alımı bu satırı ezmez (``apply_reference`` koruması).
@@ -2893,7 +2893,7 @@ class ReconcilerStore:
             with self.conn.cursor(row_factory=dict_row) as dcur:
                 dcur.execute(sql.SQL("SELECT * FROM {} WHERE sys_id = %s").format(table), (sid,))
                 row = dcur.fetchone()
-                owned = spec.name in EVREN_OWNED
+                owned = spec.name in OWNED_BY_EVREN
                 if action in ("create", "update") and not owned:
                     raise ExceptionBlocked("ana veri yetkili kaynağından gelir; Evren'de oluşturulmaz ve değiştirilmez")
                 if action == "create" and row is not None:

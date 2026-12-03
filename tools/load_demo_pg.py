@@ -105,17 +105,18 @@ def seed_history(conn: psycopg.Connection[Any], counts: dict[str, int]) -> None:
 
 
 def seed_refs(conn: psycopg.Connection[Any], refs: dict[str, str], role: str | None) -> None:
-    """Referans verileri (grup, kişi, konum, maliyet merkezi): üretimde sn-sync yansıtır; burada aynı rolle (evren_app_sync)."""
-    # Çağıranın rolü ne olursa olsun (uzlaştırıcı ref.* tablolarına yazamaz) senkron rolüne geçilir, sonra geri dönülür.
+    """Referans verileri (grup, kişi, konum, maliyet merkezi): üretimde referans kaynağının alımıyla uzlaştırıcı yazar;
+    burada sentetik olarak bağlantının sahip rolüyle (demo yalnız sahip bağlantısıyla çalışır). Grup, konum ve maliyet
+    merkezi ServiceNow'dan gelmiş gibidir (kural 13, ADR-0098); kişi geliştirme kipinde düzenlenebilsin diye Evren'de."""
     current = conn.execute("SELECT current_user").fetchone()[0]  # type: ignore[index]
     with conn.transaction():
-        conn.execute("SET ROLE evren_app_sync")
+        conn.execute("RESET ROLE")
         with conn.cursor() as cur:
             for key, sys_id in refs.items():
                 kind, label = key.split(":", 1)
                 if kind == "group":
-                    cur.execute("INSERT INTO ref.sys_user_group (sys_id, name, source) VALUES (%s, %s, 'evren') "
-                                "ON CONFLICT DO NOTHING", (sys_id, label))
+                    cur.execute("INSERT INTO ref.sys_user_group (sys_id, name) VALUES (%s, %s) ON CONFLICT DO NOTHING",
+                                (sys_id, label))
                 elif kind == "user":
                     # Kurum kullanıcı adları ASCII'dir (Entra/AD oturum adı; ör. ayse.demir): Türkçe harfler katlanır
                     user = ascii_fold(label.split(" (")[0]).replace(" ", ".")
@@ -125,16 +126,16 @@ def seed_refs(conn: psycopg.Connection[Any], refs: dict[str, str], role: str | N
                     cur.execute("INSERT INTO ref.cmn_location (sys_id, name) VALUES (%s, %s) ON CONFLICT DO NOTHING",
                                 (sys_id, label))
                 elif kind == "cost_center":
-                    cur.execute("INSERT INTO ref.cmn_cost_center (sys_id, name, source) VALUES (%s, %s, 'evren') "
-                                "ON CONFLICT DO NOTHING", (sys_id, label))
+                    cur.execute("INSERT INTO ref.cmn_cost_center (sys_id, name) VALUES (%s, %s) ON CONFLICT DO NOTHING",
+                                (sys_id, label))
         conn.execute(psycopg.sql.SQL("SET ROLE {}").format(psycopg.sql.Identifier(role or current)))
 
 
 def seed_companies(conn: psycopg.Connection[Any], role: str | None) -> None:
-    """Üretici ve tedarikçi şirket kayıtları (sentetik; sys_id addan türetilir). Senkron rolüyle yazılır."""
+    """Üretici ve tedarikçi şirket kayıtları (sentetik; sys_id addan türetilir). Sahip rolüyle yazılır (yukarıdaki gibi)."""
     current = conn.execute("SELECT current_user").fetchone()[0]  # type: ignore[index]
     with conn.transaction():
-        conn.execute("SET ROLE evren_app_sync")
+        conn.execute("RESET ROLE")
         for name, maker, vendor in COMPANIES:
             sid = uuid.uuid5(NS, f"core_company:{name}").hex
             conn.execute("INSERT INTO ref.core_company (sys_id, name, manufacturer, vendor) VALUES (%s, %s, %s, %s) "

@@ -35,7 +35,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .lifecycle import Match, norm
-from .normalize import ascii_fold
+from .master_key import name_key
 
 __all__ = [
     "OS_CLASS",
@@ -61,23 +61,11 @@ MAX_EDITIONS = 12
 _ID = re.compile(r"^[a-z0-9][a-z0-9-]{1,59}$")
 _PREFIX = re.compile(r"^[0-9A-Za-z]+(\.[0-9A-Za-z]+)*$")
 #: Şirket adının sonundaki tür ekleri (karşılaştırmada atılır): "Dell Inc." = "Dell", "Lenovo Ltd." = "Lenovo"
-_LEGAL = frozenset({"inc", "incorporated", "corp", "corporation", "co", "company", "ltd", "limited", "llc", "gmbh",
-                    "ag", "sa", "plc", "bv", "nv", "srl", "spa", "kk", "sti", "as"})
-_WORD = re.compile(r"[a-z0-9]+")
-
-
 def company_key(text: Any) -> str:
-    """Şirket adının karşılaştırma anahtarı: ASCII küçük harf, yalnız harf ve rakam, sondaki tür ekleri atılır
-    ("VMware, Inc." → "vmware", "Türk Telekom A.Ş." → "turktelekom")."""
-    words = _WORD.findall(ascii_fold(str(text or "")))
-    while len(words) > 1:
-        if words[-1] in _LEGAL:
-            words.pop()
-        elif words[-2:] == ["a", "s"]:  # "A.Ş." → a, s
-            del words[-2:]
-        else:
-            break
-    return "".join(words)
+    """Şirket adının karşılaştırma anahtarı: ana verinin tek ad anahtarı, şirket kuralıyla (M1.2, ADR-0099;
+    ``master_key.name_key``). "VMware, Inc." → "vmware", "Türk Telekom A.Ş." → "turktelekom". Üretici adının şirkete
+    çözülmesi, panelin ad denetimi ve veritabanındaki ``name_key`` aynı anahtarı kullanır."""
+    return name_key(text, company=True)
 
 
 @dataclass(frozen=True)
