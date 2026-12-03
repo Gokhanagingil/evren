@@ -21,7 +21,7 @@ from .conftest import make_client
 @pytest.fixture(scope="module")
 def world():
     tag = f"x1{uuid.uuid4().hex[:6]}"
-    ids = {k: uuid.uuid4().hex for k in ("me", "other", "group", "owned", "managed", "foreign", "group_ci")}
+    ids = {k: uuid.uuid4().hex for k in ("me", "other", "group", "owned", "managed", "foreign", "grupci")}
     with psycopg.connect(autocommit=True) as o:
         o.execute("INSERT INTO ref.sys_user_group (sys_id, name) VALUES (%s, %s)", (ids["group"], f"{tag} ekip"))
         for key in ("me", "other"):
@@ -29,7 +29,7 @@ def world():
                       (ids[key], f"{tag}.{key}", f"X1 {key}"))
         o.execute("""INSERT INTO ref.sys_user_grmember ("group", "user") VALUES (%s, %s)""", (ids["group"], ids["me"]))
         rows = [("owned", ids["me"], None, None), ("managed", None, ids["me"], None),
-                ("foreign", ids["other"], None, None), ("group_ci", None, None, ids["group"])]
+                ("foreign", ids["other"], None, None), ("grupci", None, None, ids["group"])]
         for key, owned_by, managed_by, group in rows:
             o.execute("""INSERT INTO cmdb.cmdb_ci (sys_id, sys_class_name, name, owned_by, managed_by, support_group,
                                                    operational_status)
@@ -38,7 +38,7 @@ def world():
     yield tag, ids
     with psycopg.connect(autocommit=True) as o:
         o.execute("UPDATE cmdb.cmdb_ci SET install_status = 7 WHERE sys_id = ANY(%s)",
-                  ([ids[k] for k in ("owned", "managed", "foreign", "group_ci")],))
+                  ([ids[k] for k in ("owned", "managed", "foreign", "grupci")],))
 
 
 def _names(res) -> set[str]:
