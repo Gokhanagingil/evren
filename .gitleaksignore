@@ -1,0 +1,6 @@
+# Evren gitleaks parmak izi istisnaları: yalnız tek commit, dosya, kural ve satır. Her satırın gerekçesi üstünde yazılır.
+# Yeni satır eklemeden önce bulgunun sır olmadığını doğrulayın; sır ise iptal edip döndürün, buraya eklemeyin.
+
+# c73f4d7 (D1.1): test_preflight.py'de servis yükleyicisinin reddettiği uydurma "geçersiz anahtar" metni
+# (gecersiz-anahtar-degeri-…); hiçbir sisteme ait değil. Sonraki commit'te değişmez kaldırıldı.
+c73f4d7691ee1dfd159bd02c27bcb43a86138ec6:packages/evren-core/tests/test_preflight.py:generic-api-key:341

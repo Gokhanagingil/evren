@@ -338,14 +338,15 @@ def test_tool_runs_service_loaders(secrets, capsys):
     pytest.importorskip("cryptography")
     pytest.importorskip("fastapi")
     tool = _load_tool("preflight_tool2", REPO / "tools" / "preflight.py")
-    key = _write(secrets / "session_key", "gecersiz-anahtar-degeri-0123456789", 0o400)
+    bad = "gecersiz " * 4  # Fernet anahtarı değil; anahtara benzeyen değişmez yazılmaz (gitleaks)
+    key = _write(secrets / "session_key", bad, 0o400)
     dsn = _write(secrets / "database_url", "host=127.0.0.1 dbname=evren user=evren_api_svc", 0o400)
     env = {"EVREN_ENV": "production", "EVREN_AUTH_MODE": "local", "EVREN_COOKIE_SECURE": "1",
            "EVREN_SESSION_KEY_FILE": key, "EVREN_DATABASE_URL_FILE": dsn, "EVREN_TRUSTED_PROXIES": "172.30.240.10"}
     found = tool.run(env, ["api"])
     loader = [f for f in found if f.code == "yukleyici"]
     assert loader and "Fernet" in loader[0].message
-    assert all("gecersiz-anahtar" not in f.message for f in found)
+    assert all(bad.strip() not in f.message for f in found)
     assert tool.run(env, ["api"], loaders=False) == [f for f in found if f.code != "yukleyici"]
 
 
