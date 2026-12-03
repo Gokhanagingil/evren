@@ -72,7 +72,7 @@ function editDialog(d, reload, item = null) {
     placeholder: 'https://alici.kurum.local/evren/olay', autocomplete: 'off', spellcheck: 'false' });
   const types = h('fieldset', { class: 'hook-types', id: 'hookTypes' }, h('legend', { class: 'field' }, 'Olay türleri'),
     d.event_types.map((t) => h('label', { class: 'check' }, h('input', { type: 'checkbox', value: t.id, name: 'hookType',
-      checked: item ? item.event_types.includes(t.id) : t.id !== 'evren.ci.split.v1' }), h('span', {}, t.label, h('span', { class: 'cell-sub mono' }, t.id)))));
+      checked: item ? item.event_types.includes(t.id) : !t.id.startsWith('evren.ci.') }), h('span', {}, t.label, h('span', { class: 'cell-sub mono' }, t.id)))));
   const classes = classChooser(d.classes, item?.classes || []);
   const role = item ? null : h('select', { id: 'hookRole' }, d.roles.map((r) => h('option', { value: r.name }, r.label)));
   const error = h('div', { id: 'hookError' });
