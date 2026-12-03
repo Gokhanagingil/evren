@@ -115,3 +115,52 @@ Var olan Evren kaynaklı referans satırları kaynaktaki karşılığına bağla
 - Devri alacak uygulamalar henüz yok. ITSM için depo açılmadı; GRC'deki iş GRC sahibinin onayına bağlı. Dondurma
   süresince bu özelliklerin testleri koşmaya devam eder; bu bir bakım yüküdür.
 - Müşteri ayrımının biçimi, proje sahibinin yanıtlayacağı sorulara bağlı (T1).
+
+## Ek (03.12.2026): proje sahibinin yanıtları ve GRC paylaşımı
+
+### Ana veri kaynakları
+
+- **Kişi, grup ve grup üyeliği:** Entra ID (F1-42). Müşteri personeli de Entra'dan gelir. ServiceNow kişi ve grup
+  bilgisinin sahibi değildir. Replikada ServiceNow alanları ServiceNow'daki kişi ve grubu gösterdiği için Entra kaydı
+  ServiceNow karşılığına eşlenir. Eşleşmezse alan gönderilmez ve bulgu açılır.
+- **Şirket ve müşteri:** bugün ServiceNow'dan (müşteri bayrağıyla), CRM kurulunca CRM'den.
+- **Konum: kuralın tek istisnası.** Proje sahibinin kararıyla konum Evren'de girilir ve konum tablosunun yetkili
+  kaynağı Evren olur. Tekil ad, değişiklik geçmişi ve onay kuralları uygulanır; öteki uygulamalar konumu Evren'den okur.
+  Gerekçe: veri merkezi, oda ve kabin konum zincirinin parçasıdır ve CMDB'ye yakındır. Risk: ServiceNow replika
+  olduğu sürece konum iki yerde tutulur. Replikada Evren konumu ServiceNow karşılığına adla eşlenir; eşleşmezse alan
+  gönderilmez ve bulgu açılır.
+
+### Müşteri ayrımı (T1'in girdileri)
+
+- ServiceNow'da domain separation yok. Ayrım Evren'de şirket alanı ve her okuma yolunda yetki süzgeciyle yapılır;
+  replikaya yalnız şirket alanı gider.
+- Müşteri personeli Evren'e Entra ile girer. Yalnız kendi şirketinin CI'larını görür. Rolü kısıtlıdır: görme ve
+  teyit; yönetim işlevi yoktur. Süzgeç API'de, arama dizininde, Table API'de, MCP'de, dışa aktarmada, olay
+  aboneliklerinde ve bildirimlerde aynıdır ve izolasyon testleriyle kanıtlanır.
+  Genel müşteri portalı ITSM'in ya da CRM'in işidir.
+- Paylaşılan altyapı var: sağlayıcının CI'ıdır. Müşteri onu yalnız kendi hizmet zincirinde ve sınırlı alanla görür.
+- Ayrıntılı tasarım T1'in kendi ADR'sindedir. Açık soru: sözleşme ya da KVKK gereği fiziksel ayrım gerekiyor mu?
+
+### GRC ile görev paylaşımı (proje sahibi kararı mimariye bıraktı)
+
+İlke: **GRC karar verir, Evren veri ve kanıt verir.** Risk, kontrol sonucu, istisna ve uyum kararı GRC'nindir. CI'ın
+kim olduğu, nerede durduğu, neye bağlı olduğu ve neyin kurulu olduğu Evren'indir.
+
+| Konu | GRC | Evren |
+| --- | --- | --- |
+| CMDB tabanlı kontroller | Kontrolün tanımı, eşiği ve sonucu | Ölçüm, örneklem, kısmi veride "sonuçsuz", kanıt dosyası |
+| İstisna | İstisna talebi, onayı ve süresi | Yansımayı okur; bulguyu istisnalı gösterir |
+| Yapay zekâ yönetişimi | Etki değerlendirmesi kaydı, ISO/IEC 42001 eşlemesi, onaylı model listesi | Kendi kapısında GRC'deki onayı okur (GRC hazır olana kadar yerel politika) |
+| Zafiyet ve maruziyet | Önceliklendirme, kademe, görev | CI, kritiklik, hizmet zinciri ve uç nokta kaydının CI eşlemesi; Defender'ı envanter ve kapsam kaynağı olarak kullanır |
+| Lisans | Haklar, sözleşme, cihaza atama, uyum kararı (tedarik ve sözleşme modülü) | Ürün tanıma kataloğu ve kullanım ölçümü (kurulum, çekirdek, host) |
+| Sahiplik onayı ve gözden geçirme | Kanıtı alır | Kampanyayı yürütür (CMDB verisinin doğrulanması) |
+| Yaşam sonu | Kendi kurallarında kullanır | Destek bitişini hesaplar ve Table API'de verir |
+
+Maliyet dağıtımı GRC'nin işi değildir; dondurulur (sahibi PPM ya da finans). GRC deposundaki iş proje sahibinin açık
+onayı ve depo erişimiyle yapılır (G1).
+
+### ITSM
+
+ITSM uygulamasını başka bir ekip yazacak ve yakında başlıyor; o zamana kadar devir (I1) beklemededir. Ekip
+başladığında Evren'in ITSM sözleşmesi hazır olur: CI tanıma, etki, "ne değişti?" ve görev isteği. E1 kodu başvuru
+olarak verilebilir.
