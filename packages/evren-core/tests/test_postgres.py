@@ -687,6 +687,11 @@ def test_segregation_of_duties_enforced():
         # 0099 (ADR-0102): kapsam görünümü bağlayıcıya ve replikaya kapalı; görünüm bağlamın kalanını açmaz
         ("evren_app_connector", "SELECT count(*) FROM ingest.customer_scope_record"),
         ("evren_app_sync", "SELECT count(*) FROM ingest.customer_scope_record"),
+        # 0103 (ADR-0103): CMDB'ye alınmayan kayıtları yalnız uzlaştırıcı yazar; API ve görev çalışanı yazamaz
+        ("evren_app_api", "DELETE FROM ingest.admission_hold WHERE false"),
+        ("evren_app_api", "UPDATE ingest.admission_hold SET action = 'exclude' WHERE false"),
+        ("evren_app_governance", "SELECT count(*) FROM ingest.admission_hold"),
+        ("evren_app_connector", "SELECT count(*) FROM ingest.admission_hold"),
         # 0056 (ADR-0057): yedek kaydını yalnızca yedek aracı ekler, kimse değiştiremez; yedek rolü veri okuyamaz
         ("evren_app_api", "INSERT INTO ops.backup_event (kind, status, started_at, actor) "
                           "SELECT 'drill', 'ok', now(), 'sahte' WHERE false"),

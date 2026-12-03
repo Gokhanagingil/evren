@@ -110,6 +110,10 @@ class WorkerConfig:
         return cls(**values)
 
 
+#: Bekletilen bütün kayıtların yeniden değerlendirilme aralığı (V1): politika değişikliği en geç bu sürede yansır
+ADMISSION_RECHECK_SECONDS = 600
+
+
 class Worker:
     kind = "requests"
 
@@ -125,6 +129,7 @@ class Worker:
         self.failed = 0
         self.started_at: float | None = None
         self._staleness_at: float | None = None  # son eskime değerlendirmesi (monotonic)
+        self._admission_at: float | None = None  # bekletilen kayıtların son yeniden değerlendirmesi (V1)
         self._rollout_checked = False  # kural izi bu süreçte karşılaştırıldı mı (K1.5)
         self.rollout_running = False  # açık yeniden uzlaştırma işi var mı (varsa tarama beklemesi atlanır)
         if outbox is None and config.kafka is not None and self.kind == "requests":
@@ -202,6 +207,15 @@ class Worker:
                 log.info("eskime: açılan=%d ilerleyen=%d kapanan=%d bastırılan=%d yeniden görülen emekli=%d",
                          stale["opened"], stale["advanced"], stale["recovered"], stale["suppressed"],
                          stale["reappeared"])
+        # CMDB'ye alma (V1, ADR-0103): bekleme süresi dolan kayıtlar her tur, bütün bekleyenler (politika değişmiş
+        # olabilir: kural kapandı ya da kaldırıldı) en geç 10 dakikada bir yeniden değerlendirilir
+        full = self._admission_at is None or mono - self._admission_at >= ADMISSION_RECHECK_SECONDS
+        if full:
+            self._admission_at = mono
+        recheck = store.recheck_admission(limit=self.config.batch, due_only=not full)
+        totals["admitted"] = recheck["admitted"]
+        if recheck["admitted"]:
+            log.info("CMDB'ye alma: bekletilen %d kayıttan %d kayıt alındı", recheck["checked"], recheck["admitted"])
         if self.outbox is not None:
             try:
                 totals["published"] = self.outbox.publish_pending(conn)

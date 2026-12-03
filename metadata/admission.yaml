@@ -1,0 +1,40 @@
+# CMDB'ye alma politikası (V1, F1-50, ADR-0103): kaynak kaydının CI olup olmayacağına karar veren kurallar.
+#
+# Bağlayıcının eşleme dosyası alanı anlamlandırır; almaya bu politika karar verir. Kural sınıfa (alt sınıfları dahil),
+# isteğe bağlı olarak kaynak rolüne (ürüne değil role; kural 8) ve kaydın bir özniteliğine bakar. İlk uyan kural karar
+# verir. Eylemler:
+#   exclude  — alınmaz: kayıt saklanır, CI açılmaz; nedeni "CMDB'ye alınmayanlar" listesinde görünür
+#   wait     — görülmeye devam ederse alınır: ilk görülmeden wait_hours saat sonra hâlâ geliyorsa CI açılır
+# Politika yalnız yeni CI açılmasını engeller: var olan CI'a kimlikle bağlanan kayıt yine bağlanır; kurala uyan ama
+# zaten CI'ı olan kaydın CI'ı emekliye ayrılmaz (kural 3 ve 4). Etki provası bunları yalnız sayar.
+# Koşul işlemleri: equals (eşittir), starts_with (ile başlar), contains (içerir), empty (boştur), not_empty (doludur);
+# karşılaştırma büyük/küçük harf ve Türkçe karakterden bağımsızdır.
+# Kurum politikasıdır: panelden değişiklik setiyle düzenlenir (Yönetim → Politikalar → CMDB'ye alma). Aşağıdaki örnek
+# kurallar kapalıdır (enabled: false); kurum açar ya da değiştirir.
+version: 1
+rules:
+  - id: kisa-omurlu-konteyner
+    label: Kısa ömürlü konteyner
+    class: cmdb_ci_oslv_container
+    action: wait
+    wait_hours: 24
+    reason: Kısa ömürlü konteyner CMDB'yi kirletir; bir gün sonra hâlâ çalışan konteyner alınır.
+    enabled: false
+  - id: yonetilmeyen-uc-cihaz
+    label: Yönetilmeyen uç cihaz
+    class: cmdb_ci_pc_hardware
+    role: EndpointSecurity
+    attribute: assigned_to
+    op: empty
+    action: exclude
+    reason: Uç nokta güvenliğinin gördüğü, kimseye atanmamış kişisel bilgisayar kurumun varlığı değil.
+    enabled: false
+  - id: gecici-sunucu
+    label: Geçici sunucu adı
+    class: cmdb_ci_server
+    attribute: name
+    op: starts_with
+    value: tmp-
+    action: exclude
+    reason: "tmp- ile başlayan sunucular deneme amaçlıdır ve ömrü bir günden kısadır."
+    enabled: false

@@ -22,6 +22,7 @@ import hashlib
 import json
 import logging
 import re
+import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
@@ -34,6 +35,7 @@ from psycopg import sql
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+from evren_core.admission import AdmissionRule, Decision, decide
 from evren_core.attestation import ATTESTED, NOT_REVIEWED, REASONS_TR, REJECTED
 from evren_core.change_control import LOCAL_TZ, ChangeRecord, evaluate
 from evren_core.circuit_breaker import BreakerState, BreakerVerdict, evaluate_run
@@ -58,6 +60,7 @@ from evren_core.master_key import COMPANY_TABLES, name_key
 from evren_core.metadata import CORE_COLUMNS, Metadata
 from evren_core.normalization import company_key, resolve_company
 from evren_core.normalize import ascii_fold
+from evren_core.policy_layer import PolicyLayer
 from evren_core.reconcile import Reconciler, SourceValues
 from evren_core.reference import (
     DIRECTORY_TABLES,
@@ -147,7 +150,8 @@ class ExceptionBlocked(Exception):
 
 
 #: Kaydın değerleri CI'a işlenmediği sonuçlar (kuyruk, bekletme, istisna)
-_NOT_APPLIED = frozenset({"review", "insufficient", "deferred", "ignored", "unmatched_shadow", "unmatched_retiring"})
+_NOT_APPLIED = frozenset({"review", "insufficient", "deferred", "ignored", "unmatched_shadow", "unmatched_retiring",
+                          "not_admitted"})
 
 
 def _parse_sn_time(value: Any) -> datetime | None:
@@ -902,7 +906,9 @@ class ReconcilerStore:
             dep_rule = self.rules.for_class(record.class_hint) if attach_to is None else None
             dependent = dep_rule is not None and not dep_rule.independent
             # Ana kaydı bekleyen bağımlı kayıt içerik değişmese de yeniden denenir (ADR-0029)
-            if row and row[0] == digest and (linked or attach_to is None) and not (dependent and not linked):
+            # CMDB'ye alınmayan ya da bekletilen kayıt (V1) içerik değişmese de yeniden değerlendirilir
+            if row and row[0] == digest and (linked or attach_to is None) and not (dependent and not linked) \
+                    and (linked or not self._held(cur, record)):
                 cur.execute("""UPDATE ingest.source_record SET last_seen = %s, last_run = %s, status = 'active'
                                 WHERE data_source = %s AND source_key = %s""",
                             (record.observed_at, record.run_id, record.data_source, record.source_key))
@@ -930,6 +936,10 @@ class ReconcilerStore:
                 # İlk yükleme mükerrer olarak birleştirilmiş bir CI'ın sys_id'siyle yeniden gelirse kayıt ana CI'a bağlanır
                 # (birleştirme geri alınmadıkça mükerrere dönmez; ADR-0094)
                 attach_to = self._merged_into(cur, attach_to)
+                cur.execute("SELECT 1 FROM cmdb.cmdb_ci WHERE sys_id = %s", (attach_to,))
+                held = None if cur.fetchone() else self._admission(cur, record)  # ilk yükleme de politikadan geçer
+                if held:
+                    return ApplyResult("not_admitted", None, [], held.text)
             if attach_to is not None:
                 created = self._ensure_ci(cur, attach_to, record) if method == "import" else False
                 self._attach(cur, index, resolver, record, keys, attach_to, method=method, rule="import" if created
@@ -971,6 +981,9 @@ class ReconcilerStore:
                                   note=f"{record.data_source} ({src.lifecycle}) yeni CI açamaz; eşleşmeyen kayıt kapsam "
                                        "farkı olarak raporlanır")
                     return ApplyResult(kind, None, [], res.summary_tr)
+                held = self._admission(cur, record)  # CMDB'ye alma politikası (V1, ADR-0103)
+                if held:
+                    return ApplyResult("not_admitted", None, [], held.text)
                 ci = self._create_ci(cur, record)
                 self._attach(cur, index, resolver, record, keys, ci, method="rule", rule="yeni CI", resolution=res)
                 self._close_open_candidates(cur, record, "Yeni CI açıldı")
@@ -978,6 +991,12 @@ class ReconcilerStore:
                 return ApplyResult("new", ci, self._reconcile(cur, ci, record.run_id), res.summary_tr)
 
             kind = "review" if res.outcome is Outcome.REVIEW else "insufficient"
+            # Kimliği yetersiz kayıt kuyruğa ancak CMDB'ye alınacaksa düşer (alınmayan kayıt analisti meşgul etmez);
+            # adayı olan (REVIEW) kayıt var olan bir CI'a bağlanabileceği için her zaman kuyruğa gider
+            held = self._admission(cur, record) if kind == "insufficient" and self.registry.may_create_ci(
+                record.data_source) else None
+            if held:
+                return ApplyResult("not_admitted", None, [], held.text)
             self._enqueue(cur, record, res, kind, priority=2 if kind == "review" else 4, note=None)
             return ApplyResult(kind, res.ci_sys_id, [], res.summary_tr)
 
@@ -1060,6 +1079,9 @@ class ReconcilerStore:
                 note = f"{record.data_source} ({src.lifecycle}) yeni bağımlı CI açamaz"
                 self._enqueue(cur, record, Resolution(Outcome.NEW, reasons=(note,)), kind, priority=5, note=None)
                 return ApplyResult(kind, None, [], note)
+            held = self._admission(cur, stored)  # CMDB'ye alma politikası (V1): bağımlı sınıflar da
+            if held:
+                return ApplyResult("not_admitted", None, [], held.text)
             ci, how, outcome = self._create_ci(cur, stored), "yeni bağımlı CI", "new"
         if not linked:
             moved_how = "ana CI birleştirildi" if move_kind == "merge" else "ana CI ayrıldı"
@@ -1490,6 +1512,78 @@ class ReconcilerStore:
         self._outbox(cur, sys_id, "cmdb.ci.created.v1", {"sys_id": sys_id, "class": record.class_hint,
                                                          "data_source": record.data_source})
         return sys_id
+
+    # ------------------------------------------------------------------ CMDB'ye alma (V1, F1-50, ADR-0103)
+    def _admission_rules(self) -> list[AdmissionRule]:
+        """Yürürlükteki alma kuralları: panelden yayınlanan politika dağıtım beklemeden geçerli (politika katmanı, 30 sn
+        önbellek; alım tüketicisinin uzun ömürlü deposu da güncel kuralı görür). Okunamazsa dağıtılmış değer."""
+        now = time.monotonic()
+        cached = self.__dict__.get("_adm_cache")
+        if cached and now - cached[0] < 30:
+            return cached[1]
+        layer = self.__dict__.setdefault("_adm_layer", PolicyLayer(self.md))
+        try:
+            with self.conn.transaction():  # kaydın işleminde: hata yalnız bu adımı geri alır
+                rules = layer.current(self.conn).admission_rules
+        except psycopg.Error as exc:
+            log.warning("yürürlükteki alma politikası okunamadı, dağıtılmış değer kullanılıyor (%s)", type(exc).__name__)
+            rules = self.md.admission_rules
+        self._adm_cache = (now, rules)
+        return rules
+
+    def _held(self, cur: psycopg.Cursor[Any], record: IngestRecord) -> bool:
+        cur.execute("SELECT 1 FROM ingest.admission_hold WHERE data_source = %s AND source_key = %s",
+                    (record.data_source, record.source_key))
+        return cur.fetchone() is not None
+
+    def _admission(self, cur: psycopg.Cursor[Any], record: IngestRecord) -> Decision | None:
+        """Yeni CI açılacak kayıt için alma kararı (V1, ADR-0103). Alınmayan ya da bekletilen kayıt saklanır ve nedeni
+        ``ingest.admission_hold``'a yazılır; açık kuyruk kaydı varsa kapanır (alınmayan kayıt analisti meşgul etmez).
+        Alınan kaydın bekletme satırı silinir."""
+        rules = self._admission_rules()
+        decision = None
+        if any(r.enabled for r in rules):
+            cur.execute("SELECT first_seen FROM ingest.source_record WHERE data_source = %s AND source_key = %s",
+                        (record.data_source, record.source_key))
+            row = cur.fetchone()
+            decision = decide(rules, cls=record.class_hint, role=self.registry.role_of(record.data_source),
+                              attributes=record.attributes, first_seen=(row[0] if row and row[0] else record.observed_at),
+                              now=self.clock(), hierarchy=self.hierarchy)
+        if decision is None:
+            cur.execute("DELETE FROM ingest.admission_hold WHERE data_source = %s AND source_key = %s",
+                        (record.data_source, record.source_key))
+            return None
+        rule = decision.rule
+        cur.execute(
+            """INSERT INTO ingest.admission_hold (data_source, source_key, class_name, rule_id, rule_label, action, reason,
+                                                  until)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+               ON CONFLICT (data_source, source_key) DO UPDATE
+                 SET class_name = EXCLUDED.class_name, rule_id = EXCLUDED.rule_id, rule_label = EXCLUDED.rule_label,
+                     action = EXCLUDED.action, reason = EXCLUDED.reason, until = EXCLUDED.until, last_checked = now()""",
+            (record.data_source, record.source_key, record.class_hint, rule.id, rule.label, rule.action, rule.reason,
+             decision.until))
+        self._close_open_candidates(cur, record, f"CMDB'ye alma politikası: {rule.label}")
+        return decision
+
+    def recheck_admission(self, *, limit: int = 500, due_only: bool = False) -> dict[str, int]:
+        """Bekletilen kayıtların yeniden değerlendirilmesi (V1): bekleme süresi dolan ya da kuralı değişen (kapanan,
+        kaldırılan) kayıt, kaynak onu yeniden göndermeden de alınır; yalnız değişenleri gönderen kaynakta kayıt bir daha
+        gelmeyebilir. En uzun süredir bakılmayan kayıtlardan başlanır; kayıt her zamanki yoldan (kimlik çözümlemesi,
+        politika) geçer."""
+        with self.conn.cursor(row_factory=dict_row) as cur:
+            cur.execute("""SELECT sr.* FROM ingest.admission_hold h
+                             JOIN ingest.source_record sr USING (data_source, source_key)
+                            WHERE sr.status IN ('active', 'missing')
+                              AND (NOT %s OR (h.until IS NOT NULL AND h.until <= %s))
+                            ORDER BY h.last_checked LIMIT %s""", (due_only, self.clock(), limit))
+            rows = cur.fetchall()
+        out = {"checked": 0, "admitted": 0}
+        for row in rows:
+            res = self.apply(_record_from_row(row))
+            out["checked"] += 1
+            out["admitted"] += res.outcome != "not_admitted"
+        return out
 
     def _ensure_ci(self, cur: psycopg.Cursor[Any], sys_id: str, record: IngestRecord) -> bool:
         if not _SYSID.match(sys_id):

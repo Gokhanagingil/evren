@@ -20,6 +20,7 @@ from typing import Any
 
 import yaml
 
+from .admission import AdmissionRule, load_admission, validate_admission
 from .ai_governance import AiPolicy, load_ai_governance, validate_ai_governance
 from .attestation import AttestationPolicy, validate_attestation
 from .change_control import ChangePolicy, validate_change_control
@@ -147,6 +148,8 @@ class Metadata:
     cost: dict[str, Any] = field(default_factory=dict)
     #: Eğilim anomalileri (Z1.11, ADR-0076): ``metadata/trend.yaml``
     trend: dict[str, Any] = field(default_factory=dict)
+    #: CMDB'ye alma politikası (V1, F1-50, ADR-0103): ``metadata/admission.yaml``
+    admission: dict[str, Any] = field(default_factory=dict)
     #: Süreç kayıtlarının veri modeli (E1.1, ADR-0077): ``metadata/task_model.yaml``
     task_model: dict[str, Any] = field(default_factory=dict)
     #: İş süresi hedefleri (E1.4, ADR-0080): ``metadata/sla.yaml``
@@ -223,6 +226,11 @@ class Metadata:
     def sla_policy(self) -> SlaPolicy:
         """İş süresi hedefleri (E1.4): takvimler, tatiller, tanımlar, uyarı eşiği; dosya yoksa hiçbir kayda süre bağlanmaz."""
         return load_sla(self.sla or None, self.tasks)
+
+    @property
+    def admission_rules(self) -> list[AdmissionRule]:
+        """CMDB'ye alma kuralları (V1, ADR-0103); dosya yoksa kural yok (her kayıt alınır)."""
+        return load_admission(self.admission or None)
 
     @property
     def trend_policy(self) -> TrendPolicy:
@@ -352,6 +360,7 @@ def _load_base(d: Path) -> Metadata:
         lifecycle=_read(d / "lifecycle.yaml") if (d / "lifecycle.yaml").exists() else {},
         cost=_read(d / "cost.yaml") if (d / "cost.yaml").exists() else {},
         trend=_read(d / "trend.yaml") if (d / "trend.yaml").exists() else {},
+        admission=_read(d / "admission.yaml") if (d / "admission.yaml").exists() else {},
         task_model=_read(d / "task_model.yaml") if (d / "task_model.yaml").exists() else {},
         sla=_read(d / "sla.yaml") if (d / "sla.yaml").exists() else {},
         ai_governance=_read(d / "ai_governance.yaml") if (d / "ai_governance.yaml").exists() else {},
@@ -683,6 +692,8 @@ def validate(md: Metadata) -> ValidationReport:
     r.errors.extend(validate_normalization(md.normalization, lifecycle_ids=_lifecycle_os_ids(md)))
     r.errors.extend(validate_cost(md.cost, hierarchy=md.hierarchy))
     r.errors.extend(validate_trend(md.trend))
+    r.errors.extend(validate_admission(md.admission, hierarchy=md.hierarchy, fields_of=md.fields_of,
+                                       roles=[x["name"] for x in md.source_roles], products=sorted(_product_words(md))))
     r.errors.extend(validate_task_model(md.task_model))
     if not any(e.startswith("task_model") for e in r.errors):
         r.errors.extend(validate_sla(md.sla, md.tasks))

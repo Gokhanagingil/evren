@@ -168,6 +168,9 @@ def _resolve_form(md: Any, form: Any) -> Any:
         if f.get("type") == "lifecycle_os":   # işletim sistemi satırının destek bitişi: yaşam sonu kataloğundaki OS ürünleri
             return {**f, "type": "choice", "options": [[pr.id, pr.label] for pr in md.lifecycle_policy.products
                                                        if pr.kind == "os"]}
+        if f.get("type") == "source_role":    # CMDB'ye alma (V1): kaynak rolleri Türkçe adlarıyla
+            return {**f, "type": "choice", "options": [[r["name"], r.get("label_tr") or r["name"]]
+                                                       for r in md.source_roles]}
         if f.get("type") != "class":
             return f
         root = f.get("root") or "cmdb_ci"

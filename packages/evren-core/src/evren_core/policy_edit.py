@@ -127,6 +127,12 @@ def _v_alerts(doc: Mapping[str, Any], md: Any) -> list[str]:
     return validate_alerts(doc, products=_products(md))
 
 
+def _v_admission(doc: Mapping[str, Any], md: Any) -> list[str]:
+    from .admission import validate_admission
+    return validate_admission(doc, hierarchy=md.hierarchy, fields_of=md.fields_of,
+                              roles=[x["name"] for x in md.source_roles], products=_products(md))
+
+
 def _int(label: str, lo: int, hi: int, unit: str = "", *path: str) -> dict[str, Any]:
     return {"path": list(path), "label": label, "type": "int", "min": lo, "max": hi, "unit": unit}
 
@@ -179,7 +185,41 @@ _SLA_SCHEDULE = {"path": ["schedule"], "label": "Takvim", "type": "sla_schedule"
 _SLA_DEF = [_int("Süre (takvimde geçen)", 5, 129_600, "dk", "duration_minutes"), _SLA_SCHEDULE,
             _choice("Öncelik (boş: her öncelik)", _PRIO, "priority") | {"optional": True, "always": True}]
 
+# CMDB'ye alma (V1, ADR-0103): kaynak rolü seçimi yürürlükteki rollerden (API ``_resolve_form``)
+_ADM_ACTION = [("exclude", "Alınmaz"), ("wait", "Görülmeye devam ederse alınır")]
+_ADM_OPS = [("equals", "eşittir"), ("starts_with", "ile başlar"), ("contains", "içerir"), ("empty", "boştur"),
+            ("not_empty", "doludur")]
+_ADM_ON = [(True, "Açık"), (False, "Kapalı")]
+_ADM_EDIT = [_choice("Durum", _ADM_ON, "enabled"), _choice("Eylem", _ADM_ACTION, "action"),
+             _int("Bekleme (yalnız 'görülmeye devam ederse')", 1, 720, "saat", "wait_hours")
+             | {"optional": True, "always": True},
+             _text("Neden (alınmayanlar listesinde görünür)", 5, 300, "reason", multiline=True)]
+
 POLICIES: dict[str, PolicySpec] = {
+    "admission": PolicySpec(
+        "admission", "CMDB'ye alma",
+        "Kaynak kaydının CI olup olmayacağı (uzlaştırıcı, yeni CI açmadan önce): kısa ömürlü kayıtlar bekletilir, kurumun "
+        "varlığı olmayanlar alınmaz; nedenleri Kural merkezi → CMDB'ye alınmayanlar'da. Var olan CI'a dokunulmaz; kimlikle "
+        "var olan CI'a bağlanan kayıt yine bağlanır. Yayınlanınca bekleyen kayıtlar yeniden değerlendirilir.",
+        {"rules": "Kurallar"},
+        _v_admission,
+        {"rules": {"kind": "rows", "key": "id", "label": "label", "per_row": True, "removable": True,
+                   "fields": _ADM_EDIT,
+                   # Sınıf, rol ve koşul yalnız eklerken girilir; değiştirmek için kural kaldırılıp yeniden eklenir
+                   "add": {"key_from": "label", "fields": [
+                       _text("Ad (ör. Kısa ömürlü konteyner)", 3, 80, "label"),
+                       {"path": ["class"], "label": "Sınıf (alt sınıfları dahil)", "type": "class", "root": "cmdb_ci"},
+                       {"path": ["role"], "label": "Kaynak rolü (boş: her rol)", "type": "source_role",
+                        "optional": True},
+                       _text("Koşul alanı (ör. name; boş: sınıftaki her kayıt)", 2, 60, "attribute")
+                       | {"optional": True},
+                       _choice("Koşul", _ADM_OPS, "op") | {"optional": True},
+                       _text("Değer (boştur/doludur koşulunda boş)", 1, 120, "value") | {"optional": True},
+                       _choice("Eylem", _ADM_ACTION, "action"),
+                       _int("Bekleme (yalnız 'görülmeye devam ederse')", 1, 720, "saat", "wait_hours")
+                       | {"optional": True},
+                       _text("Neden (alınmayanlar listesinde görünür)", 5, 300, "reason", multiline=True),
+                       _choice("Durum", _ADM_ON, "enabled")]}}}),
     "change_risk": PolicySpec(
         "change_risk", "Değişiklik politikası",
         "Değişikliklerin risk düzeyi, dondurma takvimi ve risk düzeyine göre gereken onay (Değişiklikler sekmesi).",
