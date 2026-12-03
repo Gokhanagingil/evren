@@ -4,6 +4,7 @@ adaptörlerinin adresleri (C1.9e, ADR-0091): CI'ın ağlarında görünür, kura
 hariç). Veriler sentetiktir."""
 from __future__ import annotations
 
+import secrets
 import uuid
 
 import psycopg
@@ -26,10 +27,21 @@ def _rel(o: psycopg.Connection, parent: str, child: str, rel_type: str) -> None:
                  SELECT %s, %s, sys_id FROM cmdb.cmdb_rel_type WHERE name = %s""", (parent, child, rel_type))
 
 
+
+def free_octet(c: psycopg.Connection) -> int:
+    """Veritabanında hiçbir ağın ya da IP'nin kullanmadığı 10.X ikinci okteti. Testler aynı veritabanını paylaşır;
+    etiketten türetilen oktet (256 olasılık) başka testin ağıyla çakışınca 'en dar ağ' öteki teste düşüyordu."""
+    used = {int(r[0]) for r in c.execute(
+        """SELECT split_part(v, '.', 2) FROM (SELECT class_attributes->>'subnet' AS v FROM cmdb.cmdb_ci
+                                           UNION ALL SELECT ip_address::text FROM cmdb.cmdb_ci) x
+            WHERE v LIKE '10.%'""") if r[0].isdigit()}
+    return secrets.choice([n for n in range(1, 255) if n not in used])
+
+
 def _world() -> dict[str, str]:
     tag = uuid.uuid4().hex[:6]
-    n = int(tag[:2], 16)
     with psycopg.connect(autocommit=True) as o:
+        n = free_octet(o)
         ids = {"vlan": _ci(o, "cmdb_ci_vlan", f"{tag}-VLAN10-TEST", used_for="Test",
                            attrs={"vlan_id": "10", "subnet": f"10.{n}.10.0/24"}),
                "blok": _ci(o, "cmdb_ci_ip_network", f"{tag}-blok", used_for="Production", attrs={"subnet": f"10.{n}.0.0/16"}),

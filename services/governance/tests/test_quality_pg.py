@@ -4,6 +4,7 @@ boş alan ayrıntısı; kaynak rolü sağlıksızken sonuç yok; izinli olmayan 
 Veriler sentetiktir."""
 from __future__ import annotations
 
+import secrets
 import uuid
 from datetime import timedelta
 
@@ -886,6 +887,17 @@ def test_lifecycle_rule_names_product_and_resolves_after_upgrade(worker):
     assert states[f"{tag}-eski"] == "resolved" and states[f"{tag}-vt"] != "resolved"
 
 
+
+def free_octet(c: psycopg.Connection) -> int:
+    """Veritabanında hiçbir ağın ya da IP'nin kullanmadığı 10.X ikinci okteti. Testler aynı veritabanını paylaşır;
+    etiketten türetilen oktet (256 olasılık) başka testin ağıyla çakışınca 'en dar ağ' öteki teste düşüyordu."""
+    used = {int(r[0]) for r in c.execute(
+        """SELECT split_part(v, '.', 2) FROM (SELECT class_attributes->>'subnet' AS v FROM cmdb.cmdb_ci
+                                           UNION ALL SELECT ip_address::text FROM cmdb.cmdb_ci) x
+            WHERE v LIKE '10.%'""") if r[0].isdigit()}
+    return secrets.choice([n for n in range(1, 255) if n not in used])
+
+
 def net_ci(name: str, cls: str, *, used_for: str | None, attrs: dict, ip: str | None = None,
            owned_by: str | None = None) -> str:
     with owner() as c:
@@ -900,7 +912,8 @@ def test_production_server_in_test_vlan_is_found_by_subnet_or_membership(worker)
     alt ağ seçilir; test sunucusu ve üretim ağındaki üretim sunucusu bulgu olmaz; sunucu üretim ağına taşınınca kapanır."""
     tag = f"ag{uuid.uuid4().hex[:6]}"
     sahip = person()
-    oct2 = int(tag[2:4], 16)
+    with owner() as c:
+        oct2 = free_octet(c)
     net_ci(f"{tag}-VLAN10-TEST", "cmdb_ci_vlan", used_for="Test", attrs={"vlan_id": "10", "subnet": f"10.{oct2}.10.0/24"})
     net_ci(f"{tag}-VLAN20-PROD", "cmdb_ci_vlan", used_for="Production", attrs={"vlan_id": "20", "subnet": f"10.{oct2}.20.0/24"})
     test_vlan2 = net_ci(f"{tag}-VLAN30-DEV", "cmdb_ci_vlan", used_for="Development", attrs={"vlan_id": "30"})
