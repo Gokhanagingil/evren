@@ -30,6 +30,8 @@ Entegrasyon hesabı ve ServiceNow eşleme hesabı kişilere verilmez; bağlayıc
 
 Yetki yöneticisi **Yönetim → Kullanıcılar ve Roller** ekranında kişiye veya Entra grubuna rol verir. Gerekçe zorunludur; yetkili roller süreli verilir. Rol hemen geçerli olur, geri alınan rol bir sonraki işlemde düşer.
 
+Kişiler kurum dizininden (Entra ID) gelir; Evren'de açılmaz, adı ve e-postası değişmez. Entra bağlanmadan önceki kurulumlarda (test sunucusu) Yetki yöneticisi **Kişi ekle** ile kişi açar. Kural değişmeden önce Evren'de açılmış kişiye Entra nesne kimliği bağlanır ya da kişi pasifleştirilir; pasifleşen kişinin doğrudan rolleri geri alınır.
+
 ServiceNow'dan gelen grup üyelikleri kişi panelinde "ServiceNow üyeliği: iş yönlendirmesi için, rol vermez" diye görünür. Görev atamasında ve koşullu izinlerde kullanılır, ama rol vermez. Rol veren üyeliği burada ya da Entra'da verin. ServiceNow'da silinen grup ve kişi Evren'de pasifleşir.
 
 ## Parola ile giriş (Entra öncesi)

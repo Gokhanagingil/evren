@@ -78,7 +78,7 @@ Ayrıntılar ve komutlar [docs/17](17-kurulum-ve-yukseltme.md)'dedir; "Not" süt
 | V10 | E-posta ve Teams: SMTP aktarıcısı, Teams gelen webhook adresi; izleme sistemi kararı (Prometheus/OpenTelemetry) | Mesajlaşma + İzleme ekibi | F1-15 |
 | V11 | SIEM: ürün ve teslim biçimi (Kafka'dan doğrudan, HEC ya da Syslog/CEF); harici zaman damgası hizmeti (RFC 3161) | Güvenlik (SOC) | F1-16 |
 | V12 | Lisans haklarının ilk yükleme dosyası (satın alma ve sözleşme kayıtları) | Lisans yönetimi / satın alma | F3-11 |
-| V13 | Başlangıç referans verileri: konum listesi (üst konumla), ServiceNow'da olmayan destek grupları, alt kategori ve kuruma özgü seçim değerleri | CMDB sahibi | F1-41. Ekranlar hazır: Yönetim → Referans verileri (CSV), Veri modeli → Değerler. Sizden beklenen listelerin kendisidir |
+| V13 | Başlangıç referans verileri: konum listesi (üst konumla; yetkili kaynağı Evren, iki kişiyle girilir), alt kategori ve kuruma özgü seçim değerleri. Destek grubu, kişi, şirket, departman ve maliyet merkezi Evren'de girilmez; yetkili kaynağından gelir | CMDB sahibi | F1-41, F1-44 (ADR-0098). Ekranlar hazır: Yönetim → Referans verileri (konum CSV'si), Veri modeli → Değerler. Sizden beklenen listelerin kendisidir |
 
 ## 4. Yazma ve bağlantı onayları
 

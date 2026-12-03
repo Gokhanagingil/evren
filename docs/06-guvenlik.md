@@ -724,6 +724,21 @@ Yeni uçlar: `GET /api/v1/choices/{tablo}/{alan}/unlisted`, `/api/v1/refdata` (o
 | T | Seçim kodunun değiştirilip kayıtların anlamının sessizce değişmesi | Kod ve üst değer değişmez; değişiklik dört gözden geçer; eşleme ve kullanımdan kaldırma geri alınabilir | `changeset._apply_modify_choice`, `inverse_changes` |
 | D | Eşleme yayınıyla çok sayıda CI'ın yeniden uzlaştırılması | Etki provasında eşlenecek CI sayısı; 100'ü aşan değişiklik yüksek etki; yeniden uzlaştırma parti parti | `routers/schema._choice_impact`, `apply_rule_rollouts` |
 
+### Ana veri yetkisi ve konumda dört göz (ADR-0098)
+
+Yeni uçlar: `GET /api/v1/refdata/requests`, `POST /api/v1/refdata/requests/{id}/decision`. Yeni işlev
+`ingest.decide_reference_edit` (göç 0095). Kapanan yüzey: grup, şirket, departman ve maliyet merkezinde elle giriş ve
+CSV; Entra kipinde "Kişi ekle".
+
+| Tehdit | Senaryo | Denetim | Nerede |
+| --- | --- | --- | --- |
+| E | Tek kişinin konum zincirini (veri merkezi, oda) kendi başına değiştirip etki analizini ve müşteri ayrımını bozması | İstek "onay bekliyor" açılır; kararı yalnız işlev verir, isteği açan karar veremez (işlev ve `decided_by <> requested_by` kısıtı); API durum ve karar sütunlarını yazamaz | göç 0095, `test_four_eyes_is_enforced_by_the_database`, `test_postgres.py` |
+| T | Ana verinin (grup, şirket, kişi) Evren'de oluşturulup yetkili kaynaktan sapması | API 409 `ana_veri_kaynakta`; `reference_edit_master_data` kısıtı; uzlaştırıcı yeniden denetler; Entra kipinde kişi açılmaz, adı değişmez | `routers/refdata`, `routers/iam.create_person`, `apply_reference_edits` |
+| E | ServiceNow replikasının referans tablolarına yazması | Replika rolünün `ref` şemasındaki ekleme ve güncelleme yetkisi geri alındı; referans tablolarına tek yazan uzlaştırıcı | göç 0095, `test_least_privilege` (sn-sync) |
+| T | Evren'de doğan konumun ServiceNow'a karşılıksız sys_id olarak gitmesi | Referans alanı yalnız ServiceNow'da karşılığı olan satırla gider (kaynağı ServiceNow ya da alım kaydı duran devralınmış satır); öteki alan atlanır ve görünür | `ReplicaWorker.ref_value`, `test_location_goes_only_when_servicenow_has_it` |
+| R | Kimin onayladığının kaybolması | Karar veren, zaman ve gerekçe istek satırında; satır silinmez, karar değişmez; denetçi okur | göç 0095, `GET /api/v1/refdata/{tablo}/{id}/history` |
+| D | Bekleyen eski isteğin uzlaştırıcı kuyruğunu tıkaması | Konum dışındaki bekleyen eski oluşturma ve düzenleme istekleri göçte gerekçesiyle kapatıldı (kısıt güncellemeyi de denetler) | göç 0095 |
+
 ### Devredilen modüllerin dondurulması (ADR-0096)
 
 Saldırı yüzeyi küçülür. Kapanan yüzeyler: 17 REST ucu (süreç kayıtları, onaylar, süreç tanımı, değişiklik riski ve

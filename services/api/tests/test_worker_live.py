@@ -67,13 +67,17 @@ def test_worker_wakes_on_notify_and_stops_cleanly():
         started = time.monotonic()
         assert _until(lambda: _status(second) == "applied", 5), "bildirim (LISTEN/NOTIFY) çalışanı uyandırmalı"
         assert time.monotonic() - started < 5
-        # Referans verisi isteği de bildirimle uyandırır (göç 0089, ADR-0090)
+        # Referans verisi isteği onay bekler; başka bir kişinin onayı (işlev) çalışanı bildirimle uyandırır
+        # (göç 0089 ve 0095, ADR-0090, ADR-0098)
         with psycopg.connect(autocommit=True) as conn:
             conn.execute("SET ROLE evren_app_api")
             ref = conn.execute("""INSERT INTO ingest.reference_edit (table_name, ref_sys_id, action, values, reason,
                                                                       requested_by)
                                   VALUES ('cmn_location', %s, 'create', %s, 'Çalışan sınaması gerekçesi', 'calisan-testi')
                                   RETURNING sys_id""", (uuid.uuid4().hex, Jsonb({"name": f"wk-konum-{tag}"}))).fetchone()[0]
+            time.sleep(0.5)  # onaysız istek uygulanmaz
+            assert conn.execute("SELECT status FROM ingest.reference_edit WHERE sys_id = %s", (ref,)).fetchone()[0] == "proposed"
+            conn.execute("SELECT ingest.decide_reference_edit(%s, 'calisan-onaylayan', true, NULL)", (ref,))
 
         def ref_status() -> str:
             with psycopg.connect(autocommit=True) as c:

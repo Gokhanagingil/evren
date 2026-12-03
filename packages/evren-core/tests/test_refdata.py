@@ -69,27 +69,43 @@ def test_parse_csv_accepts_turkish_labels_semicolons_and_bom():
     assert len(rows) == MAX_CSV_ROWS and errors == [f"En çok {MAX_CSV_ROWS} satır"]
 
 
-def test_plan_csv_creates_updates_evren_rows_and_leaves_servicenow_rows_alone():
+def test_plan_csv_creates_updates_and_adopts_locations():
+    """Konumun yetkili kaynağı Evren'dir (ADR-0098): ServiceNow'dan gelen konum da güncellenir ve onaylanınca devralınır."""
     loc = TABLES["cmn_location"]
     existing = {
         "istanbul": ("loc-ist", "servicenow", {"full_name": None, "parent": None, "city": "İstanbul", "country": "TR"}),
+        "izmir": ("loc-izm", "servicenow", {"full_name": None, "parent": None, "city": "İzmir", "country": "TR"}),
         "dc9": ("loc-dc9", "evren", {"full_name": None, "parent": None, "city": "Bursa", "country": None}),
         "dc8": ("loc-dc8", "evren", {"full_name": None, "parent": None, "city": "Kocaeli", "country": None}),
     }
     rows = [
         {"name": "Ankara", "city": "Ankara"},                          # yeni
         {"name": "Ankara / DC2", "parent": "Ankara"},                  # yeni; üst kaydı aynı dosyada
-        {"name": "İSTANBUL", "city": "Istanbul"},                      # ServiceNow'da var: dokunulmaz
+        {"name": "İSTANBUL", "city": "Istanbul"},                      # ServiceNow'dan gelmiş: devralınır
         {"name": "DC9", "city": "İzmir"},                              # Evren kaydı: güncellenir
         {"name": "DC8", "city": "Kocaeli"},                            # değişiklik yok
         {"name": "ankara", "city": "X"},                               # aynı dosyada tekrar
         {"name": "Kayıp", "parent": "Olmayan yer"},                    # üst kayıt bulunamadı
+        {"name": "İzmir", "city": "İzmir"},                            # ServiceNow'dan gelmiş, değişiklik yok
     ]
     plan = plan_csv(loc, rows, existing, resolve)
     by = {p["row"]: p for p in plan}
-    assert [by[i]["action"] for i in range(1, 8)] == ["create", "create", "servicenow", "update", "unchanged",
-                                                      "duplicate", "invalid"]
+    assert [by[i]["action"] for i in range(1, 9)] == ["create", "create", "update", "update", "unchanged",
+                                                      "duplicate", "invalid", "unchanged"]
     assert by[2]["values"]["parent"] == "pending:ankara"  # API uygularken yeni kaydın kimliğine çevrilir
-    assert by[3]["sys_id"] == "loc-ist" and "ServiceNow'da yapın" in by[3]["errors"][0]
-    assert by[4]["values"] == {"city": "İzmir"} and by[4]["sys_id"] == "loc-dc9"
+    assert by[3]["sys_id"] == "loc-ist" and by[3]["values"] == {"city": "Istanbul"} and by[3]["adopt"] is True
+    assert by[4]["values"] == {"city": "İzmir"} and by[4]["sys_id"] == "loc-dc9" and by[4]["adopt"] is False
+    assert by[8]["adopt"] is False  # değişmeyen satır devralınmaz
     assert by[5]["values"] == {} and by[7]["errors"] == ["Üst konum: \"Olmayan yer\" bulunamadı"]
+
+
+def test_only_location_is_owned_by_evren_and_each_table_names_its_authority():
+    """Kural 13: ana veri Evren'de oluşturulmaz; her tablo yetkili kaynağını söyler, kaynağı başka olan tabloda CSV
+    planı kaynaktaki kaydı "dokunulmaz" sayar (API zaten 409 döner; savunma derinliği)."""
+    assert [t.name for t in TABLES.values() if t.evren_owned] == ["cmn_location"]
+    assert TABLES["sys_user_group"].authority.startswith("Entra ID")
+    assert TABLES["core_company"].authority == "ServiceNow (ileride CRM)"
+    grp = TABLES["sys_user_group"]
+    plan = plan_csv(grp, [{"name": "Ağ Ekibi", "email": "ag@ornek.local"}],
+                    {"ag ekibi": ("g-1", "servicenow", {"email": None, "manager": None})}, resolve)
+    assert plan[0]["action"] == "servicenow" and "Entra ID" in plan[0]["errors"][0]

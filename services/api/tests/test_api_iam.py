@@ -179,6 +179,29 @@ def test_deactivating_a_person_revokes_direct_roles_and_list_filters(admin):
     assert admin.get("/api/v1/iam/people", params={"q": p["tag"], "status": "inactive"}).json()["total"] == 1
 
 
+def test_in_entra_mode_people_come_from_the_directory(admin, monkeypatch):
+    """Kural 13 (ADR-0098): Entra kipinde kişi kurum dizininden gelir; Evren'de açılmaz, adı ve e-postası değişmez.
+    Kural değişmeden önce Evren'de açılmış kişiye Entra kimliği bağlanır ya da pasifleştirilir. Yerel giriş ve
+    geliştirme kipinde (test ortamı) kişi açılır."""
+    from evren_api.config import Settings
+
+    legacy = new_person(admin)
+    assert admin.get("/api/v1/iam/roles").json()["person_entry"] is True
+    monkeypatch.setattr(Settings, "person_entry", property(lambda self: False))
+    assert admin.get("/api/v1/iam/roles").json()["person_entry"] is False
+    body = {"user_name": f"kisi.{legacy['tag']}x", "name": "Dizinde Olmayan", "idempotency_key": key()}
+    r = admin.post("/api/v1/iam/people", json=body, headers=CSRF)
+    assert r.status_code == 409 and r.json()["error"]["code"] == "ana_veri_kaynakta" and "Entra ID" in r.text
+    r = admin.patch(f"/api/v1/iam/people/{legacy['sys_id']}", json={"name": "Yeni Ad"}, headers=CSRF)
+    assert r.status_code == 409 and r.json()["error"]["code"] == "ana_veri_kaynakta"
+    r = admin.patch(f"/api/v1/iam/people/{legacy['sys_id']}",
+                    json={"entra_oid": str(uuid.uuid4()), "reason": "Entra eşlemesi TALEP-7"}, headers=CSRF)
+    assert r.status_code == 200 and r.json()["changed"] == ["entra_oid"], r.text
+    r = admin.patch(f"/api/v1/iam/people/{legacy['sys_id']}", json={"active": False, "reason": "İşten ayrıldı, İK-42"},
+                    headers=CSRF)
+    assert r.status_code == 200 and r.json()["changed"] == ["active"], r.text
+
+
 def test_group_roles_need_entra_group_id_and_reach_members(admin):
     tag = uuid.uuid4().hex[:8]
     gid, gsys = str(uuid.uuid4()), uuid.uuid4().hex

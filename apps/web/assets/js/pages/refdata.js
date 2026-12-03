@@ -1,11 +1,13 @@
-// Referans verileri (C1.8b, F1-41, ADR-0090): destek grupları, konumlar, departmanlar, maliyet merkezleri ve şirketler.
-// Kayıtlar ServiceNow'dan (referans kaynağı rolü) gelir; ServiceNow'da olmayanı Konfigürasyon yöneticisi burada elle ya
-// da CSV ile girer. Yazma bir istektir (gerekçe zorunlu); satırı uzlaştırıcı yazar. ServiceNow'dan gelen satır burada
-// değişmez, Evren satırını ServiceNow ezemez, aynı adla ikinci kayıt açılmaz. Kayıt silinmez; grup ve maliyet merkezi
-// pasifleşir.
+// Referans verileri (C1.8b, ADR-0090; M1.1, ADR-0098): destek grupları, konumlar, departmanlar, maliyet merkezleri ve
+// şirketler. Ana veri Evren'de oluşturulmaz ve değiştirilmez (kural 13): grup, şirket, departman ve maliyet merkezi
+// yetkili kaynağından gelir, burada salt okunurdur. Tek istisna konumdur: Konfigürasyon yöneticisi elle ya da CSV ile
+// girer, isteği açan değil başka bir yönetici onaylar (dört göz), satırı uzlaştırıcı yazar. ServiceNow'dan gelen konum
+// onaylı ilk düzenlemede Evren'e devralınır. ADR-0090 döneminden kalan Evren satırı yalnız pasifleşir. Kayıt silinmez.
 import { h, append, clear, dataTable, formatDateTime, kv, pill, section, tabs } from '../lib/dom.js';
 import { closeDetail, closeOverlay, dialog, openDetail, setHeader, toast } from '../lib/shell.js';
-import { backend, refdataCreate, refdataHistory, refdataImport, refdataRows, refdataSummary, refdataUpdate } from '../lib/data.js';
+import {
+  backend, refdataCreate, refdataDecide, refdataHistory, refdataImport, refdataRequests, refdataRows, refdataSummary, refdataUpdate,
+} from '../lib/data.js';
 
 const SLUG = {
   sys_user_group: 'destek-gruplari', cmn_location: 'konumlar', cmn_department: 'departmanlar',
@@ -18,10 +20,10 @@ const CI_FIELDS = {
   cmn_cost_center: ['cost_center'], core_company: ['company', 'manufacturer'],
 };
 const ACTION_TR = { create: 'Oluşturma', update: 'Değişiklik', deactivate: 'Pasifleştirme', activate: 'Etkinleştirme' };
-const STATUS = { pending: ['Bekliyor', 'warn'], applied: ['Uygulandı', 'good'], rejected: ['Reddedildi', 'bad'] };
+const STATUS_TONE = { proposed: 'warn', pending: 'warn', applied: 'good', rejected: 'bad', declined: 'bad' };
 const PLAN = {
   create: ['Yeni', 'good'], update: ['Güncellenecek', ''], unchanged: ['Değişiklik yok', 'neutral'],
-  servicenow: ['ServiceNow kaydı', 'neutral'], duplicate: ['Tekrar', 'warn'], invalid: ['Hatalı', 'bad'],
+  servicenow: ['Kaynaktaki kayıt', 'neutral'], duplicate: ['Tekrar', 'warn'], invalid: ['Hatalı', 'bad'],
 };
 const PAGE = 50;
 const MAX_BYTES = 1_000_000;
@@ -47,7 +49,9 @@ function shownValue(f, row) {
 function statePills(row) {
   return [
     row.active === false ? pill('Pasif', 'neutral') : null,
-    row.pending ? pill('İstek bekliyor', 'warn') : null,
+    row.request === 'proposed' ? pill('Onay bekliyor', 'warn') : null,
+    row.request === 'pending' ? pill('Uygulanıyor', 'warn') : null,
+    row.legacy ? pill('Eski Evren kaydı', 'neutral') : null,
     row.conflict ? pill('ServiceNow\'da da var', 'warn') : null,
   ].filter(Boolean);
 }
@@ -56,9 +60,9 @@ function statePills(row) {
 function openEditDialog(spec, row, onDone) {
   const editing = Boolean(row);
   const inputs = {};
-  const body = [h('p', {}, editing
-    ? `${spec.singular} Evren'de girilmiş; değişiklik uzlaştırıcıdan geçer ve geçmişte gerekçesiyle kalır.`
-    : `${spec.singular} ServiceNow'da yoksa burada girin. Aynı adla ikinci kayıt açılmaz; ServiceNow'dan aynı ad sonradan gelirse kayıt işaretlenir.`)];
+  const body = [h('p', {}, `${spec.singular} kaydının yetkili kaynağı Evren'dir. İstek başka bir Konfigürasyon yöneticisi onaylayınca uzlaştırıcıdan geçer ve geçmişte gerekçesiyle kalır.`,
+    editing && row.source !== 'evren' ? ' Bu kayıt ServiceNow\'dan ilk yüklemeyle geldi: onaylanınca Evren\'e devralınır, ServiceNow alımı artık ezmez.' : '',
+    editing ? '' : ' Aynı adla ikinci kayıt açılmaz; onay bekleyen istek de sayılır.')];
   for (const f of spec.fields) {
     const id = `ref-${f.name}`;
     if (f.type === 'bool') {
@@ -80,9 +84,9 @@ function openEditDialog(spec, row, onDone) {
   }
   const reason = h('textarea', { id: 'refReason', rows: '2', maxlength: '2000', 'aria-describedby': 'refReasonHelp' });
   const out = h('div', { id: 'refEditResult', 'aria-live': 'polite' });
-  const save = h('button', { class: 'btn', type: 'button', id: 'refSave' }, editing ? 'Değişikliği gönder' : 'Kaydı gönder');
+  const save = h('button', { class: 'btn', type: 'button', id: 'refSave' }, 'Onaya gönder');
   body.push(h('label', { class: 'field', for: 'refReason' }, 'Gerekçe'), reason,
-    h('p', { class: 'muted small', id: 'refReasonHelp' }, 'Ör. "Yeni veri merkezi; ServiceNow\'a sonra eklenecek". En az 10 karakter; geçmişte saklanır.'), out);
+    h('p', { class: 'muted small', id: 'refReasonHelp' }, 'Ör. "Yeni veri merkezi, tesis yönetiminin açılış yazısı". En az 10 karakter; onaylayan görür, geçmişte saklanır.'), out);
 
   save.addEventListener('click', async () => {
     clear(out);
@@ -132,7 +136,8 @@ function openEditDialog(spec, row, onDone) {
   });
 }
 
-/** Pasifleştirme ya da yeniden etkinleştirme (yalnız grup ve maliyet merkezi; kayıt silinmez). */
+/** Pasifleştirme ya da yeniden etkinleştirme: yalnız ADR-0090 döneminden kalan Evren grubu ve maliyet merkezi; kayıt
+ *  silinmez, istek dört gözle onaylanır. */
 function openActiveDialog(spec, row, onDone) {
   const activate = row.active === false;
   const reason = h('textarea', { id: 'refActiveReason', rows: '2', maxlength: '2000' });
@@ -160,14 +165,16 @@ function openActiveDialog(spec, row, onDone) {
     title: `${activate ? 'Etkinleştir' : 'Pasifleştir'} · ${row.name}`,
     body: [
       h('p', {}, activate ? 'Kayıt yeniden seçilebilir olur.'
-        : `Pasif kayıt yeni seçimde sunulmaz; silinmez, geçmişi kalır.${row.used_by ? ` Bugün ${num(row.used_by)} CI bu kayda bağlı; önce onları başka kayda taşımanız önerilir.` : ''}`),
+        : `Pasif kayıt yeni seçimde sunulmaz; silinmez, geçmişi kalır.${row.used_by ? ` Bugün ${num(row.used_by)} CI bu kayda bağlı; önce onları yetkili kaynaktan gelen kayda taşıyın.` : ''}`,
+        ' İstek başka bir Konfigürasyon yöneticisi onaylayınca uygulanır.'),
       h('label', { class: 'field', for: 'refActiveReason' }, 'Gerekçe'), reason, out],
     footer: [h('button', { class: 'btn secondary', type: 'button', onclick: closeOverlay }, 'Vazgeç'), go],
     focus: reason,
   });
 }
 
-/** CSV ile toplu giriş: önizleme hiçbir şey yazmaz; uygulama yeni kayıtları ve Evren kayıtlarının değişikliklerini gönderir. */
+/** CSV ile toplu giriş (yalnız konum): önizleme hiçbir şey yazmaz; uygulama yeni kayıtları ve değişen kayıtları onaya
+ *  gönderir. ServiceNow'dan gelen konum onaylanınca devralınır. */
 function openImportDialog(spec, onDone) {
   const header = spec.fields.map((f) => f.label).join(';');
   const file = h('input', { type: 'file', id: 'refFile', accept: '.csv,text/csv,text/plain', 'aria-describedby': 'refFileHelp' });
@@ -206,7 +213,8 @@ function openImportDialog(spec, onDone) {
           h('thead', {}, h('tr', {}, ['Satır', 'Ad', 'Sonuç'].map((t) => h('th', { scope: 'col' }, t)))),
           h('tbody', {}, rows.map((r) => h('tr', {},
             h('td', {}, String(r.row)), h('td', {}, r.name || '—'),
-            h('td', { class: 'small' }, pill(...PLAN[r.action]), r.errors.length ? ` ${r.errors.join(' · ')}` : '',
+            h('td', { class: 'small' }, pill(...PLAN[r.action]), r.adopt ? [' ', pill('Evren\'e devralınır', 'warn')] : '',
+              r.errors.length ? ` ${r.errors.join(' · ')}` : '',
               r.action === 'update' ? ` ${Object.keys(r.values).map((k) => spec.fields.find((f) => f.name === k)?.label || k).join(', ')}` : ''))))))));
       applyBtn.disabled = todo === 0;
       applyBtn.textContent = `Uygula (${num(todo)} istek)`;
@@ -221,7 +229,7 @@ function openImportDialog(spec, onDone) {
     try {
       const res = await run(true);
       out.append(h('div', { class: 'notice', role: 'status', id: 'refImportDone' }, h('strong', {}, res.message),
-        ' Uzlaştırıcı birkaç saniye içinde yazar; ServiceNow kayıtları, tekrarlar ve hatalı satırlar atlandı.'));
+        ' Başka bir Konfigürasyon yöneticisi onaylayınca uzlaştırıcı yazar; tekrarlar ve hatalı satırlar atlandı.'));
       toast(res.message);
       await onDone();
     } catch (err) {
@@ -232,7 +240,7 @@ function openImportDialog(spec, onDone) {
   dialog({
     title: `${spec.label}: CSV ile yükle`,
     body: [
-      h('p', {}, 'Önizleme hiçbir şey yazmaz. Yeni adlar eklenir, Evren\'de girilmiş kayıtların değişen alanları güncellenir; ServiceNow\'dan gelen kayıtlara dokunulmaz. Dosyanın tamamı tek seferde gönderilir.'),
+      h('p', {}, 'Önizleme hiçbir şey yazmaz. Yeni adlar eklenir, var olan kayıtların değişen alanları güncellenir; ServiceNow\'dan ilk yüklemeyle gelmiş konum onaylanınca Evren\'e devralınır. Dosyanın tamamı tek seferde onaya gönderilir.'),
       h('label', { class: 'field', for: 'refFile' }, 'CSV dosyası'), file,
       h('p', { class: 'muted small', id: 'refFileHelp' }, `Başlık satırı: ${header} (alan adları da olur: ${spec.fields.map((f) => f.name).join(', ')}). `,
         'Ayraç virgül ya da noktalı virgül; UTF-8; en çok 2000 satır. Başvurular adla yazılır; aynı dosyada önce gelen yeni kayıt sonrakinin üst kaydı olabilir. ', template),
@@ -246,13 +254,70 @@ function openImportDialog(spec, onDone) {
 }
 
 function historyList(items) {
-  if (!items.length) return h('p', { class: 'muted small' }, 'Evren\'de değişiklik isteği yok (kayıt ServiceNow\'dan geliyor ya da hiç değişmedi).');
+  if (!items.length) return h('p', { class: 'muted small' }, 'Evren\'de değişiklik isteği yok (kayıt yetkili kaynağından geliyor ya da hiç değişmedi).');
   return h('ol', { class: 'mini', id: 'refHistory' }, items.map((x) => h('li', {},
-    h('strong', {}, ACTION_TR[x.action] || x.action), ' ', pill(...STATUS[x.status]),
+    h('strong', {}, ACTION_TR[x.action] || x.action), ' ', pill(x.status_label, STATUS_TONE[x.status]),
     ` · ${formatDateTime(x.requested_at)} · ${x.requested_by}`,
     x.changes.length ? h('div', { class: 'small' }, x.changes.map((c) => `${c.label}: ${c.value}`).join(' · ')) : null,
     h('div', { class: 'muted small' }, x.reason),
+    x.decided_by ? h('div', { class: 'small' }, `Karar: ${x.decided_by} · ${formatDateTime(x.decided_at)}${x.decision_note ? ` · ${x.decision_note}` : ''}`) : null,
     x.result_note ? h('div', { class: 'small' }, x.result_note) : null)));
+}
+
+/** Ret penceresi: gerekçe zorunlu (en az 10 karakter); isteği açan görür. */
+function openDeclineDialog(item, onDone) {
+  const note = h('textarea', { id: 'refDeclineNote', rows: '2', maxlength: '2000', 'aria-describedby': 'refDeclineHelp' });
+  const out = h('div', { 'aria-live': 'polite' });
+  const go = h('button', { class: 'btn danger', type: 'button', id: 'refDeclineGo' }, 'Onaylama');
+  go.addEventListener('click', async () => {
+    clear(out);
+    if (note.value.trim().length < 10) {
+      out.append(h('div', { class: 'notice bad', role: 'alert' }, 'Gerekçe en az 10 karakter olmalı.'));
+      note.focus();
+      return;
+    }
+    go.disabled = true;
+    try {
+      const res = await refdataDecide(item.id, { approve: false, note: note.value.trim() });
+      toast(res.message);
+      closeOverlay();
+      await onDone();
+    } catch (err) {
+      go.disabled = false;
+      out.append(errorBox(err));
+    }
+  });
+  dialog({
+    title: `Onaylama · ${item.name}`,
+    body: [h('p', {}, `${item.table_label}: ${item.action_label.toLocaleLowerCase('tr')} isteği kapanır, kayıt değişmez. İsteği açan gerekçenizi geçmişte görür.`),
+      h('label', { class: 'field', for: 'refDeclineNote' }, 'Gerekçe'), note,
+      h('p', { class: 'muted small', id: 'refDeclineHelp' }, 'En az 10 karakter.'), out],
+    footer: [h('button', { class: 'btn secondary', type: 'button', onclick: closeOverlay }, 'Vazgeç'), go],
+    focus: note,
+  });
+}
+
+/** Onay bekleyen ana veri istekleri: neyin neye değiştiği, gerekçe, isteyen; kendi isteğine karar verilemez. */
+function approvalList(items, onDone) {
+  return h('ol', { class: 'mini', id: 'refApprovalList' }, items.map((x) => h('li', { 'data-request': x.id },
+    h('strong', {}, `${x.table_label} · ${x.action_label}: ${x.name}`),
+    x.adopts ? [' ', pill('ServiceNow kaydı devralınır', 'warn')] : '',
+    h('div', { class: 'small' }, x.changes.map((c) => (c.before !== null && c.before !== c.value ? `${c.label}: ${c.before} → ${c.value}` : `${c.label}: ${c.value}`)).join(' · ')),
+    h('div', { class: 'muted small' }, `${x.reason} · ${x.requested_by} · ${formatDateTime(x.requested_at)}`),
+    x.can_decide ? h('div', { class: 'filters' },
+      h('button', { class: 'btn small', type: 'button', 'data-approve': x.id, onclick: async (ev) => {
+        const btn = ev.currentTarget;
+        btn.disabled = true;
+        try {
+          toast((await refdataDecide(x.id, { approve: true })).message);
+          await onDone();
+        } catch (err) {
+          btn.disabled = false;
+          toast(err.message);
+        }
+      } }, 'Onayla'),
+      h('button', { class: 'btn secondary small', type: 'button', 'data-decline': x.id, onclick: () => openDeclineDialog(x, onDone) }, 'Onaylama…'))
+      : h('div', { class: 'muted small' }, x.own ? 'Sizin isteğiniz: başka bir Konfigürasyon yöneticisi onaylar.' : 'Karar Konfigürasyon yöneticisindedir.'))));
 }
 
 export async function renderRefdata(view, param) {
@@ -262,7 +327,7 @@ export async function renderRefdata(view, param) {
     view.append(h('div', { class: 'notice', role: 'note' }, h('strong', {}, 'Demo modu. '), 'Referans verileri canlı API ile çalışır.'));
     return {};
   }
-  const state = { table: BY_SLUG[param] || 'sys_user_group', q: '', source: '', offset: 0 };
+  const state = { table: BY_SLUG[param] || 'cmn_location', q: '', source: '', offset: 0 };
   let summary = null;
   let d = null;
   let table = null;
@@ -273,10 +338,11 @@ export async function renderRefdata(view, param) {
   const srcSel = h('select', { id: 'refSource', 'aria-label': 'Kaynak' },
     h('option', { value: '' }, 'Bütün kaynaklar'), h('option', { value: 'evren' }, 'Evren\'de girilenler'), h('option', { value: 'servicenow' }, 'ServiceNow\'dan gelenler'));
   const actions = h('div', { class: 'filters', id: 'refActions' });
+  const approvals = h('div', { id: 'refApprovals' });
   const listBox = h('div', { id: 'refList' });
   const pager = h('div', { class: 'toolbar', id: 'refPager' });
   const status = h('p', { class: 'muted small', role: 'status', id: 'refStatus' });
-  view.append(tabBox, note, h('div', { class: 'toolbar' }, h('div', { class: 'filters' }, search, srcSel), actions), status, listBox, pager);
+  view.append(tabBox, note, approvals, h('div', { class: 'toolbar' }, h('div', { class: 'filters' }, search, srcSel), actions), status, listBox, pager);
   const spec = () => summary.tables.find((t) => t.table === state.table);
   const route = () => { const want = `#/referans-verileri/${SLUG[state.table]}`; if (location.hash !== want) history.replaceState(null, '', want); };
 
@@ -285,7 +351,8 @@ export async function renderRefdata(view, param) {
     table?.refreshSelection();
     const s = spec();
     const hist = h('div', {}, h('p', { class: 'muted small' }, 'Yükleniyor…'));
-    const canEdit = summary.can_write && row.editable;
+    const canEdit = summary.can_write && row.editable && !row.pending;
+    const canToggle = summary.can_write && row.legacy && s.can_deactivate && !row.pending;
     openDetail({
       kicker: `${s.singular} · ${row.source_label}`, title: row.name, opener,
       onClose: () => { selected = null; table?.refreshSelection(); },
@@ -294,17 +361,22 @@ export async function renderRefdata(view, param) {
         row.conflict ? h('div', { class: 'notice warn', role: 'note', id: 'refConflict' }, h('strong', {}, 'ServiceNow\'da da var. '),
           'Aynı ad artık ServiceNow\'dan da geliyor. Bu kayda bağlı CI\'ları ServiceNow kaydına taşıyın (CI listesinde toplu güncelleme), sonra bu kaydı ',
           s.can_deactivate ? 'pasifleştirin.' : 'kullanılmaz bırakın; bu tabloda pasifleştirme yok.') : null,
-        !row.editable ? h('p', { class: 'muted small' }, 'ServiceNow\'dan gelen kayıt: değişikliği ServiceNow\'da yapın, alımla gelir.') : null,
+        !row.editable ? h('p', { class: 'muted small', id: 'refReadOnly' }, `Bu kaydın yetkili kaynağı ${s.authority}: değişiklik orada yapılır, alımla gelir.`,
+          row.legacy ? ' Bu satır kural değişmeden önce Evren\'de girilmişti; yalnız pasifleştirilebilir. Bağlı CI\'ları kaynaktan gelen kayda taşıyın.' : '') : null,
+        row.editable && row.source !== 'evren' ? h('p', { class: 'muted small', id: 'refAdoptNote' },
+          'ServiceNow\'dan ilk yüklemeyle geldi. İlk onaylı düzenlemede Evren\'e devralınır; ServiceNow alımı artık ezmez.') : null,
+        row.pending ? h('p', { class: 'muted small' }, row.request === 'proposed' ? 'Bu kayıtta onay bekleyen bir istek var; karar verilmeden yenisi açılmaz.'
+          : 'Onaylanan istek uygulanıyor.') : null,
         kv([...s.fields.map((f) => [f.label, shownValue(f, row)]), ['Kaynak', row.source_label],
           ['Kullanan CI', row.used_by ? h('a', { href: usedHref(state.table, row.sys_id), id: 'refUsed' }, `${num(row.used_by)} CI'ı listele →`) : '0'],
           ['Son güncelleme', row.sys_updated_on ? formatDateTime(row.sys_updated_on) : '—']]),
         section('Geçmiş', hist),
       ],
-      footer: canEdit ? [
-        h('button', { class: 'btn', type: 'button', id: 'refEdit', onclick: () => openEditDialog(s, row, reload) }, 'Düzenle…'),
-        s.can_deactivate ? h('button', { class: 'btn secondary', type: 'button', id: 'refActive', onclick: () => openActiveDialog(s, row, reload) },
+      footer: [
+        canEdit ? h('button', { class: 'btn', type: 'button', id: 'refEdit', onclick: () => openEditDialog(s, row, reload) }, 'Düzenle…') : null,
+        canToggle ? h('button', { class: 'btn secondary', type: 'button', id: 'refActive', onclick: () => openActiveDialog(s, row, reload) },
           row.active === false ? 'Etkinleştir…' : 'Pasifleştir…') : null,
-      ] : [],
+      ].filter(Boolean),
     });
     try {
       const res = await refdataHistory(state.table, row.sys_id);
@@ -330,16 +402,35 @@ export async function renderRefdata(view, param) {
       loadAll();
     }, 'Referans tabloları'));
     append(clear(note), [
-      h('p', { class: 'small' }, summary.note, ' ', s.can_deactivate ? 'Kayıt silinmez; pasifleşir.' : 'Kayıt silinmez.',
-        ' Kişiler: ', h('a', { href: '#/kullanicilar', id: 'refPeople' }, 'Kullanıcılar ve Roller →')),
+      h('p', { class: 'small' }, summary.note, ' Kayıt silinmez. Kişiler: ', h('a', { href: '#/kullanicilar', id: 'refPeople' }, 'Kullanıcılar ve Roller →')),
+      s.evren_owned ? null : h('div', { class: 'notice', role: 'note', id: 'refAuthority' }, h('strong', {}, `${s.label} salt okunur. `),
+        `Yetkili kaynak: ${s.authority}. Evren'de yeni kayıt açılmaz, alan değişmez; kayıtlar kaynaktan alımla gelir.`,
+        s.legacy ? ` ${num(s.legacy)} kayıt kural değişmeden önce Evren'de girilmişti ("Eski Evren kaydı"); bağlı CI'ları kaynaktaki kayda taşıyıp ${s.can_deactivate ? 'pasifleştirin' : 'kullanılmaz bırakın'}.` : ''),
       s.conflicts ? h('div', { class: 'notice warn', role: 'note', id: 'refConflicts' }, h('strong', {}, `${num(s.conflicts)} Evren kaydı ServiceNow'da da var. `),
         'Bağlı CI\'ları ServiceNow kaydına taşıyıp Evren kaydını bırakın; "ServiceNow\'da da var" işaretli satırlara bakın.') : null,
-      s.pending ? h('p', { class: 'muted small', id: 'refPending' }, `${num(s.pending)} istek uzlaştırıcıda bekliyor.`) : null,
+      s.pending ? h('p', { class: 'muted small', id: 'refPending' }, `${num(s.pending)} onaylanmış istek uzlaştırıcıda bekliyor.`) : null,
     ]);
-    append(clear(actions), summary.can_write ? [
+    append(clear(actions), !s.evren_owned ? [] : summary.can_write ? [
       h('button', { class: 'btn', type: 'button', id: 'refNew', onclick: () => openEditDialog(s, null, reload) }, `Yeni ${s.singular.toLocaleLowerCase('tr')}…`),
       h('button', { class: 'btn secondary', type: 'button', id: 'refImport', onclick: () => openImportDialog(s, reload) }, 'CSV ile yükle…'),
     ] : [h('span', { class: 'muted small' }, 'Giriş Konfigürasyon yöneticisindedir.')]);
+  }
+
+  // Onay bekleyen istekler bütün tablolar için tek listede; sayı özetten gelir, liste yalnız varsa yüklenir
+  async function loadApprovals() {
+    const waiting = summary.tables.reduce((n, t) => n + t.proposed, 0);
+    if (!waiting) { clear(approvals); return; }
+    let res;
+    try {
+      res = await refdataRequests('proposed');
+    } catch (err) {
+      clear(approvals).append(errorBox(err));
+      return;
+    }
+    clear(approvals).append(section(`Onay bekleyen istekler (${num(res.items.length)})`,
+      h('p', { class: 'muted small' }, 'Dört göz: isteği açan değil başka bir Konfigürasyon yöneticisi karar verir. Onaylanan istek birkaç saniye içinde yazılır; onaylanmayan kapanır, gerekçesi geçmişte kalır.',
+        summary.awaiting_my_decision ? h('strong', {}, ` Kararınızı bekleyen: ${num(summary.awaiting_my_decision)}.`) : ''),
+      approvalList(res.items, reload)));
   }
 
   function paintRows() {
@@ -386,7 +477,7 @@ export async function renderRefdata(view, param) {
       return;
     }
     paintSummary();
-    await loadRows();
+    await Promise.all([loadRows(), loadApprovals()]);
   }
 
   let timer = null;

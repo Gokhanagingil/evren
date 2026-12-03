@@ -99,15 +99,23 @@ ServiceNow hangi sınıfın hangi sınıfa hangi tiple bağlanacağını yalnız
 - CI üzerindeki referans alanları yumuşak referanstır; ServiceNow'da da yabancı anahtar yoktur.
 - Kopuk referanslar CMDB sağlığında "yetim referans" metriği olarak izlenir.
 
-**Panelden giriş (C1.8b, ADR-0090).** Destek grubu, konum, departman, maliyet merkezi ve şirket ServiceNow'da yoksa
-Yönetim → Referans verileri'nden elle ya da CSV ile girilir.
+**Ana veri yetkisi (M1.1, ADR-0098; ADR-0090'ın elle giriş bölümünün yerine).** Ana veri Evren'de oluşturulmaz ve
+değiştirilmez (kural 13). Yetkili kaynağı Evren olan tek tablo konumdur (`reference.EVREN_OWNED`).
 
-- İstek `ingest.reference_edit`'e yazılır (gerekçe zorunlu); satırı uzlaştırıcı `source = 'evren'` ile yazar.
-- ServiceNow'dan gelen satır Evren'de değişmez; Evren satırını ServiceNow alımı ezmez (`source` koruması beş tabloda;
-  göç 0089 konum, departman ve şirkete ekledi).
-- Aynı adla ikinci kayıt açılmaz. ServiceNow aynı adı sonradan gönderirse Evren satırı "ServiceNow'da da var" olur.
-- Satır silinmez; destek grubu ve maliyet merkezi pasifleşir.
-- Kişi (`sys_user`) bu sayfada yok: eşitlemede olmayan kişi Kullanıcılar ve Roller → Kişi ekle ile girilir (U8.3); kalıcı kaynak kurum dizini (F1-42).
+- Grup, şirket, departman ve maliyet merkezi salt okunurdur: API 409 `ana_veri_kaynakta`, göç 0095'in
+  `reference_edit_master_data` kısıtı ve uzlaştırıcı aynı kuralı uygular. ADR-0090'dan kalan Evren satırı yalnız
+  pasifleşir ya da yeniden etkinleşir.
+- Konum Yönetim → Referans verileri'nden elle ya da CSV ile girilir. İstek `ingest.reference_edit`'e "onay bekliyor"
+  (`proposed`) yazılır; başka bir kişi `ingest.decide_reference_edit` ile onaylar (dört göz); satırı uzlaştırıcı
+  `source = 'evren'` ile yazar.
+- ServiceNow'dan gelen konum onaylı ilk düzenlemede devralınır (kaynağı `evren` olur); Evren satırını ServiceNow alımı
+  ezmez (`source` koruması).
+- Aynı adla ikinci kayıt açılmaz; onay bekleyen istekteki ad da sayılır.
+- Satır silinmez; destek grubu ve maliyet merkezi pasifleşir. Konumun etkinlik alanı yok (ServiceNow'da da yok).
+- ServiceNow replikası referans alanını yalnız ServiceNow'da karşılığı olan satırla gönderir (kaynağı ServiceNow ya da
+  ServiceNow alım kaydı duran devralınmış satır).
+- Kişi (`sys_user`) bu sayfada yok. Kaynağı kurum dizinidir (F1-42): Entra kipinde Evren'de açılmaz; yerel giriş ve
+  geliştirme kipinde (test ortamı) Kullanıcılar ve Roller → Kişi ekle ile açılır.
 
 ## Seçim listeleri (C1.8b, ADR-0090)
 

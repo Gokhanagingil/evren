@@ -138,6 +138,32 @@ def test_active_verifies_before_writing(tx):
     assert ("query", 3) in sim.calls and ("commit", 2) in sim.calls
 
 
+def test_location_goes_only_when_servicenow_has_it(tx):
+    """Konumun yetkili kaynağı Evren'dir (ADR-0098). ServiceNow'dan gelen konum ve ServiceNow'dan gelip Evren'e
+    devralınan konum (alım kaydı duruyor) ServiceNow'da aynı sys_id ile vardır, gider. Evren'de doğan konumun orada
+    karşılığı yoktur: alan gönderilmez, CI'ın atlanan alanlarında görünür."""
+    mode(tx, "active")
+    sn_loc, adopted, born = uuid.uuid4().hex, uuid.uuid4().hex, uuid.uuid4().hex
+    tx.execute("INSERT INTO ref.cmn_location (sys_id, name, source) VALUES (%s, 'SN konumu', 'servicenow'), "
+               "(%s, 'Devralınan konum', 'evren'), (%s, 'Evren konumu', 'evren')", (sn_loc, adopted, born))
+    tx.execute("""INSERT INTO ingest.source_record (data_source, source_key, class_hint, content_hash)
+                  VALUES ('ServiceNow', %s, 'cmn_location', 'x')""", (adopted,))
+    a = ci(tx, "konum-sn-01", serial="S-L1", location=sn_loc)
+    b = ci(tx, "konum-devralinan-01", serial="S-L2", location=adopted)
+    c = ci(tx, "konum-evren-01", serial="S-L3", location=born)
+    sim = IreSimulator()
+    cycle(tx, worker(sim))
+    sent = {name: sim.cis[row(tx, x)[1]].values for name, x in (("a", a), ("b", b), ("c", c))}
+    assert sent["a"]["location"] == sn_loc and sent["b"]["location"] == adopted
+    assert "location" not in sent["c"] and row(tx, c)[6] == ["location"]
+    # ServiceNow'da silinen devralınmış konumun karşılığı kalmaz
+    tx.execute("UPDATE ingest.source_record SET status = 'deleted' WHERE source_key = %s", (adopted,))
+    w = worker(sim)
+    as_worker(tx)
+    assert w.ref_value(tx, "cmn_location", adopted) is None and w.ref_value(tx, "cmn_location", sn_loc) == sn_loc
+    as_owner(tx)
+
+
 def test_unchanged_content_is_not_resent_and_changes_are(tx):
     mode(tx, "active")
     b = ci(tx, "degisen-01", serial="S-D1")
@@ -266,7 +292,11 @@ def test_least_privilege(tx):
                        ("UPDATE sync.replica_setting SET mode = 'active'", ()),
                        ("INSERT INTO ingest.source_record (data_source, source_key, class_hint, content_hash) "
                         "VALUES ('ServiceNow', 'k', 'x', 'x')", ()),
-                       ("UPDATE sync.replica_run SET approved_by = 'calisan'", ())]:
+                       ("UPDATE sync.replica_run SET approved_by = 'calisan'", ()),
+                       # Referans tablolarına tek yazan uzlaştırıcıdır (0095, ADR-0098)
+                       ("INSERT INTO ref.cmn_location (sys_id, name) VALUES (%s, 'x')", (uuid.uuid4().hex,)),
+                       ("UPDATE ref.sys_user_group SET name = name WHERE false", ()),
+                       ("UPDATE ref.cmn_cost_center SET active = false WHERE false", ())]:
         with pytest.raises(psycopg.errors.InsufficientPrivilege), tx.transaction():
             tx.execute(stmt, args)
     as_owner(tx)

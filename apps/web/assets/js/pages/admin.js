@@ -68,9 +68,9 @@ function tasks(goCi) {
           const c = await ciDetail(id);
           if (c) openAddRelationDialog(c, () => goCi(id));
         }) },
-      { id: 'referans', title: 'Destek grubu, konum, departman, maliyet merkezi, şirket gir', icon: 'layers', cap: 'reference',
+      { id: 'referans', title: 'Konum gir; ana veri isteklerini onayla', icon: 'layers', cap: 'reference',
         guide: 'referans-verileri', href: '#/referans-verileri',
-        desc: 'ServiceNow\'da olmayan referans kayıtlarını elle ya da CSV ile girin; ServiceNow\'dan gelenler orada değişir.' },
+        desc: 'Konumun yetkili kaynağı Evren\'dir: elle ya da CSV ile girin, başka bir yönetici onaylar. Grup, şirket, departman ve maliyet merkezi kaynağından gelir; burada görülür.' },
       { id: 'harita', title: 'İlişki haritasını görüntüle', icon: 'graph', guide: 'ci-bulma', href: '#/iliski-haritasi',
         desc: 'Bir CI\'ın çevresi: ona bağımlı olanlar ve bağımlılıkları, istenirse geçmiş bir anda.' },
       { id: 'kuyruk', title: 'Eşleştirme kararlarını ver', icon: 'inbox', cap: 'review_match', guide: 'eslestirme',

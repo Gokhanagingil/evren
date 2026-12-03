@@ -1,5 +1,5 @@
-"""Referans verilerinin panelden yönetimi (C1.8b, F1-41, ADR-0090): destek grubu, konum, departman, maliyet merkezi,
-şirket. Saf mantık; veritabanına dokunmaz.
+"""Referans verilerinin panelden yönetimi (C1.8b, F1-41, ADR-0090; M1.1, F1-44, ADR-0098): destek grubu, konum,
+departman, maliyet merkezi, şirket. Saf mantık; veritabanına dokunmaz.
 
 * ``TABLES``: yönetilen tablolar, Türkçe adları ve elle girilebilen alanlar. Sütunlar ServiceNow adlarıyladır ve
   ``reference.REFERENCE_TABLES``'taki sütunların alt kümesidir (alım ile elle giriş aynı sütunları yazar).
@@ -8,8 +8,11 @@
 * ``plan_csv``: CSV satırlarını işleme çevirir — yeni, güncelleme (yalnız Evren satırı), ServiceNow'da var (dokunulmaz),
   aynı dosyada tekrar, geçersiz. Ad karşılaştırması ASCII'ye katlanmış küçük harf.
 
-Kural: ServiceNow'dan gelen satır Evren'de değişmez (ServiceNow'da değiştirilir, alımla gelir); Evren satırını
-ServiceNow ezemez. Aynı adla ikinci kayıt açılmaz.
+Kural 13 (ADR-0098): ana veri Evren'de oluşturulmaz ve değiştirilmez; her tablonun yetkili kaynağı ``authority``
+alanındadır. Tek istisna konumdur (``reference.EVREN_OWNED``): konum Evren'de girilir ve dört gözle onaylanır;
+ServiceNow'dan ilk yüklemeyle gelen konum onaylı ilk düzenlemede Evren'e devralınır. Öteki tablolarda ADR-0090
+döneminden kalan Evren satırı yalnız pasifleşir ya da yeniden etkinleşir. Evren satırını ServiceNow ezemez. Aynı adla
+ikinci kayıt açılmaz.
 """
 from __future__ import annotations
 
@@ -21,7 +24,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from .normalize import ascii_fold
-from .reference import REFERENCE_TABLES
+from .reference import EVREN_OWNED, REFERENCE_TABLES
 
 __all__ = ["MAX_CSV_ROWS", "TABLES", "RefField", "RefTable", "clean_values", "fold_name", "parse_csv", "plan_csv"]
 
@@ -50,37 +53,47 @@ class RefTable:
     fields: tuple[RefField, ...]
     can_deactivate: bool = False     # etkinlik sütunu var: pasifleşir (silinmez)
     ci_fields: tuple[str, ...] = field(default_factory=tuple)  # bu tabloya başvuran CI alanları (kullanım sayısı)
+    authority: str = "Evren"         # yetkili kaynak (ekranda): kayıt nerede oluşturulur ve değişir
 
     def field(self, name: str) -> RefField | None:
         return next((f for f in self.fields if f.name == name), None)
+
+    @property
+    def evren_owned(self) -> bool:
+        """Kayıt Evren'de oluşturulur ve değişir (yalnız konum; kural 13'ün istisnası)."""
+        return self.name in EVREN_OWNED
 
 
 TABLES: dict[str, RefTable] = {t.name: t for t in (
     RefTable("sys_user_group", "Destek grupları", "Destek grubu",
              (RefField("name", "Ad", max_length=100), RefField("email", "E-posta", "email"),
               RefField("manager", "Yönetici", "ref", "sys_user", "user_name")),
-             can_deactivate=True, ci_fields=("support_group", "assignment_group")),
+             can_deactivate=True, ci_fields=("support_group", "assignment_group"),
+             authority="Entra ID (bugün ServiceNow'dan)"),
     RefTable("cmn_location", "Konumlar", "Konum",
              (RefField("name", "Ad", max_length=100), RefField("full_name", "Tam ad"),
               RefField("parent", "Üst konum", "ref", "cmn_location"), RefField("city", "Şehir", max_length=100),
               RefField("country", "Ülke", max_length=100)),
-             ci_fields=("location",)),
+             ci_fields=("location",), authority="Evren"),
     RefTable("cmn_department", "Departmanlar", "Departman",
              (RefField("name", "Ad", max_length=100), RefField("company", "Şirket", "ref", "core_company")),
-             ci_fields=("department",)),
+             ci_fields=("department",), authority="Kurumun yetkili sistemi (bugün ServiceNow'dan)"),
     RefTable("cmn_cost_center", "Maliyet merkezleri", "Maliyet merkezi",
              (RefField("name", "Ad", max_length=100), RefField("account_number", "Hesap numarası", max_length=40),
               RefField("manager", "Yönetici", "ref", "sys_user", "user_name"),
               RefField("parent", "Üst maliyet merkezi", "ref", "cmn_cost_center")),
-             can_deactivate=True, ci_fields=("cost_center",)),
+             can_deactivate=True, ci_fields=("cost_center",),
+             authority="Kurumun yetkili sistemi (bugün ServiceNow'dan)"),
     RefTable("core_company", "Şirketler", "Şirket",
              (RefField("name", "Ad", max_length=100), RefField("manufacturer", "Üretici", "bool"),
               RefField("vendor", "Tedarikçi", "bool")),
-             ci_fields=("company", "manufacturer")),
+             ci_fields=("company", "manufacturer"), authority="ServiceNow (ileride CRM)"),
 )}
 
 # Elle girilebilen her sütun alımın da yazdığı sütundur (iki yol aynı sütun kümesi)
 assert all(f.name in REFERENCE_TABLES[t.name].columns for t in TABLES.values() for f in t.fields)  # nosec B101
+# Yetkili kaynağı Evren olan tablo yalnız konum; ekrandaki etiket aynı kümeyi söyler
+assert {t.name for t in TABLES.values() if t.authority == "Evren"} == set(EVREN_OWNED)  # nosec B101
 
 
 def fold_name(name: Any) -> str:
@@ -167,9 +180,12 @@ def plan_csv(table: RefTable, rows: list[dict[str, str]], existing: Mapping[str,
              resolve: Callable[[str, str, str], str | None]) -> list[dict[str, Any]]:
     """Satırları işleme çevirir. ``existing``: katlanmış ad → (sys_id, kaynak, bugünkü değerler).
 
-    ``create`` yeni kayıt; ``update`` var olan Evren kaydında değişen alanlar; ``unchanged`` değişiklik yok;
-    ``servicenow`` aynı ad ServiceNow'dan geliyor (dokunulmaz); ``duplicate`` aynı dosyada ikinci kez; ``invalid``
-    doğrulanamadı. Satır numarası başlıktan sonra 1'den başlar."""
+    ``create`` yeni kayıt; ``update`` var olan kayıtta değişen alanlar; ``unchanged`` değişiklik yok; ``servicenow``
+    aynı ad yetkili kaynağı başka olan bir kayıtta (dokunulmaz); ``duplicate`` aynı dosyada ikinci kez; ``invalid``
+    doğrulanamadı. Satır numarası başlıktan sonra 1'den başlar.
+
+    Yetkili kaynağı Evren olan tabloda (konum) ServiceNow'dan gelmiş satır da güncellenir: onaylanınca Evren'e
+    devralınır (``adopt``). Bu dosya yalnız konum için çağrılır; öteki tablolarda CSV ile giriş kapalıdır (API)."""
     out: list[dict[str, Any]] = []
     seen: set[str] = set()
     # Aynı dosyada önce gelen yeni kayıt sonrakinin üst kaydı olabilir (ör. önce "İstanbul", sonra "İstanbul / DC1")
@@ -198,11 +214,11 @@ def plan_csv(table: RefTable, rows: list[dict[str, str]], existing: Mapping[str,
             out.append({**item, "action": "create", "values": values, "errors": []})
             continue
         sys_id, source, current = prev
-        if source != "evren":
+        if source != "evren" and not table.evren_owned:
             out.append({**item, "action": "servicenow", "sys_id": sys_id,
-                        "errors": ["ServiceNow'dan gelen kayıt; değişikliği ServiceNow'da yapın"]})
+                        "errors": [f"Kaydın yetkili kaynağı {table.authority}; değişikliği orada yapın"]})
             continue
         changed = {k: v for k, v in values.items() if k != "name" and current.get(k) != v}
         out.append({**item, "action": "update" if changed else "unchanged", "sys_id": sys_id, "values": changed,
-                    "errors": []})
+                    "adopt": source != "evren" and bool(changed), "errors": []})
     return out

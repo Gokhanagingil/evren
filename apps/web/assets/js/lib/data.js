@@ -608,6 +608,9 @@ export const refdataHistory = (table, id) => api(refPath(table, `/${encodeURICom
 export const refdataCreate = (table, body) => api(refPath(table), { method: 'POST', body: JSON.stringify(body) });
 export const refdataUpdate = (table, id, body) => api(refPath(table, `/${encodeURIComponent(id)}`), { method: 'PATCH', body: JSON.stringify(body) });
 export const refdataImport = (table, body) => api(refPath(table, '/import'), { method: 'POST', body: JSON.stringify(body) });
+// Ana veri istekleri (M1.1, ADR-0098): onay bekleyenler ve dört gözlü karar
+export const refdataRequests = (state = 'proposed') => api(`/api/v1/refdata/requests?state=${encodeURIComponent(state)}`);
+export const refdataDecide = (id, body) => api(`/api/v1/refdata/requests/${encodeURIComponent(id)}/decision`, { method: 'POST', body: JSON.stringify(body) });
 export const licenseView = () => api('/api/v1/licenses');
 export const licenseEntitlement = (id) => api(`/api/v1/licenses/entitlements/${encodeURIComponent(id)}`);
 export function createEntitlement(body) {

@@ -54,10 +54,14 @@ __all__ = ["CHANNEL", "ReplicaWorker"]
 log = logging.getLogger("evren.sn_sync")
 CHANNEL = "evren_replica"
 REPO_ROOT = Path(__file__).resolve().parents[3]
-#: Referans tabloları (ServiceNow'dan aynı sys_id ile gelir). ``source`` sütunu olanlarda yalnızca ServiceNow kaynaklı
-#: satır gönderilir; Evren'de veya Entra'da doğan kişinin/grubun ServiceNow'da karşılığı yoktur.
-REF_TABLES = {"sys_user": True, "sys_user_group": True, "cmn_cost_center": True, "cmn_location": False,
-              "core_company": False, "cmn_department": False, "cmdb_model": False}
+#: Referans tabloları (ServiceNow'dan aynı sys_id ile gelir). ``True``: ``source`` sütunu var; yalnız ServiceNow'da
+#: karşılığı olan satır gönderilir: kaynağı ServiceNow olan ya da ServiceNow'dan gelip Evren'e devralınan (alım kaydı
+#: duran) satır (ADR-0098). Evren'de veya Entra'da doğan kaydın ServiceNow'da karşılığı yoktur; alan gönderilmez ve
+#: CI'ın atlanan alanlarında görünür (karşılık eşlemesi M1.4).
+REF_TABLES = {"sys_user": True, "sys_user_group": True, "cmn_cost_center": True, "cmn_location": True,
+              "core_company": True, "cmn_department": True, "cmdb_model": False}
+_IN_SERVICENOW = sql.SQL(" AND (r.source = 'servicenow' OR EXISTS (SELECT 1 FROM ingest.source_record s "
+                         "WHERE s.class_hint = %s AND s.source_key = r.sys_id AND s.status IN ('active', 'missing')))")
 #: Yeniden deneme aralığı (dakika): 1, 2, 4, … en çok 6 saat
 MAX_BACKOFF_MIN = 360
 
@@ -187,10 +191,11 @@ class ReplicaWorker:
         if key not in self._refs:
             value: str | None = None
             if table in REF_TABLES:
-                q = sql.SQL("SELECT 1 FROM ref.{} WHERE sys_id = %s").format(sql.Identifier(table))
+                q = sql.SQL("SELECT 1 FROM ref.{} r WHERE r.sys_id = %s").format(sql.Identifier(table))
+                params: tuple[str, ...] = (sys_id,)
                 if REF_TABLES[table]:
-                    q = sql.SQL("{} AND source = 'servicenow'").format(q)
-                value = sys_id if conn.execute(q, (sys_id,)).fetchone() else None
+                    q, params = q + _IN_SERVICENOW, (sys_id, table)
+                value = sys_id if conn.execute(q, params).fetchone() else None
             elif table.startswith("cmdb_ci"):
                 row = conn.execute("SELECT sn_sys_id FROM sync.sn_ci_map WHERE evren_sys_id = %s AND state = 'in_sync'",
                                    (sys_id,)).fetchone()

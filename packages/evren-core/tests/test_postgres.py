@@ -646,6 +646,18 @@ def test_segregation_of_duties_enforced():
         ("evren_auditor_ro", "UPDATE ingest.reference_edit SET status = 'rejected' WHERE false"),
         ("evren_app_connector", "SELECT count(*) FROM ingest.reference_edit"),
         ("evren_readonly", "SELECT count(*) FROM ingest.reference_edit"),
+        # 0095 (ADR-0098): kararı yalnız işlev verir; API durum ve karar sütunlarını doğrudan yazamaz, uzlaştırıcı kararı
+        # değiştiremez, öteki roller karar veremez; uzlaştırıcı konum dışındaki satırın kaynağını değiştiremez
+        ("evren_app_api", "UPDATE ingest.reference_edit SET decided_by = 'x', decided_at = now() WHERE false"),
+        ("evren_app_api", "INSERT INTO ingest.reference_edit (table_name, ref_sys_id, action, values, reason, requested_by, "
+                          "status) SELECT 'cmn_location', repeat('a', 32), 'create', '{}', 'yetki sınaması', 'x', "
+                          "'pending' WHERE false"),
+        ("evren_app_reconciler", "UPDATE ingest.reference_edit SET decided_by = 'x' WHERE false"),
+        ("evren_app_reconciler", "SELECT ingest.decide_reference_edit(repeat('a', 32), 'x', true, NULL)"),
+        ("evren_app_governance", "SELECT ingest.decide_reference_edit(repeat('a', 32), 'x', true, NULL)"),
+        ("evren_auditor_ro", "SELECT ingest.decide_reference_edit(repeat('a', 32), 'x', true, NULL)"),
+        ("evren_app_reconciler", "UPDATE ref.sys_user_group SET source = 'evren' WHERE false"),
+        ("evren_app_reconciler", "UPDATE ref.core_company SET source = 'evren' WHERE false"),
         # 0044 (ADR-0047 K1.5): kural izini ve yeniden uzlaştırma işini yalnız uzlaştırıcı yazar; işin kapsamı değişmez
         ("evren_app_api", "INSERT INTO meta.rule_rollout (classes) VALUES ('{cmdb_ci}')"),
         ("evren_app_api", "UPDATE meta.rule_rollout SET status = 'done' WHERE false"),
@@ -931,6 +943,12 @@ def test_least_privilege_boundaries(role, statement):
                                  "'yetki sınaması', 'evren'); ROLLBACK"),
         ("evren_app_reconciler", "UPDATE ref.cmn_cost_center SET active = false WHERE false"),
         ("evren_auditor_ro", "SELECT action, values, reason, requested_by, status FROM ingest.reference_edit"),
+        # 0095 (ADR-0098): API dört gözlü kararı işlevle verir (bilinmeyen istek: no_data_found, yetki hatası değil);
+        # uzlaştırıcı ServiceNow'dan gelen konumu devralır; denetçi kararı okur
+        ("evren_app_api", "DO $$ BEGIN PERFORM ingest.decide_reference_edit(repeat('a', 32), 'x', true, NULL); "
+                          "EXCEPTION WHEN no_data_found THEN NULL; END $$"),
+        ("evren_app_reconciler", "UPDATE ref.cmn_location SET source = 'evren' WHERE false"),
+        ("evren_auditor_ro", "SELECT decided_by, decided_at, decision_note FROM ingest.reference_edit"),
         # 0070 (Z1.6b): görev çalışanı hakları okur (uyum, LIS-01, görevler) ve GRC yansımasını yazar
         ("evren_app_governance", "SELECT product, license_metric, purchased_rights, end_date FROM sam.alm_license"),
         ("evren_app_governance", "BEGIN; DELETE FROM sam.grc_contract; INSERT INTO sam.grc_supplier (code, name) "
@@ -1326,9 +1344,10 @@ def test_credential_functions_validate_and_audit():
 def test_reconciler_reference_grants_match_reference_tables():
     """0020/0021: uzlaştırıcının ref sütun yetkileri evren_core.reference.ROLE_TABLES (referans ve değişiklik
     tabloları) ile birebir (ADR-0022, ADR-0025). 0089 (ADR-0090): panelden yönetilen tablolarda satırı ``source =
-    'evren'`` ile ekler; kaynağı güncelleyemez."""
+    'evren'`` ile ekler. Kaynağı yalnız yetkili kaynağı Evren olan tabloda (konum) günceller: ServiceNow'dan gelen satırı
+    onaylı ilk düzenlemede devralır (0095, ADR-0098)."""
     from evren_core.refdata import TABLES as PANEL_TABLES
-    from evren_core.reference import ROLE_TABLES
+    from evren_core.reference import EVREN_OWNED, ROLE_TABLES
 
     rows = psql("""SELECT table_name || ':' || privilege_type || ':' || string_agg(column_name, ',' ORDER BY column_name)
                      FROM information_schema.column_privileges
@@ -1344,8 +1363,9 @@ def test_reconciler_reference_grants_match_reference_tables():
                          f"{t.db_table}:UPDATE:{','.join(sorted(cols))}"]
             continue
         insert = cols | {"sys_id"} | ({"source"} if t.name in PANEL_TABLES else set())
+        update = cols | ({"source"} if t.name in EVREN_OWNED else set())
         expected += [f"{t.db_table}:INSERT:{','.join(sorted(insert))}",
-                     f"{t.db_table}:UPDATE:{','.join(sorted(cols))}"]
+                     f"{t.db_table}:UPDATE:{','.join(sorted(update))}"]
     assert rows == sorted(expected)
 
 

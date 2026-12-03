@@ -3133,59 +3133,101 @@ def test_choice_lists_are_managed_from_data_model_with_keyboard(page, base_url, 
 
 
 def test_reference_data_is_entered_by_hand_and_csv_with_keyboard(page, base_url, browser):
-    """C1.8b (ADR-0090): Yönetim → Referans verileri. ServiceNow'dan gelen grup salt okunur; yeni grup gerekçeyle
-    girilir, uzlaştırıcı yazınca Evren kaynağıyla listelenir ve geçmişi görünür; konum sekmesinde CSV önizlenir.
-    Klavyeyle kullanılır, mobilde taşma yok."""
+    """C1.8b (ADR-0090) ve M1.1 (ADR-0098): Yönetim → Referans verileri. Grup sekmesi salt okunurdur (yetkili kaynak
+    Entra ID); konum Evren'de girilir ve onaya gider; başka bir yöneticinin isteği Onayla ya da gerekçeyle Onaylama ile
+    karara bağlanır; uzlaştırıcı yazınca geçmişte karar görünür; CSV önizlenir. Klavyeyle kullanılır, mobilde taşma yok."""
     import uuid as _uuid
 
     import psycopg
+    from psycopg.types.json import Jsonb
     from scenarios import apply_pending_reference
 
     tag = _uuid.uuid4().hex[:6]
+
+    def other_request(name: str) -> str:
+        """Başka bir Konfigürasyon yöneticisinin açtığı konum isteği (onay bekliyor)."""
+        with psycopg.connect(autocommit=True) as c:
+            return c.execute("""INSERT INTO ingest.reference_edit (table_name, ref_sys_id, action, values, reason, requested_by)
+                                VALUES ('cmn_location', %s, 'create', %s, 'Tesis yönetiminin açılış yazısı', 'baska-yonetici')
+                                RETURNING sys_id""", (_uuid.uuid4().hex, Jsonb({"name": name, "city": "Ankara"}))).fetchone()[0]
+
     with psycopg.connect(autocommit=True) as conn:
         conn.execute("""INSERT INTO iam.principal_role (principal_type, principal_id, role, granted_by, expires_at,
                                                         justification)
                         VALUES ('user', 'arayuz-testi', 'evren_config_manager', 'test-kurulum', now() + interval '1 hour',
                                 'Arayüz testi') ON CONFLICT DO NOTHING""")
         conn.execute("INSERT INTO ref.sys_user_group (sys_id, name) VALUES (%s, %s)", (_uuid.uuid4().hex, f"Web SN Ekibi {tag}"))
+    approve = other_request(f"WEB-ONAY-{tag}")
+    decline = other_request(f"WEB-RET-{tag}")
     try:
         page.goto(base_url + "/#/referans-verileri")
         page.wait_for_selector("#refList table")
-        expect(page.locator("#tab-sys_user_group")).to_have_attribute("aria-selected", "true")
+        expect(page.locator("#tab-cmn_location")).to_have_attribute("aria-selected", "true")
+        expect(page).to_have_url(re.compile(r"#/referans-verileri/konumlar$"))
+        # Grup: yetkili kaynak Entra ID; yeni kayıt ve düzenleme yok
+        page.click("#tab-sys_user_group")
         expect(page).to_have_url(re.compile(r"#/referans-verileri/destek-gruplari$"))
+        expect(page.locator("#refAuthority")).to_contain_text("salt okunur")
+        expect(page.locator("#refAuthority")).to_contain_text("Entra ID")
+        expect(page.locator("#refNew")).to_have_count(0)
         page.fill("#refSearch", f"Web SN Ekibi {tag}")
         row = page.locator("#refList tbody tr", has_text=f"Web SN Ekibi {tag}")
         expect(row).to_contain_text("ServiceNow")
         row.focus()
         page.keyboard.press("Enter")
-        expect(page.locator("#detailContent")).to_contain_text("değişikliği ServiceNow'da yapın")
+        expect(page.locator("#refReadOnly")).to_contain_text("yetkili kaynağı Entra ID")
         expect(page.locator("#refEdit")).to_have_count(0)
+        expect(page.locator("#refActive")).to_have_count(0)
         page.keyboard.press("Escape")
-        # Yeni grup: gerekçesiz gönderilmez
+
+        # Konum: gerekçesiz gönderilmez; gönderilen istek onay bekler, kendi isteğine karar verilemez
+        page.click("#tab-cmn_location")
+        expect(page.locator("#refAuthority")).to_have_count(0)
         page.locator("#refNew").focus()
         page.keyboard.press("Enter")
         expect(page.locator("#ref-name")).to_be_focused()
-        page.keyboard.type(f"Web Evren Ekibi {tag}")
-        page.fill("#ref-email", "web.ekip@ornek.local")
+        page.keyboard.type(f"Web DC {tag}")
+        page.fill("#ref-city", "İstanbul")
         page.click("#refSave")
         expect(page.locator("#refEditResult [role=alert]")).to_contain_text("Gerekçe")
-        page.fill("#refReason", "Yeni ekip; ServiceNow'a sonra eklenecek")
+        page.fill("#refReason", "Yeni veri merkezi, açılış yazısı")
         page.click("#refSave")
-        expect(page.locator("#toast")).to_contain_text("isteği alındı")
-        assert f"Web Evren Ekibi {tag} eklendi" in apply_pending_reference()
-        page.fill("#refSearch", f"Web Evren Ekibi {tag}")
-        row = page.locator("#refList tbody tr", has_text=f"Web Evren Ekibi {tag}")
+        expect(page.locator("#toast")).to_contain_text("onaya gönderildi")
+        assert f"Web DC {tag} eklendi" not in apply_pending_reference()
+        mine = page.locator("#refApprovalList li", has_text=f"Web DC {tag}")
+        expect(mine).to_contain_text("Sizin isteğiniz")
+        expect(mine.locator("[data-approve]")).to_have_count(0)
+
+        # Başkasının isteği: onay ve gerekçeli ret
+        page.locator(f"[data-approve='{approve}']").focus()
+        page.keyboard.press("Enter")
+        expect(page.locator("#toast")).to_contain_text("Onaylandı")
+        assert f"WEB-ONAY-{tag} eklendi" in apply_pending_reference()
+        page.click(f"[data-decline='{decline}']")
+        expect(page.locator("#refDeclineNote")).to_be_focused()
+        page.keyboard.type("kısa")
+        page.click("#refDeclineGo")
+        expect(page.locator("[role=alert]")).to_contain_text("en az 10")
+        page.fill("#refDeclineNote", "Bu konum zaten Ankara kampüsünün parçası")
+        page.click("#refDeclineGo")
+        expect(page.locator("#toast")).to_contain_text("Onaylanmadı")
+        expect(page.locator(f"[data-request='{decline}']")).to_have_count(0)
+
+        page.fill("#refSearch", f"WEB-ONAY-{tag}")
+        row = page.locator("#refList tbody tr", has_text=f"WEB-ONAY-{tag}")
         expect(row).to_contain_text("Evren")
         row.click()
         expect(page.locator("#refHistory")).to_contain_text("Uygulandı")
-        expect(page.locator("#refHistory")).to_contain_text("Yeni ekip; ServiceNow'a sonra eklenecek")
+        expect(page.locator("#refHistory")).to_contain_text("Karar:")
         expect(page.locator("#refEdit")).to_be_visible()
-        expect(page.locator("#refActive")).to_have_text("Pasifleştir…")
+        expect(page.locator("#refActive")).to_have_count(0)  # konum pasifleşmez
+        if SHOTS:
+            page.wait_for_timeout(500)  # panel kayarak açılır; görüntü açılış bitince
         shot(page, "api_refdata_detail")
         page.keyboard.press("Escape")
-        # Konumlar: CSV önizleme hiçbir şey yazmaz
-        page.click("#tab-cmn_location")
-        expect(page).to_have_url(re.compile(r"#/referans-verileri/konumlar$"))
+
+        # CSV önizleme hiçbir şey yazmaz
+        page.fill("#refSearch", "")
         page.click("#refImport")
         csv = f"Ad;Şehir;Üst konum\nWEB-{tag};Ankara;\nWEB-{tag} / Salon;;WEB-{tag}\nWEB-{tag};Bursa;\n".encode()
         page.locator("#refFile").set_input_files(files=[{"name": "konumlar.csv", "mimeType": "text/csv", "buffer": csv}])

@@ -59,6 +59,7 @@ from evren_core.normalization import company_key, resolve_company
 from evren_core.normalize import ascii_fold
 from evren_core.reconcile import Reconciler, SourceValues
 from evren_core.reference import (
+    EVREN_OWNED,
     MEMBERSHIP_TABLES,
     REFERENCE_TABLES,
     ROLE_TABLES,
@@ -2873,10 +2874,15 @@ class ReconcilerStore:
              LIMIT 1 FOR UPDATE SKIP LOCKED""", handle, fail, limit)
 
     def apply_reference_edits(self, limit: int = 100) -> list[ApplyResult]:
-        """Referans verisinin elle girişi (C1.8b, ADR-0090): destek grubu, konum, departman, maliyet merkezi, şirket.
+        """Referans verisinin elle girişi (C1.8b, ADR-0090; M1.1, ADR-0098). Yalnız onaylanmış (``pending``) istek
+        uygulanır; onay dört gözle API'de verilir (``ingest.decide_reference_edit``).
 
+        * Ana veri Evren'de oluşturulmaz ve değiştirilmez (kural 13): yalnız yetkili kaynağı Evren olan tabloda
+          (``EVREN_OWNED``: konum) yeni kayıt ve alan düzenlemesi uygulanır. Öteki tablolarda ADR-0090'dan kalan Evren
+          satırı yalnız pasifleşir ya da yeniden etkinleşir; eski dönemden kalmış bir oluşturma ya da düzenleme
+          isteği gerekçeyle reddedilir (göç 0095 kısıtının savunma derinliği).
         * Satır ``source = 'evren'`` ile yazılır; ServiceNow alımı bu satırı ezmez (``apply_reference`` koruması).
-        * ServiceNow'dan gelen satır burada değişmez (değişiklik ServiceNow'da yapılır, alımla gelir).
+          ServiceNow'dan ilk yüklemeyle gelen konum onaylı ilk düzenlemede devralınır (kaynağı ``evren`` olur).
         * Aynı adla (büyük/küçük harf duyarsız) ikinci satır açılmaz; ad değişikliği de aynı denetimden geçer.
         * Sütunlar ve türler alımla aynı (``coerce_reference``); satır silinmez, etkinlik sütunu olan tabloda pasifleşir.
         """
@@ -2887,13 +2893,16 @@ class ReconcilerStore:
             with self.conn.cursor(row_factory=dict_row) as dcur:
                 dcur.execute(sql.SQL("SELECT * FROM {} WHERE sys_id = %s").format(table), (sid,))
                 row = dcur.fetchone()
+                owned = spec.name in EVREN_OWNED
+                if action in ("create", "update") and not owned:
+                    raise ExceptionBlocked("ana veri yetkili kaynağından gelir; Evren'de oluşturulmaz ve değiştirilmez")
                 if action == "create" and row is not None:
                     raise ExceptionBlocked("bu kimlikle kayıt zaten var")
                 if action != "create":
                     if row is None:
                         raise ExceptionBlocked("kayıt bulunamadı")
-                    if row.get("source", "servicenow") != "evren":
-                        raise ExceptionBlocked("ServiceNow'dan gelen kayıt Evren'de değişmez; ServiceNow'da değiştirin")
+                    if row.get("source", "servicenow") != "evren" and not owned:
+                        raise ExceptionBlocked("kaynaktan gelen kayıt Evren'de değişmez; yetkili kaynağında değiştirin")
                 if action in ("deactivate", "activate"):
                     if not spec.has_active:
                         raise ExceptionBlocked("bu tabloda kayıt pasifleştirilemez")
@@ -2921,11 +2930,14 @@ class ReconcilerStore:
                     else:
                         if not cols:
                             raise ExceptionBlocked("değişecek alan yok")
-                        dcur.execute(sql.SQL("UPDATE {t} SET {upd}, sys_updated_on = now() WHERE sys_id = %s "
-                                             "AND source = 'evren'").format(
+                        # Konum Evren'indir: ServiceNow'dan gelen satır bu onaylı düzenlemeyle devralınır, alım artık ezmez
+                        adopt = row["source"] != "evren"
+                        dcur.execute(sql.SQL("UPDATE {t} SET {upd}, source = 'evren', sys_updated_on = now() "
+                                             "WHERE sys_id = %s").format(
                             t=table, upd=sql.SQL(", ").join(sql.SQL("{} = %s").format(sql.Identifier(c)) for c in cols)),
                             (*(typed[c] for c in cols), sid))
-                        note = f"{name or row['name']} güncellendi ({', '.join(cols)})"
+                        note = f"{name or row['name']} güncellendi ({', '.join(cols)})" + (
+                            "; kayıt ServiceNow'dan Evren'e devralındı" if adopt else "")
                 dcur.execute("""UPDATE ingest.reference_edit SET status = 'applied', result_note = %s, applied_at = now()
                                  WHERE sys_id = %s""", (note, req["sys_id"]))
             return ApplyResult("reference_edit", None, [], note)

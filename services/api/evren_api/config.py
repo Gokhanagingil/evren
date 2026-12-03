@@ -184,6 +184,13 @@ class Settings:
     def session_cookie(self) -> str:
         return "__Host-evren_session" if self.cookie_secure else "evren_session"
 
+    @property
+    def person_entry(self) -> bool:
+        """Kişi kaydı Evren'de açılabilir mi (kural 13, ADR-0098). Kişinin yetkili kaynağı kurum dizinidir (Entra ID):
+        Entra kipinde kişi Evren'de açılmaz, adı ve e-postası değişmez. Tek istisna Entra'sız kiplerdir (geliştirme ve
+        test sunucusunun yerel girişi, ADR-0083): kurum dizini bağlanana kadar kişiyi Yetki yöneticisi açar."""
+        return self.auth_mode != "entra"
+
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> Settings:
         mode = env.get("EVREN_AUTH_MODE", "")

@@ -28,6 +28,7 @@ __all__ = [
     "CHANGE_TYPES",
     "EVIDENCE_KINDS",
     "EVIDENCE_TABLES",
+    "EVREN_OWNED",
     "MEMBERSHIP_TABLES",
     "REFERENCE_TABLES",
     "ROLE_TABLES",
@@ -101,6 +102,12 @@ REFERENCE_TABLES: dict[str, ReferenceTable] = {t.name: t for t in (
 )}
 #: Tam listede görülmeyince satırı kaldırılan (pasifleşemeyen) bağ tabloları (C1.9d)
 MEMBERSHIP_TABLES = ("sys_user_grmember",)
+
+#: Yetkili kaynağı Evren olan referans tabloları (kural 13'ün tek istisnası, ADR-0098): Evren'de oluşturulur ve
+#: değiştirilir, ServiceNow'dan ilk yüklemeyle gelen satır onaylı ilk düzenlemede Evren'e devralınır. Öteki ana veri
+#: (kişi, grup, şirket, departman, maliyet merkezi) yetkili kaynağından gelir; Evren'de oluşturulmaz, değiştirilmez.
+#: Göç 0095'in ``reference_edit_master_data`` kısıtı aynı kümeyi zorlar.
+EVREN_OWNED = frozenset({"cmn_location"})
 
 # Değişiklik kayıtları (ADR-0025): onaylı pencere ve etkilenen CI'lar. Silinen kayıt satır olarak kalır.
 CHANGE_TABLES: dict[str, ReferenceTable] = {t.name: t for t in (

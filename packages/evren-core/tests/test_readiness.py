@@ -39,7 +39,8 @@ def test_an_empty_installation_says_what_is_missing_and_who_fixes_it():
     r = _by_id({})
     assert r["sources"]["status"] == "todo" and "veri gelmiyor" in r["sources"]["detail"]
     assert r["source_health"]["status"] == "info"  # kaynak yokken sağlık sorusu anlamsız
-    assert r["reference"]["status"] == "todo" and r["reference"]["role"] == "Konfigürasyon yöneticisi"
+    assert r["reference"]["status"] == "todo" and r["reference"]["role"] == "Veri sorumlusu"  # grup ve kişi kaynaktan (kural 13)
+    assert "Evren'de girilmez" in r["reference"]["detail"]
     assert r["task_channel"]["status"] == "todo" and r["quality"]["status"] == "todo"
     assert r["backup"]["status"] == "todo" and r["backup"]["detail"] == "Hiç başarılı yedek alınmadı."
     assert r["roles"]["status"] == "warn" and all(label in r["roles"]["detail"] for label in CRITICAL_ROLES.values())

@@ -21,7 +21,7 @@ Geçiş döneminde ServiceNow'da elle yapılan değişiklikleri Evren çeker:
 
 ## ServiceNow'dan okunanlar
 
-- **Referans verileri:** destek grubu, konum, departman, şirket ve grup üyelikleri ServiceNow'dan gelir. ServiceNow'da olmayanları [Referans verileri](kilavuz:referans-verileri) sayfasından girersiniz.
+- **Referans verileri:** destek grubu, konum, departman, şirket ve grup üyelikleri ServiceNow'dan gelir. Evren'de girilmez; konum tek istisnadır: yetkili kaynağı Evren'dir, [Referans verileri](kilavuz:referans-verileri) sayfasında girilir ve onaylanır.
 - **Değişiklik kayıtları:** onaylı değişiklikler okunur; keşfin gördüğü bir değişikliğin kaydı yoksa [yetkisiz değişiklik](kilavuz:anomaliler) açılır.
 - **Görevler:** yönetişim görevleri ServiceNow'da açılabilir; kanalın Evren'e devri: [Yönetişim görevleri](kilavuz:gorevler).
 

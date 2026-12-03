@@ -283,6 +283,7 @@ function openAddDialog(meta, onDone) {
 
 function openEditDialog(meta, person, onDone) {
   const own = person.source === 'evren';
+  const dataEditable = own && meta.person_entry; // ad ve e-posta: Entra kipinde kurum dizininde değişir
   const name = h('input', { type: 'text', id: 'editName', maxlength: '120', value: person.name || '' });
   const email = h('input', { type: 'email', id: 'editEmail', maxlength: '254', value: person.email || '' });
   const oid = h('input', { type: 'text', id: 'editOid', maxlength: '36', value: person.entra_oid || '', autocomplete: 'off' });
@@ -295,8 +296,8 @@ function openEditDialog(meta, person, onDone) {
     clear(error);
     const body = {};
     if (own) {
-      if (name.value.trim() !== (person.name || '')) body.name = name.value.trim();
-      if (email.value.trim() !== (person.email || '')) body.email = email.value.trim();
+      if (dataEditable && name.value.trim() !== (person.name || '')) body.name = name.value.trim();
+      if (dataEditable && email.value.trim() !== (person.email || '')) body.email = email.value.trim();
       if (active.checked !== person.active) body.active = active.checked;
     }
     const newOid = oid.value.trim();
@@ -324,7 +325,8 @@ function openEditDialog(meta, person, onDone) {
     title: `Kişiyi düzenle: ${person.name}`,
     body: [
       own ? null : h('p', { class: 'notice' }, `Bu kişi ${SOURCE_TR[person.source] || person.source}'dan geliyor: ad, e-posta ve durum orada değişir. Burada yalnızca Entra nesne kimliği bağlanır.`),
-      own ? [h('label', { class: 'field', for: 'editName' }, 'Ad soyad'), name, h('label', { class: 'field', for: 'editEmail' }, 'E-posta'), email] : null,
+      own && !dataEditable ? h('p', { class: 'notice', id: 'editLegacy' }, 'Kişinin yetkili kaynağı kurum dizinidir (Entra ID): ad ve e-posta orada değişir. Bu kayıt kural değişmeden önce Evren\'de açılmıştı; Entra nesne kimliğini bağlayın ya da pasifleştirin.') : null,
+      dataEditable ? [h('label', { class: 'field', for: 'editName' }, 'Ad soyad'), name, h('label', { class: 'field', for: 'editEmail' }, 'E-posta'), email] : null,
       h('label', { class: 'field', for: 'editOid' }, 'Entra nesne kimliği'), oid,
       own ? h('label', { class: 'check', for: 'editActive' }, active, ' Etkin (pasifleşen kişinin doğrudan rolleri geri alınır)') : null,
       h('label', { class: 'field', for: 'editWhy' }, 'Gerekçe'), why,
@@ -595,7 +597,8 @@ export async function renderUsers(view, param) {
   }
   const meta = await iamRoles();
   const admin = meta.can_admin;
-  const addBtn = admin ? h('button', { class: 'btn', type: 'button', id: 'iamAdd', onclick: () => openAddDialog(meta, (id) => {
+  // Kural 13 (ADR-0098): Entra kipinde kişi kurum dizininden gelir; "Kişi ekle" yalnız yerel giriş ve geliştirmede
+  const addBtn = admin && meta.person_entry ? h('button', { class: 'btn', type: 'button', id: 'iamAdd', onclick: () => openAddDialog(meta, (id) => {
     show('kisiler').then(() => openPerson(id));
   }) }, 'Kişi ekle') : null;
   setHeader({ ...head, actions: addBtn ? [addBtn] : [] });
@@ -628,7 +631,8 @@ export async function renderUsers(view, param) {
       count.textContent = `${res.total} kişi${res.more ? ' (ilk 100 gösteriliyor)' : ''}`;
       table = dataTable({
         label: 'Kişiler', idOf: (r) => r.sys_id, selectedId: () => selected,
-        empty: filters.q || filters.role ? 'Süzgece uyan kişi yok.' : 'Kişi yok. "Kişi ekle" ile başlayın.',
+        empty: filters.q || filters.role ? 'Süzgece uyan kişi yok.'
+          : (meta.person_entry ? 'Kişi yok. "Kişi ekle" ile başlayın.' : 'Kişi yok. Kişiler kurum dizininden gelir; Veri sorumlusu referans verisi kaynağını çalıştırır.'),
         columns: [
           { key: 'name', label: 'Kişi', render: (r) => h('div', {}, h('strong', {}, r.name), h('div', { class: 'cell-sub' }, r.user_name)) },
           { key: 'roles', label: 'Roller', sortable: false, render: (r) => r.roles.length

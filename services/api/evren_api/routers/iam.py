@@ -219,7 +219,9 @@ def list_roles(ctx: Ctx = Depends(context)) -> dict[str, Any]:
     return {"roles": out, "operations": [{"id": k, "label": v} for k, v in OPERATIONS.items()],
             "policy": {"elevated_max_days": ELEVATED_MAX_DAYS, "break_glass_max_days": BREAK_GLASS,
                        "min_text": MIN_TEXT, "principal_key": "entra_oid" if ctx.principal.mode == "entra" else "user_name"},
-            "can_admin": ctx.grant("iam", "iam_admin").allowed}
+            "can_admin": ctx.grant("iam", "iam_admin").allowed,
+            # Kural 13 (ADR-0098): Entra kipinde kişi kurum dizininden gelir, Evren'de açılmaz
+            "person_entry": ctx.state.settings.person_entry}
 
 
 @router.get("/people")
@@ -390,8 +392,12 @@ def _audit(cur: psycopg.Cursor[Any], ctx: Ctx, action: str, sys_id: str, detail:
 
 @router.post("/people", dependencies=[Depends(require_csrf)], status_code=201)
 def create_person(body: PersonBody, ctx: Ctx = Depends(context)) -> JSONResponse:
-    """Evren'de kişi kaydı açar (ServiceNow'da veya Entra eşitlemesinde henüz olmayan kişi için)."""
+    """Evren'de kişi kaydı açar. Yalnız Entra'sız kiplerde (geliştirme, test sunucusunun yerel girişi): Entra kipinde
+    kişinin yetkili kaynağı kurum dizinidir (kural 13, ADR-0098; 409 ``ana_veri_kaynakta``)."""
     ctx.require("iam", "iam_admin")
+    if not ctx.state.settings.person_entry:
+        raise ApiError(409, "ana_veri_kaynakta", "Kişi kurum dizininden (Entra ID) gelir; Evren'de açılmaz. Kişiye rol "
+                                                 "vermek için dizinden gelen kaydını seçin.")
     user_name = body.user_name.strip()
     if not _USER_NAME.fullmatch(user_name):
         raise ApiError(422, "kullanici_adi_gecersiz", "Kullanıcı adı harf, rakam ve . _ - @ ' karakterlerinden oluşmalı "
@@ -453,6 +459,10 @@ def update_person(sys_id: str, body: PersonPatch, ctx: Ctx = Depends(context)) -
         if source != "evren" and set(changes) - {"entra_oid"}:
             raise ApiError(422, "kaynak_kisi", "Bu kişi ServiceNow veya Entra'dan geliyor; yalnızca Entra nesne kimliği "
                                                "bağlanabilir. Ad, e-posta ve durum kaynağında değiştirilmeli.")
+        if not ctx.state.settings.person_entry and {"name", "email"} & set(changes):
+            # Kural değişmeden önce Evren'de açılmış kişi: Entra kimliği bağlanır ya da pasifleşir; ad ve e-posta değişmez
+            raise ApiError(409, "ana_veri_kaynakta", "Kişinin adı ve e-postası kurum dizininde (Entra ID) değişir. Bu "
+                                                     "kayda Entra nesne kimliğini bağlayın ya da pasifleştirin.")
         if "entra_oid" in changes or changes.get("active") is False:
             reason = (body.reason or "").strip()
             if len(reason) < MIN_TEXT:

@@ -1,20 +1,33 @@
 # Referans verileri ve seçim listeleri
 
-CI'lar iki tür sabit değere başvurur: **referans kayıtları** (destek grubu, konum, departman, maliyet merkezi, şirket) ve **seçim listeleri** (kategori, alt kategori, kullanım amacı gibi açılır listeler). İkisi de panelden yönetilir.
+CI'lar iki tür sabit değere başvurur: **referans kayıtları** (destek grubu, konum, departman, maliyet merkezi, şirket) ve **seçim listeleri** (kategori, alt kategori, kullanım amacı gibi açılır listeler).
 
 ## Referans verileri
 
-Kayıtlar çoğunlukla ServiceNow'dan gelir. [Yönetim → Referans verileri](#/referans-verileri) sayfasında tablo seçin, adla arayın, kaynağa göre süzün.
+[Yönetim → Referans verileri](#/referans-verileri) sayfasında tablo seçin, adla arayın, kaynağa göre süzün. Bir satıra tıklayın: alanlar, kaç CI'ın bu kayda bağlı olduğu ve gerekçeli geçmiş.
 
-- **ServiceNow'dan gelen kayıt** burada değişmez. Değişikliği ServiceNow'da yapın; alımla gelir.
-- **ServiceNow'da olmayan kaydı** Konfigürasyon yöneticisi **Yeni…** ile girer. Üst konum, yönetici, şirket adla yazılır (yönetici için kullanıcı adı). Gerekçe zorunludur; kaydı uzlaştırıcı birkaç saniye içinde yazar.
-- **CSV ile yükle…** çok sayıda kaydı tek dosyayla girer. **Önizle** hiçbir şey yazmaz: yeni, güncellenecek, ServiceNow kaydı, tekrar ve hatalı satırları gösterir. **Uygula** dosyanın tamamını tek seferde gönderir.
-- Aynı adla ikinci kayıt açılmaz. ServiceNow aynı adı sonradan gönderirse Evren kaydı **ServiceNow'da da var** olarak işaretlenir. Bağlı CI'ları ServiceNow kaydına taşıyın ([toplu güncelleme](#/ci)), sonra Evren kaydını bırakın.
-- Kayıt silinmez. Destek grubu ve maliyet merkezi **Pasifleştir…** ile yeni seçimden çıkar.
+**Ana veri Evren'de girilmez.** Her kaydın bir yetkili kaynağı vardır; değişiklik orada yapılır, alımla gelir:
 
-Bir satıra tıklayın: alanlar, kaç CI'ın bu kayda bağlı olduğu ve gerekçeli geçmiş.
+| Kayıt | Yetkili kaynak |
+| --- | --- |
+| Destek grubu, kişi, grup üyeliği | Kurum dizini (Entra ID); bugün ServiceNow'dan |
+| Şirket | ServiceNow; ileride CRM |
+| Departman, maliyet merkezi | Kurumun yetkili sistemi; bugün ServiceNow'dan |
+| **Konum** | **Evren** |
 
-Kişiler bu sayfada değildir: eşitlemede olmayan kişiyi Yetki yöneticisi [Kullanıcılar ve Roller](#/kullanicilar) → **Kişi ekle** ile kaydeder.
+Bu sekmelerde **salt okunur** notu görünür. Kural değişmeden önce Evren'de girilmiş grup ve maliyet merkezi satırları **Eski Evren kaydı** olarak işaretlidir. Bağlı CI'ları kaynaktan gelen kayda taşıyın, sonra **Pasifleştir…** ile bırakın.
+
+### Konum: Evren'de girilir, başka biri onaylar
+
+- **Yeni konum…** ya da satırda **Düzenle…**: üst konum adla yazılır, gerekçe zorunludur. **Onaya gönder** isteği açar; kayıt henüz değişmez.
+- İstek sayfanın üstündeki **Onay bekleyen istekler** listesine düşer. İsteği açan karar veremez; başka bir Konfigürasyon yöneticisi neyin neye değiştiğini görür ve **Onayla** ya da gerekçesiyle **Onaylama…** der. Onaylanan istek birkaç saniye içinde yazılır.
+- ServiceNow'dan gelmiş bir konumu düzenleyebilirsiniz. Onaylanınca konum Evren'e **devralınır**: ServiceNow alımı artık onu ezmez.
+- **CSV ile yükle…** çok sayıda konumu tek dosyayla onaya gönderir. **Önizle** hiçbir şey yazmaz: yeni, güncellenecek (devralınacak), tekrar ve hatalı satırları gösterir.
+- Aynı adla ikinci konum açılmaz; onay bekleyen istekteki ad da sayılır. Bir konumda karar bekleyen istek varken ikincisi açılmaz.
+- Konum silinmez ve pasifleşmez (ServiceNow'da da etkinlik alanı yok).
+- Evren'de açılan konum bugün ServiceNow replikasına gitmez; o CI'ın ServiceNow kaydında konum boş kalır. ServiceNow karşılığıyla eşleme sonraki adımdadır.
+
+Kişiler bu sayfada değildir. Üretimde (Entra girişi) kişi kurum dizininden gelir; [Kullanıcılar ve Roller](#/kullanicilar) yalnız rol verir. Test sunucusunda (yerel giriş) dizin bağlanana kadar Yetki yöneticisi **Kişi ekle** ile kişi açar.
 
 ## Seçim listeleri
 
@@ -28,5 +41,6 @@ Her biri değişiklik seti olur: **Etkiyi gör** kaç CI'ın etkileneceğini sö
 
 ## Teknik ayrıntı
 
+- [Ana veri yetkisi ve konumda dört göz (karar kaydı)](belge:adr/0098-ana-veri-yetkisi-ve-konumda-dort-goz)
 - [Seçim listeleri ve referans verisi (karar kaydı)](belge:adr/0090-secim-listeleri-ve-referans-verisi)
 - [ServiceNow referans verileri (karar kaydı)](belge:adr/0022-servicenow-referans-verileri)
