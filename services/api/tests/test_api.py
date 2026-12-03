@@ -67,6 +67,7 @@ def test_me_reports_roles_and_capabilities(client, reader):
                          "rules_admin": False, "license_write": False, "list_view": False,
                          "reference": False,  # referans verisi girişi: Konfigürasyon yöneticisi (ADR-0090)
                          "audit_review": False,  # denetim incelemesi kartı: Denetçinin inceleme izni (C1.10, ADR-0092)
+                         "observation": False,  # Kaynak verisi gezgini: Konfigürasyon yöneticisi (ADR-0106)
                          # devredilen modüller (O1, ADR-0096): sınama istemcisinde açık; yetki gerektirmeyen sekmeler
                          "changes": True, "cost": True}
     assert me["frozen"] == []  # sınama istemcisi modülleri açar; öntanımlı kapalı hâl test_api_handover.py'de
