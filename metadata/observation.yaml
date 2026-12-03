@@ -1,0 +1,24 @@
+# Kaynak gözlem katmanı (V2, F1-51, F1-52, ADR-0106).
+#
+# Gözlem, bir kaynağın bir nesne için gönderdiği her şeyin düzleştirilmiş hâlidir (eşlemenin almadığı sınıf ve alanlar
+# dahil). Değerler Kafka'daki gözlem konusundan OpenSearch'e gider, nesne başına son hâli tutulur; yalnız Konfigürasyon
+# yöneticisi Kaynaklar → Kaynak verisi'nde görür, her erişim denetim izine yazılır. Her çalışmanın profili (hangi alan
+# kaç nesnede geldi; değer yok) çalışma kaydında tutulur: "kaynak gönderiyor, Evren almıyor" tablosu ve alan sapması.
+#
+# Kodda sabit dışlama (bu dosya gevşetemez, yalnız ekleyebilir):
+#   roller  security (uç nokta güvenliği: kısıtlı veri), directory (kurum dizini: kişisel veri)
+#   türler  sys_user, sys_user_grmember (kişisel veri)
+#   alanlar adında parola, belirteç, sır, anahtar, çerez, e-posta, telefon, zafiyet, maruziyet geçenler; değeri PEM,
+#           JWT ya da "Bearer …" biçiminde olanlar
+# Kurum politikasıdır: panelden değişiklik setiyle düzenlenir (Yönetim → Politikalar → Kaynak gözlemi).
+version: 1
+enabled: true
+retention_days: 60          # son görülmeden bu kadar gün sonra gözlem silinir (7–365)
+drift:
+  drop_points: 30           # alan doluluğu iki tam çalışma arasında bu kadar yüzde puanı düşerse bulgu
+  min_objects: 20           # bundan az nesneli tür değerlendirilmez (oran gürültüdür)
+# Ek dışlamalar: kind field (alan adında geçen), type (nesne türü) ya da role (kaynak rolü)
+extra_exclude:
+  - kind: field
+    value: licensekey
+    reason: Keşfin bildirdiği yazılım lisans anahtarı sır niteliğindedir; CMDB'ye de gerekmez.

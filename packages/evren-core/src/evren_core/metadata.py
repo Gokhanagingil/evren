@@ -33,6 +33,7 @@ from .licensing import LicensingPolicy, load_licensing, validate_licensing
 from .lifecycle import LifecyclePolicy, load_lifecycle, validate_lifecycle
 from .normalization import Normalization, load_normalization, validate_normalization
 from .normalize import ascii_fold
+from .observation import ObservationPolicy, load_observation, validate_observation
 from .ops import validate_alerts
 from .priority import PriorityPolicy, validate_priority
 from .relations import ENFORCEMENT_MODES, RelationRules
@@ -150,6 +151,8 @@ class Metadata:
     trend: dict[str, Any] = field(default_factory=dict)
     #: CMDB'ye alma politikası (V1, F1-50, ADR-0103): ``metadata/admission.yaml``
     admission: dict[str, Any] = field(default_factory=dict)
+    #: Kaynak gözlem katmanı (V2, F1-51, ADR-0106): ``metadata/observation.yaml``
+    observation: dict[str, Any] = field(default_factory=dict)
     #: Süreç kayıtlarının veri modeli (E1.1, ADR-0077): ``metadata/task_model.yaml``
     task_model: dict[str, Any] = field(default_factory=dict)
     #: İş süresi hedefleri (E1.4, ADR-0080): ``metadata/sla.yaml``
@@ -226,6 +229,11 @@ class Metadata:
     def sla_policy(self) -> SlaPolicy:
         """İş süresi hedefleri (E1.4): takvimler, tatiller, tanımlar, uyarı eşiği; dosya yoksa hiçbir kayda süre bağlanmaz."""
         return load_sla(self.sla or None, self.tasks)
+
+    @property
+    def observation_policy(self) -> ObservationPolicy:
+        """Kaynak gözlem politikası (V2, ADR-0106); dosya yoksa öntanımlılar (açık, 60 gün)."""
+        return load_observation(self.observation or None)
 
     @property
     def admission_rules(self) -> list[AdmissionRule]:
@@ -361,6 +369,7 @@ def _load_base(d: Path) -> Metadata:
         cost=_read(d / "cost.yaml") if (d / "cost.yaml").exists() else {},
         trend=_read(d / "trend.yaml") if (d / "trend.yaml").exists() else {},
         admission=_read(d / "admission.yaml") if (d / "admission.yaml").exists() else {},
+        observation=_read(d / "observation.yaml") if (d / "observation.yaml").exists() else {},
         task_model=_read(d / "task_model.yaml") if (d / "task_model.yaml").exists() else {},
         sla=_read(d / "sla.yaml") if (d / "sla.yaml").exists() else {},
         ai_governance=_read(d / "ai_governance.yaml") if (d / "ai_governance.yaml").exists() else {},
@@ -694,6 +703,7 @@ def validate(md: Metadata) -> ValidationReport:
     r.errors.extend(validate_trend(md.trend))
     r.errors.extend(validate_admission(md.admission, hierarchy=md.hierarchy, fields_of=md.fields_of,
                                        roles=[x["name"] for x in md.source_roles], products=sorted(_product_words(md))))
+    r.errors.extend(validate_observation(md.observation, roles=[x["name"] for x in md.source_roles]))
     r.errors.extend(validate_task_model(md.task_model))
     if not any(e.startswith("task_model") for e in r.errors):
         r.errors.extend(validate_sla(md.sla, md.tasks))

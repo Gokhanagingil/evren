@@ -57,6 +57,29 @@ class GatewayClient:
             accepted += int(resp.get("accepted", 0))
         return accepted
 
+    def send_observations(self, run_id: UUID, docs: Sequence[dict[str, Any]]) -> int:
+        """Kaynak gözlemleri (V2, ADR-0106): geçit gözlem konusuna yazar; kabul edilen sayıyı döner."""
+        accepted = 0
+        for i in range(0, len(docs), self.batch_size):
+            try:
+                resp = self.http.post_json(f"/ingest/v1/runs/{run_id}/observations",
+                                           {"observations": list(docs[i:i + self.batch_size])}, ok=(202,))
+            except HttpError as exc:
+                if exc.status in (400, 403, 409, 413):
+                    raise GatewayRejected(str(exc), exc.status) from None
+                raise
+            accepted += int(resp.get("accepted", 0))
+        return accepted
+
+    def send_profile(self, run_id: UUID, profile: dict[str, Any]) -> None:
+        """Çalışmanın gözlem profili (alan → nesne sayısı; değer yok) çalışma kaydına yazılır."""
+        try:
+            self.http.post_json(f"/ingest/v1/runs/{run_id}/profile", {"profile": profile}, ok=(202,))
+        except HttpError as exc:
+            if exc.status in (400, 403, 409, 413):
+                raise GatewayRejected(str(exc), exc.status) from None
+            raise
+
     def complete(self, summary: RunSummary) -> dict[str, Any]:
         return self.http.post_json(f"/ingest/v1/runs/{summary.run_id}/complete",
                                    self._event("evren.ingest.run.completed.v1", summary), ok=(200, 202))
@@ -74,6 +97,8 @@ class DryRunGateway:
         self.path = Path(out) if out else None
         self._fh: IO[str] | None = None
         self.records = 0
+        self.observations = 0
+        self.profile: dict[str, Any] | None = None
 
     def open_run(self, summary: RunSummary) -> dict[str, Any]:
         if self.path:
@@ -86,6 +111,14 @@ class DryRunGateway:
                 self._fh.write(json.dumps(r.model_dump(mode="json"), ensure_ascii=False) + "\n")
         self.records += len(records)
         return len(records)
+
+    def send_observations(self, run_id: UUID, docs: Sequence[dict[str, Any]]) -> int:
+        """Kuru çalıştırma: gözlemler yalnız sayılır (dosyaya yazılmaz; kaynak verisidir)."""
+        self.observations += len(docs)
+        return len(docs)
+
+    def send_profile(self, run_id: UUID, profile: dict[str, Any]) -> None:
+        self.profile = profile
 
     def complete(self, summary: RunSummary) -> dict[str, Any]:
         if self._fh:

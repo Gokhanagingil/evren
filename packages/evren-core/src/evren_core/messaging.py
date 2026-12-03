@@ -14,6 +14,7 @@ buradan alır; böylece konu adı, anahtar ve olay biçimi tek yerde değişir v
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -25,8 +26,9 @@ from pydantic import ValidationError
 from .envelope import IngestEnvelope
 
 __all__ = [
-    "MAX_MESSAGE_BYTES", "TOPIC_ACTIVITY", "TOPIC_AUDIT", "TOPIC_CI_CHANGED", "TOPIC_DLQ", "TOPIC_RECORD", "TOPIC_RUN",
-    "KafkaConfigError", "KafkaSettings", "MessageError", "decode_record", "dlq_headers", "encode_record",
+    "MAX_MESSAGE_BYTES", "TOPIC_ACTIVITY", "TOPIC_AUDIT", "TOPIC_CI_CHANGED", "TOPIC_DLQ", "TOPIC_OBSERVATION",
+    "TOPIC_RECORD", "TOPIC_RUN", "KafkaConfigError", "KafkaSettings", "MessageError", "decode_observation",
+    "decode_record", "dlq_headers", "encode_observation", "encode_record", "observation_key",
     "outbox_message", "partition_key", "record_key", "redact_payload", "topic_for_event",
 ]
 
@@ -36,6 +38,12 @@ TOPIC_CI_CHANGED = "evren.cmdb.ci.changed.v1"
 TOPIC_ACTIVITY = "evren.cmdb.activity.v1"
 TOPIC_AUDIT = "evren.audit.v1"  # denetim olayları ve mühürler → kurum SIEM'i (ADR-0039)
 TOPIC_DLQ = "evren.dlq.v1"
+#: Kaynak gözlemleri (V2, ADR-0106): geçit → dizinleyici → OpenSearch gözlem dizini. Kafka taşır, depo değildir
+#: (konu saklaması kısa); anahtar ``<veri_kaynağı>:<gözlem kimliği>`` (aynı nesnenin gözlemleri aynı bölümde, sırayla).
+TOPIC_OBSERVATION = "evren.ingest.observation.v1"
+_OBS_ID = re.compile(r"^[0-9a-f]{32}$")
+_OBS_KEYS = {"id", "data_source", "type", "key", "source_keys", "classes", "mapped", "run_id", "observed_at", "fields",
+             "excluded"}
 #: Tek mesaj üst sınırı (Kafka varsayılanı ~1 MB). Geçit daha büyük kaydı reddeder; tüketici yine denetler.
 MAX_MESSAGE_BYTES = 900_000
 
@@ -70,6 +78,43 @@ def encode_record(envelope: IngestEnvelope) -> bytes:
     if len(value) > MAX_MESSAGE_BYTES:
         raise MessageError(f"Kayıt çok büyük ({len(value)} bayt; üst sınır {MAX_MESSAGE_BYTES})")
     return value
+
+
+def observation_key(doc: Mapping[str, Any]) -> bytes:
+    return f"{doc['data_source']}:{doc['id']}".encode()
+
+
+def _check_observation(doc: Any) -> dict[str, Any]:
+    if not isinstance(doc, dict) or set(doc) != _OBS_KEYS:
+        raise MessageError("Gözlem biçimi geçersiz (alanlar)")
+    if not isinstance(doc["id"], str) or not _OBS_ID.match(doc["id"]):
+        raise MessageError("Gözlem kimliği geçersiz")
+    for k in ("data_source", "type", "key", "run_id", "observed_at"):
+        if not isinstance(doc[k], str) or len(doc[k]) > 400:
+            raise MessageError(f"Gözlem alanı geçersiz: {k}")
+    if not isinstance(doc["fields"], dict) or not isinstance(doc["excluded"], list) or not isinstance(doc["mapped"], bool):
+        raise MessageError("Gözlem alanları geçersiz")
+    if not all(isinstance(x, str) for x in (*doc["source_keys"], *doc["classes"], *doc["excluded"])):
+        raise MessageError("Gözlem listeleri geçersiz")
+    return doc
+
+
+def encode_observation(doc: Mapping[str, Any]) -> bytes:
+    value = json.dumps(_check_observation(dict(doc)), ensure_ascii=False, separators=(",", ":")).encode()
+    if len(value) > MAX_MESSAGE_BYTES:
+        raise MessageError(f"Gözlem çok büyük ({len(value)} bayt)")
+    return value
+
+
+def decode_observation(value: bytes | None) -> dict[str, Any]:
+    """Gözlem konusundan okunan değeri doğrular (biçim; içerik dizinleyicide politikaya göre yeniden süzülür)."""
+    if not value or len(value) > MAX_MESSAGE_BYTES:
+        raise MessageError("Gözlem mesajı boş ya da çok büyük")
+    try:
+        doc = json.loads(value)
+    except ValueError:
+        raise MessageError("Gözlem JSON değil") from None
+    return _check_observation(doc)
 
 
 def decode_record(value: bytes | None, key: bytes | None = None) -> IngestEnvelope:

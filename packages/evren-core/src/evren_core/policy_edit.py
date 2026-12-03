@@ -127,6 +127,14 @@ def _v_alerts(doc: Mapping[str, Any], md: Any) -> list[str]:
     return validate_alerts(doc, products=_products(md))
 
 
+def _v_observation(doc: Mapping[str, Any], md: Any) -> list[str]:
+    from .observation import validate_observation
+    return validate_observation(doc, roles=[x["name"] for x in md.source_roles])
+
+
+_OBS_KIND = [("field", "Alan adında geçen"), ("type", "Nesne türü"), ("role", "Kaynak rolü")]
+
+
 def _v_admission(doc: Mapping[str, Any], md: Any) -> list[str]:
     from .admission import validate_admission
     return validate_admission(doc, hierarchy=md.hierarchy, fields_of=md.fields_of,
@@ -353,6 +361,25 @@ POLICIES: dict[str, PolicySpec] = {
                        | {"optional": True},
                        _text("Neden (alınmayanlar listesinde görünür)", 5, 300, "reason", multiline=True),
                        _choice("Durum", _ADM_ON, "enabled")]}}}),
+    "observation": PolicySpec(
+        "observation", "Kaynak gözlemi",
+        "Kaynağın gönderdiği her şeyin (eşlemenin almadığı alanlar dahil) Kaynaklar → Kaynak verisi'nde gösterilmesi: "
+        "değerlerin saklama süresi, ek dışlamalar ve alan sapması eşikleri. Sır, kısıtlı güvenlik verisi ve kişisel veri "
+        "dışlaması koda gömülüdür; burada yalnız eklenebilir. Saklama süresi bir sonraki temizlikte, sapma eşiği bir "
+        "sonraki tam çalışmada geçerli olur.",
+        {"enabled": "Durum", "retention_days": "Saklama süresi", "drift": "Alan sapması", "extra_exclude": "Ek dışlamalar"},
+        _v_observation,
+        {"enabled": {"kind": "scalar", "field": _choice("Kaynak değerleri gözleme yazılsın",
+                                                         [(True, "Açık"), (False, "Kapalı (yalnız profil)")])},
+         "retention_days": {"kind": "scalar", "field": _int("Son görülmeden sonra saklama", 7, 365, "gün")},
+         "drift": {"kind": "fields", "fields": [
+             _int("Alan doluluğu bu kadar düşerse bulgu", 5, 100, "yüzde puanı", "drop_points"),
+             _int("En az nesne (azı değerlendirilmez)", 1, 100000, "nesne", "min_objects")]},
+         "extra_exclude": {"kind": "rows", "key": "value", "label": "value", "per_row": True, "removable": True,
+                           "fields": [_text("Neden", 5, 300, "reason", multiline=True)],
+                           "add": {"fields": [_choice("Ne dışlansın", _OBS_KIND, "kind"),
+                                              _text("Değer (ör. serialkey, Process, monitoring)", 3, 80, "value"),
+                                              _text("Neden", 5, 300, "reason", multiline=True)]}}}),
     "cost": PolicySpec(
         "cost", "Maliyet",
         "CI maliyetinin anlamı ve hizmetlere dağıtımı (Maliyet sekmesi): para birimi, dönem ve kapsama oranında "
