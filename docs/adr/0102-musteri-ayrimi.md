@@ -176,6 +176,27 @@ CI'ın şirketi ServiceNow'a `company` alanıyla gider. Şirketin ServiceNow kar
   - ya da kapsamın eşleme dosyasından kayıt başına okunması (ör. Zabbix'te host grubu → müşteri). Bu ikincisi ayrı
     adımdır; proje sahibine soruldu.
 
+## Uygulama notu: T1.4 müşteri görüntüleyici rolü (03.12.2026)
+
+- **Rol:** `evren_customer_viewer` ("Müşteri görüntüleyici", göç 0101). Tek izni CI okuma, iç hassasiyete kadar,
+  koşul `company in $user.company`.
+- **`$user.company`** liste niteliğidir: kişinin şirketi (kurum dizininden) müşteri bayraklıysa kanonik kayıt ve takma
+  adları. Değilse boştur, hiç CI görülmez.
+- **`iam.role.customer`** işareti iki kuralı genel yapar:
+  - görevler ayrılığı: müşteri rolü personel rolüyle birleşemez; rol verilirken 409, her istekte 403;
+  - izin panelden değişmez (tetikleyici ve API).
+- **İzin listesi:** müşteri rolü yalnız `CUSTOMER_PATHS`'teki uçlara erişir. Bunlar: kişinin kendisi, sınıf kataloğu,
+  CI listesi, ayrıntı, sütunlar, müşteri listesi, dışa aktarma, arama, CMDB özeti, bildirimler, kendi liste görünümleri,
+  Table API okuma ve MCP. Geri kalan her uç (sonradan eklenenler dahil) 403 `musteri_kapsami_disi`. Kurum içi paylaşılan
+  liste görünümleri müşteriye gösterilmez.
+- **Yalıtım testi:** iki müşteri, takma ad, sağlayıcı CI'ı ve sağlayıcı şirketin personeli ile kurulur. Bütün GET uçları
+  müşteri A'nın personeliyle taranır; B'nin ve sağlayıcının CI'ı, adı, kimliği ve B'nin şirketi hiçbir yanıtta geçmez.
+- **Bu adımda bilinçli olarak kapalı** (sonraki adımlar):
+  - ilişki haritası, etki, senaryo ve zaman çizelgesi: paylaşılan altyapının sınırlı alanla görünmesiyle birlikte T1.5;
+  - sahiplik teyidi: teyit listesi koşullu okumaya göre süzülünce, arayüzle T1.6;
+  - müşteri personelinin arayüzü: bugünkü ekranlar kapalı uçları çağırır, sade görünüm T1.6. Bugün müşteri API, Table
+    API ve MCP ile okuyabilir.
+
 ## Değerlendirilen seçenekler
 
 1. **ServiceNow'daki gibi alan ayrımı (`sys_domain`).** Her tabloya alan sütunu ve hiyerarşi gerekirdi. ServiceNow'da

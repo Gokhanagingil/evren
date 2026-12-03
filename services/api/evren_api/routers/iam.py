@@ -32,7 +32,7 @@ from evren_core.encoded_query import QueryError
 from evren_core.metadata import metadata_field_resolver
 
 from ..authz import SENSITIVITY_RANK
-from ..deps import Ctx, context, require_csrf, user_attributes_for, user_principal_id
+from ..deps import CUSTOMER_SOD, Ctx, context, require_csrf, user_attributes_for, user_principal_id
 from ..errors import ApiError
 from ..idempotency import remember, replay, request_hash
 
@@ -101,9 +101,9 @@ def _closure(roles: dict[str, dict[str, Any]], contains: list[tuple[str, str]]) 
 
 
 def _roles(cur: psycopg.Cursor[Any]) -> dict[str, dict[str, Any]]:
-    cur.execute("SELECT name, label_tr, description, elevated, machine FROM iam.role ORDER BY label_tr")
-    return {n: {"name": n, "label_tr": label, "description": d, "elevated": e, "machine": m}
-            for n, label, d, e, m in cur.fetchall()}
+    cur.execute("SELECT name, label_tr, description, elevated, machine, customer FROM iam.role ORDER BY label_tr")
+    return {n: {"name": n, "label_tr": label, "description": d, "elevated": e, "machine": m, "customer": cu}
+            for n, label, d, e, m, cu in cur.fetchall()}
 
 
 def _principal_key(ctx: Ctx, user: dict[str, Any]) -> str | None:
@@ -643,6 +643,12 @@ def grant_role(body: GrantBody, ctx: Ctx = Depends(context)) -> JSONResponse:
         if (conflict := cur.fetchone()) is not None:
             raise ApiError(409, "gorevler_ayriligi", f"Görevler ayrılığı: {conflict[0]}.",
                            [{"kural": conflict[0]}])
+        if current:
+            # Müşteri rolü ile kurum personeli rolü aynı kişide (ya da grubunda) birleşemez (T1.4, ADR-0102)
+            cur.execute("SELECT bool_or(customer <> (SELECT customer FROM iam.role WHERE name = %s)) FROM iam.role "
+                        "WHERE name = ANY(%s)", (body.role, sorted(current)))
+            if cur.fetchone()[0]:  # type: ignore[index]
+                raise ApiError(409, "gorevler_ayriligi", f"Görevler ayrılığı: {CUSTOMER_SOD}.", [{"kural": CUSTOMER_SOD}])
         _actor(cur, ctx, subject=label)
         cur.execute("""INSERT INTO iam.principal_role (principal_type, principal_id, role, granted_by, expires_at,
                                                        justification)
@@ -722,7 +728,8 @@ def _field_labels(ctx: Ctx, resource: str, names: list[str]) -> list[str]:
 
 
 def _machine_roles(cur: psycopg.Cursor[Any]) -> set[str]:
-    cur.execute("SELECT name FROM iam.role WHERE machine")
+    """İzni panelden değişmeyen roller: makine hesabı (ADR-0054) ve müşteri rolü (ADR-0102); izinleri göçle değişir."""
+    cur.execute("SELECT name FROM iam.role WHERE machine OR customer")
     return {r[0] for r in cur.fetchall()}
 
 
@@ -731,7 +738,8 @@ def _not_editable(ctx: Ctx, perm: dict[str, Any], mine: set[str], machine: set[s
     if perm["condition"] is None:
         return "Koşulsuz izin; koşul eklenmez (izin tanımı göçle değişir)."
     if perm["role"] in machine:
-        return "Makine hesabı rolünün izni panelden değişmez; göçle tanımlanır."
+        return ("Makine hesabı ya da müşteri rolünün izni panelden değişmez; göçle tanımlanır (koşulun gevşemesi "
+                "başka hesapların verisini açardı).")
     if perm["effect"] != "allow" or perm["operation"] not in CONDITION_OPERATIONS or not _is_ci_class(ctx, perm["resource"]):
         return "Yalnızca CI sınıflarındaki okuma ve düzenleme izinlerinin koşulu panelden değişir."
     if perm["role"] in mine:

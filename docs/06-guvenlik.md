@@ -253,6 +253,20 @@ izni yalnız `User.Read.All` ve `GroupMember.Read.All`. Graph'tan Evren'e geri �
 | I | Gereğinden fazla kişisel verinin alınması; istemci sırrının sızması | Yalnız kimlik, kullanıcı adı, ad, e-posta, etkinlik ve şirket adı istenir (`$select`); bilinmeyen alan kaydı reddeder; sır yalnız çalıştırıcıda, dosyadan; sonraki sayfa bağlantısı başka adrese gidiyorsa izlenmez (belirteç sızmaz) (testli) | `connectors/sources/entra.py`, `reference.coerce_directory`, test_connector_entra |
 | I | Replika karşılık aramasının kaynak kayıtlarını açması | `ref.sn_counterpart` güvenli tanımlı ve salt okunur; yalnız ServiceNow sys_id'si döner; yalnız replika rolüne açık (testli) | göç 0098, test_directory_pg |
 
+### Müşteri personeli ve müşteri yalıtımı (ADR-0102)
+
+Yeni kullanıcı kitlesi: dış müşterilerin personeli Evren'e Entra ile girer (kişi ve şirketi kurum dizininden,
+ADR-0101). Rolü yalnız **Müşteri görüntüleyici**dir (`iam.role.customer`). Tek veritabanında mantıksal ayrımdır; KVKK
+açısından fiziksel ayrım gerekip gerekmediği kurumla netleşecek.
+
+| Tehdit | Senaryo | Denetim | Nerede |
+| --- | --- | --- | --- |
+| I | Müşterinin başka müşterinin ya da sağlayıcının CI'ını, adını, şirketini ya da sayısını görmesi | Okuma koşulu `company in $user.company` (müşterinin kanonik şirketi ve takma adları); kişinin şirketi müşteri değilse liste boş, hiç CI görülmez; liste, ayrıntı, ilişki komşusu, dışa aktarma, müşteri listesi, arama, Table API ve MCP aynı satır süzgecini uygular; yalıtım testi bütün GET uçlarını tarar (yeni uç kendiliğinden kapsanır) (testli) | göç 0101, `abac.py`, `deps.user_attributes_for`, test_api_customer_isolation |
+| I/E | Kurum içi bilginin (belgeler, politikalar, kaynaklar, kural, kuyruk, yönetim, denetim, paylaşılan görünümler) müşteriye açılması | Müşteri rolü yalnız izin listesindeki uçlara erişir (`CUSTOMER_PATHS`); listede olmayan, sonradan eklenenler dahil her uç 403 `musteri_kapsami_disi`; kurum içi paylaşılan liste görünümleri gösterilmez (testli) | `deps.customer_gate`, test_api_customer_isolation |
+| E | Müşteri rolünün personel rolüyle birleşmesi (kişiye ya da grubuna) | Görevler ayrılığı rolün işaretiyle: rol verilirken 409, her istekte 403 (kaynağı kimlik sağlayıcı olsa da); sonradan eklenen personel rolleri de kapsanır (testli) | `deps.effective_roles`, `routers/iam.py`, test_api_customer_isolation |
+| E/T | Müşteri rolünün koşulunun panelden gevşetilmesi | Müşteri rolünün izni panelden değişmez (API reddeder, tetikleyici API rolünün değişikliğini reddeder); değişiklik göçle ve gözden geçirmeyle (testli) | göç 0101, `iam.tg_permission_condition`, test_api_customer_isolation |
+| I | Kimlik çözümünde iki müşterinin verisinin birleşmesi | Ad, FQDN ve IP müşteri içinde; küresel kimlik başka müşteriye uyarsa kuyruk; birleştirmede farklı müşteri engeli (T1.3) (testli) | `identity/resolver.py`, `dedup.py`, test_identity_customer_scope |
+
 ### ServiceNow uyumlu Table API (ADR-0044)
 
 Yeni dış arayüz: ServiceNow Table API'ye yazılmış betik ve entegrasyonlar → Evren, `GET /api/now/table/…` (salt okuma).

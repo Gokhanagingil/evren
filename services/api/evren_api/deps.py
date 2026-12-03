@@ -20,7 +20,7 @@ from .authz import SENSITIVITY_RANK, Conditional, Grant
 from .errors import ApiError
 from .security import Principal
 
-__all__ = ["Ctx", "context", "context_for", "effective_roles", "require_csrf", "user_attributes_for",
+__all__ = ["CUSTOMER_SOD", "Ctx", "context", "context_for", "effective_roles", "require_csrf", "user_attributes_for",
            "user_principal_id"]
 
 _GUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
@@ -35,6 +35,7 @@ class Ctx:
     _user: tuple[bool, dict[str, str] | None] = field(default=(False, None), repr=False)
     _attrs: UserAttributes | None = field(default=None, repr=False)
     _policy_md: Any = field(default=None, repr=False)
+    _customer: bool | None = field(default=None, repr=False)
 
     @property
     def state(self) -> Any:
@@ -201,6 +202,13 @@ class Ctx:
         low = min((c.max_sensitivity for c in g.conditions), key=lambda s: SENSITIVITY_RANK[s])
         return Grant(True, low), filt
 
+    @property
+    def customer(self) -> bool:
+        """Oturum müşteri personeli mi (müşteri rolü; T1.4, ADR-0102)? Kurum içi paylaşımlar ona gösterilmez."""
+        if self._customer is None:
+            self._customer = is_customer(self.conn, self.principal.roles)
+        return self._customer
+
     def sys_user(self) -> dict[str, str] | None:
         """Oturumdaki kişinin etkin ``ref.sys_user`` kaydı (sahiplik onayı, ADR-0027). Entra oturumunda yalnızca
         değişmez nesne kimliğiyle (``entra_oid``) eşlenir; değişebilen UPN/e-posta yetki kararında kullanılmaz.
@@ -251,7 +259,15 @@ def user_attributes_for(conn: psycopg.Connection[Any], user_sys_id: str | None,
         groups |= {r[0] for r in conn.execute(
             "SELECT sys_id FROM ref.sys_user_group WHERE active AND entra_group_id = ANY(%s::uuid[])",
             (list(entra_groups),)).fetchall()}
-    return UserAttributes(user_sys_id, tuple(sorted(groups)), dept)
+    # Müşteri personelinin şirketi (T1.4, ADR-0102): kişinin şirketi müşteri bayraklıysa kanonik kayıt ve takma adları.
+    # Şirket dizinden gelir (ADR-0101); müşteri değilse ya da yoksa liste boştur, şirket koşulu sağlanmaz.
+    company: tuple[str, ...] = ()
+    if user_sys_id:
+        company = tuple(sorted(str(r[0]) for r in conn.execute(
+            """SELECT k.sys_id FROM ref.sys_user u
+                 JOIN ref.core_company k ON coalesce(k.canonical, k.sys_id)::text = ref.customer_of(u.company::text)
+                WHERE u.sys_id = %s""", (user_sys_id,)).fetchall()))
+    return UserAttributes(user_sys_id, tuple(sorted(groups)), dept, company)
 
 
 SAFE_METHODS = ("GET", "HEAD")
@@ -346,6 +362,10 @@ def user_principal_id(principal: Principal) -> str:
     return principal.id.lower()
 
 
+#: Görevler ayrılığı: müşteri personeli rolü ile kurum personeli rolü aynı kişide (T1.4, ADR-0102)
+CUSTOMER_SOD = "Müşteri rolü kurum personeli rolleriyle aynı kişide birleşemez"
+
+
 def effective_roles(conn: psycopg.Connection[Any], principal: Principal) -> tuple[frozenset[str], list[str]]:
     """Kimlik sağlayıcının rolleri + veritabanındaki süresi dolmamış atamalar (kişiye ve gruplarına). Her istekte
     okunur: geri alınan veya süresi dolan rol hemen düşer. Gruplar: Entra'da oturumdaki rol verilmiş gruplar,
@@ -373,6 +393,14 @@ def effective_roles(conn: psycopg.Connection[Any], principal: Principal) -> tupl
         cur.execute("SELECT role_a, role_b, description FROM iam.sod_constraint WHERE role_a = ANY(%s) AND role_b = ANY(%s)",
                     (sorted(roles), sorted(roles)))
         conflicts = [d for a, b, d in cur.fetchall() if not {a, b} <= principal.base_roles]
+        # Müşteri rolü kurum personeli rolleriyle birleşemez (T1.4, ADR-0102): kaynağı ne olursa olsun (kimlik
+        # sağlayıcı, kişiye ya da gruba atama); rol çiftiyle değil rolün işaretiyle, sonradan eklenen roller de kapsanır
+        if roles:
+            cur.execute("SELECT bool_or(customer), bool_or(NOT customer) FROM iam.role WHERE name = ANY(%s)",
+                        (sorted(roles),))
+            has_customer, has_staff = cur.fetchone() or (False, False)  # type: ignore[misc]
+            if has_customer and has_staff:
+                conflicts.append(CUSTOMER_SOD)
     return frozenset(roles), conflicts
 
 
@@ -441,8 +469,50 @@ def context_for(request: Request, principal: Principal) -> Iterator[Ctx]:
             raise ApiError(403, "gorevler_ayriligi", "Rolleriniz görevler ayrılığı kuralıyla çatışıyor; yetki "
                                                      "yöneticinize başvurun.", [{"kural": c} for c in conflicts])
         principal = replace(principal, roles=roles)
+        customer_gate(conn, roles, request)
         perms = request.app.state.authorizer.permissions(conn, principal.roles)
         yield Ctx(request, conn, principal, perms)
+
+
+#: Müşteri personelinin (müşteri rolü) erişebildiği uçlar (T1.4, ADR-0102): izin listesi. Listede olmayan her uç —
+#: sonradan eklenenler dahil — müşteri rolüne kapalıdır; kurum içi bilgi (belgeler, politikalar, kaynaklar, kural,
+#: kuyruk, yönetim, denetim) sızmaz. Açık uçlar satır süzgecini uygular (yalıtım testi her GET ucunu tarar).
+CUSTOMER_PATHS: tuple[tuple[str, re.Pattern[str]], ...] = tuple((m, re.compile(p)) for m, p in (
+    ("GET", r"/api/v1/me"),
+    ("GET", r"/api/v1/meta/classes"),
+    ("GET", r"/api/v1/ci"),
+    ("GET", r"/api/v1/ci/(columns|customers|export)"),
+    ("GET", r"/api/v1/ci/[0-9a-f]{32}"),
+    ("GET", r"/api/v1/search"),
+    ("GET", r"/api/v1/cmdb/overview"),
+    ("GET", r"/api/v1/notifications(/count)?"),
+    ("POST", r"/api/v1/notifications/read(-all)?"),
+    ("GET", r"/api/v1/list-views"),
+    ("POST", r"/api/v1/list-views"),
+    ("PATCH", r"/api/v1/list-views/[0-9a-f]{32}"),
+    ("DELETE", r"/api/v1/list-views/[0-9a-f]{32}"),
+    ("GET", r"/api/now(/v2)?/table/[a-z0-9_]+(/[0-9a-f]{32})?"),
+    ("POST", r"/mcp"),
+))
+
+
+def is_customer(conn: psycopg.Connection[Any], roles: frozenset[str] | set[str]) -> bool:
+    """Rollerden biri müşteri rolü mü (``iam.role.customer``)?"""
+    if not roles:
+        return False
+    row = conn.execute("SELECT bool_or(customer) FROM iam.role WHERE name = ANY(%s)", (sorted(roles),)).fetchone()
+    return bool(row and row[0])
+
+
+def customer_gate(conn: psycopg.Connection[Any], roles: frozenset[str], request: Request) -> None:
+    """Müşteri rolü yalnız izin listesindeki uçlara erişir (T1.4, ADR-0102)."""
+    if not is_customer(conn, roles):
+        return
+    path, method = request.url.path.rstrip("/") or "/", request.method
+    method = "GET" if method == "HEAD" else method
+    if any(m == method and pat.fullmatch(path) for m, pat in CUSTOMER_PATHS):
+        return
+    raise ApiError(403, "musteri_kapsami_disi", "Bu işlem müşteri personeline açık değil.")
 
 
 def module_gate(module_id: str) -> Callable[..., None]:

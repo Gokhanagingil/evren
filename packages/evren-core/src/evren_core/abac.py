@@ -10,7 +10,9 @@ Dil küçüktür ve güvenlidir:
 * **Yaprak:** ``{"field": alan, "op": işlem, "value": değer}``. Alan yalnızca sözlükten çözülür
   (``metadata_field_resolver``); SQL'e ham girmez. İşlemler: ``eq``, ``ne``, ``in``, ``not_in``, ``empty``,
   ``not_empty``. Değer sabit (metin, sayı, mantıksal), sabit liste (en çok 50) veya kişinin niteliğidir:
-  ``$user.sys_id`` (kişinin kendisi), ``$user.groups`` (grupları), ``$user.department`` (departmanı).
+  ``$user.sys_id`` (kişinin kendisi), ``$user.groups`` (grupları), ``$user.department`` (departmanı),
+  ``$user.company`` (müşteri personelinin şirketi: müşteri bayraklı kanonik şirket ve takma ad kayıtları; T1.4,
+  ADR-0102).
 * **Birleşik:** ``{"all": [...]}`` (hepsi) ve ``{"any": [...]}`` (en az biri); en çok 3 düzey, 10 yaprak.
 * **Güvenli varsayılan:** kişinin niteliği bilinmiyorsa (ör. Evren'de kişi kaydı yok) yaprak sağlanmaz; koşullu izin
   verilmez. Boş alan "eşittir" ile eşleşmez; ``ne`` ve ``not_in`` boş alanda sağlanır (değer listede değildir).
@@ -30,8 +32,10 @@ __all__ = ["OPS", "USER_VARS", "ConditionError", "UserAttributes", "any_match", 
 OPS = {"eq": "eşittir", "ne": "eşit değildir", "in": "şunlardan biridir", "not_in": "şunlardan biri değildir",
        "empty": "boştur", "not_empty": "doludur"}
 USER_VARS = {"$user.sys_id": "kişinin kendisi", "$user.groups": "kişinin gruplarından biri",
-             "$user.department": "kişinin departmanı"}
-_LIST_VARS = {"$user.groups"}
+             "$user.department": "kişinin departmanı", "$user.company": "kişinin şirketi (müşteri)"}
+#: Liste nitelikleri: yalnız ``in``/``not_in`` ile. Şirket listedir: müşterinin kanonik kaydı ve takma ad kayıtları
+#: (CI'ın şirketi eski adla girilmiş olabilir; ADR-0099)
+_LIST_VARS = {"$user.groups", "$user.company"}
 MAX_DEPTH = 3
 MAX_LEAVES = 10
 MAX_LIST = 50
@@ -49,9 +53,12 @@ class UserAttributes:
     sys_id: str | None = None
     groups: tuple[str, ...] = field(default=())
     department: str | None = None
+    #: Kişinin müşteri şirketi ve takma ad kayıtları; kişinin şirketi müşteri değilse boş (koşul sağlanmaz)
+    company: tuple[str, ...] = field(default=())
 
     def value(self, var: str) -> Any:
-        return {"$user.sys_id": self.sys_id, "$user.groups": self.groups, "$user.department": self.department}[var]
+        return {"$user.sys_id": self.sys_id, "$user.groups": self.groups, "$user.department": self.department,
+                "$user.company": self.company}[var]
 
 
 def _scalar(v: Any) -> bool:
@@ -95,8 +102,8 @@ def normalize(doc: Any) -> dict[str, Any]:
             if value not in USER_VARS:
                 raise ConditionError("Kişi niteliği geçersiz; izinli: " + ", ".join(USER_VARS) + ".")
             if (value in _LIST_VARS) != (op in ("in", "not_in")):
-                raise ConditionError("Kişinin grupları yalnızca 'şunlardan biridir/değildir' ile kullanılır; diğer "
-                                     "kişi nitelikleri tek değerdir.")
+                raise ConditionError("Kişinin grupları ve şirketi yalnızca 'şunlardan biridir/değildir' ile "
+                                     "kullanılır; diğer kişi nitelikleri tek değerdir.")
         elif op in ("in", "not_in"):
             if not isinstance(value, list) or not value or len(value) > MAX_LIST or not all(map(_scalar, value)):
                 raise ConditionError(f"Liste 1–{MAX_LIST} sabit değer içermeli.")

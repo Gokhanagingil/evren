@@ -95,14 +95,15 @@ def _row(ctx: Ctx, r: tuple[Any, ...], me: str, share: bool) -> dict[str, Any]:
 
 @router.get("/list-views")
 def list_views(ctx: Ctx = Depends(context), list_id: Literal["cmdb_ci"] = Query("cmdb_ci", alias="list")) -> dict[str, Any]:
-    """Kişinin kendi görünümleri ve paylaşılanlar (önce paylaşılanlar, sonra ada göre)."""
+    """Kişinin kendi görünümleri ve paylaşılanlar (önce paylaşılanlar, sonra ada göre). Müşteri personeli kurum içi
+    paylaşılan görünümleri görmez (ad ve süzgeç kurum içi bilgi taşıyabilir; ADR-0102), yalnız kendi görünümlerini."""
     ctx.listing_grant("cmdb_ci", "ci")
     me = user_principal_id(ctx.principal)
     share = _can_share(ctx)
     rows = ctx.conn.execute(
         """SELECT sys_id, name, owner, shared, definition, updated_at, updated_by FROM ui.list_view
-            WHERE list_id = %s AND (shared OR owner = %s) ORDER BY shared DESC, lower(name) LIMIT %s""",
-        (list_id, me, MAX_VIEWS)).fetchall()
+            WHERE list_id = %s AND ((shared AND NOT %s) OR owner = %s) ORDER BY shared DESC, lower(name) LIMIT %s""",
+        (list_id, ctx.customer, me, MAX_VIEWS)).fetchall()
     return {"items": [_row(ctx, r, me, share) for r in rows], "can_share": share}
 
 

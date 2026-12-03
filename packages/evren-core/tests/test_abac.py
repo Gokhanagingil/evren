@@ -116,3 +116,18 @@ def test_values_and_post_change_state():
     assert values == {"sys_id": "x", "support_group": "g1", "os": "RHEL"}
     after = merged(values, {"support_group": "g9", "os": None})
     assert after["support_group"] == "g9" and after["os"] == "RHEL"  # kaldırılan elle değer bugünkünü korur
+
+
+def test_customer_company_is_a_list_attribute():
+    """T1.4 (ADR-0102): ``$user.company`` müşterinin kanonik şirketi ve takma adlarıdır; yalnız ``in``/``not_in`` ile.
+    Kişinin şirketi müşteri değilse liste boştur: koşul sağlanmaz (güvenli varsayılan)."""
+    cond = normalize({"field": "company", "op": "in", "value": "$user.company"})
+    types = {"company": "reference"}
+    staff = UserAttributes("u1", (), None, ("c1", "c1alias"))
+    assert evaluate(cond, {"company": "c1alias"}, types, staff) is True
+    assert evaluate(cond, {"company": "c2"}, types, staff) is False
+    assert evaluate(cond, {"company": None}, types, staff) is False
+    assert evaluate(cond, {"company": "c1"}, types, UserAttributes("u2")) is False
+    with pytest.raises(ConditionError, match="şirketi"):
+        normalize({"field": "company", "op": "eq", "value": "$user.company"})
+    assert "kişinin şirketi" in describe(cond, {"company": "Şirket"})
