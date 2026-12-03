@@ -444,9 +444,9 @@ details:
     security: [Etki analizi, Hazırlayan onaylayamaz (API + kısıt + tetikleyici), SHA-256 değişiklik dosyası]
   secrets:
     phase: F0
-    text: Repoda ve imajda hiçbir sır bulunmaz. Kimlik bilgileri kurum sır kasasından çalışma zamanında okunur ve döndürülebilir. Servisler sırları yalnızca dosyadan okur (*_FILE); ortam değişkeni veya komut satırı kullanılmaz.
-    tech: [Kurum sır kasası, "compose secrets (geliştirme)", gitleaks]
-    security: []
+    text: Repoda ve imajda hiçbir sır bulunmaz. Kimlik bilgileri kurum sır kasasından çalışma zamanında okunur ve döndürülebilir. Servisler sırları yalnızca dosyadan okur (*_FILE); ortam değişkeni veya komut satırı kullanılmaz. Üretimde her servisin sırları kendi klasöründedir ve yalnız ona bağlanır (0400); bağlantı dizesi servisin kendi giriş rolüyledir. EVREN_ENV=production iken servis açılmadan önce ayarlar, sır dosyalarının izinleri, yasak geliştirme ayarları (simülatör, düz HTTP, dev oturumu, ortam değişkeninde sır) ve yer tutucu değerler denetlenir; hata varsa servis açılmaz (ADR-0093).
+    tech: [Kurum sır kasası, "compose secrets (geliştirme)", gitleaks, "evren_core.preflight (ayar kataloğu)", "deploy/production"]
+    security: [Servis başına sır klasörü, Açılışta üretim kapısı, Ön denetim çıktısında sır yok]
   ai_governance:
     phase: F3
     text: Yapay zekâ önerir, insan karar verir. Her öneri açıklama, model ve girdi kaydıyla saklanır (ai.proposal; öneren karar veremez). Z1.5 (ADR-0070) ile kapı eklendi — bir yapay zekâ kullanımı yalnız açıksa, etki değerlendirmesi geçerliyse (gözden geçirme tarihi, kabul edilen kalan risk) ve öneriyi yapan model onaylıysa çalışır; kapı her istekte öneri ucunda ve MCP çağrısında bakar, ret denetim izinde. Kullanım durumları, onaylı modeller ve değerlendirmeler panelden değişiklik setiyle (dört göz). YZ-01 ve YZ-02 kontrolleri GRC Platformu'na kanıt olarak gider; ISO/IEC 42001 Annex A maddeleri Evren'deki karşılıklarıyla eşlenir (standart metni GRC'de, lisanslı). Z1.7 (ADR-0072) ile ilk kullanım çalışıyor — eşleşme ikinci görüşü; Evren modele bağlı değil (OpenAI uyumlu şirket içi uç ya da geliştirmede şablon simülatörü), istem alanları veri sayar, sınır dışı yanıt reddedilir ve metni saklanmaz.
@@ -469,8 +469,8 @@ details:
     security: [Değiştirilemezlik tanığı]
   supply_chain:
     phase: F0
-    text: Bağımlılıklar hash ile kilitlenir, imaj taranır ve SBOM üretilir. CI eylemleri commit SHA ile, dış konteyner görüntüleri özetle (digest) sabitlenir. Evren tek imajdır; root olmayan kullanıcı ve salt okunur kökle çalışır. Sır taraması ve SAST her değişiklikte çalışır.
-    tech: [pip --require-hashes, Trivy, gitleaks, bandit, pip-audit, "deploy/Dockerfile"]
+    text: Bağımlılıklar hash ile kilitlenir, imaj taranır ve SBOM üretilir. CI eylemleri commit SHA ile, dış konteyner görüntüleri özetle (digest) sabitlenir. Evren tek imajdır; root olmayan kullanıcı ve salt okunur kökle çalışır. Sır taraması ve SAST her değişiklikte çalışır. Üretim yığını imajı kurum kayıt defterinden özetiyle çeker; her servis bütün yetkileri bırakarak, ayrıcalık yükseltmesiz ve süreç/bellek sınırıyla çalışır; kullanıcıların tek girişi kurum sertifikalı TLS ters vekilidir. Kurulum ve her yükseltme salt okunur duman testiyle biter (ADR-0093, docs/17).
+    tech: [pip --require-hashes, Trivy, gitleaks, bandit, pip-audit, "deploy/Dockerfile", "deploy/production (compose, Caddy)", "tools/smoke_check.py"]
     security: []
   threat_model:
     phase: F0

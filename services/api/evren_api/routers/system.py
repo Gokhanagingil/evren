@@ -22,6 +22,7 @@ from evren_core.search import ALIAS
 
 from ..config import REPO_ROOT
 from ..deps import Ctx, context
+from .audit import SEAL_LAG
 
 router = APIRouter(prefix="/api/v1", tags=["system"])
 
@@ -486,31 +487,68 @@ def _grc(cur: Any, now: datetime, beats: dict[str, list[Any]]) -> dict[str, Any]
     return _component("grc", label, state, summary, items, " ".join(findings[1:]) or None)
 
 
+def _audit_seals(cur: Any, now: datetime) -> dict[str, Any]:
+    """Denetim izi mühürleri (ADR-0039): mühürleme sürüyor mu, doğrulama bozulma buldu mu."""
+    cur.execute("""SELECT (SELECT max(period_end) FROM audit.seal), (SELECT count(*) FROM audit.seal),
+                          (SELECT max(checked_at) FROM audit.seal_check),
+                          (SELECT count(*) FROM audit.seal_check
+                            WHERE NOT ok AND checked_at > now() - interval '30 days')""")
+    last_end, seals, last_check, failed = cur.fetchone()
+    label = "Denetim izi mühürleri"
+    items = [("Mühür", _num(seals)), ("Son mühürlenen dönem", _ago(last_end, now)),
+             ("Son doğrulama", _ago(last_check, now)),
+             ("Doğrulanamayan (son 30 gün)", _num(failed) if failed else None)]
+    if failed:
+        return _component("audit_seals", label, "bad", f"Son 30 günde {failed} mühür doğrulanamadı", items,
+                          "Kayıtlar mühürlendikten sonra değişmiş olabilir: Denetim → Bütünlük sayfasında dönemi "
+                          "inceleyin ve bulgu olarak kaydedin.")
+    if not seals:
+        return _component("audit_seals", label, "warn", "Denetim izi henüz mühürlenmedi", items,
+                          "Görev çalışanı denetim izini saatte bir mühürler; çalıştığını denetleyin.")
+    if now - last_end > SEAL_LAG:
+        return _component("audit_seals", label, "warn", f"Son mühür {_ago(last_end, now)}: mühürleme durmuş olabilir",
+                          items, "Görev çalışanı denetim izini saatte bir mühürler; çalıştığını denetleyin.")
+    return _component("audit_seals", label, "ok", f"Son mühür {_ago(last_end, now)}; doğrulamada bozulma yok", items)
+
+
+def platform_components(cur: Any, now: datetime) -> list[dict[str, Any]]:
+    """API ve OpenSearch dışındaki bütün bileşenler: veritabanından hesaplanır. Sistem durumu sayfası ve kurulum
+    sonrası duman testi (``tools/smoke_check.py --database``) aynı hesabı kullanır."""
+    beats = _heartbeats(cur)
+    return [
+        _database(cur, now),
+        _migrations(cur, REPO_ROOT / "db" / "migrations"),
+        _kafka(beats),
+        *[_service(kind, beats.get(kind, []), now) for kind in SERVICES],
+        _outbox(cur, beats, now),
+        _webhooks(cur, now),
+        _grc(cur, now, beats),
+        _queues(cur, beats),
+        _sources(cur, now),
+        _backup(cur, now),
+        _history(cur, now),
+        _audit_seals(cur, now),
+    ]
+
+
+AUTH_LABEL = {"entra": "Entra ID", "local": "yerel hesap (parola)", "dev": "geliştirme (dev)"}
+
+
 @router.get("/system/status")
 def system_status(ctx: Ctx = Depends(context)) -> dict[str, Any]:
     """Platformun bütün parçalarının durumu (yalnızca ``platform`` okuma izniyle)."""
     ctx.require("platform", "read")
     settings = ctx.state.settings
-    migrations_dir = REPO_ROOT / "db" / "migrations"
     with ctx.conn.cursor() as cur:
         cur.execute("SELECT now()")
         now = cur.fetchone()[0]
-        beats = _heartbeats(cur)
+        rest = platform_components(cur, now)
         components = [
             _component("api", "Evren API", "ok", "Bu yanıtı veren örnek",
-                       [("Kimlik doğrulama", "Entra ID" if settings.auth_mode == "entra" else "geliştirme (dev)")]),
-            _database(cur, now),
-            _migrations(cur, migrations_dir),
-            _kafka(beats),
+                       [("Kimlik doğrulama", AUTH_LABEL.get(settings.auth_mode, settings.auth_mode))]),
+            *rest[:3],
             _opensearch(ctx, cur),
-            *[_service(kind, beats.get(kind, []), now) for kind in SERVICES],
-            _outbox(cur, beats, now),
-            _webhooks(cur, now),
-            _grc(cur, now, beats),
-            _queues(cur, beats),
-            _sources(cur, now),
-            _backup(cur, now),
-            _history(cur, now),
+            *rest[3:],
         ]
     worst = max((c["state"] for c in components), key=lambda s: SEVERITY[s])
     overall = worst if worst != "off" else "ok"

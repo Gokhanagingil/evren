@@ -1,0 +1,216 @@
+# Evren — ÜRETİM yığını (D1, ADR-0093). Başvuru biçimi: VM üzerinde Docker Compose. Kubernetes/OpenShift'te aynı
+# sözleşme (tek imaj + komut, ortak ortam dosyası, servis başına sır klasörü, sağlık denetimi, sıkılaştırma) karşılığına
+# çevrilir; ayrıntı docs/17-kurulum-ve-yukseltme.md.
+#
+# Altyapı bu dosyada YOKTUR, kurumdan gelir: PostgreSQL 16 (DBA), Kafka (SASL_SSL + konu ACL'leri; servis başına
+# kimlik), OpenSearch (güvenlik eklentisi + TLS), kurum sertifikaları. Test sunucusu yığını ayrıdır (deploy/server).
+#
+#   evren.env              ortak ayarlar (şablon: evren.env.example; sır değeri yazılmaz)
+#   $EVREN_SECRETS/<servis>/   servisin sır dosyaları → konteynerde /run/secrets (0400, sahibi 10001; edge için 0)
+#   $EVREN_CONFIG/         sır olmayan yapılandırma → /etc/evren (ca/kurum-ca.pem, connectors.yaml)
+#
+# Sıra (docs/17): ön denetim (preflight.sh) → yedek → göç (run --rm migrate) → up -d → duman testi (run --rm smoke).
+# EVREN_ENV=production: her servis açılırken üretim kurallarını denetler; simülatör, düz HTTP, geliştirme anahtarı,
+# yer tutucu değer ya da açık sır dosyası varsa açılmaz.
+name: evren
+
+x-hardening: &hardening
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: {max-size: "20m", max-file: "5"}
+
+x-evren: &evren
+  <<: *hardening
+  image: ${EVREN_IMAGE:?EVREN_IMAGE gerekli - kurum kayıt defterindeki taranmış imaj, özetiyle (kayit/evren@sha256:...)}
+  env_file: [evren.env]
+  user: "10001:10001"
+  read_only: true
+  tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=64m"]
+  cap_drop: [ALL]
+  pids_limit: 256
+  networks: [evren]
+
+services:
+  # ---------------------------------------------------------------- tek seferlik işler (profil: tools)
+  migrate:
+    <<: *evren
+    profiles: [tools]
+    restart: "no"
+    command: ["migrate", "--service-roles", "/run/secrets"]
+    volumes:
+      - ${EVREN_CONFIG:-/opt/evren/config}:/etc/evren:ro
+      - ${EVREN_SECRETS:-/opt/evren/secrets}/migrate:/run/secrets:ro
+
+  smoke:
+    <<: *evren
+    profiles: [tools]
+    restart: "no"
+    command: ["smoke", "--database"]
+    environment:
+      EVREN_SMOKE_CA_FILE: /etc/evren/ca/kurum-ca.pem   # kullanıcı adresinin sertifikasını doğrulayan kurum CA'sı
+    volumes:
+      - ${EVREN_CONFIG:-/opt/evren/config}:/etc/evren:ro
+      - ${EVREN_SECRETS:-/opt/evren/secrets}/migrate:/run/secrets:ro
+
+  # ---------------------------------------------------------------- servisler
+  api:
+    <<: *evren
+    command: ["api"]
+    environment:
+      EVREN_HOST: 0.0.0.0
+      EVREN_PORT: "8088"
+    volumes:
+      - ${EVREN_CONFIG:-/opt/evren/config}:/etc/evren:ro
+      - ${EVREN_SECRETS:-/opt/evren/secrets}/api:/run/secrets:ro
+    mem_limit: 2g
+    healthcheck:
+      test: ["CMD", "python", "/app/deploy/evren.py", "healthcheck", "api"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 20s
+
+  worker:
+    <<: *evren
+    command: ["worker"]
+    environment:
+      EVREN_KAFKA_USERNAME: evren-worker
+    volumes:
+      - ${EVREN_CONFIG:-/opt/evren/config}:/etc/evren:ro
+      - ${EVREN_SECRETS:-/opt/evren/secrets}/worker:/run/secrets:ro
+    mem_limit: 2g
+    healthcheck:
+      test: ["CMD", "python", "/app/deploy/evren.py", "healthcheck", "worker"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 30s
+
+  ingest:
+    <<: *evren
+    command: ["ingest"]
+    environment:
+      EVREN_KAFKA_USERNAME: evren-ingest
+    volumes:
+      - ${EVREN_CONFIG:-/opt/evren/config}:/etc/evren:ro
+      - ${EVREN_SECRETS:-/opt/evren/secrets}/ingest:/run/secrets:ro
+    mem_limit: 2g
+    healthcheck:
+      test: ["CMD", "python", "/app/deploy/evren.py", "healthcheck", "ingest"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 30s
+
+  gateway:
+    <<: *evren
+    command: ["gateway"]
+    environment:
+      EVREN_GATEWAY_HOST: 0.0.0.0
+      EVREN_GATEWAY_PORT: "8089"
+      EVREN_KAFKA_USERNAME: evren-gateway
+    ports: ["${EVREN_GATEWAY_BIND:-0.0.0.0}:8089:8089"]   # bağlayıcılar; geçit kendi TLS'iyle (sertifika sırrı)
+    volumes:
+      - ${EVREN_CONFIG:-/opt/evren/config}:/etc/evren:ro
+      - ${EVREN_SECRETS:-/opt/evren/secrets}/gateway:/run/secrets:ro
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD", "python", "/app/deploy/evren.py", "healthcheck", "gateway"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 20s
+
+  indexer:
+    <<: *evren
+    command: ["indexer"]
+    environment:
+      EVREN_KAFKA_USERNAME: evren-indexer
+    volumes:
+      - ${EVREN_CONFIG:-/opt/evren/config}:/etc/evren:ro
+      - ${EVREN_SECRETS:-/opt/evren/secrets}/indexer:/run/secrets:ro
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD", "python", "/app/deploy/evren.py", "healthcheck", "indexer"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 40s
+
+  governance:
+    <<: *evren
+    command: ["governance"]
+    volumes:
+      - ${EVREN_CONFIG:-/opt/evren/config}:/etc/evren:ro
+      - ${EVREN_SECRETS:-/opt/evren/secrets}/governance:/run/secrets:ro
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD", "python", "/app/deploy/evren.py", "healthcheck", "governance"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 40s
+
+  sn-sync:
+    <<: *evren
+    command: ["sn-sync"]
+    volumes:
+      - ${EVREN_CONFIG:-/opt/evren/config}:/etc/evren:ro
+      - ${EVREN_SECRETS:-/opt/evren/secrets}/sn-sync:/run/secrets:ro
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD", "python", "/app/deploy/evren.py", "healthcheck", "sn-sync"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 40s
+
+  connector-runner:
+    <<: *evren
+    command: ["connector-runner"]
+    volumes:
+      - ${EVREN_CONFIG:-/opt/evren/config}:/etc/evren:ro
+      - ${EVREN_SECRETS:-/opt/evren/secrets}/connector-runner:/run/secrets:ro
+      - ${EVREN_ARCHIVE_PATH:-/var/lib/evren/archive}:/var/lib/evren/archive   # şifreli birim (ham yük arşivi)
+    mem_limit: 2g
+    healthcheck:
+      test: ["CMD", "python", "/app/deploy/evren.py", "healthcheck", "connector-runner"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 40s
+
+  # ---------------------------------------------------------------- TLS ters vekili (kullanıcıların tek girişi)
+  edge:
+    <<: *hardening
+    image: caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d
+    environment:
+      EVREN_SITE: ${EVREN_SITE:?EVREN_SITE gerekli - kullanıcıların açtığı ad (ör. evren.kurum.local)}
+    ports: ["${EVREN_EDGE_BIND:-0.0.0.0}:443:443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${EVREN_SECRETS:-/opt/evren/secrets}/edge:/etc/caddy/tls:ro   # tls.crt (zincirle), tls.key
+      - caddy_data:/data
+      - caddy_config:/config
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    read_only: true
+    tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=16m"]
+    mem_limit: 256m
+    pids_limit: 100
+    networks:
+      evren: {ipv4_address: 172.30.240.10}   # API'de EVREN_TRUSTED_PROXIES bu adres
+    depends_on:
+      api: {condition: service_healthy}
+
+networks:
+  evren:
+    ipam:
+      config:
+        - subnet: 172.30.240.0/24
+
+volumes:
+  caddy_data:
+  caddy_config:

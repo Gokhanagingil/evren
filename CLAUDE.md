@@ -88,6 +88,9 @@ EVREN_TEST_PG=1 python -m pytest packages/evren-core/tests/test_backup_pg.py   #
 python tools/backup.py history-archive --purge | history-verify | history-prune --dry-run   # süresi dolan geçmiş (ADR-0058)
 python tools/local_account.py bootstrap --username evren.yonetici --name "Kurulum Yöneticisi"   # yerel giriş: ilk yönetici (ADR-0083)
 sh deploy/server/deploy.sh                  # test sunucusu (yalnız sunucuda; iş akışı deploy-test.yml çalıştırır; docs/15)
+python tools/preflight.py --check-template  # üretim yapılandırma şablonları ayar kataloğuyla aynı mı (--template, --compose-env, --layout; ADR-0093)
+sh deploy/production/preflight.sh           # kurum ortamı: üretim ön denetimi (servis başına; docs/17)
+python tools/smoke_check.py --url https://<ad> --database   # kurulum sonrası salt okunur duman testi (evren smoke)
 
 # Metadata doğrula / tohum SQL üret
 python tools/load_metadata.py --check
@@ -305,6 +308,10 @@ packages/evren-core/      Saf alan mantığı + testler
   sources.py              kaynak rolleri, veri kaynağı yaşam döngüsü (ADR-0009); hazırlama rolü türü (provisioning:
                           self-service talebi, gözlemci değil; ADR-0052)
   web.py                  güvenlik başlıkları (tek kaynak)
+  preflight.py            üretim ön denetimi (D1.1, ADR-0093): ayar kataloğu (kodda okunan her EVREN_* burada; test denetler),
+                          şablonların üretimi (deploy/production/*.example), kurallar (yasak ayar, yer tutucu, https, sır
+                          dosyası izinleri, servisin kendi giriş rolü, bağlayıcı simülatörü); EVREN_ENV=production iken
+                          servis açılış kapısı (deploy/evren.py); araç tools/preflight.py, duman testi tools/smoke_check.py
 connectors/<kaynak>/      kaynak başına eşleme dosyaları; samples/ sentetik örnek veri (simülatör)
 metadata/                 ServiceNow uyumlu sözlük tohumları (doğruluk kaynağı)
   changes/                yayınlanmış değişiklik setleri (şema ve kural işlemleri); yükleyici ad sırasıyla uygular
@@ -385,7 +392,9 @@ services/                 api, reconciler (çalışan + alım tüketicisi + outb
                           saklama süresi veritabanına onaylı setten uygulanır, ADR-0067)
 deploy/                   tek imaj (Dockerfile, evren.py giriş noktası), compose geliştirme yığını, Kafka konuları, connectors.dev.yaml;
                           server/ test sunucusu (yalıtılmış compose projesi lite/full, Caddy ters vekili internal/acme,
-                          deploy.sh, backup.sh, admin.sh; iş akışı .github/workflows/deploy-test.yml; ADR-0083, docs/15)
+                          deploy.sh, backup.sh, admin.sh; iş akışı .github/workflows/deploy-test.yml; ADR-0083, docs/15);
+                          production/ kurum ortamı (compose: servis başına sır klasörü, sıkılaştırma, Caddy TLS ters vekili;
+                          evren.env.example ve compose.env.example katalogdan üretilir; preflight.sh; ADR-0093, docs/17)
 docs/                     mimari belgeler, ADR'ler; kilavuz/ kullanım kılavuzu (kilavuz.yaml + konu başına Markdown, ADR-0033)
 tools/                    yükleyici, harita/büyük resim/plan/demo üreticileri, SN dışa aktarım, geliştirme sunucusu, yedek aracı (backup.py)
 ```

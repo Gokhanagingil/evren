@@ -14,14 +14,14 @@ from psycopg.types.json import Jsonb
 
 from evren_api import create_app
 from evren_api.config import Settings
-from evren_api.routers.system import _backup, _grc, _webhooks
+from evren_api.routers.system import AUTH_LABEL, _audit_seals, _backup, _grc, _webhooks, platform_components
 from evren_core.opensearch_client import OpenSearchError
 
 from .conftest import make_client
 
 COMPONENTS = {"api", "database", "migrations", "kafka", "opensearch", "svc_requests", "svc_ingest", "svc_indexer",
               "svc_connector", "svc_gateway", "svc_governance", "svc_sn_sync", "outbox", "webhooks", "grc", "queues", "sources",
-              "backup", "history"}
+              "backup", "history", "audit_seals"}
 
 
 @pytest.fixture
@@ -286,3 +286,45 @@ def test_grc_component_shows_mode_backlog_and_rejections():
         assert items["Kip"] == "açık" and items["Gönderilecek"] == "1" and items["Son 7 günde reddedilen"] == "1"
         cur.execute("UPDATE ingest.worker_heartbeat SET details = '{\"grc\": \"kapalı\"}' WHERE worker_id = 'grc-test'")
         assert "GRC adresi tanımlı değil" in _grc(cur, now, {})["summary"]
+
+
+def test_audit_seal_component_follows_sealing_and_verification():
+    """Denetim izi mühürleri (D1.1): mühür yoksa ya da eskiyse dikkat, doğrulanamayan mühür varsa sorun. Senaryo geri
+    alınan işlemde kurulur (mühürler yalnız eklenir)."""
+    with psycopg.connect() as c, c.cursor() as cur:
+        cur.execute("SELECT now()")
+        now = cur.fetchone()[0]
+        if cur.execute("""SELECT count(*) FROM audit.seal_check
+                           WHERE NOT ok AND checked_at > now() - interval '30 days'""").fetchone()[0]:
+            pytest.skip("Bu veritabanında doğrulanamayan mühür var: temiz başlangıç gereken senaryo")
+        before = _audit_seals(cur, now)
+        assert before["state"] in ("ok", "warn")
+        h = "a" * 64
+
+        def seal(hours_ago: float) -> int:
+            cur.execute("""INSERT INTO audit.seal (stream, period_start, period_end, row_count, digest, prev_chain,
+                                                   chain, sealed_by)
+                           VALUES ('security', now() - (%s + 1) * interval '1 hour', now() - %s * interval '1 hour',
+                                   0, %s, %s, %s, 'test') RETURNING id""", (hours_ago, hours_ago, h, h, h))
+            return cur.fetchone()[0]
+
+        sid = seal(0.5)
+        fresh = _audit_seals(cur, now)
+        assert fresh["state"] == "ok" and fresh["summary"].startswith("Son mühür") and "bozulma yok" in fresh["summary"]
+        cur.execute("INSERT INTO audit.seal_check (seal, checked_by, ok, problem) VALUES (%s, 'test', false, 'x')",
+                    (sid,))
+        broken = _audit_seals(cur, now)
+        assert broken["state"] == "bad" and broken["summary"] == "Son 30 günde 1 mühür doğrulanamadı"
+        assert "Bütünlük" in broken["note"]
+        c.rollback()
+
+
+def test_platform_components_are_shared_with_the_smoke_check_and_auth_is_labelled(operator):
+    """Duman testi (tools/smoke_check.py --database) sistem durumu sayfasıyla aynı bileşenleri hesaplar."""
+    with psycopg.connect() as c, c.cursor() as cur:
+        cur.execute("SELECT now()")
+        ids = {x["id"] for x in platform_components(cur, cur.fetchone()[0])}
+    assert ids == COMPONENTS - {"api", "opensearch"}
+    api = status(operator)["by_id"]["api"]
+    assert {"label": "Kimlik doğrulama", "value": "geliştirme (dev)"} in api["items"]
+    assert AUTH_LABEL["local"] == "yerel hesap (parola)" and AUTH_LABEL["entra"] == "Entra ID"

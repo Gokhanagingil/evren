@@ -12,3 +12,4 @@ dist/
 secrets/
 metadata/imported/raw.json
 verification/
+deploy/production/evren.env

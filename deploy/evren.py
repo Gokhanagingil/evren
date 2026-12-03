@@ -16,8 +16,13 @@
     evren sn-sync      ServiceNow replikası: kapsamdaki CI'ları IRE ile iter; mod panelden (--once, --check)
     evren demo         sentetik demo verisini yükle (yalnızca EVREN_ALLOW_DEMO=1; boş geliştirme veritabanı)
     evren healthcheck  api|gateway|worker|ingest|indexer|connector-runner|governance|sn-sync — konteyner sağlık denetimi
+    evren preflight    üretim ön denetimi: ayarlar, sır dosyaları, servis yükleyicisi (--service api …; ADR-0093)
+    evren smoke        kurulum sonrası salt okunur duman testi (--url, --gateway-url, --database; ADR-0093)
 
 Sırlar dosyadan okunur (``*_FILE`` ortam değişkenleri); hiçbir sır komut satırına veya günlüğe yazılmaz.
+
+``EVREN_ENV=production`` iken her servis açılmadan önce üretim kurallarını denetler (simülatör, düz HTTP, geliştirme
+anahtarı, yer tutucu değer, eksik ayar, sır dosyası izinleri); hata varsa açılmaz, çıkış kodu 2 (ADR-0093).
 """
 from __future__ import annotations
 
@@ -176,11 +181,51 @@ def healthcheck(target: str) -> int:
     return 2
 
 
+#: Komut → ön denetimdeki servis adı (açılış kapısı yalnız uzun süre çalışan servislerde)
+GATED = {"api": "api", "worker": "worker", "ingest": "ingest", "gateway": "gateway", "indexer": "indexer",
+         "governance": "governance", "sn-sync": "sn-sync", "connector-runner": "connector-runner"}
+
+
+def production_gate(service: str) -> int:
+    """``EVREN_ENV=production``: üretim kurallarına uymayan yapılandırmayla servis açılmaz (ADR-0093)."""
+    if os.environ.get("EVREN_ENV") != "production":
+        return 0
+    from evren_core import preflight as pf
+
+    findings = pf.check(os.environ, [service])
+    for f in findings:
+        if f.level != "bilgi":
+            print(f.line(), file=sys.stderr)
+    if pf.errors(findings):
+        print(f"{pf.summary(findings)} — {service} açılmadı (EVREN_ENV=production). "
+              "Ayrıntı: docs/17-kurulum-ve-yukseltme.md", file=sys.stderr)
+        return 2
+    return 0
+
+
+def preflight(args: list[str]) -> int:
+    import preflight as p
+
+    return p.main(args)
+
+
+def smoke(args: list[str]) -> int:
+    import smoke_check
+
+    return smoke_check.main(args)
+
+
 def main(argv: list[str]) -> int:
     if not argv:
         print(__doc__, file=sys.stderr)
         return 2
     cmd, rest = argv[0], argv[1:]
+    if cmd in GATED and (code := production_gate(GATED[cmd])):
+        return code
+    if cmd == "preflight":
+        return preflight(rest)
+    if cmd == "smoke":
+        return smoke(rest)
     if cmd == "api":
         return api()
     if cmd == "worker":

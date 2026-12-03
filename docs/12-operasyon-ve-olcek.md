@@ -239,21 +239,29 @@ Süreler başlangıç önerisidir; kurumun saklama ve imha politikasıyla (KVKK)
 
 ## Dağıtım
 
-- Hedef ortam açık soru: Kubernetes/OpenShift mi, VM üzerinde Docker mı? (Proje sahibi en son paylaşacak; U10.) İki durumda da:
-  - imaj imzalı ve taranmış;
-  - root olmayan kullanıcı, salt okunur kök dosya sistemi;
-  - sırlar dosya olarak bağlanır;
-  - ağ politikaları servis bazında tanımlanır.
-- Migrasyonlar sürüm kontrollü ve geri alınabilir yazılır. Yıkıcı değişiklikler iki adımda yapılır: önce genişlet, sonra daralt.
+Kurum ortamına kurulum, yükseltme ve geri dönüş adım adım **[docs/17](17-kurulum-ve-yukseltme.md)**'dedir
+(ADR-0093). Özet:
+
+- Başvuru biçimi VM üzerinde Docker Compose'tur (`deploy/production`). Kubernetes/OpenShift aynı sözleşmenin
+  karşılığıdır (docs/17 bölüm 8). Her iki durumda:
+  - imaj taranmış ve özetle sabit;
+  - root olmayan kullanıcı, salt okunur kök dosya sistemi, bütün yetkiler bırakılmış;
+  - sırlar servis başına klasörde, dosya olarak;
+  - ağ servis bazında sınırlı; kullanıcıların tek girişi TLS ters vekili.
+- `EVREN_ENV=production` iken her servis açılmadan önce üretim kurallarını denetler, hata varsa açılmaz. Kurulumdan
+  önce ön denetim (`deploy/production/preflight.sh`), sonra salt okunur duman testi (`evren smoke`).
+- Göçler sürüm kontrollüdür ve **yalnız ileri** yazılır; geri alma betiği yoktur. Yıkıcı değişiklikler iki sürümde
+  yapılır: önce genişlet, sonra daralt. Olağan geri dönüş önceki imaj özetidir. Daraltmadan sonra geri dönüş belirli
+  ana geri yüklemedir (yukarıda "Gerçek bir kurtarma").
 - Ortamlar: geliştirme → test → ön üretim → üretim. Ön üretimde anonimleştirilmiş veri kullanılır.
 
 ### Bugün hazır olan (U1, ADR-0016)
 
-Üretim dağıtım biçimi hedef ortamla birlikte yazılacak. Aşağıdaki sözleşme o biçimden bağımsızdır ve CI'da her değişiklikte sınanır.
+Aşağıdaki sözleşme dağıtım biçiminden bağımsızdır ve CI'da her değişiklikte sınanır. Üretim paketi bu sözleşmenin üstündedir (docs/17).
 
 | Parça | Ne | Nerede |
 | --- | --- | --- |
-| İmaj | Tek Evren imajı; komut servisi seçer: `api`, `gateway`, `worker`, `ingest`, `migrate`, `connector`, `demo`, `healthcheck api\|gateway\|worker\|ingest`. uid 10001, hash'li bağımlılıklar, temel görüntü özetle sabit | `deploy/Dockerfile`, `deploy/evren.py` |
+| İmaj | Tek Evren imajı; komut servisi seçer: `api`, `gateway`, `worker`, `ingest`, `migrate`, `connector`, `demo`, `healthcheck <servis>`, `preflight`, `smoke`. uid 10001, hash'li bağımlılıklar, temel görüntü özetle sabit | `deploy/Dockerfile`, `deploy/evren.py` |
 | Alım geçidi | Bağlayıcıların tek giriş noktası (`/ingest/v1`). TLS (`EVREN_GATEWAY_TLS_CERT_FILE`/`_KEY_FILE`), mTLS için `EVREN_GATEWAY_TLS_CLIENT_CA_FILE`. Ağa TLS'siz açılmaz. Yatay ölçeklenir (hız sınırı örnek başına) | ADR-0017 |
 | Alım tüketicisi | `evren ingest`: `evren.ingest.record.v1` tüketici grubu (`evren-reconciler`). En fazla bölüm sayısı (6) kadar örnek paralel çalışır; aynı nesneyi anlatan farklı kaynak kayıtları kimlik kilidiyle sıraya girer, mükerrer CI açılmaz. Kayıtlar 20'lik işlemlerle uygulanır (kayıt başına kayıt noktası) | ADR-0017, ADR-0048 |
 | Arama dizinleyicisi | `evren indexer`: `evren.cmdb.ci.changed.v1` (grup `evren-indexer`) → güncel CI → OpenSearch `evren-cmdb-ci` takma adı. Açılışta dizini doğrular/kurar; `evren indexer --reindex` tam yeniden dizinleme (kesintisiz). Giriş rolü `evren_indexer_svc` → `evren_app_indexer` | ADR-0018 |

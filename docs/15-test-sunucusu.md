@@ -2,7 +2,7 @@
 
 Evren'i bir test sunucusunda, aynı sunucudaki öteki uygulamalara (ör. GRC Platformu) dokunmadan çalıştırmanın yolu.
 Karar ve gerekçe: [ADR-0083](adr/0083-yerel-giris-ve-test-sunucusu.md). Kurum ortamına kurulum ayrıdır
-(`docs/12-operasyon-ve-olcek.md`, yol haritasında D1).
+([docs/17](17-kurulum-ve-yukseltme.md), ADR-0093).
 
 **Bu bir test kurulumudur.** Gerçek kurum verisi konmaz; sentetik demo verisiyle çalışır. ServiceNow, GRC Platformu,
 e-posta, Teams ve webhook teslimleri simülatöre gider: sunucudan kurum sistemlerine istek çıkmaz.

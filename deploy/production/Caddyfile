@@ -1,0 +1,26 @@
+# Evren ÜRETİM TLS ters vekili (D1, ADR-0093): kurumun sertifikasıyla, yalnız 443. Düz HTTP portu açılmaz (80 yok,
+# yönlendirme yok). Sertifika ve anahtar $EVREN_SECRETS/edge/ klasöründen (tls.crt zincirle, tls.key; sahibi 0, 0400).
+# Erişim günlüğü yazılmaz (kişisel veri); API kendi denetim izini tutar. X-Forwarded-For ve -Proto'yu Caddy kendisi
+# yazar (istemcinin gönderdiğini yok sayar); API yalnız bu vekile güvenir (EVREN_TRUSTED_PROXIES=172.30.240.10).
+{
+	admin off
+	auto_https off
+	servers {
+		protocols h1 h2
+	}
+}
+
+{$EVREN_SITE}:443 {
+	tls /etc/caddy/tls/tls.crt /etc/caddy/tls/tls.key {
+		protocols tls1.2 tls1.3
+	}
+	header -Server
+	request_body {
+		max_size 20MB
+	}
+	reverse_proxy api:8088 {
+		transport http {
+			read_timeout 120s
+		}
+	}
+}
