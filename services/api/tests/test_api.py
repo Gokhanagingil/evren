@@ -66,7 +66,10 @@ def test_me_reports_roles_and_capabilities(client, reader):
                          # Yönetim paneli kartları (C1.8, ADR-0089): kural istisnası, lisans hakkı, paylaşılan görünüm
                          "rules_admin": False, "license_write": False, "list_view": False,
                          "reference": False,  # referans verisi girişi: Konfigürasyon yöneticisi (ADR-0090)
-                         "audit_review": False}  # denetim incelemesi kartı: Denetçinin inceleme izni (C1.10, ADR-0092)
+                         "audit_review": False,  # denetim incelemesi kartı: Denetçinin inceleme izni (C1.10, ADR-0092)
+                         # devredilen modüller (O1, ADR-0096): sınama istemcisinde açık; yetki gerektirmeyen sekmeler
+                         "changes": True, "cost": True}
+    assert me["frozen"] == []  # sınama istemcisi modülleri açar; öntanımlı kapalı hâl test_api_handover.py'de
     assert me["sys_user"] == {"mapped": False, "name": None}  # test kullanıcısının sys_user kaydı yok
     assert reader.get("/api/v1/me").json()["can"]["review_match"] is False
 
