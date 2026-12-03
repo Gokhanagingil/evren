@@ -93,6 +93,9 @@ def source_http(spec: SourceSpec, args: argparse.Namespace, env: dict[str, str]
         except ValueError:
             raise ConfigError("EVREN_SOURCE_LOOKBACK_DAYS tam sayı olmalı") from None
     recorder = None
+    if args.simulate and env.get("EVREN_ENV") == "production":
+        # Simülatör ve test ortamı dosya kaynağı (tools/testenv_reference.py) yalnız test içindir (F1-44)
+        raise ConfigError("--simulate üretimde kullanılamaz (sentetik örnek ya da test ortamı dosyası)")
     if args.simulate or args.replay:
         if spec.auth == "login":
             options["credentials"] = ("simulasyon", "simulasyon")  # simülatör/kayıt gerçek kimlik istemez

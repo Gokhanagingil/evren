@@ -90,6 +90,7 @@ python tools/backup.py base | verify | drill --run-as postgres | restore <kimlik
 EVREN_TEST_PG=1 python -m pytest packages/evren-core/tests/test_backup_pg.py   # gerçek geçici kümede yedek → tatbikat (initdb, pg_basebackup gerekir)
 python tools/backup.py history-archive --purge | history-verify | history-prune --dry-run   # süresi dolan geçmiş (ADR-0058)
 python tools/local_account.py bootstrap --username evren.yonetici --name "Kurulum Yöneticisi"   # yerel giriş: ilk yönetici (ADR-0083)
+python tools/testenv_reference.py --in <csv klasörü> --apply   # test ortamı referans verisi (CSV; üretimde reddedilir; F1-44)
 sh deploy/server/deploy.sh                  # test sunucusu (yalnız sunucuda; iş akışı deploy-test.yml çalıştırır; docs/15)
 python tools/preflight.py --check-template  # üretim yapılandırma şablonları ayar kataloğuyla aynı mı (--template, --compose-env, --layout; ADR-0093)
 sh deploy/production/preflight.sh           # kurum ortamı: üretim ön denetimi (servis başına; docs/17)

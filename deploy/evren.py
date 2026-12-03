@@ -15,6 +15,8 @@
     evren governance   görev çalışanı: yönetişim görevlerini kanala (ServiceNow) teslim eder, eşitler, kapatır (--once)
     evren sn-sync      ServiceNow replikası: kapsamdaki CI'ları IRE ile iter; mod panelden (--once, --check)
     evren demo         sentetik demo verisini yükle (yalnızca EVREN_ALLOW_DEMO=1; boş geliştirme veritabanı)
+    evren reference-file  test ortamı referans dosyası: CSV → ServiceNow biçimi (--out) ya da uzlaştırıcıya (--apply);
+                       üretimde reddedilir (F1-44)
     evren healthcheck  api|gateway|worker|ingest|indexer|connector-runner|governance|sn-sync — konteyner sağlık denetimi
     evren preflight    üretim ön denetimi: ayarlar, sır dosyaları, servis yükleyicisi (--service api …; ADR-0093)
     evren smoke        kurulum sonrası salt okunur duman testi (--url, --gateway-url, --database; ADR-0093)
@@ -146,6 +148,12 @@ def demo() -> int:
     return load_demo_pg.main([])
 
 
+def reference_file(args: list[str]) -> int:
+    import testenv_reference
+
+    return testenv_reference.main(args)
+
+
 def healthcheck(target: str) -> int:
     if target == "api":
         try:
@@ -254,6 +262,8 @@ def main(argv: list[str]) -> int:
         return migrate(rest)
     if cmd == "demo":
         return demo()
+    if cmd == "reference-file":
+        return reference_file(rest)
     if cmd == "healthcheck" and rest:
         return healthcheck(rest[0])
     print(__doc__, file=sys.stderr)

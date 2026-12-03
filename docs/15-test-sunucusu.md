@@ -96,6 +96,27 @@ sudo sh /opt/evren/current/deploy/server/admin.sh reset evren.yonetici
 sudo sh /opt/evren/current/deploy/server/backup.sh elle
 ```
 
+### Test ortamı referans verisi (ServiceNow ve dizin bağlanmadan)
+
+Destek grubu, şirket, departman, maliyet merkezi, kişi ve grup üyeliği Evren'de açılmaz (kural 13). Test sunucusunda
+ServiceNow ya da kurum dizini bağlanana kadar bu listeleri CSV olarak verin; araç onları ServiceNow'dan gelmiş gibi
+uzlaştırıcıdan geçirir. Konum Evren'de girilir (Yönetim → Referans verileri).
+
+Klasöre koyulacak dosyalar (UTF-8, `;` ya da `,` ayraçlı, ilk satır başlık; olmayan dosya atlanır):
+`sys_user_group.csv` (name, email, manager, active), `core_company.csv` (name, customer, manufacturer, vendor,
+parent), `cmn_department.csv` (name, company), `cmn_cost_center.csv` (name, account_number, manager, parent, active),
+`sys_user.csv` (user_name, name, email, department, company, active), `sys_user_grmember.csv` (group, user).
+Başvurular adla yazılır (kişi kullanıcı adıyla). Ayrıntı: `tools/testenv_reference.py`.
+
+```bash
+sudo sh /opt/evren/current/deploy/server/admin.sh reference /opt/evren/testveri
+```
+
+Yükleme `delta` kipindedir: dosyadan çıkarılan satır pasifleşmez, bir satırı kapatmak için `active` sütununa `false`
+yazın. Aynı dosya tekrar yüklenince aynı satırlar güncellenir. Gerçek ServiceNow bağlanınca bu satırlar "Olası
+mükerrerler"de görünür ve kanonik kayda eşlenir. Üretimde (`EVREN_ENV=production`) araç ve `connector-run --simulate`
+çalışmaz.
+
 ### Yedekten geri yükleme (yeni ve boş bir veritabanına)
 
 ```bash

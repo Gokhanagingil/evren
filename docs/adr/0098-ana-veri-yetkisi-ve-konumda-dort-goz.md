@@ -137,3 +137,19 @@ Evren'de giriş değildir.
 - **Karar ayrı bir denetim olayı değildir.** Kim, ne zaman, neden sorusunun yanıtı istek satırındadır. Satır silinmez,
   karar değişmez ve denetçi okur. Bu, öteki istek tablolarıyla aynıdır.
 - ADR-0090'dan kalan Evren satırlarının kaynaktaki karşılığa bağlanması M1.2'de.
+
+## Ek: test ortamı dosya kaynağı (M1.6, F1-44, 03.12.2026)
+
+Test sunucusunda ServiceNow ve kurum dizini bağlanmadan grup, şirket, departman, maliyet merkezi, kişi ve üyelik
+gerekir. Bunlar Evren'de oluşturulmaz; kurumun verdiği CSV listeleri "bildirilmiş dosya kaynağı" olarak yüklenir:
+
+- `tools/testenv_reference.py` CSV'yi ServiceNow Table API biçimine çevirir (`--out`; bağlayıcı `--simulate` ile okur)
+  ya da alım geçidi olmayan test sunucusunda aynı kayıtları ServiceNow bağlayıcısının eşlemesiyle doğrudan uzlaştırıcıya
+  verir (`--apply`; `admin.sh reference`). Veri her kaynak gibi uzlaştırmadan geçer; satırlar "ServiceNow" kaynaklıdır,
+  çünkü dosya ServiceNow'un yerine durur.
+- Yükleme `delta` kipindedir: dosyada olmayan satır pasifleşmez, CI'lara dokunulmaz.
+- Başvurular adla verilir ve tek ad anahtarıyla çözülür; sys_id verilmezse tablo + ad anahtarından kararlı üretilir.
+- **Üretimde yasak:** araç ve `connector-run --simulate` `EVREN_ENV=production` iken reddeder; ön denetim simülatörlü
+  bağlayıcı örneğini ve simülatör izni ayarını zaten reddeder (ADR-0093).
+- **Sınır:** gerçek ServiceNow bağlanınca dosyadan gelen satırların sys_id'leri farklıdır; aynı ad anahtarı "Olası
+  mükerrerler"de görünür ve insanla kanonik kayda eşlenir (ADR-0099).
