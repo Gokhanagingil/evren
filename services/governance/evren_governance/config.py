@@ -19,6 +19,10 @@ Bildirim kanalları (ADR-0040; ikisi de isteğe bağlı, yoksa yalnızca uygulam
   Yönlendirmede yalnızca ad geçer; adres veritabanına, günlüğe ve arayüze yazılmaz.
 * ``EVREN_NOTIFY_SIMULATE=1``      — yalnızca geliştirme: e-posta ve Teams bellek içi simülatöre gider
 
+Devredilen modüller (O1, ADR-0096): ``EVREN_ENABLE_HANDOVER`` boşsa maruziyet görevleri, iş süresi sınaması ve
+devredilen kontrollerin GRC teslimi çalışmaz. ``all`` ya da virgüllü kimlikler yalnız testler içindir; üretimde
+verilemez (ön denetim reddeder).
+
 GRC Platformu'na kontrol sonucu ve kanıt teslimi (ADR-0061; isteğe bağlı, yoksa "kapalı"):
 
 * ``EVREN_GRC_URL``                — GRC Platformu adresi (https; düz http yalnızca ``EVREN_GRC_ALLOW_HTTP=1``)
@@ -37,6 +41,7 @@ from pathlib import Path
 from typing import Any
 
 from evren_core.connectors.http import HttpError, read_secret
+from evren_core.handover import Handover, HandoverError
 
 __all__ = ["ConfigError", "GovernanceConfig"]
 
@@ -84,6 +89,7 @@ class GovernanceConfig:
     grc_ca_file: str | None = None
     grc_allow_http: bool = False
     grc_simulate: bool = False
+    handover: Handover = field(default_factory=Handover)  # öntanımlı: devredilen modüller kapalı
 
     @property
     def email_mode(self) -> str:
@@ -139,6 +145,10 @@ class GovernanceConfig:
             raise ConfigError("EVREN_PUBLIC_URL http(s) adresi olmalı")
         notify = _notify_settings(env)
         grc = _grc_settings(env)
+        try:
+            handover = Handover.from_env(env)
+        except HandoverError as exc:
+            raise ConfigError(str(exc)) from None
         values: dict[str, Any] = {
             **notify, "conninfo": conninfo, "role": env.get("EVREN_DB_ROLE", "evren_app_governance"), "poll_seconds": poll,
             "sync_minutes": sync, "public_url": public, "sn_url": url, "sn_user": user, "sn_password": password,
@@ -149,7 +159,7 @@ class GovernanceConfig:
             "webhook_allowed_hosts": env.get("EVREN_WEBHOOK_ALLOWED_HOSTS") or None,
             "webhook_ca_file": env.get("EVREN_WEBHOOK_CA_FILE") or None,
             "webhook_simulate": env.get("EVREN_WEBHOOK_SIMULATE") == "1",
-            **grc,
+            **grc, "handover": handover,
         }
         if env.get("EVREN_WORKER_NAME"):
             values["worker_id"] = env["EVREN_WORKER_NAME"]

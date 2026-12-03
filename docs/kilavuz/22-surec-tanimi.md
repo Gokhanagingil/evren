@@ -1,5 +1,7 @@
 # Süreç tanımı
 
+**Devredildi (ADR-0095).** Süreç tanımı ITSM uygulamasının işidir; bu sayfa Evren'de kapalıdır. Aşağıdaki anlatım başvuru içindir.
+
 [Süreç tanımı](#/surec-tanimi) sayfası (Yönetim) her kayıt türünün sürecini gösterir:
 
 - **Durumlar ve kurallar:** her durumda kaç açık kayıt olduğu, duruma girerken hangi alanların zorunlu olduğu ve durumun iş süresine etkisi (saat işler, durur, tamamlanır, iptal olur);

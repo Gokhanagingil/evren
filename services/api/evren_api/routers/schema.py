@@ -47,6 +47,7 @@ from evren_core.changeset import (
     render_change_file,
     rule_target,
 )
+from evren_core.handover import message as handover_message
 from evren_core.model_view import model_view
 from evren_core.normalize import ascii_fold
 from evren_core.relations import RelationRules
@@ -143,7 +144,18 @@ def _effective_metadata(ctx: Ctx, cur: Any, *, exclude: str | None = None) -> An
     return md
 
 
+def _frozen_guard(ctx: Ctx, changes: list[Change]) -> None:
+    """Devredilen modülün işlemi (O1, ADR-0096): süreç tanımı ve donmuş modülün politikası değiştirilemez (410)."""
+    handover = ctx.state.settings.handover
+    for c in changes:
+        module = handover.module_of_op(c.op) or (handover.module_of_policy(str(c.table)) if c.op == "set_policy"
+                                                 else None)
+        if module is not None:
+            raise ApiError(410, "devredildi", handover_message(module))
+
+
 def _validate(ctx: Ctx, cur: Any, changes: list[Change], *, exclude: str | None = None) -> tuple[Any, dict[str, Any]]:
+    _frozen_guard(ctx, changes)
     try:
         base = _effective_metadata(ctx, cur, exclude=exclude)
     except ChangeError as exc:  # pragma: no cover - yayınlanmış setler birbirini bozamaz (her yayında doğrulanır)

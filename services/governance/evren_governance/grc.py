@@ -52,8 +52,10 @@ REFRESH_SECONDS = 3600
 
 class GrcExporter:
     def __init__(self, metadata: Metadata, *, client: GrcClient | None, mode: str, public_url: str | None,
-                 simulator: GrcSimulator | None = None, batch: int = 50) -> None:
+                 simulator: GrcSimulator | None = None, batch: int = 50,
+                 frozen_controls: frozenset[str] = frozenset()) -> None:
         self.md = metadata
+        self.frozen_controls = frozen_controls  # devredilen modülün kontrolü gönderilmez (O1, ADR-0096)
         self.client = client
         self.mode = mode
         self.public_url = public_url
@@ -66,15 +68,17 @@ class GrcExporter:
 
     @classmethod
     def from_config(cls, config: Any, metadata: Metadata) -> GrcExporter:
+        frozen = config.handover.frozen_controls()
         if config.grc_simulate:
             sim = GrcSimulator()
             client = GrcClient("https://grc.simulator", key=sim.api_key, transport=sim)
-            return cls(metadata, client=client, mode="simülatör", public_url=config.public_url, simulator=sim)
+            return cls(metadata, client=client, mode="simülatör", public_url=config.public_url, simulator=sim,
+                       frozen_controls=frozen)
         if config.grc_url:
             client = GrcClient(config.grc_url, key_file=config.grc_key_file, ca_file=config.grc_ca_file,
                                allow_http=config.grc_allow_http)
-            return cls(metadata, client=client, mode="açık", public_url=config.public_url)
-        return cls(metadata, client=None, mode="kapalı", public_url=config.public_url)
+            return cls(metadata, client=client, mode="açık", public_url=config.public_url, frozen_controls=frozen)
+        return cls(metadata, client=None, mode="kapalı", public_url=config.public_url, frozen_controls=frozen)
 
     # ------------------------------------------------------------------ tur
     def cycle(self, conn: psycopg.Connection[Any], totals: dict[str, int]) -> None:
@@ -198,6 +202,8 @@ class GrcExporter:
         states = controls.breaker_states(conn)
         made = 0
         for sys_id, key, grc_id, label, frequency, last_sent, requested_at, requested_by in links:
+            if key in self.frozen_controls:
+                continue  # devredilen modülün kontrolü (ör. CMDB-07): sonucu GRC kendi üretir
             manual = requested_at is not None
             if not manual and not due(frequency, last_sent, now):
                 continue

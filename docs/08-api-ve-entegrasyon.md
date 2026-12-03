@@ -30,6 +30,19 @@ Hepsi aynı yetki modelinden (docs/07) ve aynı golden record'dan geçer.
   - `partial` veya `error` verisi `inconclusive` dışında bir sonuç üretemez.
 - **Zaman:** saat dilimli ISO 8601, UTC saklama.
 - **Hata gövdesi:** `{"error": {"code", "message" (Türkçe), "details"}}`.
+- **Devredilen modüller (ADR-0095, ADR-0096):** başka uygulamanın işi olan modüller öntanımlı olarak kapalıdır ve
+  `410 devredildi` döner. İleti modülün nereye gittiğini ve Evren'de neyin kaldığını söyler.
+  - Kapalı uçlar: süreç kayıtları, onaylar ve süreç tanımı (`/records`, `/record-forms`, `/approvals`, `/processes`;
+    ITSM); değişiklik riski ve plan taslağı (`/changes`, `/change-risk`, `/change-plan`; ITSM); maruziyet
+    (`/exposure`; GRC); maliyet dağıtımı (`/cost`, `/cost/template`; PPM ya da finans).
+  - Kapalı politikalar (`sla`, `change_risk`, `exposure`, `cost`) listede yoktur; okuma ve `set_policy` 410 alır.
+    `set_process` şema işlemi de 410 alır.
+  - MCP'de `change_risk` ve `draft_change_plan` araçları ile `degisiklik-plani` şablonu listelenmez. CMDB-07
+    kontrolü GRC kataloğunda yoktur.
+  - `GET /api/v1/me` → `frozen`: `[{id, label, to, reason, routes}]`.
+  - Açık kalanlar: `/ci/{id}/recent-changes` ("ne değişti?"), yetkisiz değişiklik (CMDB-05), lisans, yapay zekâ
+    yönetişimi, kontroller.
+  - `EVREN_ENABLE_HANDOVER` (`all` ya da modül kimlikleri) yalnız sınama içindir; üretimde verilemez.
 - **Sayfalama:** imleç + `limit` (en fazla 1000).
 - **Oturum:** tarayıcı için Entra ID OIDC + PKCE ve şifreli `__Host-` çerezi; durum değiştiren isteklerde `X-Evren-Request: 1` başlığı (ADR-0010). Entra bağlanmadan önceki kurulumlarda (test sunucusu) yerel kullanıcı girişi: `EVREN_AUTH_MODE=local`, giriş sayfası `/giris.html` (ADR-0083, aşağıda "Yerel giriş"). Makine hesapları (GRC Platformu, otomasyon) Entra istemci kimliği ve uygulama rolüyle gelir (ADR-0043, ADR-0061).
 - **İstek kimliği:** her yanıtta `X-Request-Id` (32 onaltılık). Aynı istekte yazılan güvenlik olaylarına işlenir; destek ve denetimde olayları bağlar (ADR-0039).
@@ -105,6 +118,8 @@ Hepsi aynı yetki modelinden (docs/07) ve aynı golden record'dan geçer.
   - Planın `list` alanı doğrudan bu uca parametre olarak verilir.
 
 ### Değişiklik planı taslağı (ADR-0075)
+
+> Devredildi, öntanımlı olarak kapalı: `410 devredildi` (ADR-0096). Aşağısı başvuru içindir.
 
 `GET /api/v1/change-plan?ci=<sys_id>&ci=…&start=…&end=…&type=normal&title=…` okur ve hiçbir kaydı değiştirmez.
 
@@ -366,6 +381,8 @@ Okuma: CI okuma izni (`cmdb_ci` / `read`); okunamayan sınıftaki CI'ın bulgusu
 
 ### Maruziyet (ADR-0062)
 
+> Devredildi, öntanımlı olarak kapalı: `410 devredildi` (ADR-0096). Aşağısı başvuru içindir.
+
 Yalnız kısıtlı veri okuyucuları (Güvenlik okuyucu, Denetçi; `restricted` hassasiyet). Yetkisiz istek `403 yetki_yok`; ret ve her gösterim `audit.security_event` `restricted_read` (`resource: exposure`). Satırlar CI okuma süzgecinden geçer (sınıf ve ABAC). Yazma yoktur.
 
 - `GET /api/v1/exposure?band=medium&q=&limit=200`: `band` en düşük kademe (`critical`, `high`, `medium`, `low`, `none`; geçersiz → `400 gecersiz_kademe`). Yanıt:
@@ -466,6 +483,8 @@ Yalnız `EVREN_AUTH_MODE=local` iken açıktır; öteki kiplerde 404. Uçlar CSR
 
 ### Değişiklik zekâsı (ADR-0065)
 
+> `/changes` ve `/change-risk` devredildi, öntanımlı olarak kapalı: `410 devredildi` (ADR-0096). `/ci/{sys_id}/recent-changes` ("ne değişti?") CMDB'nin işidir ve açık kalır.
+
 Yalnız okur; ServiceNow'daki kayıt değişmez. Yetki: CI okuma (koşullu da olur). Değişiklik listede ancak CI'larından biri okunabiliyorsa görünür; görülemeyen CI'ın, hizmetin ve çakışan kaydın adı yanıta girmez. Risk bütün etkilenen hizmetlerden hesaplanır.
 
 - `GET /api/v1/changes?view=upcoming|recent&q=`: yaklaşan ve süren (`upcoming`) ya da son 30 günde kapanan (`recent`) değişiklikler, en çok 200.
@@ -512,6 +531,8 @@ Politika değişikliği değişiklik seti akışıyla yapılır (`/api/v1/schema
 - Katalog politika olarak düzenlenir: `set_policy`, `table: "lifecycle"`, bölümler `warn_months`, `products` (ADR-0067).
 
 ### Hizmet ve birim bazında maliyet (ADR-0069)
+
+> Devredildi, öntanımlı olarak kapalı: `410 devredildi` (ADR-0096). Aşağısı başvuru içindir.
 
 - `GET /api/v1/cost` (CI okuma): `summary`, `currency`, `period` (`monthly` | `yearly`) ve `period_tr`, `totals` (`total`, `allocated`, `unallocated`, `unallocated_cis`, `hidden` (görme yetkisi dışındaki hizmetlere düşen), `costed_cis`), `coverage` (`pct`, `expected`, `costed`, `missing`, `classes`), `other_currency` (`currency`, `cis`; toplamlara girmeyen), `services` (`sys_id`, `name`, `class_label`, `criticality`, `impact`, `department`, `department_name`, `own`, `shared`, `total`, `cis`, `expected`, `costed`, `coverage`, `missing`, `top`; büyükten küçüğe, en çok 50), `services_total`, `services_hidden`, `departments` (`id`, `name`, `amount`, `services`), `cost_centers` (`id`, `name`, `amount`, `cis`), `can` (`policy`, `edit`). Maliyetler kişinin okuyabildiği CI'lardan.
 - `GET /api/v1/cost/template?scope=maliyet-eksik[.<hizmet>]|maliyet-dagitilmayan`: toplu güncelleme biçiminde CSV (`;`, UTF-8 BOM, en çok 2000 satır): `sys_id`, `Ad (bilgi)`, `Sınıf (bilgi)`, `cost`, `cost_cc`. Denetim izine `cost_template`.
@@ -577,6 +598,8 @@ Politika değişikliği değişiklik seti akışıyla yapılır (`/api/v1/schema
 - Politika: `licensing` bölümü `tasks` (`enabled`, `group`, `due_days`).
 
 ### Süreç kayıtları (E1.1, ADR-0077)
+
+> Devredildi, öntanımlı olarak kapalı: `410 devredildi` (ADR-0096). Aşağısı başvuru içindir.
 
 Okumak için `task/read` gerekir (Süreç uzmanı, Denetçi); yazmak için `task/write` (Süreç uzmanı).
 

@@ -5,7 +5,7 @@
 import { h, clear, fold, pill } from '../lib/dom.js';
 import { icon } from '../lib/icons.js';
 import { closeOverlay, dialog, setHeader, toast } from '../lib/shell.js';
-import { adminAttention, adminReadiness, backend, ciDetail, ciSearch } from '../lib/data.js';
+import { adminAttention, adminReadiness, backend, ciDetail, ciSearch, frozenRoutes } from '../lib/data.js';
 import { openCreateDialog } from './ci-create.js';
 import { openImportDialog } from './ci-import.js';
 import { openAddRelationDialog } from './ci-relations.js';
@@ -304,7 +304,11 @@ export async function renderAdmin(view, param) {
     actions: [h('a', { class: 'btn secondary', href: '#/kilavuz/yonetim-paneli', id: 'adminGuide' }, icon('book'), 'Kullanım kılavuzu')],
   });
   const goCi = (id) => { location.hash = `#/ci/${id}`; };
-  const groups = tasks(goCi);
+  // Devredilen modüle giden görev kartı gösterilmez (O1, ADR-0096; ör. süreç tanımı ITSM'e devredildi)
+  const frozen = await frozenRoutes();
+  const routeOf = (t) => (t.href || '').replace(/^#\//, '').split('/')[0];
+  const groups = tasks(goCi).map((g) => ({ ...g, items: g.items.filter((t) => !frozen.has(routeOf(t))) }))
+    .filter((g) => g.items.length);
   const search = h('input', { type: 'search', class: 'searchbar', id: 'adminSearch', autocomplete: 'off',
     placeholder: 'Görev ara: kullanıcı, alan, kaynak, CSV…', 'aria-label': 'Görev ara', 'aria-controls': 'adminTasks' });
   const count = h('span', { class: 'count', id: 'adminCount', 'aria-live': 'polite' });

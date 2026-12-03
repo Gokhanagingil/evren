@@ -44,16 +44,21 @@ def me(ctx: Ctx = Depends(context)) -> dict[str, Any]:
     with ctx.conn.cursor() as cur:
         cur.execute("SELECT name, label_tr FROM iam.role WHERE name = ANY(%s) ORDER BY name", (sorted(p.roles),))
         roles = [{"name": n, "label_tr": label} for n, label in cur.fetchall()]
+    # Devredilen modüller (O1, ADR-0096): sekmesi gizlenir, yetenekleri kapalıdır; arayüz donmuş rotaya gidilince
+    # "devredildi" bildirimini gösterir
+    ho = ctx.state.settings.handover
+    itsm_on = not ho.frozen("itsm")
     return {"id": p.id, "name": p.name, "mode": p.mode, "roles": roles,
+            "frozen": [m.to_json() for m in ho.frozen_modules()],
             "permissions": ctx.state.authorizer.summary(ctx.perms),
             "can": {"review_match": ctx.grant("match_queue", "review_match").allowed,
                     "read_ci": ctx.grant("cmdb_ci", "read").allowed,
                     "create_ci": ctx.grant("cmdb_ci", "create").allowed,
                     "license": ctx.grant("license", "read").allowed,  # Lisanslar sekmesi (Z1.6)
-                    "task": ctx.grant("task", "read").allowed,  # Süreç kayıtları (E1.1)
-                    "approve": ctx.grant("approval", "write").allowed,  # Onaylar (E1.3)
+                    "task": itsm_on and ctx.grant("task", "read").allowed,  # Süreç kayıtları (E1.1)
+                    "approve": itsm_on and ctx.grant("approval", "write").allowed,  # Onaylar (E1.3)
                     # Süreç tanımı (E1.4b): kayıt okuyan ya da şema hazırlayan/onaylayan görür
-                    "process": (ctx.grant("task", "read").allowed or ctx.grant("schema", "schema_draft").allowed
+                    "process": itsm_on and (ctx.grant("task", "read").allowed or ctx.grant("schema", "schema_draft").allowed
                                 or ctx.grant("schema", "schema_approve").allowed),
                     # Toplu güncelleme (Z1.4b): koşullu yazma da yeter; satır başına yetki API'de denetlenir
                     "edit_ci": ctx.grant("cmdb_ci", "write").allowed or ctx.grant("cmdb_ci", "write").conditional,
@@ -88,7 +93,8 @@ def me(ctx: Ctx = Depends(context)) -> dict[str, Any]:
                     # Referans verileri (C1.8b, ADR-0090): grup, konum, departman, maliyet merkezi, şirket girişi
                     "reference": ctx.grant("reference", "write").allowed,
                     # Maruziyet listesi (ADR-0062): kısıtlı veri okuyucusu (Güvenlik okuyucu, Denetçi)
-                    "exposure": ctx.grant("cmdb_ci", "read").can_see("restricted")},
+                    "exposure": not ho.frozen("exposure") and ctx.grant("cmdb_ci", "read").can_see("restricted"),
+                    "changes": not ho.frozen("change"), "cost": not ho.frozen("cost")},
             "sys_user": (lambda u: {"mapped": u is not None, "name": u["name"] if u else None})(ctx.sys_user())}
 
 
@@ -330,7 +336,8 @@ def controls(ctx: Ctx = Depends(context)) -> list[dict[str, Any]]:
     ctx.require("cmdb_ci", "read")
     md = ctx.policy_md  # yürürlükteki politika (yapay zekâ kontrolleri yayından hemen sonra; ADR-0067)
     states = ctl.breaker_states(ctx.conn)
-    out = [ctl.evaluate_builtin(ctx.conn, md, cid, states=states).to_dict() for cid in ctl.CATALOG]
+    frozen = ctx.state.settings.handover.frozen_controls()  # devredilen modülün kontrolü (O1, ADR-0096)
+    out = [ctl.evaluate_builtin(ctx.conn, md, cid, states=states).to_dict() for cid in ctl.CATALOG if cid not in frozen]
     linked = ctx.conn.execute("SELECT control FROM gov.grc_link WHERE state <> 'retired' ORDER BY control").fetchall()
     for (key,) in linked:
         if key in ctl.CATALOG:

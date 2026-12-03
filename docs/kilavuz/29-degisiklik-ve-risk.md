@@ -2,6 +2,8 @@
 
 Bu konu değişiklikten önce ve sonra kullanılan üç ekranı anlatır: [Değişiklikler](#/degisiklikler), değişiklik planı taslağı ve [Senaryo](#/senaryo). Hepsi CMDB'deki ilişkilerden ve hizmetlerin iş kritikliğinden hesaplanır; hiçbiri ServiceNow'a yazmaz.
 
+**Değişiklikler ve plan taslağı devredildi (ADR-0095).** Değişikliğin riskine, onayına ve planına ITSM karar verir; bu iki ekran Evren'de kapalıdır. CI panelindeki son değişiklikler ("ne değişti?"), yetkisiz değişiklik tespiti ve [Senaryo](#/senaryo) Evren'de kalır.
+
 ## Değişiklikler ve riskleri
 
 [Değişiklikler](#/degisiklikler) sekmesi yaklaşan değişiklikleri risk düzeyiyle gösterir. Bir satırı açın: riskin nedenleri, etkilenen hizmetler ve çakışan değişiklikler görünür.

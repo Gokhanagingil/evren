@@ -177,10 +177,12 @@ class GovernanceWorker:
         self.refresh_policy(conn, totals)
         self.campaigns(conn, totals)
         evaluated = RuleEvaluator(self.metadata, self._event).cycle(conn, totals)
-        try:
-            self.exposure.cycle(conn, totals)
-        except psycopg.Error as exc:
-            log.warning("maruziyet turu tamamlanamadı (%s)", type(exc).__name__)
+        handover = self.config.handover  # devredilen modüllerin işleri yapılmaz (O1, ADR-0096)
+        if not handover.frozen("exposure"):
+            try:
+                self.exposure.cycle(conn, totals)
+            except psycopg.Error as exc:
+                log.warning("maruziyet turu tamamlanamadı (%s)", type(exc).__name__)
         try:
             self.licenses.cycle(conn, totals)
         except psycopg.Error as exc:
@@ -192,12 +194,13 @@ class GovernanceWorker:
                 totals.update(detect_trends(conn, self.metadata))
             except psycopg.Error as exc:
                 log.warning("eğilim sınaması tamamlanamadı (%s)", type(exc).__name__)
-        try:  # iş süresi uyarı ve ihlali, karar bekleyen onaya hatırlatma (E1.4, ADR-0080): bildirimden önce
-            sla = watch_sla(conn, self.metadata)
-            totals.update({k: v for k, v in sla.items() if k != "notifications"})
-            totals["sla_notifications"] = sla["notifications"]
-        except psycopg.Error as exc:
-            log.warning("iş süresi sınaması tamamlanamadı (%s)", type(exc).__name__)
+        if not handover.frozen("itsm"):
+            try:  # iş süresi uyarı ve ihlali, karar bekleyen onaya hatırlatma (E1.4, ADR-0080): bildirimden önce
+                sla = watch_sla(conn, self.metadata)
+                totals.update({k: v for k, v in sla.items() if k != "notifications"})
+                totals["sla_notifications"] = sla["notifications"]
+            except psycopg.Error as exc:
+                log.warning("iş süresi sınaması tamamlanamadı (%s)", type(exc).__name__)
         self.history.run(conn, totals)  # mühürlemeden önce: yeni ayın bölümü hazır olsun
         totals["audit_sealed"] = seal_streams(conn)
         totals["audit_verified"], totals["audit_seal_failed"] = verify_recent(conn)

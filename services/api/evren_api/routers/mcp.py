@@ -364,10 +364,20 @@ def _open_uses(ctx: Ctx) -> set[str]:
 def tool_list(ctx: Ctx | None = None) -> list[dict[str, Any]]:
     """Araçlar; kullanımı kapalı olanlar (ör. operasyon yardımcısı) listede yoktur."""
     open_uses = _open_uses(ctx) if ctx is not None else {t.use for t in TOOLS.values()}
+    frozen = _frozen_tools(ctx)
     return [{"name": t.name, "title": t.title, "description": t.description, "inputSchema": t.schema,
              "annotations": {"title": t.title, "readOnlyHint": t.read_only, "destructiveHint": False,
                              "idempotentHint": t.read_only, "openWorldHint": False}}
-            for t in TOOLS.values() if t.use in open_uses]
+            for t in TOOLS.values() if t.use in open_uses and t.name not in frozen]
+
+
+def _frozen_tools(ctx: Ctx | None) -> frozenset[str]:
+    """Devredilen modülün araçları (O1, ADR-0096): listelenmez, çağrılamaz."""
+    return ctx.state.settings.handover.frozen_mcp_tools() if ctx is not None else frozenset()
+
+
+def _frozen_prompts(ctx: Ctx) -> frozenset[str]:
+    return ctx.state.settings.handover.frozen_mcp_prompts()
 
 
 # ---------------------------------------------------------------------------------------------- iş akışı şablonları
@@ -424,12 +434,12 @@ def prompt_list(ctx: Ctx) -> list[dict[str, Any]]:
     open_uses = _open_uses(ctx)
     return [{"name": p.name, "title": p.title, "description": p.description,
              "arguments": [{"name": n, "description": d, "required": r} for n, d, r in p.arguments]}
-            for p in PROMPTS.values() if p.use in open_uses]
+            for p in PROMPTS.values() if p.use in open_uses and p.name not in _frozen_prompts(ctx)]
 
 
 def prompt_get(ctx: Ctx, name: Any, args: Any) -> dict[str, Any]:
     p = PROMPTS.get(name) if isinstance(name, str) else None
-    if p is None or p.use not in _open_uses(ctx):
+    if p is None or p.use not in _open_uses(ctx) or p.name in _frozen_prompts(ctx):
         raise KeyError(name)
     args = args if isinstance(args, dict) else {}
     values: dict[str, str] = {}
@@ -559,6 +569,11 @@ def _handle(request: Request, raw: bytes) -> Response:
         # operasyon araçları ayrıca operasyon yardımcısı kullanımının kapısından geçer (Z1.10, ADR-0075)
         from .proposals import ai_gate
         tool = TOOLS.get(params.get("name")) if isinstance(params.get("name"), str) else None
+        if tool is not None and tool.name in _frozen_tools(ctx):
+            from evren_core.handover import MODULES, message
+            module = next(m for m in MODULES.values() if tool.name in m.mcp_tools)
+            return JSONResponse({"jsonrpc": "2.0", "id": rid, "result": {
+                "content": [{"type": "text", "text": f"{message(module)} (devredildi)"}], "isError": True}})
         try:
             ai_gate(ctx, channel="mcp", use="kurum-asistani")
             if tool is not None and tool.use != "kurum-asistani":

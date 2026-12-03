@@ -1,5 +1,7 @@
 # Süreç kayıtları
 
+**Devredildi (ADR-0095).** Süreç kayıtları, onaylar ve iş süreleri ITSM uygulamasının işidir; bu sekmeler Evren'de kapalıdır. Evren ITSM'e CI tanıma, etki ve "ne değişti?" verir. Aşağıdaki anlatım başvuru içindir.
+
 [Süreç kayıtları](#/kayitlar) sekmesi (İşlerim) olay, problem, değişiklik ve talep kayıtlarını gösterir. Kayıtlar ServiceNow'un görev (task) deseniyle tutulur:
 
 - aynı tablo ve alan adları (ör. kısa açıklama, atama grubu, konfigürasyon öğesi);

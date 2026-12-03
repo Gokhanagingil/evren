@@ -3,7 +3,7 @@
 import { h, clear, dataTable, formatDate, formatDateTime, fromIstanbulInput, kv, pill, section, toIstanbulInput } from '../lib/dom.js';
 import { closeDetail, closeOverlay, dialog, openDetail, setHeader, toast } from '../lib/shell.js';
 import { spofView } from './scenario.js';
-import { OUTCOME, ROLE_TR, attest, backend, ciAsOf, ciColumns, ciDetail, ciExportUrl, ciFacets, ciImpact, ciRecentChanges, ciSearch, ciSpof, ciTimeline, deleteListView, interpretQuestion, interpretWithAi, listViews, reviewAnomaly, saveListView, splitCi, srcChip, updateListView } from '../lib/data.js';
+import { OUTCOME, ROLE_TR, attest, backend, frozenRoutes, ciAsOf, ciColumns, ciDetail, ciExportUrl, ciFacets, ciImpact, ciRecentChanges, ciSearch, ciSpof, ciTimeline, deleteListView, interpretQuestion, interpretWithAi, listViews, reviewAnomaly, saveListView, splitCi, srcChip, updateListView } from '../lib/data.js';
 import { conditionCount, describeQuery, openColumnChooser, openConditionBuilder, openSaveView } from '../lib/listtools.js';
 import { rememberCi } from '../lib/recent.js';
 import { STATE_TONE, openRejectDialog, waitForRequests } from './attestation.js';
@@ -153,7 +153,7 @@ function anomalyActions(a, review) {
 }
 
 // "Ne değişti?" (Z1.1, ADR-0065): CI'da ve bağımlı olduğu CI'larda son 72 saat; olay incelemesinin ilk sorusu
-function recentView(doc, selfId) {
+function recentView(doc, selfId, linkChanges = true) {
   const item = (e) => {
     const where = e.ci && e.ci.sys_id !== selfId ? [' · ', h('a', { href: `#/ci/${e.ci.sys_id}` }, e.ci.name)] : [];
     if (e.kind === 'observed') {
@@ -161,7 +161,8 @@ function recentView(doc, selfId) {
         h('span', {}, `${e.label} değişti`, ...where), h('div', { class: 'cell-sub' }, `${formatDateTime(e.at)} · ${e.source}`));
     }
     return h('li', {}, h('div', { class: 'pills' }, pill('Değişiklik kaydı', 'info')),
-      h('span', {}, h('a', { href: `#/degisiklikler/${encodeURIComponent(e.number)}` }, e.number), ` ${e.short_description || ''}`, ...where),
+      h('span', {}, linkChanges ? h('a', { href: `#/degisiklikler/${encodeURIComponent(e.number)}` }, e.number) : h('strong', {}, e.number),
+        ` ${e.short_description || ''}`, ...where),
       h('div', { class: 'cell-sub' }, e.window ? e.window.text : formatDateTime(e.at)));
   };
   return [h('p', { class: 'small', id: 'ciRecentSummary' }, doc.summary),
@@ -228,6 +229,7 @@ const shown = (a) => (a.type === 'glide_date_time' ? formatDateTime(a.value) : a
 
 export async function renderCis(view, param) {
   const { mode, me } = await backend();
+  const frozen = await frozenRoutes(); // devredilen modüllere bağlantı verilmez (O1, ADR-0096)
   const facets = await ciFacets();
   const roleOf = Object.fromEntries(facets.sources.map((x) => [x.name, x.role]));
   const state = { q: '', cls: '', src: '', scope: '', query: '', columns: null, sort: '' };
@@ -835,7 +837,8 @@ export async function renderCis(view, param) {
             onclick: (ev) => openEditDialog(c, ev.currentTarget, () => open(c.sys_id, opener)) }, 'Düzenle…') : null,
           h('a', { class: 'btn ghost small', id: 'ciMap', href: `#/iliski-haritasi/${c.sys_id}` }, 'İlişki haritası'),
           h('a', { class: 'btn ghost small', id: 'ciScenario', href: `#/senaryo/${c.sys_id}` }, 'Ya şöyle olursa?'),
-          h('a', { class: 'btn ghost small', id: 'ciChangePlan', href: `#/degisiklik-plani/${c.sys_id}` }, 'Değişiklik planı')) : null,
+          frozen.has('degisiklik-plani') ? null
+            : h('a', { class: 'btn ghost small', id: 'ciChangePlan', href: `#/degisiklik-plani/${c.sys_id}` }, 'Değişiklik planı')) : null,
         duplicateBanner(c, mergeActions(c, opener)?.undo),
         h('div', { class: 'pills' }, pill(c.class_label, 'neutral'), c.used_for ? pill(c.used_for_label || c.used_for, c.used_for === 'Production' ? 'good' : 'neutral') : null,
           c.operational_status ? pill(c.operational_status, 'info') : null),
@@ -885,7 +888,7 @@ export async function renderCis(view, param) {
       // Etki ve değişim geçmişi arka planda yüklenir: panel hemen kullanılabilir, açılış bunları beklemez
       ciImpact(id).then((doc) => { if (impactBox.isConnected) clear(impactBox).append(...impactView(doc)); })
         .catch(() => clear(impactBox).append(h('p', { class: 'muted small' }, 'Etki analizi yüklenemedi.')));
-      ciRecentChanges(id).then((doc) => { if (recentBox.isConnected) clear(recentBox).append(...recentView(doc, id)); })
+      ciRecentChanges(id).then((doc) => { if (recentBox.isConnected) clear(recentBox).append(...recentView(doc, id, !frozen.has('degisiklikler'))); })
         .catch(() => clear(recentBox).append(h('p', { class: 'muted small' }, 'Son değişiklikler yüklenemedi.')));
       // Tek hata noktaları (Z1.2, ADR-0066): yalnız hizmet ve iş uygulamalarında görünür
       ciSpof(id).then((doc) => { if (doc.applicable && spofBox.isConnected) spofBox.append(section('Tek hata noktaları', ...spofView(doc))); })

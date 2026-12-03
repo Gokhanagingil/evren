@@ -17,6 +17,7 @@ from pathlib import Path
 
 from cryptography.fernet import Fernet
 
+from evren_core.handover import Handover, HandoverError
 from evren_core.opensearch_client import OpenSearchConfigError, OpenSearchSettings
 
 from .entra import EntraConfig, configure_entra
@@ -104,6 +105,13 @@ class AiModelSettings:
     allow_http: bool = False
 
 
+def _handover(env: Mapping[str, str]) -> Handover:
+    try:
+        return Handover.from_env(env)
+    except HandoverError as exc:
+        raise ConfigError(str(exc)) from None
+
+
 def _ai_model(env: Mapping[str, str]) -> AiModelSettings | None:
     kind = env.get("EVREN_AI_MODEL", "").strip()
     if not kind:
@@ -159,6 +167,8 @@ class Settings:
     name_check_burst: int = 10
     #: Dil modeli (Z1.7, ADR-0072): yoksa yapay zekâdan ikinci görüş kapalıdır (kurallı açıklama her zaman çalışır)
     ai_model: AiModelSettings | None = None
+    #: Devredilen modüller (O1, ADR-0096): öntanımlı hepsi donmuş; EVREN_ENABLE_HANDOVER yalnız test ve geçiş denemesi
+    handover: Handover = field(default_factory=Handover)
 
     @property
     def session_cookie(self) -> str:
@@ -227,4 +237,5 @@ class Settings:
             name_check_per_minute=_count(env, "EVREN_NAME_CHECK_PER_MINUTE", 30),
             name_check_burst=_count(env, "EVREN_NAME_CHECK_BURST", 10),
             ai_model=_ai_model(env),
+            handover=_handover(env),
         )

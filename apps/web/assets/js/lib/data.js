@@ -67,6 +67,18 @@ export function backend() {
 }
 
 export const demo = () => loadJSON('/content/demo.json');
+
+/** Devredilen modüller (O1, ADR-0096): [{ id, label, to, reason, routes }]. API'de /me, demoda demo.json. */
+export async function frozenModules() {
+  const b = await backend();
+  if (b.mode === 'api') return b.me?.frozen || [];
+  return (await demo()).frozen || [];
+}
+
+/** Donmuş modüllerin arayüz rotaları: bağlantı ve düğmeler bunlara gösterilmez. */
+export async function frozenRoutes() {
+  return new Set((await frozenModules()).flatMap((m) => m.routes));
+}
 /** Ürün değişimi tatbikatı (tools/build_drill.py; iki modda da statik içerik). */
 export const drillView = () => loadJSON('/content/drill.json');
 const isApi = async () => (await backend()).mode === 'api';

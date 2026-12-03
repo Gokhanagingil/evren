@@ -2,7 +2,7 @@
 import { h, append, clear, errorBox, fold } from './lib/dom.js';
 import { icon } from './lib/icons.js';
 import { setupNotifications } from './lib/notifications.js';
-import { backend, globalSearch, guide, overview, queueCounts, queueView, sourcesView } from './lib/data.js';
+import { backend, frozenModules, globalSearch, guide, overview, queueCounts, queueView, sourcesView } from './lib/data.js';
 import { closeDetail, closeOverlay, dialog, isDetailOpen, isOverlayOpen, palette, setHeader, toast } from './lib/shell.js';
 import { renderChanges } from './pages/changes.js';
 import { renderChangePlan } from './pages/change-plan.js';
@@ -150,7 +150,12 @@ const HUB_OF = Object.fromEntries(HUBS.flatMap((hb) => [...hb.routes, ...(hb.als
 const lastRoute = {};
 let queuePending = 0;
 let caps = null; // /me yetenekleri; yalnız yetkisi olana görünen sekmeler (ör. kısıtlı veri: Maruziyet)
-const visible = (r) => !ROUTES[r].need || Boolean(caps?.[ROUTES[r].need]);
+// Devredilen modüller (O1, ADR-0096): rota → modül. Sekmesi görünmez; doğrudan açılırsa devir notu gösterilir.
+let frozen = new Map();
+const frozenReady = frozenModules()
+  .then((mods) => { frozen = new Map(mods.flatMap((m) => m.routes.map((r) => [r, m]))); markNav(parseHash().route); })
+  .catch(() => {});
+const visible = (r) => !frozen.has(r) && (!ROUTES[r].need || Boolean(caps?.[ROUTES[r].need]));
 
 function buildNav(queueCount = queuePending) {
   queuePending = queueCount;
@@ -174,7 +179,7 @@ function markNav(route) {
     a.setAttribute('href', `#/${lastRoute[h0.id] || h0.routes[0]}`);
   });
   const sub = clear(document.getElementById('subnav'));
-  const shown = hub ? hub.routes.filter((r) => visible(r) || r === route) : [];
+  const shown = hub ? hub.routes.filter((r) => visible(r) || (r === route && !frozen.has(r))) : [];
   sub.hidden = !hub || shown.length < 2;
   if (sub.hidden) return;
   for (const r of shown) {
@@ -205,9 +210,21 @@ function parseHash() {
 
 let current = null;
 
+/** Devredilen modülün sayfası: ne olduğu, nereye gittiği ve Evren'de neyin kaldığı (O1, ADR-0096). */
+function frozenNote(view, route, m) {
+  const title = ROUTES[route].title;
+  view.append(h('section', { class: 'panel', id: 'frozenNotice', 'aria-labelledby': 'frozenTitle' },
+    h('div', { class: 'panel-title' }, h('h2', { id: 'frozenTitle' }, `${title}: ${m.to} uygulamasına devredildi`)),
+    h('p', {}, `${m.label}.`),
+    h('p', {}, m.reason),
+    h('p', { class: 'muted small' }, 'Evren yalnız CMDB\'nin görevini üstlenir (ADR-0095). Bu bölüm alan uygulama canlıya geçene kadar dondurulmuştur; kayıtlar ve geçmiş silinmedi.'),
+    h('p', {}, h('a', { href: '#/cmdb', id: 'frozenBack' }, 'CMDB başlangıcına dön'))));
+}
+
 async function navigate() {
   const { route, param } = parseHash();
   const view = document.getElementById('view');
+  await frozenReady;
   markNav(route);
   if (current && current.route === route && current.update) {
     current.update(param);
@@ -216,6 +233,12 @@ async function navigate() {
   closeDetail({ silent: true });
   clear(view);
   setHeader({ title: ROUTES[route].title, crumbs: [[ROUTES[route].title]] });
+  if (frozen.has(route)) {
+    current = { route };
+    frozenNote(view, route, frozen.get(route));
+    document.getElementById('main').focus({ preventScroll: true });
+    return;
+  }
   try {
     const instance = (await ROUTES[route].render(view, param)) || {};
     current = { route, update: instance.update };
@@ -269,7 +292,7 @@ async function openHelp() {
   dialog({
     title: `${r.title} · yardım`,
     body: [
-      h('p', {}, r.help),
+      h('p', {}, frozen.has(route) ? `${frozen.get(route).to} uygulamasına devredildi. ${frozen.get(route).reason}` : r.help),
       guideLink,
       h('p', {}, 'Klavye: Ctrl+K hızlı arama · ? bu yardım · Esc paneli veya pencereyi kapatır · Tab ile satırlara gelip Enter ile açın.'),
       h('p', { class: 'muted' }, document.body.dataset.mode === 'api'

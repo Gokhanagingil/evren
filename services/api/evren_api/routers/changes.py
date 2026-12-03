@@ -1,4 +1,5 @@
-"""Değişiklikler (Z1.1, F3-06, ADR-0065): risk düzeyi ve gerekçesi, çakışan değişiklik, planlanan ↔ gözlenen,
+"""Değişiklikler (Z1.1, F3-06, ADR-0065; O1: liste, ayrıntı ve risk ucu değişiklik yönetimiyle ITSM'e devredildi,
+donmuşken 410 — "bir CI'da ne değişti?" açık kalır, ADR-0096): risk düzeyi ve gerekçesi, çakışan değişiklik, planlanan ↔ gözlenen,
 taslak değişikliğin riski ve bir CI'da "ne değişti?".
 
 Yalnız okur; ServiceNow'a yazmaz (kural 11: risk ServiceNow alanına taşınmaz, Evren'de ve API'de görünür). Değişiklik
@@ -33,7 +34,7 @@ from ..change_view import (
     window_json,
     windows,
 )
-from ..deps import Ctx, context, field_visible
+from ..deps import Ctx, context, field_visible, module_gate
 from ..errors import ApiError
 from ..policy_view import approval_groups
 from .impact import _walk
@@ -77,7 +78,7 @@ def _approval(ch: Change, level: str, policy: Any, groups: dict[str, list[str]])
             "sn_approval": ch.approval, "sn_approval_tr": SN_APPROVAL_TR.get(ch.approval or "", "bilinmiyor")}
 
 
-@router.get("/changes")
+@router.get("/changes", dependencies=[Depends(module_gate("change"))])
 def list_changes(ctx: Ctx = Depends(context), view: Literal["upcoming", "recent"] = "upcoming",
                  q: str = Query("", max_length=100)) -> dict[str, Any]:
     """Yaklaşan ve süren (``upcoming``) ya da son 30 günde kapanan (``recent``) değişiklikler, risk düzeyiyle; kapanan
@@ -188,7 +189,7 @@ def _detail(ctx: Ctx, ch: Change, now: datetime, *, draft: bool = False) -> dict
     return out
 
 
-@router.get("/changes/{number}")
+@router.get("/changes/{number}", dependencies=[Depends(module_gate("change"))])
 def change_detail(number: str, ctx: Ctx = Depends(context)) -> dict[str, Any]:
     """Değişikliğin riski (gerekçeleriyle), etkilenen hizmetler, CI'lar, çakışan değişiklikler ve planlanan ↔ gözlenen."""
     _need_read(ctx)
@@ -202,7 +203,7 @@ def change_detail(number: str, ctx: Ctx = Depends(context)) -> dict[str, Any]:
     return _detail(ctx, rows[0], now)
 
 
-@router.get("/change-risk")
+@router.get("/change-risk", dependencies=[Depends(module_gate("change"))])
 def draft_risk(ctx: Ctx = Depends(context), ci: list[str] = Query([], max_length=MAX_DRAFT_CIS),
                start: datetime | None = None, end: datetime | None = None,
                type: Literal["standard", "normal", "emergency"] = "normal") -> dict[str, Any]:

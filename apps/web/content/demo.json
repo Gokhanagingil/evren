@@ -28141,6 +28141,47 @@
    }
   }
  ],
+ "frozen": [
+  {
+   "id": "itsm",
+   "label": "Süreç kayıtları: olay, problem, değişiklik ve talep kayıtları, onaylar, iş süreleri ve süreç tanımı",
+   "to": "ITSM",
+   "reason": "Süreç kayıtlarını ITSM uygulaması yönetir; Evren CI tanıma, etki ve 'ne değişti?' verir.",
+   "routes": [
+    "kayitlar",
+    "onaylar",
+    "surec-tanimi"
+   ]
+  },
+  {
+   "id": "change",
+   "label": "Değişiklik yönetimi: risk düzeyi, onay kuralları, dondurma takvimi ve değişiklik planı taslağı",
+   "to": "ITSM",
+   "reason": "Değişikliğin riskine ve onayına ITSM karar verir; Evren etkiyi, CI'da ne değiştiğini ve yetkisiz değişikliği verir.",
+   "routes": [
+    "degisiklikler",
+    "degisiklik-plani"
+   ]
+  },
+  {
+   "id": "exposure",
+   "label": "Zafiyet ve maruziyet önceliklendirmesi ve görevleri",
+   "to": "GRC",
+   "reason": "Riske GRC karar verir; Evren CI, kritiklik, hizmet zinciri ve uç nokta kaydının CI eşlemesini verir.",
+   "routes": [
+    "maruziyet"
+   ]
+  },
+  {
+   "id": "cost",
+   "label": "Hizmete ve birime maliyet dağıtımı",
+   "to": "PPM ya da finans",
+   "reason": "Maliyet dağıtımı CMDB'nin işi değil; maliyet alanları CI özniteliği olarak kalır.",
+   "routes": [
+    "maliyet"
+   ]
+  }
+ ],
  "cmdb_overview": {
   "total": 78,
   "changed_24h": 77,

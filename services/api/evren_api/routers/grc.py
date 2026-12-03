@@ -25,6 +25,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from evren_core import controls as ctl
 from evren_core.grc import FREQUENCY_TR, canonical, content_sha256
+from evren_core.handover import message as handover_message
 
 from ..deps import Ctx, context, require_csrf
 from ..errors import ApiError
@@ -48,7 +49,8 @@ def _iso(v: datetime | None) -> str | None:
 
 def _titles(ctx: Ctx) -> dict[str, tuple[str, str]]:
     """Bağlanabilen kontroller: anahtar → (başlık, tür). Kalite kuralı ve kampanya adları veritabanından."""
-    out = {cid: (c.title, "builtin") for cid, c in ctl.CATALOG.items()}
+    frozen = ctx.state.settings.handover.frozen_controls()  # devredilen modülün kontrolü bağlanamaz (O1, ADR-0096)
+    out = {cid: (c.title, "builtin") for cid, c in ctl.CATALOG.items() if cid not in frozen}
     for sid, name, state in ctx.conn.execute("SELECT sys_id, name, state FROM insight.quality_rule").fetchall():
         out[f"quality:{sid}"] = (name + ("" if state == "active" else f" ({state})"), "quality")
     for sid, title, name, state in ctx.conn.execute("SELECT sys_id, title, name, state FROM gov.campaign").fetchall():
@@ -187,6 +189,13 @@ def _check_grc_control(ctx: Ctx, grc_id: int, label: str | None) -> str | None:
     return label or f"{c['code']} {c['name']}"[:250]
 
 
+def _refuse_frozen(ctx: Ctx, control: str) -> None:
+    """Devredilen modülün kontrolü (ör. CMDB-07 maruziyet, GRC'ye devredildi) GRC'ye bağlanamaz (O1, ADR-0096)."""
+    module = next((m for m in ctx.state.settings.handover.frozen_modules() if control in m.controls), None)
+    if module is not None:
+        raise ApiError(410, "devredildi", handover_message(module))
+
+
 @router.post("/links", dependencies=[Depends(require_csrf)], status_code=201)
 def create_link(body: LinkIn, ctx: Ctx = Depends(context)) -> dict[str, Any]:
     ctx.require("platform", "ops_admin")
@@ -194,6 +203,7 @@ def create_link(body: LinkIn, ctx: Ctx = Depends(context)) -> dict[str, Any]:
         kind, ref = ctl.parse_key(body.control)
     except ValueError as exc:
         raise ApiError(422, "kontrol_gecersiz", str(exc)) from None
+    _refuse_frozen(ctx, body.control)
     if kind == "quality" and not ctx.conn.execute("SELECT 1 FROM insight.quality_rule WHERE sys_id = %s",
                                                   (ref,)).fetchone():
         raise ApiError(422, "kontrol_gecersiz", "Kalite kuralı bulunamadı.")
@@ -240,6 +250,8 @@ def update_link(sys_id: str, body: LinkPatch, ctx: Ctx = Depends(context)) -> di
         changes["state"] = body.state
     if not changes:
         raise ApiError(422, "degisiklik_yok", "Değişiklik yok.")
+    if set(changes) != {"state"} or changes["state"] == "active":
+        _refuse_frozen(ctx, control)  # devredilen kontrolün bağı yalnız durdurulur ya da emekliye ayrılır
     sets = ", ".join(f"{k} = %({k})s" for k in changes)  # anahtarlar sabit alan adları
     try:
         with ctx.conn.transaction():
@@ -258,6 +270,7 @@ def send_now(sys_id: str, body: ReasonIn, ctx: Ctx = Depends(context)) -> dict[s
     row = _one(ctx, sys_id)
     if row[5] != "active":
         raise ApiError(409, "etkin_degil", "Yalnızca etkin bağ gönderilir.")
+    _refuse_frozen(ctx, row[1])
     with ctx.conn.transaction():
         ctx.conn.execute("UPDATE gov.grc_link SET send_requested_at = now(), send_requested_by = %s WHERE sys_id = %s",
                          (ctx.principal.audit_id, sys_id))

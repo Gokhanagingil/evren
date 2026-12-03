@@ -3,13 +3,13 @@ from __future__ import annotations
 
 import ipaddress
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
 from typing import Any
 from urllib.parse import urlsplit
 
 import psycopg
-from fastapi import Request
+from fastapi import Depends, Request
 from psycopg.types.json import Jsonb
 
 from evren_core.abac import ConditionError, UserAttributes, compile_sql, evaluate, merged, normalize, values_from_row
@@ -412,6 +412,19 @@ def context_for(request: Request, principal: Principal) -> Iterator[Ctx]:
         principal = replace(principal, roles=roles)
         perms = request.app.state.authorizer.permissions(conn, principal.roles)
         yield Ctx(request, conn, principal, perms)
+
+
+def module_gate(module_id: str) -> Callable[..., None]:
+    """Devredilen modülün ucu (O1, ADR-0095, ADR-0096): modül donmuşsa 410 ``devredildi``. Kimlik önce doğrulanır
+    (oturumsuz istek 401 alır, modülün durumunu öğrenmez)."""
+    from evren_core.handover import MODULES, message
+
+    module = MODULES[module_id]
+
+    def gate(request: Request, ctx: Ctx = Depends(context)) -> None:
+        if request.app.state.settings.handover.frozen(module_id):
+            raise ApiError(410, "devredildi", message(module))
+    return gate
 
 
 def require_csrf(request: Request) -> None:

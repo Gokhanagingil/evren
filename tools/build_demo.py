@@ -41,6 +41,7 @@ from evren_core.change_control import (
 )
 from evren_core.circuit_breaker import evaluate_run
 from evren_core.connectors import FieldMapping
+from evren_core.handover import Handover
 from evren_core.identity import IdentityEngine, IdentityResolver, InMemoryCandidateIndex, InMemoryLinkStore, Outcome, RuleSet
 from evren_core.identity.adapters import source_record_from_ingest
 from evren_core.lifecycle import STATE_TR as STATE_TR_LIFE
@@ -682,6 +683,8 @@ def assemble(p: Pipeline, md, refs: dict[str, str], hosts: list[Host]) -> dict[s
         "cis": cis,
         "queue": q_items,
         "controls": controls,
+        # Devredilen modüller (O1, ADR-0096): demoda da ürünün öntanımlısı (hepsi kapalı)
+        "frozen": [m.to_json() for m in Handover().frozen_modules()],
         "cmdb_overview": build_cmdb_overview(cis, md),
         "operating_systems": build_os_overview(cis, md),
     }

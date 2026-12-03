@@ -308,6 +308,9 @@ SETTINGS: tuple[Setting, ...] = (
     _s("EVREN_DEV_NAME", G_DEV, A, "value", "forbidden", "Geliştirme oturumunun adı."),
     _s("EVREN_DEV_ROLES", G_DEV, A, "value", "forbidden", "Geliştirme oturumunun rolleri."),
     _s("EVREN_ALLOW_DEMO", G_DEV, (), "value", "forbidden", "Sentetik demo verisi yükleme izni."),
+    _s("EVREN_ENABLE_HANDOVER", G_DEV, (*A, *GOV), "value", "forbidden",
+       "Devredilen modülleri açar (all ya da itsm,change,exposure,cost; O1, ADR-0096). Yalnız testler ve geçiş "
+       "denemesi; üretimde bu modüller kapalıdır."),
     # ------------------------------------------------------------------ araçlar (servis değil)
     _s("EVREN_BACKUP_DIR", G_TOOL, (), "dir", "tool", "tools/backup.py: yedek hedefi (veritabanı sunucusunda)."),
     _s("EVREN_BACKUP_DSN_FILE", G_TOOL, (), "secret", "tool", "tools/backup.py: çoğaltma yetkili bağlantı dizesi."),

@@ -672,6 +672,20 @@ Yeni uçlar: `GET /api/v1/choices/{tablo}/{alan}/unlisted`, `/api/v1/refdata` (o
 | T | Seçim kodunun değiştirilip kayıtların anlamının sessizce değişmesi | Kod ve üst değer değişmez; değişiklik dört gözden geçer; eşleme ve kullanımdan kaldırma geri alınabilir | `changeset._apply_modify_choice`, `inverse_changes` |
 | D | Eşleme yayınıyla çok sayıda CI'ın yeniden uzlaştırılması | Etki provasında eşlenecek CI sayısı; 100'ü aşan değişiklik yüksek etki; yeniden uzlaştırma parti parti | `routers/schema._choice_impact`, `apply_rule_rollouts` |
 
+### Devredilen modüllerin dondurulması (ADR-0096)
+
+Saldırı yüzeyi küçülür. Kapanan yüzeyler: 17 REST ucu (süreç kayıtları, onaylar, süreç tanımı, değişiklik riski ve
+plan taslağı, maruziyet, maliyet), 2 MCP aracı, 1 şablon, 4 politika, 1 şema işlemi ve iki görev çalışanı işi (iş
+süresi sınaması, maruziyet görevleri). Kapalı uçlar `410 devredildi` döner. Tablolar ve roller durur; uzlaştırıcı
+etkilenmez.
+
+| Tehdit | Senaryo | Denetim | Nerede |
+| --- | --- | --- | --- |
+| E | Üretimde biri `EVREN_ENABLE_HANDOVER` ile donmuş modülü açar | Ayar "yalnız geliştirme" grubunda ve yasak: `EVREN_ENV=production` iken servis açılmaz; bilinmeyen modül kimliği de açılışı durdurur | `preflight.SETTINGS`, `handover.parse_enabled`, `test_handover.py` |
+| I | Donmuş uç, bölümün varlığını ya da verisini sızdırır | Kapı oturum doğrulamasından sonra, işleyiciden önce çalışır: oturumsuz 401, oturumlu herkese aynı 410; veri okunmaz | `deps.module_gate`, `test_api_handover.py` |
+| E | Arayüz gizlense de MCP, politika ya da şema yolu donmuş modülü değiştirir | Aynı katalog MCP araç ve şablonlarında, `set_policy` ve `set_process` doğrulamasında, GRC bağında ve görev çalışanında uygulanır | `routers/mcp`, `routers/schema._frozen_guard`, `routers/grc._refuse_frozen`, `GrcExporter.enqueue` |
+| T | Katalogda yanlış yazılmış ad, bir yüzeyi sessizce açık bırakır | Her ad gerçek rota, politika, şema işlemi ve kontrolle test edilir | `handover.check_catalog`, `test_catalog_names_exist` |
+
 ## Açık işler
 
 - Kurum sır kasası entegrasyonu ve SIEM ürününe özgü teslim (konu sözleşmesi hazır: `evren.audit.v1`; HEC veya Syslog/CEF ürün seçilince) — açık soru.

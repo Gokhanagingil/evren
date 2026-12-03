@@ -42,7 +42,7 @@ def base_url():
         port = s.getsockname()[1]
     roles = ("evren_reader,evren_match_reviewer,evren_cmdb_editor,evren_data_steward,evren_schema_designer,"
              "evren_security_reader,evren_ci_owner")
-    settings = Settings.from_env({"EVREN_AUTH_MODE": "dev", "EVREN_DEV_ROLES": roles,
+    settings = Settings.from_env({"EVREN_ENABLE_HANDOVER": "all", "EVREN_AUTH_MODE": "dev", "EVREN_DEV_ROLES": roles,
                                   "EVREN_DEV_USER": "arayuz-testi", "EVREN_DEV_NAME": "Arayüz Testi",
                                   "EVREN_DB_POOL_SIZE": "4"})
     server = uvicorn.Server(uvicorn.Config(create_app(settings), host="127.0.0.1", port=port, log_level="warning"))
@@ -1957,7 +1957,7 @@ def auditor_url():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    settings = Settings.from_env({"EVREN_AUTH_MODE": "dev", "EVREN_DEV_ROLES": "evren_auditor",
+    settings = Settings.from_env({"EVREN_ENABLE_HANDOVER": "all", "EVREN_AUTH_MODE": "dev", "EVREN_DEV_ROLES": "evren_auditor",
                                   "EVREN_DEV_USER": "denetci-arayuz", "EVREN_DEV_NAME": "Denetçi Arayüz",
                                   "EVREN_DB_POOL_SIZE": "3"})
     server = uvicorn.Server(uvicorn.Config(create_app(settings), host="127.0.0.1", port=port, log_level="warning"))
@@ -2083,7 +2083,8 @@ def operator_url(tmp_path_factory):
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    settings = Settings.from_env({"EVREN_AUTH_MODE": "dev", "EVREN_DEV_ROLES": "evren_operator,evren_reader",
+    settings = Settings.from_env({"EVREN_ENABLE_HANDOVER": "all",
+                                  "EVREN_AUTH_MODE": "dev", "EVREN_DEV_ROLES": "evren_operator,evren_reader",
                                   "EVREN_DEV_USER": "operator-arayuz", "EVREN_DEV_NAME": "Operatör Arayüz",
                                   "EVREN_DB_POOL_SIZE": "3", "EVREN_WEBHOOK_KEY_FILE": str(key)})
     server = uvicorn.Server(uvicorn.Config(create_app(settings), host="127.0.0.1", port=port, log_level="warning"))
@@ -2285,7 +2286,8 @@ def config_manager_url():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    settings = Settings.from_env({"EVREN_AUTH_MODE": "dev", "EVREN_DEV_ROLES": "evren_config_manager,evren_reader",
+    settings = Settings.from_env({"EVREN_ENABLE_HANDOVER": "all",
+                                  "EVREN_AUTH_MODE": "dev", "EVREN_DEV_ROLES": "evren_config_manager,evren_reader",
                                   "EVREN_DEV_USER": "konfig-arayuz", "EVREN_DEV_NAME": "Konfigürasyon Arayüz",
                                   "EVREN_DB_POOL_SIZE": "3"})
     server = uvicorn.Server(uvicorn.Config(create_app(settings), host="127.0.0.1", port=port, log_level="warning"))
@@ -3705,7 +3707,8 @@ def policy_manager_url():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    settings = Settings.from_env({"EVREN_AUTH_MODE": "dev", "EVREN_DEV_ROLES": "evren_policy_manager,evren_reader",
+    settings = Settings.from_env({"EVREN_ENABLE_HANDOVER": "all",
+                                  "EVREN_AUTH_MODE": "dev", "EVREN_DEV_ROLES": "evren_policy_manager,evren_reader",
                                   "EVREN_DEV_USER": "politika-arayuz", "EVREN_DEV_NAME": "Politika Arayüz",
                                   "EVREN_DB_POOL_SIZE": "3"})
     server = uvicorn.Server(uvicorn.Config(create_app(settings), host="127.0.0.1", port=port, log_level="warning"))
@@ -4041,7 +4044,7 @@ def license_manager_url():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    settings = Settings.from_env({"EVREN_AUTH_MODE": "dev", "EVREN_DEV_ROLES": "evren_license_manager",
+    settings = Settings.from_env({"EVREN_ENABLE_HANDOVER": "all", "EVREN_AUTH_MODE": "dev", "EVREN_DEV_ROLES": "evren_license_manager",
                                   "EVREN_DEV_USER": "lisans-arayuz", "EVREN_DEV_NAME": "Lisans Arayüz",
                                   "EVREN_DB_POOL_SIZE": "3"})
     server = uvicorn.Server(uvicorn.Config(create_app(settings), host="127.0.0.1", port=port, log_level="warning"))
@@ -4377,7 +4380,8 @@ def ai_reviewer_url():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    settings = Settings.from_env({"EVREN_AUTH_MODE": "dev", "EVREN_DEV_ROLES": "evren_match_reviewer,evren_reader",
+    settings = Settings.from_env({"EVREN_ENABLE_HANDOVER": "all",
+                                  "EVREN_AUTH_MODE": "dev", "EVREN_DEV_ROLES": "evren_match_reviewer,evren_reader",
                                   "EVREN_DEV_USER": "yz-analist-arayuz", "EVREN_DEV_NAME": "YZ Analist Arayüz",
                                   "EVREN_DB_POOL_SIZE": "3", "EVREN_AI_MODEL": "simulate"})
     server = uvicorn.Server(uvicorn.Config(create_app(settings), host="127.0.0.1", port=port, log_level="warning"))
@@ -4449,7 +4453,8 @@ def ai_steward_url():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    settings = Settings.from_env({"EVREN_AUTH_MODE": "dev", "EVREN_DEV_ROLES": "evren_data_steward,evren_reader",
+    settings = Settings.from_env({"EVREN_ENABLE_HANDOVER": "all",
+                                  "EVREN_AUTH_MODE": "dev", "EVREN_DEV_ROLES": "evren_data_steward,evren_reader",
                                   "EVREN_DEV_USER": "yz-vs-arayuz", "EVREN_DEV_NAME": "YZ Veri Sorumlusu",
                                   "EVREN_DB_POOL_SIZE": "3", "EVREN_AI_MODEL": "simulate"})
     server = uvicorn.Server(uvicorn.Config(create_app(settings), host="127.0.0.1", port=port, log_level="warning"))
@@ -4714,7 +4719,7 @@ def itsm_agent_url():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    settings = Settings.from_env({"EVREN_AUTH_MODE": "dev", "EVREN_DEV_ROLES": "evren_itsm_agent",
+    settings = Settings.from_env({"EVREN_ENABLE_HANDOVER": "all", "EVREN_AUTH_MODE": "dev", "EVREN_DEV_ROLES": "evren_itsm_agent",
                                   "EVREN_DEV_USER": "surec-arayuz", "EVREN_DEV_NAME": "Süreç Arayüz",
                                   "EVREN_DB_POOL_SIZE": "3"})
     server = uvicorn.Server(uvicorn.Config(create_app(settings), host="127.0.0.1", port=port, log_level="warning"))
@@ -4882,7 +4887,7 @@ def approver_url():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    settings = Settings.from_env({"EVREN_AUTH_MODE": "dev", "EVREN_DEV_ROLES": "evren_approver",
+    settings = Settings.from_env({"EVREN_ENABLE_HANDOVER": "all", "EVREN_AUTH_MODE": "dev", "EVREN_DEV_ROLES": "evren_approver",
                                   "EVREN_DEV_USER": "onaylayici-arayuz", "EVREN_DEV_NAME": "Onaylayıcı Arayüz",
                                   "EVREN_DB_POOL_SIZE": "3"})
     server = uvicorn.Server(uvicorn.Config(create_app(settings), host="127.0.0.1", port=port, log_level="warning"))
@@ -5362,3 +5367,76 @@ def test_grc_linked_finding_request_and_exception_need_grc_code(browser, config_
         context.close()
         with psycopg.connect(autocommit=True) as conn:
             conn.execute("UPDATE gov.grc_link SET state = 'retired' WHERE control = %s", (f"quality:{rid}",))
+
+
+@pytest.fixture(scope="module")
+def frozen_url():
+    """Öntanımlı kurulum (O1, ADR-0096): devredilen modüller kapalı. Rol sınırlaması yok: gizleme yetkiden değil
+    devirden gelir."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    roles = ("evren_reader,evren_itsm_agent,evren_approver,evren_policy_manager,evren_schema_designer,"
+             "evren_security_reader,evren_config_manager")
+    settings = Settings.from_env({"EVREN_AUTH_MODE": "dev", "EVREN_DEV_ROLES": roles, "EVREN_DEV_USER": "devir-arayuz",
+                                  "EVREN_DEV_NAME": "Devir Arayüz", "EVREN_DB_POOL_SIZE": "3"})
+    server = uvicorn.Server(uvicorn.Config(create_app(settings), host="127.0.0.1", port=port, log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    for _ in range(100):
+        if server.started:
+            break
+        time.sleep(0.05)
+    yield f"http://127.0.0.1:{port}"
+    server.should_exit = True
+    thread.join(timeout=5)
+
+
+def test_handed_over_modules_are_hidden_and_explained(browser, frozen_url, page):
+    """O1 (ADR-0095, ADR-0096): devredilen modüllerin sekmeleri, yönetim kartı ve CI panelindeki bağlantıları
+    görünmez; doğrudan açılan adres nereye devredildiğini söyler. CMDB tarafı (ne değişti?, ya şöyle olursa?) kalır.
+    Mobilde taşma yok."""
+    import psycopg
+
+    with psycopg.connect(autocommit=True) as conn:
+        ci = conn.execute("SELECT sys_id FROM cmdb.cmdb_ci WHERE sys_class_name = 'cmdb_ci_linux_server' "
+                          "ORDER BY name LIMIT 1").fetchone()[0]
+    page.goto(frozen_url + "/#/cmdb")
+    page.wait_for_selector("#subnav a[data-route='ci']")
+    for route in ("degisiklikler", "maliyet", "maruziyet"):
+        expect(page.locator(f"#subnav a[data-route='{route}']")).to_have_count(0)
+    expect(page.locator("#subnav a[data-route='lisanslar']")).to_have_count(1)
+    page.goto(frozen_url + "/#/gorevler")
+    page.wait_for_selector("#subnav a[data-route='kuyruk']")
+    for route in ("kayitlar", "onaylar"):
+        expect(page.locator(f"#subnav a[data-route='{route}']")).to_have_count(0)
+
+    page.goto(frozen_url + "/#/degisiklikler")
+    notice = page.locator("#frozenNotice")
+    expect(notice).to_contain_text("ITSM uygulamasına devredildi")
+    expect(notice).to_contain_text("ADR-0095")
+    expect(page.locator("#subnav a[data-route='degisiklikler']")).to_have_count(0)
+    page.goto(frozen_url + "/#/maruziyet")
+    expect(page.locator("#frozenNotice")).to_contain_text("GRC uygulamasına devredildi")
+    page.goto(frozen_url + "/#/maliyet")
+    expect(page.locator("#frozenNotice")).to_contain_text("PPM ya da finans")
+    page.locator("#frozenBack").focus()
+    page.keyboard.press("Enter")
+    page.wait_for_function("location.hash === '#/cmdb'")
+
+    page.goto(frozen_url + "/#/yonetim")
+    page.wait_for_selector("#task-yeni-ci")
+    expect(page.locator("#task-surec-tanimi")).to_have_count(0)
+
+    page.goto(frozen_url + f"/#/ci/{ci}")
+    page.wait_for_selector("#detail.open #ciScenario")
+    expect(page.locator("#ciChangePlan")).to_have_count(0)
+    page.wait_for_selector("#ciRecent #ciRecentSummary")
+    expect(page.locator("#ciRecent a[href^='#/degisiklikler/']")).to_have_count(0)
+
+    context = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True)
+    pg = context.new_page()
+    pg.goto(frozen_url + "/#/kayitlar")
+    pg.wait_for_selector("#frozenNotice")
+    assert pg.evaluate("document.scrollingElement.scrollWidth - window.innerWidth") <= 1
+    context.close()

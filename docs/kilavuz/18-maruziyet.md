@@ -1,5 +1,7 @@
 # Maruziyet
 
+**Devredildi (ADR-0095).** Maruziyet önceliklendirmesi ve görevleri GRC uygulamasının işidir; bu sayfa Evren'de kapalıdır. Evren GRC'ye CI'ı, iş kritikliğini, hizmet zincirini ve uç nokta kaydının CI eşlemesini verir. Aşağıdaki anlatım başvuru içindir.
+
 [Maruziyet](#/maruziyet) sayfası güvenlik ekibinin "hangi sunucu önce" sorusunu cevaplar. Uç nokta güvenliği verisini, CI'ın taşıdığı iş hizmetinin kritikliğiyle birleştirir. Sayfadaki veriler kısıtlıdır: yalnız **Güvenlik okuyucu** ve **Denetçi** görür, her açılış denetim izine yazılır. Başka rollere sekme görünmez.
 
 ## Kademe

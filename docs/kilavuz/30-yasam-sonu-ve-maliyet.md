@@ -14,6 +14,8 @@ Destek bitişleri [yaşam sonu kataloğundadır](#/politikalar/lifecycle). Kurum
 
 Sahiplerine görev açmak için [CMDB Sağlığı → Kurallar](#/saglik/kurallar)'da **Yeni kural** → **Şablondan başla** → "Desteği biten veya bitmek üzere olan bileşen" seçin. Bileşen yükseltilince bulgu kendiliğinden kapanır. GRC Platformu yaşam sonu sütunlarını Evren'den okur.
 
+**Maliyet dağıtımı dondurulmuştur (ADR-0095).** Hizmete ve birime maliyet dağıtımı CMDB'nin işi değildir; sahibi belirlenince (PPM ya da finans) oraya taşınır. Maliyet alanları CI özniteliği olarak kalır ve toplu güncellemeyle doldurulur.
+
 ## Maliyet
 
 [Maliyet](#/maliyet) sekmesi her hizmetin aylık maliyetini gösterir: kendi maliyeti ve dayandığı altyapının payı.

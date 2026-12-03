@@ -12,6 +12,7 @@ from typing import Any
 from fastapi import APIRouter, Depends
 
 from evren_core.changeset import POLICY_OPERATIONS
+from evren_core.handover import message as handover_message
 from evren_core.policy_edit import POLICIES
 
 from ..deps import Ctx, context
@@ -57,11 +58,12 @@ def list_policies(ctx: Ctx = Depends(context)) -> dict[str, Any]:
     open_sets = dict(rows)
     # Yürürlükteki değer dağıtılmış dosyadan farklı mı (yayınlanmış set, PR ile dosya bekliyor)
     live, base = current_metadata(ctx), ctx.state.metadata
+    frozen = ctx.state.settings.handover.frozen_policies()  # devredilen modülün politikası listelenmez (O1, ADR-0096)
     return {"items": [{"id": k, "label": spec.label, "effect": spec.effect, "sections": dict(spec.sections),
                        "editable_sections": len(spec.form) if k != "change_risk" else len(spec.sections),
                        "open_sets": open_sets.get(k, 0),
                        "in_force_undeployed": getattr(live, spec.attribute) != getattr(base, spec.attribute)}
-                      for k, spec in POLICIES.items()],
+                      for k, spec in POLICIES.items() if k not in frozen],
             "can": {"draft": ctx.grant("policy", "policy_draft").allowed,
                     "approve": ctx.grant("policy", "policy_approve").allowed}}
 
@@ -80,6 +82,9 @@ def get_policy(policy: str, ctx: Ctx = Depends(context)) -> dict[str, Any]:
     _need_view(ctx)
     if policy not in POLICIES:
         raise ApiError(404, "bulunamadi", "Politika bulunamadı.")
+    module = ctx.state.settings.handover.module_of_policy(policy)
+    if module is not None:
+        raise ApiError(410, "devredildi", handover_message(module))
     md = current_metadata(ctx)
     spec = POLICIES[policy]
     in_force = [{"artifact_name": name, "published_on": at.isoformat()}

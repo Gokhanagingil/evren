@@ -266,6 +266,10 @@ packages/evren-core/      Saf alan mantığı + testler
                           seri/UUID çelişkisi, emekli ya da mükerrer ana CI; önizleme, API ve uzlaştırıcı aynı kural),
                           gerekçeli ana CI önerisi (ServiceNow'da kaydı olan, en çok ilişki, en eski), yalnız mükerrerde
                           elle girilmiş değerin aktarımı, yaşam döngüsünün geri yüklenmesi, Türkçe özet
+  handover.py             devredilen modüllerin dondurulması (O1, ADR-0096): tek katalog (itsm, change, exposure, cost →
+                          rotalar, politikalar, şema işlemleri, MCP araç ve şablonları, kontroller); öntanımlı kapalı,
+                          EVREN_ENABLE_HANDOVER yalnız sınamada (üretimde yasak); API 410 devredildi (deps.module_gate),
+                          /me frozen, görev çalışanı atlar, arayüz gizler
   match_explain.py        eşleşme açıklaması: kuyruk kaydı ile adayların kimlik bilgisi karşılaştırması (uyuşan, çelişen, tek
                           taraflı), gerekçeli önerilen karar (modelsiz), model istemi ve yanıt sınırı (yalnız adaylar; ADR-0072)
   anomaly_explain.py      anomali açıklamaları: tür başına kurallı ve ilişkilendirmeli olası nedenler (toplu işlem, ortak
@@ -395,6 +399,8 @@ services/                 api, reconciler (çalışan + alım tüketicisi + outb
                           mükerrerler, birleştirme geçmişi), GET /ci/{id}/merge-preview, POST /ci/{id}/merge,
                           POST /merges/{id}/undo; istek ingest.merge_request, uzlaştırıcı uygular; arayüzde CI panelinin
                           Mükerrer giderme bölümü (pages/ci-merge.js), Ayır… kaydı var olan bir CI'a da taşır;
+                          devredilen modüller (O1, ADR-0096): itsm/change/exposure/cost uçları app.py'de
+                          deps.module_gate ile 410 devredildi; politika, şema, MCP ve GRC bağı aynı katalogla;
                           teslim denetimi GET /api/v1/admin/readiness (routers/admin.py; yönetim izinlerine açık, yalnız sayı;
                           arayüzde Yönetim Paneli'nde, ADR-0089);
                           yerel giriş /auth/local/login, /auth/local/password, giriş sayfası giris.html; yetki yöneticisi için

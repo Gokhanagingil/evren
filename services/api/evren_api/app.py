@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 
 from evren_core.changeset import load_change_files
@@ -24,6 +24,7 @@ from evren_core.web import HSTS, SECURITY_HEADERS, STATIC_TYPES
 from .authz import Authorizer
 from .config import REPO_ROOT, Settings
 from .db import make_pool
+from .deps import module_gate
 from .editing import EditPolicy
 from .entra import Entra
 from .errors import install_handlers
@@ -263,11 +264,16 @@ def create_app(settings: Settings, *, pool: Any | None = None, entra: Entra | No
               connectors.router, insight.router, manual.router, attestation.router, staleness.router, impact.router,
               timeline.router, graph.router, system.router, admin.router, iam.router, tasks.router, reviews.router, campaigns.router,
               quality.router, integrations.router, audit.router, notifications.router, replica.router, proposals.router, mcp.router,
-              rule_exceptions.router, webhooks.router, grc.router, exposure.router, name_check.router, changes.router, scenario.router,
-              policies.router, lifecycle.router, cost.router, ai_gov.router, licenses.router, match_assist.router,
-              anomalies.router, nl_query.router, change_plan.router, tasks_itsm.router, processes.router, merge.router,
+              rule_exceptions.router, webhooks.router, grc.router, name_check.router, changes.router, scenario.router,
+              policies.router, lifecycle.router, ai_gov.router, licenses.router, match_assist.router,
+              anomalies.router, nl_query.router, merge.router,
               list_views.router, cmdb_home.router, os_catalog.router, choices.router, refdata.router, sn_table.router, auth.router):
         app.include_router(r)
+    # Devredilen modüller (O1, ADR-0096): uçlar yerinde, donmuşsa 410 devredildi (değişiklik ekranının donmuş uçları
+    # changes.py'de tek tek; "bir CI'da ne değişti?" açık kalır)
+    for r, module in ((tasks_itsm.router, "itsm"), (processes.router, "itsm"), (change_plan.router, "change"),
+                      (exposure.router, "exposure"), (cost.router, "cost")):
+        app.include_router(r, dependencies=[Depends(module_gate(module))])
 
     @app.get("/content/backend.json", include_in_schema=False)
     def backend_marker() -> JSONResponse:
