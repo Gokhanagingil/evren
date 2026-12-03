@@ -16,7 +16,9 @@ def test_group_values_are_coerced_and_empty_becomes_null():
     assert out == {"name": "Linux Ekibi", "manager": MGR, "email": None, "active": False}
     assert coerce_reference("sys_user_group", SID, {"name": "X"})["active"] is True  # etkinlik bilinmiyorsa etkin
     assert coerce_reference("core_company", SID, {"name": "Y", "manufacturer": "true", "vendor": True}) == {
-        "name": "Y", "manufacturer": True, "vendor": True}
+        "name": "Y", "manufacturer": True, "vendor": True, "parent": None}  # boş müşteri bayrağı yazılmaz (M1.3)
+    assert coerce_reference("core_company", SID, {"name": "Y", "customer": "true", "parent": MGR}) == {
+        "name": "Y", "customer": True, "parent": MGR}
 
 
 @pytest.mark.parametrize(("table", "sys_id", "attrs", "message"), [

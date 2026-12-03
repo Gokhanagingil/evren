@@ -7,7 +7,7 @@ import { h, append, clear, dataTable, formatDateTime, kv, pill, section, tabs } 
 import { closeDetail, closeOverlay, dialog, openDetail, setHeader, toast } from '../lib/shell.js';
 import {
   backend, refdataAlias, refdataCreate, refdataDecide, refdataDuplicates, refdataDuplicatesCsvUrl, refdataHistory, refdataImport,
-  refdataRequests, refdataRows, refdataSummary, refdataUnalias, refdataUpdate,
+  refdataMembers, refdataRequests, refdataRows, refdataSummary, refdataUnalias, refdataUpdate,
 } from '../lib/data.js';
 
 const SLUG = {
@@ -446,6 +446,8 @@ export async function renderRefdata(view, param) {
     table?.refreshSelection();
     const s = spec();
     const hist = h('div', {}, h('p', { class: 'muted small' }, 'Yükleniyor…'));
+    const isGroup = state.table === 'sys_user_group';
+    const members = isGroup ? h('div', { id: 'refMembers' }, h('p', { class: 'muted small' }, 'Yükleniyor…')) : null;
     const canEdit = summary.can_write && row.editable && !row.pending;
     const canToggle = summary.can_write && row.legacy && s.can_deactivate && !row.pending;
     openDetail({
@@ -466,6 +468,7 @@ export async function renderRefdata(view, param) {
           ...(row.alias ? [['Kanonik kayıt', row.canonical_display || '—']] : []),
           ['Kullanan CI', row.used_by ? h('a', { href: usedHref(state.table, row.sys_id), id: 'refUsed' }, `${num(row.used_by)} CI'ı listele →`) : '0'],
           ['Son güncelleme', row.sys_updated_on ? formatDateTime(row.sys_updated_on) : '—']]),
+        isGroup ? section('Üyeler', members) : null,
         section('Geçmiş', hist),
       ],
       footer: [
@@ -476,6 +479,17 @@ export async function renderRefdata(view, param) {
           ? h('button', { class: 'btn secondary', type: 'button', id: 'refUnalias', onclick: () => openUnaliasDialog(state.table, row, reload) }, 'Eşlemeyi kaldır…') : null,
       ].filter(Boolean),
     });
+    if (isGroup) {
+      refdataMembers(row.sys_id).then((res) => {
+        if (!members.isConnected) return;
+        clear(members).append(res.items.length
+          ? h('div', {}, h('p', { class: 'muted small' }, res.note),
+            h('ul', { class: 'mini', id: 'refMemberList' }, res.items.map((m) => h('li', {},
+              h('strong', {}, m.name || m.user_name), ` · ${m.user_name} · `, pill(m.source_label, m.grants_roles ? '' : 'neutral'),
+              m.active ? '' : [' ', pill('Pasif', 'neutral')]))))
+          : h('p', { class: 'muted small' }, 'Bu grubun üyesi yok ya da üyelik kaynaktan henüz gelmedi.'));
+      }).catch((err) => { if (members.isConnected) clear(members).append(h('p', { class: 'muted small' }, err.message)); });
+    }
     try {
       const res = await refdataHistory(state.table, row.sys_id);
       if (hist.isConnected) clear(hist).append(historyList(res.items));

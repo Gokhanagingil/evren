@@ -614,6 +614,7 @@ export const refdataDuplicates = (table) => api(refPath(table, '/duplicates'));
 export const refdataDuplicatesCsvUrl = (table) => refPath(table, '/duplicates?format=csv');
 export const refdataAlias = (table, id, body) => api(refPath(table, `/${encodeURIComponent(id)}/alias`), { method: 'POST', body: JSON.stringify(body) });
 export const refdataUnalias = (table, id, body) => api(refPath(table, `/${encodeURIComponent(id)}/unalias`), { method: 'POST', body: JSON.stringify(body) });
+export const refdataMembers = (id) => api(refPath('sys_user_group', `/${encodeURIComponent(id)}/members`));
 export const refdataRequests = (state = 'proposed') => api(`/api/v1/refdata/requests?state=${encodeURIComponent(state)}`);
 export const refdataDecide = (id, body) => api(`/api/v1/refdata/requests/${encodeURIComponent(id)}/decision`, { method: 'POST', body: JSON.stringify(body) });
 export const licenseView = () => api('/api/v1/licenses');

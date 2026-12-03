@@ -750,6 +750,7 @@ Yeni uçlar: `GET /api/v1/refdata/{tablo}/duplicates` (JSON ve CSV), `POST /api/
 | T | Eşleme zinciriyle döngü ya da belirsiz kanonik kayıt | Kanonik kayıt takma ad olamaz, takma adı olan kayıt başka kayda eşlenmez, kayıt kendine eşlenmez (API, uzlaştırıcı ve tablo kısıtı) | `ref.*_canonical_not_self`, `_apply_alias` |
 | E | API'nin ya da replikanın eşlemeyi doğrudan yazması | `canonical` sütununa yalnız uzlaştırıcı yazar (sütun yetkisi) | göç 0096, `test_postgres.py` |
 | T | CSV'de formül enjeksiyonu (kaynak sahibine giden mükerrer listesi) | Hücreler `audit.safe_cell` ile korunur | `routers/refdata.duplicates` |
+| I | Grup üyeleri listesinin kişisel veriyi gereğinden çok açması (M1.3, ADR-0100) | Yalnız ad, kullanıcı adı, etkinlik ve kaynak; e-posta yok; okuma referans verisi izniyle; en çok 1000 satır | `routers/refdata.members` |
 | D | Yerel ayara bağlı anahtarın Python ile veritabanında ayrışması (mükerrer görünmez ya da tekillik yanlış çalışır) | Açık harf eşlemesi, `lower()` yok; eşdeğerlik 400'den fazla adla test | `master_key`, `test_master_key_pg.py` |
 
 ### Devredilen modüllerin dondurulması (ADR-0096)

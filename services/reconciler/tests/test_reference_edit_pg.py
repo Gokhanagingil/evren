@@ -10,6 +10,7 @@ Veriler sentetiktir.
 from __future__ import annotations
 
 import uuid
+from datetime import timedelta
 
 import psycopg
 import pytest
@@ -287,3 +288,28 @@ def test_duplicate_company_no_longer_blocks_manufacturer_resolution(as_reconcile
     assert _status(as_reconciler, rid)[0] == "applied"
     store.apply_rule_rollouts(max_batches=200, batch=200)
     assert fetch(as_reconciler, "SELECT manufacturer FROM cmdb.cmdb_ci WHERE sys_id = %s", ci) == [(canon,)]
+
+
+def test_company_customer_flag_and_parent_come_from_servicenow(as_reconciler, metadata):
+    """M1.3 (ADR-0100): ServiceNow core_company'nin customer ve parent alanları alımla gelir; bayrağı göndermeyen eski
+    kayıt NOT NULL sütunu boşaltmaya çalışmaz (öntanım "hayır" kalır)."""
+    store = ReconcilerStore(as_reconciler, metadata, clock=lambda: NOW)
+    holding, sub, old = uuid.uuid4().hex, uuid.uuid4().hex, uuid.uuid4().hex
+    run = store.start_run(uuid.uuid4(), "ServiceNow", started_at=NOW)
+    assert store.apply(rec("ServiceNow", holding, run, cls="core_company", name="Örnek Holding A.Ş.",
+                           customer="true")).outcome == "reference"
+    assert store.apply(rec("ServiceNow", sub, run, cls="core_company", name="Örnek Holding Bilişim A.Ş.",
+                           customer="true", parent=holding)).outcome == "reference"
+    assert store.apply(rec("ServiceNow", old, run, cls="core_company", name="Eski Tedarikçi",
+                           vendor="true")).outcome == "reference"
+    rows = fetch(as_reconciler, "SELECT sys_id, customer, parent, vendor FROM ref.core_company WHERE sys_id = ANY(%s)",
+                 [holding, sub, old])
+    assert sorted(rows) == sorted([(holding, True, None, False), (sub, True, holding, False), (old, False, None, True)])
+    # Bayrak ServiceNow'da kalkınca Evren'de de kalkar; üst şirket kendisi olamaz
+    store.apply(rec("ServiceNow", sub, run, cls="core_company", name="Örnek Holding Bilişim A.Ş.", customer="false",
+                    parent=holding, observed=NOW + timedelta(minutes=1)))
+    assert fetch(as_reconciler, "SELECT customer FROM ref.core_company WHERE sys_id = %s", sub) == [(False,)]
+    _as(as_reconciler, None)
+    with pytest.raises(psycopg.errors.CheckViolation), as_reconciler.transaction():
+        as_reconciler.execute("UPDATE ref.core_company SET parent = sys_id WHERE sys_id = %s", (holding,))
+    _as(as_reconciler, "evren_app_reconciler")

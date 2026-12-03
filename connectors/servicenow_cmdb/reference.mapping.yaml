@@ -47,6 +47,7 @@ attributes:
   country: {from: country}
   manufacturer: {from: manufacturer}
   vendor: {from: vendor}
+  customer: {from: customer}
   company: {from: company}
   account_number: {from: account_number}
   display_name: {from: display_name}

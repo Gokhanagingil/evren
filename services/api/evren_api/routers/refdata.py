@@ -472,6 +472,27 @@ def duplicates(table: str, format: str = Query("json", pattern="^(json|csv)$"),
                     "değiştirmez; CI'lar kanonik kayda çözülür."}
 
 
+@router.get("/refdata/{table}/{sys_id}/members")
+def members(table: str, sys_id: str, ctx: Ctx = Depends(context)) -> dict[str, Any]:
+    """Grubun üyeleri (M1.3, F1-46): kişi adı, kullanıcı adı, etkinlik ve üyeliğin kaynağı. Salt okunur; üyelik yetkili
+    kaynaktan gelir (Entra, bugün ServiceNow). ServiceNow üyeliği rol vermez (C1.9d). Kişisel veri en az: e-posta yok."""
+    ctx.require("cmdb_ci", "read")
+    if table != "sys_user_group":
+        raise ApiError(404, "bulunamadi", "Üyelik yalnız destek gruplarında vardır.")
+    if not _SYSID.match(sys_id):
+        raise ApiError(404, "bulunamadi", "Kayıt yok.")
+    if ctx.conn.execute("SELECT 1 FROM ref.sys_user_group WHERE sys_id = %s", (sys_id,)).fetchone() is None:
+        raise ApiError(404, "bulunamadi", "Kayıt yok.")
+    data = ctx.conn.execute("""SELECT u.sys_id, u.name, u.user_name, u.active, m.source
+                                 FROM ref.sys_user_grmember m JOIN ref.sys_user u ON u.sys_id = m."user"
+                                WHERE m."group" = %s ORDER BY u.active DESC, lower(u.name), u.sys_id LIMIT 1000""",
+                            (sys_id,)).fetchall()
+    return {"items": [{"sys_id": sid, "name": name, "user_name": user, "active": active, "source": src,
+                       "source_label": SOURCE_TR.get(src, src), "grants_roles": src != "servicenow"}
+                      for sid, name, user, active, src in data],
+            "note": "Üyelik yetkili kaynağından gelir. ServiceNow üyeliği iş yönlendirmesi içindir, rol vermez."}
+
+
 class AliasBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     canonical: str = Field(pattern=r"^[0-9a-f]{32}$")

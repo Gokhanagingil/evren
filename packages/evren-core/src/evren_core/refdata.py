@@ -87,7 +87,8 @@ TABLES: dict[str, RefTable] = {t.name: t for t in (
              can_deactivate=True, ci_fields=("cost_center",),
              authority="Kurumun yetkili sistemi (bugün ServiceNow'dan)"),
     RefTable("core_company", "Şirketler", "Şirket",
-             (RefField("name", "Ad", max_length=100), RefField("manufacturer", "Üretici", "bool"),
+             (RefField("name", "Ad", max_length=100), RefField("customer", "Müşteri", "bool"),
+              RefField("parent", "Üst şirket", "ref", "core_company"), RefField("manufacturer", "Üretici", "bool"),
               RefField("vendor", "Tedarikçi", "bool")),
              ci_fields=("company", "manufacturer"), authority="ServiceNow (ileride CRM)"),
 )}

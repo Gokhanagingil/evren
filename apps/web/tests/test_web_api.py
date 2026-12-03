@@ -3150,6 +3150,11 @@ def test_reference_duplicates_are_mapped_to_a_canonical_with_keyboard(page, base
                      (canon, f"Web Ağ Ekibi {tag}", dup, f"WEB AG EKIBI {tag}", target, f"Web Hedef {tag}"))
         conn.execute("INSERT INTO ref.sys_user_group (sys_id, name, canonical) VALUES (%s, %s, %s)",
                      (mapped, f"Web Eski Ad {tag}", target))
+        member = _uuid.uuid4().hex
+        conn.execute("INSERT INTO ref.sys_user (sys_id, user_name, name) VALUES (%s, %s, %s)",
+                     (member, f"web.uye.{tag}", f"Web Üye {tag}"))
+        conn.execute('INSERT INTO ref.sys_user_grmember (sys_id, "group", "user", source) VALUES (%s, %s, %s, %s)',
+                     (_uuid.uuid4().hex, mapped, member, "servicenow"))
         ci = conn.execute("INSERT INTO cmdb.cmdb_ci (sys_class_name, name, support_group) VALUES "
                           "('cmdb_ci_linux_server', %s, %s) RETURNING sys_id", (f"web-dup-{tag}", canon)).fetchone()[0]
     try:
@@ -3179,6 +3184,8 @@ def test_reference_duplicates_are_mapped_to_a_canonical_with_keyboard(page, base
         expect(row).to_contain_text(f"Takma ad → Web Hedef {tag}")
         row.click()
         expect(page.locator("#detailContent")).to_contain_text(f"Web Hedef {tag}")
+        expect(page.locator("#refMemberList")).to_contain_text(f"Web Üye {tag}")   # grup → üyeler (M1.3)
+        expect(page.locator("#refMemberList")).to_contain_text("ServiceNow")
         page.click("#refUnalias")
         page.fill("#refUnaliasReason", "Eşleme yanlış yapılmış, iki ayrı ekip")
         page.click("#refUnaliasGo")

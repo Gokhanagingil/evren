@@ -318,3 +318,36 @@ def test_name_check_uses_the_master_key():
         pre = maker.post("/api/v1/refdata/cmn_location/import", headers=CSRF,
                          json={"csv": f"Ad;Ülke\nistanbul / dc {tag};TR\n", "reason": WHY}).json()
         assert pre["counts"] == {"update": 1} and pre["rows"][0]["adopt"] is True   # aynı kayıt: devralma güncellemesi
+
+
+def test_company_shows_customer_and_parent_and_group_shows_members():
+    """M1.3 (ADR-0100): şirkette müşteri bayrağı ve üst şirket (salt okunur, kaynağından); grupta üyeler, üyeliğin
+    kaynağıyla (ServiceNow üyeliği rol vermez). Table API aynı alanları ServiceNow adlarıyla döner."""
+    tag = uuid.uuid4().hex[:6]
+    holding, sub, grp, u1, u2 = (uuid.uuid4().hex for _ in range(5))
+    with psycopg.connect(autocommit=True) as conn:
+        conn.execute("INSERT INTO ref.core_company (sys_id, name, customer) VALUES (%s, %s, true), (%s, %s, true)",
+                     (holding, f"Müşteri Holding {tag}", sub, f"Müşteri Bilişim {tag}"))
+        conn.execute("UPDATE ref.core_company SET parent = %s WHERE sys_id = %s", (holding, sub))
+        conn.execute("INSERT INTO ref.sys_user_group (sys_id, name) VALUES (%s, %s)", (grp, f"Üyelik Ekibi {tag}"))
+        conn.execute("INSERT INTO ref.sys_user (sys_id, user_name, name) VALUES (%s, %s, 'Ayşe Üye'), (%s, %s, 'Can Üye')",
+                     (u1, f"ayse.{tag}", u2, f"can.{tag}"))
+        conn.execute('INSERT INTO ref.sys_user_grmember (sys_id, "group", "user", source) VALUES (%s, %s, %s, %s), '
+                     "(%s, %s, %s, %s)", (uuid.uuid4().hex, grp, u1, "servicenow", uuid.uuid4().hex, grp, u2, "evren"))
+    with make_client(("evren_reader",), "ref-okuyucu") as reader:
+        row = _row(reader, "core_company", f"Müşteri Bilişim {tag}")
+        assert row["customer"] is True and row["parent"] == holding and row["parent_display"] == f"Müşteri Holding {tag}"
+        fields = {f["name"] for t in reader.get("/api/v1/refdata").json()["tables"] if t["table"] == "core_company"
+                  for f in t["fields"]}
+        assert {"customer", "parent"} <= fields
+        sn = reader.get("/api/now/table/core_company", params={"sysparm_query": f"sys_id={sub}",
+                                                              "sysparm_fields": "name,customer,parent"}).json()
+        (got,) = sn["result"]
+        assert got["name"] == f"Müşteri Bilişim {tag}" and got["customer"] == "true"
+        assert got["parent"]["value"] == holding and got["parent"]["link"].endswith(f"/api/now/table/core_company/{holding}")
+        body = reader.get(f"/api/v1/refdata/sys_user_group/{grp}/members").json()
+        assert [(m["name"], m["source_label"], m["grants_roles"]) for m in body["items"]] == [
+            ("Ayşe Üye", "ServiceNow", False), ("Can Üye", "Evren", True)]
+        assert "email" not in body["items"][0]                                # kişisel veri en az
+        assert reader.get(f"/api/v1/refdata/core_company/{holding}/members").status_code == 404
+        assert reader.get("/api/v1/refdata/sys_user_group/x'--/members").status_code == 404

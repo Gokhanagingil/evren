@@ -27,6 +27,8 @@ Bu sekmelerde **salt okunur** notu görünür. Kural değişmeden önce Evren'de
 - Konum silinmez ve pasifleşmez (ServiceNow'da da etkinlik alanı yok).
 - Evren'de açılan konum bugün ServiceNow replikasına gitmez; o CI'ın ServiceNow kaydında konum boş kalır. ServiceNow karşılığıyla eşleme sonraki adımdadır.
 
+**Şirketler** sekmesinde **Müşteri** ve **Üst şirket** sütunları ServiceNow'dan gelir. Müşteri ayrımı bunlara dayanır; değişiklik ServiceNow'da yapılır. **Destek grupları**nda bir gruba tıklayınca **Üyeler** listelenir. Üyeliğin kaynağı da görünür: ServiceNow üyeliği iş yönlendirmesi içindir, rol vermez.
+
 ### Olası mükerrerler: aynı kaydın farklı yazımları
 
 "Arçelik A.Ş." ile "ARCELIK", "Ağ Ekibi" ile "AG EKIBI", "İstanbul / DC1" ile "Istanbul-DC1" Evren için aynı addır: büyük/küçük harf, Türkçe harfler, ayraçlar ve şirketlerde A.Ş., Ltd. Şti., Inc. gibi ekler fark yaratmaz. Aynı adla ikinci konum açılmaz.
@@ -56,5 +58,6 @@ Her biri değişiklik seti olur: **Etkiyi gör** kaç CI'ın etkileneceğini sö
 
 - [Ana veri yetkisi ve konumda dört göz (karar kaydı)](belge:adr/0098-ana-veri-yetkisi-ve-konumda-dort-goz)
 - [Tek ad anahtarı ve kanonik eşleme (karar kaydı)](belge:adr/0099-ana-veride-tek-ad-anahtari-ve-kanonik-esleme)
+- [Şirket modeli ve grup üyeliği (karar kaydı)](belge:adr/0100-sirket-modeli-ve-grup-uyeligi-gorunumu)
 - [Seçim listeleri ve referans verisi (karar kaydı)](belge:adr/0090-secim-listeleri-ve-referans-verisi)
 - [ServiceNow referans verileri (karar kaydı)](belge:adr/0022-servicenow-referans-verileri)

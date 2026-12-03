@@ -121,6 +121,8 @@ değiştirilmez (kural 13). Yetkili kaynağı Evren olan tek tablo konumdur (`re
 - **Kanonik eşleme.** Kaynaktaki mükerrer satır `canonical` sütunuyla aynı tablodaki kanonik satıra eşlenir (istek
   `alias`/`unalias`, dört göz, uzlaştırıcı uygular; zincir yok). Kaynak satırı değişmez. CI başvurusu takma ada düşerse
   uzlaştırıcı kanonik kaydı yazar; eşleme değişince ilgili CI'lar yeniden uzlaştırılır (`meta.rule_rollout.value_match`).
+- **Şirket modeli (M1.3, ADR-0100).** `core_company.customer` (müşteri) ve `parent` (üst şirket) ServiceNow adlarıyla
+  alınır; Evren değiştirmez. Müşteri ayrımı (T1) bunlara dayanır. Grup panelinde üyeler (`sys_user_grmember`), kaynağıyla.
 - Kişi (`sys_user`) bu sayfada yok. Kaynağı kurum dizinidir (F1-42): Entra kipinde Evren'de açılmaz; yerel giriş ve
   geliştirme kipinde (test ortamı) Kullanıcılar ve Roller → Kişi ekle ile açılır.
 

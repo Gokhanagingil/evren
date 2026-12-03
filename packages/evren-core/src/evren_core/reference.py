@@ -88,7 +88,9 @@ REFERENCE_TABLES: dict[str, ReferenceTable] = {t.name: t for t in (
     # Konum, şirket, departman: Evren'de elle girilen satırı ServiceNow ezmez (göç 0089, ADR-0090)
     ReferenceTable("cmn_location", {"name": "text", "full_name": "text", "parent": "sysid", "city": "text",
                                     "country": "text"}, has_source=True),
-    ReferenceTable("core_company", {"name": "text", "manufacturer": "bool", "vendor": "bool"}, has_source=True),
+    # Müşteri bayrağı ve üst şirket (M1.3, ADR-0100; ServiceNow alan adları değişmeden): müşteri ayrımının (T1) girdisi
+    ReferenceTable("core_company", {"name": "text", "manufacturer": "bool", "vendor": "bool", "customer": "bool",
+                                    "parent": "sysid"}, has_source=True),
     ReferenceTable("cmn_department", {"name": "text", "company": "sysid"}, has_source=True),
     ReferenceTable("cmn_cost_center", {"name": "text", "account_number": "text", "manager": "sysid",
                                        "parent": "sysid", "active": "bool"}, has_source=True, has_active=True),
@@ -192,7 +194,10 @@ def coerce_reference(table: str, sys_id: str, attributes: dict[str, Any]) -> dic
     for column, kind in spec.columns.items():
         value = attributes.get(column)
         if value is None or value == "":
-            out[column] = None
+            if kind != "bool":
+                out[column] = None
+            # Boş gelen evet/hayır alanı yazılmaz: sütunun öntanımı ya da var olan değer kalır (ör. müşteri bayrağını
+            # göndermeyen eski kayıt NOT NULL sütunu boşaltmaya çalışmaz; etkinlik aşağıda ayrıca "etkin" sayılır)
             continue
         if kind == "sysid":
             if not isinstance(value, str) or not _SYSID.match(value):

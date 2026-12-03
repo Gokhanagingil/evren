@@ -102,7 +102,7 @@ _LICENSE_FIELDS: dict[str, Field] = {
 _REF_TARGETS = {("sys_user", "department"): "cmn_department", ("sys_user_group", "manager"): "sys_user",
                 ("cmn_location", "parent"): "cmn_location", ("cmn_department", "company"): "core_company",
                 ("cmn_cost_center", "manager"): "sys_user", ("cmn_cost_center", "parent"): "cmn_cost_center",
-                ("cmdb_model", "manufacturer"): "core_company"}
+                ("cmdb_model", "manufacturer"): "core_company", ("core_company", "parent"): "core_company"}
 _REF_TYPES = {"text": "string", "bool": "boolean", "datetime": "glide_date_time", "choice": "choice",
               "sysid": "reference"}
 _CONFIDENTIAL = {("sys_user", "email")}  # kişisel veri: yalnızca gizli düzeyi görebilene (KVKK, en az veri)
