@@ -6,15 +6,25 @@ Evren'e kurum hesabınızla (Entra ID) girersiniz. Entra bağlanmadan önceki ku
 
 | Rol | Ne yapar |
 | --- | --- |
-| Okuyucu | CI'ları ve ilişkileri okur. |
+| Okuyucu | CI'ları ve ilişkileri okur (gizli ve kısıtlı alanlar hariç). |
+| Talep eden | Self-service gibi uygulamalarda kişinin kendi CI'larını, seçim listelerini ve ad/IP çakışmasını görür. |
 | CI sahibi | Sorumlu olduğu CI'ları onaylar; destek grubunda olduğu CI'ların yönetişim alanlarını düzenler. |
 | Konfigürasyon analisti | CI ekler, düzeltir, ilişki kurar. |
-| Eşleştirme analisti | Eşleştirme kuyruğunu karara bağlar. |
-| Veri sorumlusu | Kaynakları ve kural istisnalarını yönetir, eskime kararlarını verir. Kural değişikliğini Şema tasarımcısı hazırlar. |
-| Şema tasarımcısı / onaylayıcı | Veri modeli değişikliğini hazırlar / onaylar. |
-| Platform operatörü | Sistem durumunu izler. |
+| Eşleştirme analisti | Eşleştirme kuyruğunu karara bağlar; birleştirir, ayırır. |
+| Konfigürasyon yöneticisi | Kampanya, kalite kuralı, görev kanalı, referans verisi ve ServiceNow replikasını yönetir. |
+| Veri sorumlusu | Kaynakları ve kural istisnalarını yönetir, eskime kararlarını verir. |
+| Şema tasarımcısı / Şema onaylayıcı | Veri modeli, kural ve süreç tanımı değişikliğini hazırlar / onaylar ve yayınlar. |
+| Politika yöneticisi | Kurum politikalarını hazırlar; başkasının hazırladığını onaylar. |
+| Lisans yöneticisi | Lisans haklarını girer, değiştirir, emekliye ayırır. |
+| Süreç uzmanı | Olay, problem, değişiklik ve talep kayıtlarını açar ve yürütür. |
+| Onaylayıcı | Üyesi olduğu grubun değişiklik onaylarında karar verir. |
+| Güvenlik okuyucu | Maruziyet ve zafiyet gibi kısıtlı güvenlik verisini görür. |
+| Platform operatörü | Sistem durumunu, uyarıları, GRC gönderimini ve olay aboneliklerini yönetir; veri değiştirmez. |
 | Denetçi | Her şeyi ve denetim izini salt okunur görür. |
-| Yetki yöneticisi | Rol atar. |
+| Yetki yöneticisi | Rol atar, yerel giriş hesaplarını yönetir. |
+| Platform yöneticisi | Acil durum yetkisi; her kullanımı denetlenir. |
+
+Entegrasyon hesabı ve ServiceNow eşleme hesabı kişilere verilmez; bağlayıcılar ve dış uygulamalar içindir.
 
 ## Yetki nasıl verilir?
 

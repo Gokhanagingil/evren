@@ -4,15 +4,22 @@ Evren'e veri bağlayıcılarla gelir. Her kaynak bir **rolü** doldurur (keşif,
 
 ## Yeni entegrasyon kurmak
 
-> Taslak. Ayrıntılar en sonda tamamlanacak (F1-27).
+[Yönetim Paneli](#/yonetim)'nde **Yeni entegrasyon kur** sihirbazı altı adımda ilerler:
 
-[Yönetim Paneli](#/yonetim)'nde **Yeni entegrasyon kur** sihirbazı adım adım ilerler: kaynak türü, bağlantı, zamanlama, geçit kimliği, kurulum paketi ve doğrulama. Sır (parola, belirteç) hiçbir adımda yazılmaz; yalnızca sır kasasındaki değerin dosya yolu verilir. Üretilen blok çalıştırıcının örnek dosyasına eklenir ve deneme çalışmasıyla doğrulanır.
+1. **Kaynak türü:** vCenter, Zabbix, NNMi, keşif, Defender, ServiceNow…
+2. **Bağlantı:** adres ve sırrın dosya yolu. Sır (parola, belirteç) hiçbir adımda yazılmaz; yalnızca sır kasasındaki değerin dosya yolu verilir.
+3. **Zamanlama:** tam liste ve yalnız değişenler için ne sıklıkla çalışacağı.
+4. **Geçit kimliği:** bağlayıcının Evren'e bağlanacağı belirteç.
+5. **Kurulum paketi:** çalıştırıcının örnek dosyasına eklenecek blok.
+6. **Doğrulama:** deneme çalışması. Hata varsa **Yeniden dene**.
 
 ## Bir kaynağı çalıştırmak
 
 1. [Veri Kaynakları](#/kaynaklar) sayfasında kaynağı seçin.
 2. **Şimdi çalıştır** ile tam liste veya yalnızca değişenler için çalışma başlatın.
 3. Eşleme düzeltildiyse eski çalışmayı kaynağa bağlanmadan **Arşivden yeniden işle…** ile yeniden işletin.
+
+Kaynağın panelinde son çalışmalar, kaç kaydın geldiği ve devre kesicinin durumu görünür.
 
 ## Bağlayıcıya kimlik vermek
 
@@ -24,40 +31,11 @@ Bağlayıcı Evren'e yalnızca kendi kaynağı adına yazabilen bir belirteçle 
 
 ## Yeni bir kaynak bağlamak
 
-Yeni kaynak, veri modeli gibi değişiklik setiyle eklenir: [Yönetim Paneli](#/yonetim)'nde **Yeni veri kaynağı ekle**. Yeni ürün önce **gölge** modda çalışır; verisi raporlanır ama kayıtlara yazılmaz. Sonuç tatmin edici olunca **etkin** yapılır.
+Yeni kaynak, veri modeli gibi değişiklik setiyle eklenir: [Yönetim Paneli](#/yonetim)'nde **Yeni veri kaynağı ekle**. Yeni ürün önce **gölge** modda çalışır; verisi raporlanır ama kayıtlara yazılmaz. Sonuç tatmin edici olunca **etkin** yapılır. Bir ürün başka bir ürünle değişiyorsa eskisi **devir** ve sonra **emekli** olur; kurallar aynı kalır.
 
 > **Devre kesici:** Bir çalışma eksik kalırsa veya kayıt sayısı birden düşerse Evren o çalışmada hiçbir şeyi emekliye ayırmaz ve hiçbir ilişkiyi kaldırmaz.
 
-## Kural merkezi
-
-[Kural merkezi](#/kurallar) akıl katmanının bütün kurallarını tek yerde gösterir: kayıtların nasıl tanındığını, hangi kaynağın hangi alanı yazdığını, verinin ne zaman eski sayıldığını. Her kural ailesinin kartı son 7 günde ne yaptığını söyler. **Uzlaştırma** sekmesindeki "Bu değer nereden geldi?" tablosu, bugünkü kayıtlarda her kuralın belirlediği değerleri ve kazanan kaynağı gösterir. Sarı uyarı, hiçbir kurala bağlı olmayan alanları listeler.
-
-**Kural değiştirmek** (Şema tasarımcısı):
-
-1. Kuralın yanındaki **Değiştir…** düğmesine basın. Kuralsız alanlar için uyarıdaki **Kural ekle…** düğmesini kullanın.
-2. **Etkiyi gör** düğmesine basın. Evren değişikliği bugünkü kayıtlarda dener ve kaç değerin kaynağının değişeceğini gösterir.
-3. **Taslak oluştur** düğmesine basın. Değişiklik seti açılır; onaya gönderin.
-
-Tanımlama kuralında prova, son kayıtların bugün ilk kez gelseydi nasıl eşleşeceğini gösterir; var olan bağlar değişmez. Bağımlı CI kuralında (ağ adaptörü, uygulama) üst CI sabittir; prova ayırt edilemeyen CI'ları gösterir. Başka biri onaylar ve yayımlar. Etki büyükse onaylayan gerekçe yazmalıdır. Keşif araçları sahiplik ve destek grubu gibi alanlara hiçbir kuralda yazamaz; bu kutular kilitlidir.
-
-Dağıtılan kural etkilenen CI'lara (bağımlı kuralda kimlik anahtarlarına) kendiliğinden uygulanır; ilerleme Kural merkezinde görünür.
-
-**Değişikliği geri almak:** Kural merkezinin özetindeki **Son kural değişiklikleri** bölümünden yayımlanmış seti açın ve **Geri alma taslağı…** düğmesine basın. Evren kuralın önceki hâlini yeni bir taslak olarak hazırlar; onaya gönderin. Aynı kurala sonra başka bir değişiklik dokunduysa önce onu geri alın.
-
-Kalite ve kapsam kurallarını [CMDB Sağlığı → Kurallar](#/saglik/kurallar) sayfasından tanımlayabilirsiniz.
-
-**İstisna açmak** (Veri sorumlusu): Kural doğru ama tek bir kayıtta yanlış sonuç veriyorsa kuralı değiştirmeyin, istisna açın.
-
-- **Öznitelik engeli:** CI detayında değerin satırını açın, **İstisna aç…** düğmesine basın ve yok sayılacak kaynağı seçin. Sıradaki kaynağın değeri geçer.
-- **Kaydı yok say** veya **Birleştirme yasağı:** [Eşleştirme kuyruğunda](#/kuyruk) kaydı açın ve ilgili düğmeye basın.
-
-Gerekçe yazın ve en çok 365 günlük süre verin. İstisnayı başka bir Veri sorumlusu [İstisnalar](#/kurallar/istisnalar) sekmesinde onaylar. Süre dolunca istisna kendiliğinden kalkar; isterseniz daha önce **Geri al…** ile kaldırın. Aynı alanda istisnalar birikirse sayfa kuralı değiştirmenizi önerir.
-
-## ServiceNow replikası
-
-ServiceNow CMDB'si Evren'in kopyasıdır. [ServiceNow Replikası](#/replika) önce **gölge** modda çalışır: ServiceNow'a yazılmaz, eşleşme denenir. Çelişki yoksa **etkin** moda geçilir. ServiceNow bir kaydı beklenenden başka bir kayıtla eşleştirirse yazılmaz; **Karar bekleyenler** listesinde kabul edin, dışarıda tutun veya yeniden deneyin. Çok sayıda değişiklik birden gidecekse Evren onayınızı bekler.
-
-Geçiş döneminde ServiceNow'da elle yapılan değişiklikleri Evren çeker. Alanı ServiceNow yönetiyorsa (ör. destek grubu) değer Evren'e alınır. Alanı başka bir kaynak yönetiyorsa (ör. keşfin bildirdiği işletim sistemi) Evren'in değeri ServiceNow'a yeniden yazılır. İkisi de CI ayrıntısında **ServiceNow'da elle değişiklikler** bölümünde ve replika sayfasında görünür. Evren, henüz çekmediği bir değişikliğin üzerine yazmaz.
+Hangi kaynağın hangi alanı yazdığı ve kayıtların nasıl tanındığı [Kural merkezi](kilavuz:kurallar)'ndedir.
 
 ## Self-service talepleri
 
@@ -69,25 +47,22 @@ Self-service'ten onaylanan kaynak artırma talebi ve onu yapan otomasyon işi on
 
 Self-service talep formunu da Evren'den doldurur (seçim listeleri, sunucular, etki, ad/IP çakışması). Kişi yalnız kendi CI'larını görür (**Talep eden** rolü, [karar kaydı](belge:adr/0064-self-service-evrenden-okur)).
 
-Talep ile keşif arasındaki boşlukları [CMDB Sağlığı](#/saglik/kurallar) → **Kurallar** sekmesinde şablonla izleyin. Dört şablon vardır:
+Talep ile keşif arasındaki boşlukları [CMDB Sağlığı](#/saglik/kurallar) → **Kurallar** sekmesinde şablonla izleyin:
 
 - hazırlandı ama keşifte görülmüyor;
 - görülüyor ama talebi yok;
 - istenen boyuttan sapma;
 - talebi kalmayan kurulum bekliyor CI'ı.
 
-## Yapay zekâ ajanları (MCP)
+## Öteki bağlantılar
 
-Kurumun yapay zekâ ajanları Evren'i yalnızca sizin yetkinizle sorgular; Evren'e yazamaz. Bir düzeltme önerirse öneri [Öneriler](#/oneriler) sayfasına düşer. Gerekçesini okuyun, kabul edin veya reddedin. Kendi önerinize karar veremezsiniz.
-
-## ServiceNow'u okuyan ve ServiceNow'a yazan eski araçlar
-
-ServiceNow CMDB'sini Table API ile okuyan betikler Evren'i aynı biçimle okuyabilir. Betiğin adresi ve kimliği değişir; sorgu ve yanıt aynı kalır. Betik yalnızca kendi kimliğine verilen yetkiyle görür. ServiceNow'a IRE ile veri yazan araçlar da aynı yükü Evren'e gönderebilir; araç önce bir veri kaynağı olarak tanımlanır ve verisi diğer kaynaklar gibi uzlaştırmadan geçer.
+- ServiceNow replikası, ServiceNow'da elle yapılan değişiklikler ve Table API: [ServiceNow ile birlikte çalışmak](kilavuz:servicenow).
+- Dış sistemi CI değişikliklerine abone etmek: [Olay abonelikleri](kilavuz:olay-abonelikleri).
+- Kurumun yapay zekâ ajanları (MCP): [Yapay zekâ](kilavuz:yapay-zeka).
 
 ## Teknik ayrıntı
 
 - [Kaynaklar](belge:04-kaynaklar)
 - [Kaynak rolleri (karar kaydı)](belge:adr/0009-kaynak-rolleri-urun-bagimsizligi)
 - [API ve entegrasyon sözleşmesi](belge:08-api-ve-entegrasyon)
-- [ServiceNow uyumlu Table API (karar kaydı)](belge:adr/0044-servicenow-uyumlu-table-api)
-- [IRE uyumlu alım ucu (karar kaydı)](belge:adr/0045-ire-uyumlu-alim-ucu)
+- [Yönetim sihirbazları (karar kaydı)](belge:adr/0038-yonetim-sihirbazlari)

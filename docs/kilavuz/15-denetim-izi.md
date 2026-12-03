@@ -1,8 +1,6 @@
 # Denetim izi
 
-> Taslak. Ekranlar hazır; kılavuz içeriği ekranlar oturduktan sonra tamamlanacak (F1-27).
-
-**Denetim İzi** sayfası Evren'de kimin, ne zaman, neyi, nereden ve hangi sonuçla yaptığını tek yerde gösterir. Yalnızca **Denetçi** görür; Platform yöneticisi kendi denetçisi olamaz.
+[Denetim İzi](#/denetim) sayfası Evren'de kimin, ne zaman, neyi, nereden ve hangi sonuçla yaptığını tek yerde gösterir. Yalnızca **Denetçi** görür; Platform yöneticisi kendi denetçisi olamaz.
 
 - **Olaylar:** yönetim ve güvenlik olayları (oturum, yetki reddi, rol verme, şema, entegrasyon, yönetişim), CI öznitelik değişiklikleri, görev olayları ve süreç kayıtlarının geçmişi (olay, değişiklik, talep; değerleri yalnız süreç kayıtlarını okuyabilen görür). Dönem, akış, kategori ve sonuçla süzülür; bir olaydan "Bu kişinin olayları", "Bu nesnenin olayları" veya "Aynı istekteki olaylar" ile iz sürülür. CSV veya NDJSON olarak indirilir; dışa aktarmanın kendisi de olaydır.
 - **Bütünlük:** her akış saatlik dönemlerde zincirli mühürle kapatılır. Bir kayıt sonradan değiştirilirse, silinirse veya eklenirse doğrulama sorun bulur. Görev çalışanı günde bir son yedi günü kendiliğinden doğrular; Denetçi istediği dönemi elle doğrular.

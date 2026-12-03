@@ -110,4 +110,4 @@ arşividir (`tools/backup.py`, ADR-0057).
 - `internal` seçeneğinde tarayıcı uyarısı vardır; Entra girişi ve kurum alan adı şirket sunucularına aktarımda gelir.
 - `lite` profilinde Kafka ve OpenSearch yoktur: arama PostgreSQL'den yapılır, bağlayıcılar alım geçidinden veri
   gönderemez (demo verisi doğrudan yüklenir). Bağlayıcı denemesi için `full` profili gerekir.
-- Simülatörler gerçek entegrasyon kabulü değildir (bkz. `docs/14-sizden-beklenenler.md`, bölüm 3).
+- Simülatörler gerçek entegrasyon kabulü değildir (bkz. `docs/14-sizden-beklenenler.md`, bölüm 7).

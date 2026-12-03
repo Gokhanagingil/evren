@@ -518,8 +518,9 @@ def test_guide_is_layered_searchable_and_works_in_demo_mode(page, base_url):
     playwright.expect(page.locator("#pageTitle")).to_have_text("Evren'e başlarken")
     article = page.locator("#guideArticle")
     playwright.expect(article.locator("h2").first).to_have_text("Ne yapmak istiyorsunuz?")
-    playwright.expect(page.locator("#guideDraft")).to_contain_text("Taslak")  # içeriğin son hâli en sonda yazılır
-    assert len(article.inner_text().split()) < 340  # ilk sayfa kısa (taslak notu dahil)
+    playwright.expect(page.locator("#guideDraft")).to_have_count(0)  # içeriğin son hâli yazıldı (D1.2, F1-27)
+    assert len(article.inner_text().split()) < 300  # ilk sayfa kısa
+    playwright.expect(article.locator("a[href='#/kilavuz/kurulum']")).to_have_count(1)  # kurulum konusu girişten
     page.fill("#guideSearch", "devre kesici")
     playwright.expect(page.locator("#guideTopics a").first).to_be_visible()
     page.locator("#guideSearch").press("Enter")

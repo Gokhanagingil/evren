@@ -4,24 +4,10 @@ Evren, kurumun altyapısını tek ve güvenilir bir kayıtta toplar. Keşif, san
 
 ## Ne yapmak istiyorsunuz?
 
-- [Bir sunucuyu veya uygulamayı bulmak](kilavuz:ci-bulma)
-- [Yeni bir kayıt eklemek ya da düzeltmek](kilavuz:ci-ekleme)
-- [Evren'in sorduğu eşleştirme sorularını yanıtlamak](kilavuz:eslestirme)
-- [Anomalileri incelemek: neden açıldı, ne yapmalı](kilavuz:anomaliler)
-- [Süreç kayıtları: olay, problem, değişiklik ve talep](kilavuz:kayitlar)
-- [Sorumlu olduğunuz kayıtları onaylamak](kilavuz:yasam-dongusu)
-- [Veri modeline sınıf veya alan eklemek](kilavuz:veri-modeli)
-- [Destek grubu, konum, şirket girmek; seçim listelerini yönetmek](kilavuz:referans-verileri)
-- [Yeni bir veri kaynağı bağlamak](kilavuz:entegrasyonlar)
-- [Dış sistemi CI değişikliklerine abone etmek](kilavuz:olay-abonelikleri)
-- [Kullanıcılara yetki vermek](kilavuz:kullanicilar)
-- [Sistemin sağlığını izlemek](kilavuz:isletim)
-- [Raporları ve kontrolleri izlemek](kilavuz:raporlar)
-- [Güvenlik bakımı önceliklerini görmek (maruziyet)](kilavuz:maruziyet)
-- [Lisans hakkını ve kullanımı karşılaştırmak (lisanslar)](kilavuz:lisanslar)
-- [Hangi işletim sisteminde kaç makine var, desteği bitenler](kilavuz:isletim-sistemleri)
-- [VLAN, sertifika ve lisans ataması; test ağındaki üretim sunucusu](kilavuz:ag-sertifika)
-- [Kimin ne yaptığını izlemek (denetim izi)](kilavuz:denetim-izi)
+- **Günlük işler:** [bir sunucuyu bulmak](kilavuz:ci-bulma), [kayıt eklemek ya da düzeltmek](kilavuz:ci-ekleme), [eşleştirme sorularını yanıtlamak](kilavuz:eslestirme), [anomalileri incelemek](kilavuz:anomaliler), [kayıtlarınızı onaylamak](kilavuz:yasam-dongusu), [süreç kayıtları](kilavuz:kayitlar)
+- **CMDB'den bilgi:** [değişiklik riski ve "ya şöyle olursa?"](kilavuz:degisiklikler), [yaşam sonu ve maliyet](kilavuz:yasam-sonu-maliyet), [işletim sistemleri](kilavuz:isletim-sistemleri), [lisanslar](kilavuz:lisanslar), [maruziyet](kilavuz:maruziyet), [ağ ve sertifika](kilavuz:ag-sertifika)
+- **Kaynaklar ve kurallar:** [veri kaynağı bağlamak](kilavuz:entegrasyonlar), [kural merkezi](kilavuz:kurallar), [ServiceNow](kilavuz:servicenow), [olay abonelikleri](kilavuz:olay-abonelikleri), [raporlar ve kontroller](kilavuz:raporlar)
+- **Yönetim:** [veri modeli](kilavuz:veri-modeli), [referans verileri](kilavuz:referans-verileri), [kullanıcılar ve roller](kilavuz:kullanicilar), [politikalar](kilavuz:politikalar), [yapay zekâ](kilavuz:yapay-zeka), [denetim izi](kilavuz:denetim-izi), [sistem sağlığı](kilavuz:isletim), [kurulum](kilavuz:kurulum)
 
 Yönetim işlerinin hepsi tek yerden başlar: [Yönetim Paneli](#/yonetim) ([nasıl kullanılır?](kilavuz:yonetim-paneli)).
 
@@ -31,8 +17,8 @@ Soldaki çubukta altı bölüm vardır: Ana sayfa, İşlerim, CMDB, Kaynaklar, Y
 
 ## Üç şeyi bilmek yeter
 
-1. **Her bilginin bir kaynağı vardır.** Bir kaydın değerini açtığınızda hangi araçtan ve hangi kuralla geldiğini görürsünüz.
+1. **Her bilginin bir kaynağı vardır.** Bir değeri açtığınızda hangi araçtan ve hangi kuralla geldiğini görürsünüz.
 2. **Evren emin olmadığında sorar.** İki kaydın aynı sunucu olup olmadığından emin değilse karar size kalır.
-3. **Hiçbir şey kaybolmaz.** Kayıtlar silinmez, her değişiklik geçmişte durur ve geri alınabilir.
+3. **Hiçbir şey kaybolmaz.** Kayıtlar silinmez, her değişiklik geçmişte durur.
 
 Kavramlar için [sözlük](kilavuz:sozluk), ayrıntılı bilgi için [teknik belgeler](kilavuz:teknik).

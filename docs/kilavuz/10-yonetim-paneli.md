@@ -23,23 +23,17 @@ Kutu on altı soruyu cevaplar. Örnekler:
 
 Denetim yalnız tanımın var olup olmadığını söyler; içeriğin doğruluğu sizin kararınızdır.
 
-## Hazırlanan görevler
-
-"Hazırlanıyor" etiketli görevler bir sonraki adımlarda açılacak; örneğin [yönetişim görevleri](kilavuz:gorevler).
-
 ## Yetkiniz olmayan görevler
 
 Görev gri görünür ve hangi rolün gerektiği yazar. Rol için yetki yöneticinize başvurun ([roller](kilavuz:kullanicilar)).
 
-## Yapay zekâ
+## Yönetim bölümündeki öteki sayfalar
 
-[Yapay zekâ](#/yapay-zeka) sekmesi Evren'in yapay zekâ kullanımlarını gösterir. Bir kullanım yalnız üç koşulda çalışır:
-
-- açıktır;
-- etki değerlendirmesi geçerlidir;
-- öneriyi yapan model onaylıdır.
-
-Gözden geçirme tarihi geçince kullanım kendiliğinden durur. Değerlendirmeyi yenilemek için Politikalar → Yapay zekâ yönetişimi'nde satırı **Düzenle…** ile açın. **Etkiyi gör** kapının kararının nasıl değişeceğini söyler. Seti başka bir Politika yöneticisi onaylar.
+- [Kullanıcılar ve Roller](kilavuz:kullanicilar), [Referans verileri](kilavuz:referans-verileri)
+- [Kurum politikaları](kilavuz:politikalar), [Süreç tanımı](kilavuz:surec-tanimi), [Yapay zekâ](kilavuz:yapay-zeka)
+- Veri modeli değişiklikleri (Şema): [Sınıf ve alan eklemek](kilavuz:veri-modeli)
+- [Denetim izi](kilavuz:denetim-izi), [Sistem durumu](kilavuz:isletim)
+- Evren'i kurmak ve yükseltmek: [Kurulum ve yükseltme](kilavuz:kurulum)
 
 ## Her ekranda yardım
 
@@ -47,4 +41,4 @@ Sağ üstteki **?** düğmesi o ekranın kısa açıklamasını ve kılavuzdaki 
 
 ## Teknik ayrıntı
 
-Panelin ve kılavuzun nasıl tasarlandığı: [yönetim paneli kararı (ADR-0033)](belge:adr/0033-yonetim-paneli-ve-katmanli-kilavuz). Teslim denetimi ve bağımlı kural: [ADR-0089](belge:adr/0089-teslim-denetimi-ve-bagimli-kural). Yapay zekâ kapısı ve ISO/IEC 42001 eşlemesi: [ADR-0070](belge:adr/0070-yapay-zeka-etki-degerlendirmesi).
+Panelin ve kılavuzun nasıl tasarlandığı: [yönetim paneli kararı (ADR-0033)](belge:adr/0033-yonetim-paneli-ve-katmanli-kilavuz). Teslim denetimi ve bağımlı kural: [ADR-0089](belge:adr/0089-teslim-denetimi-ve-bagimli-kural).

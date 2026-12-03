@@ -43,12 +43,15 @@ Göremediğiniz alanlar ne sütun ne süzgeç olarak listede çıkar.
 
 ## CI panelinde neler var?
 
-- **Öznitelikler ve kaynakları:** her değerin kaynağı ve güveni. **Doğrulanmış:** başka bir kaynak aynı değeri bildiriyor veya sahibi onayladı. **Zayıf:** değer eski ya da kuralsız. **Çelişkili:** yetkili başka bir kaynak farklı değer bildiriyor. Satırı açınca nedeni yazar. Turuncu nokta, kaynakların farklı değer bildirdiği anlamına gelir.
-- **Etki:** bu CI düşerse hangi hizmetlerin etkileneceği ve bunların en kritiği (iş kritikliği girilmişse).
-- **İlişkiler:** bağlı olduğu ve ona bağlı olan CI'lar, bunları hangi kaynağın bildirdiği.
-- **Sahiplik onayı ve Eskime:** kaydın güncel olup olmadığı.
-- **Geçmiş bir an:** CI'ın seçtiğiniz tarihteki hâli ve bugünle farkı.
-- **Zaman çizelgesi:** ne zaman, hangi kaynaktan, neyin değiştiği.
+En üstte sınıf, kullanım amacı ve durumun yanında işletim sistemi, ağ, sertifika, lisans ve yaşam sonu satırları; sunucularda kapsam dosyası (hangi rol bu sunucuyu en son ne zaman gördü). Altında:
+
+- **Öznitelikler ve kaynakları:** her değerin kaynağı ve güveni. **Doğrulanmış:** başka bir kaynak aynı değeri bildiriyor veya sahibi onayladı. **Zayıf:** değer eski ya da kuralsız. **Çelişkili:** yetkili başka bir kaynak farklı değer bildiriyor. Satırı açınca nedeni yazar.
+- **Değişiklik denetimi** ve **Ne değişti? (son 72 saat):** onaylı ve yetkisiz değişiklikler; CI'da ve bağımlılıklarında son değişenler.
+- **Kalite bulguları**, **Talep**, **ServiceNow'da elle değişiklikler** (varsa).
+- **Etki:** bu CI düşerse hangi hizmetlerin etkileneceği ve bunların en kritiği. Hizmetlerde **Tek hata noktaları**.
+- **Eskime**, **Sahiplik onayı**, **İlişkiler**, **Bağımlı CI'lar**.
+- **Kaynak kayıtları ve kimlik kararı:** CI'ı oluşturan kaynak kayıtları; yanlış birleştirmede **Ayır…**.
+- **Geçmiş bir an** ve **Zaman çizelgesi:** CI'ın seçtiğiniz tarihteki hâli; ne zaman, hangi kaynaktan, neyin değiştiği.
 
 ## İlişki haritası
 

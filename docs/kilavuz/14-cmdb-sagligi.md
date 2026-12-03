@@ -1,8 +1,6 @@
 # CMDB sağlığı ve kalite kuralları
 
-> Taslak. Ekranlar hazır; kılavuz içeriği ekranlar oturduktan sonra tamamlanacak (F1-27).
-
-**CMDB Sağlığı** sayfası CMDB'nin ne kadar eksiksiz, doğru, kurallara uygun ve kapsamlı olduğunu tek puanla ve dört boyutla gösterir: tamlık, doğruluk, uyum, kapsam.
+[CMDB Sağlığı](#/saglik) sayfası CMDB'nin ne kadar eksiksiz, doğru, kurallara uygun ve kapsamlı olduğunu tek puanla ve dört boyutla gösterir: tamlık, doğruluk, uyum, kapsam.
 
 **Ölçümler:** Her boyutun altında neyin ölçüldüğü yazar. Doğrulukta eskimemiş CI, **mükerrer şüphesi olmayan CI** (aynı seri, UUID, FQDN veya MAC başka bir CI'da; ya da eşleştirme kuyruğunda birden çok aday) ve **kopuk başvurusu olmayan CI** (sahip, destek grubu, konum gibi alandaki değer referans verisinde yok) ölçülür. Uyumda üretim sunucusunda sahip ve destek grubu, **sahiplik onayı geçerli CI** ve **onaysız yapılandırma değişikliği olmayan CI** ölçülür.
 
@@ -16,7 +14,7 @@
 - "Geçerli değil" kararı bulguyu süreli istisna yapar. Kural GRC kontrolüne bağlıysa karar yalnız istisna talebidir: Konfigürasyon yöneticisi GRC'deki politika istisnasının koduyla istisna verir ya da talebi reddeder ([GRC ile sıkı bağ](belge:16-grc-ile-sik-bag)).
 - "Reddedildi" (sorumlusu ben değilim) kararında CI'ın sahibi düzeltilince görev yeni sorumluya gider.
 
-Kural türleri: ilişkisi olmayan CI, boş alan, bir kaynak rolünce görülmeyen CI, kapsam boşluğu, koşula uyan CI, izinli olmayan ilişki. Kural ürüne değil role bağlıdır.
+**Yeni kural** → **Şablondan başla** hazır kurallar sunar: sahipsiz üretim CI'ı, izlenmeyen veya korumasız sunucu, talep ile keşif farkları, desteği biten bileşen, test ağındaki üretim sunucusu, süresi dolan sertifika, izinli olmayan ilişki. Kural türleri: ilişkisi olmayan CI, boş alan, bir kaynak rolünce görülmeyen CI, koşula uyan CI, kapsam boşluğu, talep ile keşif karşılaştırması, yaşam sonu, ağ ile kullanım amacı, süresi dolan sertifika, izinli olmayan ilişki. Kural ürüne değil role bağlıdır.
 
 **Kapsam boşluğu** kuralı "çalışan her üretim sunucusu izlenmeli ve korunmalı" gibi bir politikayı denetler. Eksik rollerin hepsi tek bulguda ve tek görevde toplanır; bulgu, her rolün sunucuyu en son ne zaman gördüğünü yazar. Kapatılmış makine için görev açılmaz. Eksik giderilince zamanlamayı beklemeye gerek yoktur: o rolün kaynak çalışması sağlıklı bitince kural hemen yeniden değerlendirilir; bulgu ve görev kendiliğinden kapanır. Kapanış notu kanıtı yazar: CI'ı hangi kaynak, ne zaman, hangi çalışmada gördü. CI kapsamdan çıktıysa veya kapatıldıysa görev "giderildi" değil "iptal" diye kapanır; çünkü düzeltme kanıtı yoktur.
 

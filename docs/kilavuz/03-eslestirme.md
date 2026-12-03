@@ -31,11 +31,14 @@ Aynı nedenle bekleyen birçok kayıt için:
 2. **Toplu karar…** → kararı seçin → **Önizle**. Evren her kayıt için ne olacağını gösterir. Adaylar zayıfsa veya birbirine çok yakınsa kayıt atlanır; bunlara tek tek karar verin.
 3. Gerekçe yazın ve **Uygula**.
 
-**Ata…** ile kayıtları bir kişiye veya gruba verebilirsiniz. Size atananlar **Atama: Bana atananlar** süzgecinde ve **Size düşen işler**de görünür. (Taslak — ayrıntılar en sonda tamamlanacak.)
+**Ata…** ile kayıtları bir kişiye veya gruba verebilirsiniz. Size atananlar süzgeçteki **Atama → Bana atananlar** seçeneğinde ve Yönetim Paneli'nin **Size düşen işler** kutusunda görünür.
 
 ## Yanlış karar verdiyseniz
 
-**Karar verilenler** sekmesinde **Kararı geri al** kullanılabilir. Uygulanmış yanlış bir birleştirme ise CI panelindeki **Ayır…** ile geri alınır; kaynak kaydı ayrı bir CI'a taşınır. Kaydın getirdiği yazılım ve dosya sistemleri gibi bağımlı CI'lar da onunla birlikte yeni CI'a geçer.
+Verilen kararlar **Karar verilenler** sekmesinde kim, ne zaman ve gerekçesiyle durur.
+
+- **Yanlış birleştirme:** CI panelinin **Kaynak kayıtları ve kimlik kararı** bölümünde kaydın yanındaki **Ayır…** ile geri alınır; kaynak kaydı ayrı bir CI'a taşınır. Kaydın getirdiği yazılım ve dosya sistemleri gibi bağımlı CI'lar da onunla birlikte yeni CI'a geçer.
+- **Yanlışlıkla yeni CI açıldıysa:** iki CI aynı şeyse CI listesinin **Mükerrer adayı** kapsamında görünür. Bugün iki CI birleştirilemez ve bir kaynak kaydı var olan başka bir CI'a taşınamaz; ikisi de silinmez. Hiçbir kaynağın görmediği kopya eskimeyle emekliye ayırma adayı olur. Mükerrer CI'ı gidermek plandadır.
 
 > **İpucu:** Ad tek başına kanıt değildir. Seri numarası, UUID veya işletim sistemi çelişiyorsa birleştirmeyin.
 

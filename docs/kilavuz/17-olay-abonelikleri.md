@@ -26,7 +26,7 @@ Alıcı başarılı yanıt (2xx) dönmezse veya yanıt vermezse Evren aynı tesl
 
 ## Yeniden göndermek
 
-Alıcı bir olayı kaybettiyse teslim geçmişinde o teslime **Yeniden gönder** deyin. Aynı olaylar aynı kimliklerle yeniden gider. Olaylar saklama süresince (varsayılan 30 gün) tutulur; daha eski bir teslim yeniden gönderilemez.
+Alıcı bir olayı kaybettiyse teslim geçmişinde o teslimin satırındaki **Yeniden** düğmesine basın. Aynı olaylar aynı kimliklerle yeniden gider. Olaylar saklama süresince (varsayılan 30 gün) tutulur; daha eski bir teslim yeniden gönderilemez.
 
 ## Alıcı ekibine iletilecekler
 

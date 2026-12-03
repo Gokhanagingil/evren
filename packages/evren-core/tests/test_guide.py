@@ -18,11 +18,15 @@ def test_real_guide_is_layered_and_complete():
     by = {t["id"]: t for t in doc["topics"]}
     start = by[doc["start"]]
     assert start["words"] <= 260
-    assert isinstance(doc["draft"], bool)  # taslak notu arayüzde görünür
+    assert doc["draft"] is False  # içeriğin son hâli yazıldı (D1.2, F1-27); taslak notu görünmez
     assert all(t["words"] <= 900 for t in doc["topics"])
-    # Ekranların yardımı kılavuza bağlanır: temel ekranların hepsinin bir konusu var
-    for route in ("ci", "kuyruk", "sema", "kaynaklar", "sistem-durumu", "yonetim", "eskime", "sahiplik-onayi"):
-        assert route in doc["route_topics"], route
+    # Ekranların yardımı kılavuza bağlanır: kılavuzun kendisi dışında her sayfanın bir konusu var. Yeni ekran eklenip
+    # konusu yazılmazsa bu sınama kırmızı olur (D1.2'de 11 ekranın konusu yoktu).
+    missing = sorted(bg.app_routes() - set(doc["route_topics"]) - {"kilavuz", "belge"})
+    assert not missing, f"kılavuzda konusu olmayan sayfalar: {missing}"
+    assert {"kurulum", "politikalar", "servicenow", "yapay-zeka"} <= {t["id"] for t in doc["topics"]}
+    # Taslak notu kalmadı
+    assert not [t["id"] for t in doc["topics"] if "Taslak" in t["markdown"] and "F1-27" in t["markdown"]]
     assert (REPO / "apps/web/content/guide.json").read_text(encoding="utf-8") == bg.render(doc)
 
 

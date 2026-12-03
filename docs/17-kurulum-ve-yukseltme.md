@@ -24,20 +24,11 @@ Kubernetes/OpenShift'te aynı sözleşme karşılığına çevrilir (bölüm 8).
 
 ## 2. Kurumdan gelenler
 
-Bu liste [docs/14](14-sizden-beklenenler.md)'teki tek "sizden gerekenler" listesinin kurulumla ilgili kısmıdır.
-
-| Ne | Kimden | Not |
-| --- | --- | --- |
-| Sanal makine (Linux, Docker Engine 24+ ve Compose v2) | Altyapı | Boyut [docs/12 Başlangıç kapasitesi](12-operasyon-ve-olcek.md#başlangıç-kapasitesi-öneri) |
-| PostgreSQL 16 veritabanı ve sahip rolü (`CREATEROLE`) | DBA | TLS zorunlu; aşağıda 4.2 |
-| Kafka kümesi: servis başına SCRAM kullanıcısı, konular, ACL'ler | Kafka ekibi | Aşağıda 4.3 |
-| OpenSearch: güvenlik eklentisi açık, TLS, Evren kullanıcısı | Arama ekibi | Aşağıda 4.4 |
-| Kurum sertifikaları: kullanıcı adresi ve alım geçidi için | PKI | Zincirle; anahtar ayrı dosyada |
-| Kurum CA paketi | PKI | `ca/kurum-ca.pem`; bütün iç bağlantılar bununla doğrulanır |
-| Entra uygulama kaydı, uygulama rolleri, koşullu erişim | Kimlik ekibi | [docs/07](07-yetkilendirme.md); dönüş adresi `https://<ad>/auth/entra/callback` |
-| DNS kaydı | Ağ | Kullanıcı adresi → sanal makine; alım geçidi adresi |
-| Kurum kayıt defteri | Altyapı | Taranmış imaj özetiyle (`…/evren@sha256:…`) |
-| Sır kasası | Güvenlik | Sırlar kasadan dosya olarak gelir; repoya ve ortam değişkenine yazılmaz |
+Kurumdan gelecek her şeyin tek listesi [docs/14](14-sizden-beklenenler.md)'tedir: kimden geleceği ve önceliğiyle.
+Kurulumun ön koşulları oradaki **bölüm 2, K1–K12** maddeleridir (hedef ortam kararı, sanal makine, PostgreSQL, Kafka,
+OpenSearch, sertifikalar ve CA paketi, DNS, ağ erişimleri, kayıt defteri, sır kasası, Entra kaydı, yedek deposu). Bu
+belge onların nasıl kullanılacağını anlatır; listeyi burada çoğaltmaz. Entra kaydı (K11) gecikirse kurulum geçici yerel
+girişle yapılabilir (4.8).
 
 ## 3. Klasör düzeni (sanal makinede)
 

@@ -1,7 +1,5 @@
 # Yönetişim görevleri
 
-> Taslak. Tek seferlik görev, zamanlanmış kampanyalar, kurala bağlı görevler ([CMDB sağlığı](kilavuz:saglik)), görevleri izleme ve görev kanalı hazır. Kılavuz içeriği ekranlar oturduktan sonra tamamlanacak (F1-27).
-
 Evren, verinin güncel kalması için sorumlulara görev açar:
 
 - **Zamanlanmış görevler (kampanyalar):** örneğin uygulama sahiplerine her çeyrek veri güncelliği teyidi veya erişim gözden geçirme.
@@ -13,7 +11,7 @@ Görev listesi önce önceliğe, sonra son tarihe göre sıralanır. Kural göre
 
 ## Zamanlanmış kampanyalar
 
-Konfigürasyon yöneticisi **Görevler → Kampanyalar** sekmesinden kampanya tanımlar: ne istenecek, hangi CI'lar için, ne sıklıkla ve kaç günde. Kapsamdaki her CI için sorumlusuna (sahip → yöneten → destek grubu) bir görev açılır; aynı CI için açık görev varsa yenisi açılmaz.
+Konfigürasyon yöneticisi Görevler sayfasının **Kampanyalar** sekmesinden kampanya tanımlar: ne istenecek, hangi CI'lar için, ne sıklıkla ve kaç günde. Kapsamdaki her CI için sorumlusuna (sahip → yöneten → destek grubu) bir görev açılır; aynı CI için açık görev varsa yenisi açılmaz.
 
 Kampanyaya **kontrol listesi** eklenirse görev, sorumlunun gözden geçirme ekranında maddeler tek tek işaretlenerek teyit edilir ve kanıt saklanır: [Uygulama sahibinin gözden geçirmesi](kilavuz:gozden-gecirme).
 
@@ -27,11 +25,11 @@ Kampanyaya **kontrol listesi** eklenirse görev, sorumlunun gözden geçirme ekr
 
 ## Birden çok görevi birlikte kapatmak
 
-**Görevler → Bana atanan** listesinde görevlerin solundaki kutuları işaretleyin ve **Doğrulandı olarak kapat** deyin. Örneğin bir çeyreklik veri teyidinin bütün görevleri tek seferde kapanır. Düzeltme, "geçerli değil" veya red gibi açıklama isteyen kararları görevi açıp tek tek verin. Bulgu görevleri de tek tek kapatılır.
+[Görevler](#/gorevler) sayfasının **Bana atanan** sekmesinde görevlerin solundaki kutuları işaretleyin ve **Doğrulandı olarak kapat…** deyin. Örneğin bir çeyreklik veri teyidinin bütün görevleri tek seferde kapanır. Düzeltme, "geçerli değil" veya red gibi açıklama isteyen kararları görevi açıp tek tek verin. Bulgu görevleri de tek tek kapatılır.
 
 ## Görev kanalını Evren'e devretmek
 
-Konfigürasyon yöneticisi **Görevler → Kanallar** sekmesindeki devir kartını izler. Kart önce hazırlığı gösterir:
+Konfigürasyon yöneticisi Görevler sayfasının **Kanallar** sekmesindeki devir kartını izler. Kart önce hazırlığı gösterir:
 
 - Görevini Evren'de göremeyecek sorumlu var mı?
 - E-posta alamayacak sorumlu var mı?

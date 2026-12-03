@@ -17,7 +17,7 @@ Uygulama sahibi görevini [İşlerim](#/gorevler) listesinde açar ve **Gözden 
 
 1. **Bilgiler:** sahip, destek grubu, sürüm, tür ve öteki alanlar; değerin kaynağıyla. Yanlışsa **Bilgileri düzelt…**
 2. **İlişkiler:** çalıştığı sunucular, veritabanları, hizmetler. **İlişki ekle…** ya da elle eklenmiş ilişkide **Kaldır**.
-3. **Yapılan değişiklikler:** bu gözden geçirmede istediğiniz düzeltmeler ve durumları.
+3. **Bu gözden geçirmede yapılan değişiklikler:** istediğiniz düzeltmeler ve durumları.
 4. **Kontrol listesi ve teyit:** her maddeyi işaretleyin, beyanı onaylayın, isterseniz not yazın.
 
 **Teyit et…** bütün işaretler tamamlanınca açılır. Onay penceresi neyin kaydedileceğini söyler; **Evet, teyit ediyorum** ile görev kapanır.

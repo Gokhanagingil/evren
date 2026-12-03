@@ -4,6 +4,8 @@
 
 [Gölge Mod Raporu](#/golge-mod), mevcut CMDB (ServiceNow) ile Evren'in gözlemlerini karşılaştırır: keşfin görmediği kayıtlar, CMDB'de olmayan keşif kayıtları, olası mükerrerler. Rapor değiştirilemez kanıt olarak kaydedilebilir.
 
+Olası mükerrerler CI listesinde **Mükerrer adayı** kapsamında da görünür. Bugün Evren iki CI'ı birleştiremez; yanlış birleştirilmiş kaydı ise CI panelindeki **Ayır…** ile ayırabilirsiniz ([Eşleştirme kararları](kilavuz:eslestirme)).
+
 ## GRC kontrolleri
 
 [GRC Kontrolleri](#/kontroller) GRC Platformu'na giden CMDB kontrollerinin sonucudur. Bir kaynağın verisi eksik toplandıysa sonuç "kesin değil" olur; bu bilerek böyledir.
@@ -24,84 +26,21 @@ Satırın panelinde şunları görürsünüz:
 
 **Şimdi gönder…** ara sonuç gönderir. **Duraklat…** gönderimi bekletir. Bağ kurmak ve değiştirmek Platform operatörünündür.
 
-## Değişiklikler ve riskleri
-
-[Değişiklikler](#/degisiklikler) sekmesi yaklaşan değişiklikleri risk düzeyiyle gösterir. Bir satırı açın: riskin nedenleri, etkilenen hizmetler ve çakışan değişiklikler görünür. Risk, değişikliğin dokunduğu en kritik hizmetten başlar. Acil değişiklik, aynı CI'da veya aynı hizmette aynı saatte başka bir değişiklik ve yakın zamandaki yetkisiz değişiklikler riski yükseltir. Dondurma döneminde risk en az Yüksek olur.
-
-**Son 30 günde kapanan** görünümünde Evren planla gözlemi karşılaştırır: keşfin gördüğü değişiklikler planlı CI'larda mı, yoksa plana bağlı başka bir CI'da da yetkisiz bir değişiklik mi var?
-
-Bir olayı incelerken CI panelindeki **Ne değişti?** bölümüne bakın: CI'da ve bağımlı olduğu CI'larda son 72 saatte ne değiştiği orada.
-
-## Dondurma takvimi ve onay kuralları
-
-[Değişiklik politikası](#/politikalar/change_risk) sayfasında dondurma dönemi ekler, değiştirir veya kaldırırsınız; risk düzeyine göre onay gerekip gerekmediğini ve hangi grubun onaylayacağını, risk eşiklerini belirlersiniz. **Etkiyi gör** yaklaşan değişikliklerin riskinin nasıl değişeceğini gösterir; **Taslak oluştur** değişiklik seti açar. Seti onaya gönderin: başka bir politika yöneticisi onaylayıp yayınlayınca hemen geçerli olur.
-
-## Öteki politikalar
-
-[Politikalar](#/politikalar) sayfası kurumun karar verdiği bütün değerleri gösterir:
-
-- görev önceliği ve süreleri;
-- maruziyet görevleri;
-- öznitelik güveni;
-- yedeklilik;
-- sahiplik onayı dönemi;
-- değişim geçmişinin saklanması;
-- süreç kayıtlarının iş süresi hedefleri (yanıt ve çözüm süreleri, mesai takvimi, resmî tatiller);
-- platform uyarıları.
-
-Bir politikayı açın, bölümün yanındaki **Düzenle…** düğmesine basın. **Etkiyi gör** iki şey gösterir: değişen değerleri önce ve sonra yan yana, ve neyin etkileneceğini (açık görev, CI, uyarı sayısı). Sonra **Taslak oluştur** ile değişiklik seti açın. Akış değişiklik politikasındakiyle aynıdır. Yayınlanan değer bütün servislerde hemen geçerli olur.
-
-Saklama süresini kısaltmak geri alınamaz: eski dönemler daha erken arşivlenip kaldırılır. Bu yüzden onaylayan gerekçe yazar.
-
-Sınıf eşlemesi, onay kapsamı ve hukuki dayanak gibi yapısal alanlar panelde **Dosyada düzenlenir** diye görünür. Onlar dosyada, PR ile değişir.
-
-Evren değişikliği onaylamaz. ServiceNow'daki onay bu kurallarla karşılaştırılır; onay gerekirken onaysız planlanan değişiklik Değişiklikler sekmesinde **Onay eksik** olarak görünür.
-
-## Yaşam sonu
-
-[Yaşam sonu](#/yasam-sonu) sekmesi desteği biten veya bitmek üzere olan işletim sistemi, veritabanı ve ara katman sürümlerini gösterir. **Risk taşıyan hizmetler** listesi bunlara dayanan hizmetleri en kritik olandan başlayarak sıralar. Bir ürünün CI sayısına tıklayınca o CI'ların listesi açılır.
-
-Destek bitişleri [yaşam sonu kataloğundadır](#/politikalar/lifecycle). Kurum ek destek sözleşmesi aldıysa, Politika yöneticisi ürünün **Düzenle…** penceresinde "Kurumun ek sözleşmesiyle bitiş" tarihini girer. Katalogda olmayan bir ürünü **Ekle…** ile ekleyin: ad, tür, aranan metin (ör. "ubuntu 18.04") ya da sürüm öneki (ör. 13) ve destek bitişi.
-
-Sahiplerine görev açmak için Sağlık → Kurallar'da "Desteği biten veya bitmek üzere olan bileşen" şablonuyla kural oluşturun. Bileşen yükseltilince bulgu kendiliğinden kapanır.
-
-## Maliyet
-
-[Maliyet](#/maliyet) sekmesi her hizmetin aylık maliyetini gösterir: kendi maliyeti ve dayandığı altyapının payı. Ortak bir sunucunun maliyeti ona dayanan hizmetlere eşit bölünür. Birimler ve maliyet merkezleri altta toplanır.
-
-**Kapsama** eksikse toplam da eksiktir. **Eksik maliyet dosyasını indir** ile maliyeti olmayan CI'ları alın, `cost` sütununu doldurun ve **Toplu güncelle…** ile yükleyin. Para birimi ve maliyetin anlamı (aylık ya da yıllık) [politikadadır](#/politikalar/cost).
-
-## Değişiklik planı taslağı
-
-Değişikliği açmadan önce **Değişiklikler → Plan taslağı oluştur**'a ya da CI panelindeki **Değişiklik planı**'na basın. CI'ları, pencereyi ve türü seçin. Evren şunları yazar:
-
-- kesilecek ve kapasite kaybıyla çalışacak hizmetler;
-- risk, onay, dondurma ve çakışmalar; örtüşme varsa en yakın uygun pencere;
-- kümede aynı anda en çok kaç üyenin bakımda olabileceği (**Uygulama sırası**);
-- ön kontroller, bildirim ve doğrulama.
-
-**ServiceNow'a aktarım** metinlerini değişiklik formuna kopyalayın; Evren ServiceNow'a yazmaz. Uygulama ve geri dönüş adımlarını ekibiniz yazar.
-
-## Ya şöyle olursa?
-
-[Senaryo](#/senaryo) sekmesinde bir veya birkaç CI ya da bir konum seçip **Simüle et**'e basın. Evren hangi hizmetlerin kesileceğini, hangilerinin yalnız kapasite kaybedeceğini gösterir. Bir kümenin bir düğümü düşerse küme ve ona bağlı hizmet çalışmaya devam eder; kümenin bütün düğümleri düşerse hizmet kesilir.
-
-Her hizmetin altında **Neden** satırı ve zincir vardır: hangi CI düştü, hizmete hangi yoldan ulaştı. **Güvenilirlik** sonucun ne kadar sağlam olduğunu söyler. Senaryodaki CI'ların çoğu hiçbir hizmete bağlı değilse güvenilirlik düşüktür, çünkü onların etkisi bilinmez. **Ne yapmalı?** kime haber vereceğinizi ve hangi veri eksiğini gidereceğinizi gösterir. **Temizle** ekranı sıfırlar.
-
-Bir hizmetin panelinde **Tek hata noktaları** bölümü, tek başına düştüğünde hizmeti kesen CI'ları gösterir. Bölüm "yedeklilik modellenmemiş olabilir" diyorsa CMDB'de küme bilgisi eksik olabilir.
+GRC'ye bağlı bir kalite kuralında "geçerli değil" kararı istisna talebidir; istisnayı GRC'deki politika istisnasının koduyla Konfigürasyon yöneticisi verir ([CMDB sağlığı](kilavuz:saglik)).
 
 ## Yetkisiz değişiklikler
 
-Onaylı bir değişiklik kaydı olmadan yapılan değişiklikler CI listesinde **Yetkisiz değişiklik** kapsamında görünür. Veri sorumlusu inceleyip kapatır veya **Yanlış alarm…** olarak işaretler.
+Onaylı bir değişiklik kaydı olmadan yapılan değişiklikler CI listesinde **Yetkisiz değişiklik** kapsamında ve [Anomaliler](kilavuz:anomaliler) sekmesinde görünür. Veri sorumlusu inceleyip kapatır veya **Yanlış alarm…** olarak işaretler. Onaylı kayıt sonradan gelirse kendiliğinden kapanır.
+
+## Öteki raporlar
+
+- Yaklaşan değişikliklerin riski, plan taslağı ve "ya şöyle olursa?": [Değişiklik ve risk](kilavuz:degisiklikler).
+- Desteği biten bileşenler ve hizmet maliyeti: [Yaşam sonu ve maliyet](kilavuz:yasam-sonu-maliyet).
+- CMDB'nin sağlık puanı: [CMDB sağlığı](kilavuz:saglik). Lisans uyumu: [Lisanslar](kilavuz:lisanslar). Güvenlik önceliği: [Maruziyet](kilavuz:maruziyet).
 
 ## Teknik ayrıntı
 
 - [Gölge mod raporu (karar kaydı)](belge:adr/0014-golge-mod-raporu-ve-kanit)
 - [Yetkisiz değişiklik tespiti (karar kaydı)](belge:adr/0025-yetkisiz-degisiklik-tespiti)
-- [Değişiklik zekâsı (karar kaydı)](belge:adr/0065-degisiklik-zekasi)
-- [Ya şöyle olursa? (karar kaydı)](belge:adr/0066-ya-soyle-olursa)
-- [Operasyon yardımcısı ve değişiklik planı taslağı (karar kaydı)](belge:adr/0075-operasyon-yardimcisi)
-- [Politikaların panelden yönetimi (karar kaydı)](belge:adr/0067-politikalarin-panelden-yonetimi)
-- [Yaşam sonu radarı (karar kaydı)](belge:adr/0068-yasam-sonu-radari)
-- [Hizmet ve birim bazında maliyet (karar kaydı)](belge:adr/0069-hizmet-ve-birim-bazinda-maliyet)
 - [GRC Platformu entegrasyonu (karar kaydı)](belge:adr/0061-grc-platformu-entegrasyonu)
+- [GRC ile sıkı bağ](belge:16-grc-ile-sik-bag)

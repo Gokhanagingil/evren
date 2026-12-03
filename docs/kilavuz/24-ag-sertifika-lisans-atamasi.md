@@ -4,7 +4,7 @@ VLAN, IP ağı ve SSL sertifikası CMDB'de birer CI'dır. Onları kullanan sunuc
 
 ## VLAN ve IP ağı kaydetmek
 
-[Öğeler](#/ci) → **CI oluştur** → sınıf **VLAN** (ya da **IP ağı**). Çok kayıt için **CSV ile içe aktar**.
+[Konfigürasyon Öğeleri](#/ci) → **Yeni CI…** → sınıf **VLAN** (ya da **IP ağı**). Çok kayıt için **CSV içe aktar…**.
 
 - **Ad:** yerleşkeyi taşısın ("ANK-VLAN10-TEST"). VLAN numarası her binada tekrar eder; tek başına kimlik değildir.
 - **VLAN numarası** ve **Alt ağ (CIDR):** ör. 10 ve 10.10.10.0/24.
@@ -25,7 +25,7 @@ CI panelinde sertifikanın kalan günü görünür. Sunucunun panelinde de kulla
 
 ## Kurallar
 
-[Kural merkezi](#/kurallar) → **Kural ekle** → şablon:
+[CMDB Sağlığı → Kurallar](#/saglik/kurallar) → **Yeni kural** → **Şablondan başla**:
 
 - **Test ağındaki üretim sunucusu:** üretim sunucusu test, geliştirme ya da kalite güvence ağında. Tersi için **Üretim ağındaki test sunucusu**. İkisi de kullanım amaçlarını seçtirir.
 - **Süresi dolan veya 30 gün içinde dolacak sertifika:** kapsam sınıfı Sertifika; gün sayısını değiştirebilirsiniz.
