@@ -27,6 +27,19 @@ Bu sekmelerde **salt okunur** notu görünür. Kural değişmeden önce Evren'de
 - Konum silinmez ve pasifleşmez (ServiceNow'da da etkinlik alanı yok).
 - Evren'de açılan konum bugün ServiceNow replikasına gitmez; o CI'ın ServiceNow kaydında konum boş kalır. ServiceNow karşılığıyla eşleme sonraki adımdadır.
 
+### Olası mükerrerler: aynı kaydın farklı yazımları
+
+"Arçelik A.Ş." ile "ARCELIK", "Ağ Ekibi" ile "AG EKIBI", "İstanbul / DC1" ile "Istanbul-DC1" Evren için aynı addır: büyük/küçük harf, Türkçe harfler, ayraçlar ve şirketlerde A.Ş., Ltd. Şti., Inc. gibi ekler fark yaratmaz. Aynı adla ikinci konum açılmaz.
+
+Kaynaktan (ServiceNow) aynı kaydın iki yazımı gelirse sekmede **Olası mükerrerler** bölümü açılır:
+
+- Her grupta satırların kaynağı ve kaç CI'ın kullandığı görünür. **Eşle…** kanonik kaydı seçtirir. Evren önerir: konumda Evren kaydını, öteki tablolarda en çok kullanılan kaynak kaydını.
+- Öteki satırlar kanonik kayda **takma ad** olarak eşlenir. Kaynakta hiçbir şey değişmez. CI'lar kanonik kayda çözülür; birkaç dakika içinde yansır. Eşlemeyi başka bir Konfigürasyon yöneticisi onaylar.
+- Takma ad satırı listede **Takma ad → …** işaretiyle görünür. Yanlışsa satırda **Eşlemeyi kaldır…** ile geri alınır.
+- **Kaynak sahibi için CSV indir** mükerrerleri listeler. Kaynakta düzeltmek kaynak sahibinin işidir.
+
+Aynı ad aynı kayıt demek değildir. İki farklı kurumun "Ankara DC"si olabilir; karar sizindir.
+
 Kişiler bu sayfada değildir. Üretimde (Entra girişi) kişi kurum dizininden gelir; [Kullanıcılar ve Roller](#/kullanicilar) yalnız rol verir. Test sunucusunda (yerel giriş) dizin bağlanana kadar Yetki yöneticisi **Kişi ekle** ile kişi açar.
 
 ## Seçim listeleri
@@ -42,5 +55,6 @@ Her biri değişiklik seti olur: **Etkiyi gör** kaç CI'ın etkileneceğini sö
 ## Teknik ayrıntı
 
 - [Ana veri yetkisi ve konumda dört göz (karar kaydı)](belge:adr/0098-ana-veri-yetkisi-ve-konumda-dort-goz)
+- [Tek ad anahtarı ve kanonik eşleme (karar kaydı)](belge:adr/0099-ana-veride-tek-ad-anahtari-ve-kanonik-esleme)
 - [Seçim listeleri ve referans verisi (karar kaydı)](belge:adr/0090-secim-listeleri-ve-referans-verisi)
 - [ServiceNow referans verileri (karar kaydı)](belge:adr/0022-servicenow-referans-verileri)

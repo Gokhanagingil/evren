@@ -234,3 +234,87 @@ def test_reader_sees_but_cannot_write_or_decide_and_conflict_and_usage_are_flagg
     finally:
         with psycopg.connect(autocommit=True) as conn:  # emekli: sonraki sayımlara girmez (CI silinmez)
             conn.execute("UPDATE cmdb.cmdb_ci SET install_status = 7 WHERE sys_id = %s", (ci,))
+
+
+def test_duplicates_are_grouped_by_name_key_and_mapped_to_a_canonical_with_four_eyes():
+    """ADR-0099: "Ağ Ekibi" ile "AG EKIBI" aynı ad anahtarını taşır; Evren önerir, bir kişi eşler, başkası onaylar.
+    Kaynak satırı değişmez; CI'lar kanonik kayda çözülür (uzlaştırıcı testinde). CSV kaynak sahibine bildirim içindir."""
+    tag = uuid.uuid4().hex[:6]
+    canon, dup, dup2 = (uuid.uuid4().hex for _ in range(3))
+    with psycopg.connect(autocommit=True) as conn:
+        conn.execute("INSERT INTO ref.sys_user_group (sys_id, name) VALUES (%s, %s), (%s, %s), (%s, %s)",
+                     (canon, f"Ağ Ekibi {tag}", dup, f"AG EKIBI {tag}", dup2, f"ag-ekibi {tag}"))
+        ci = conn.execute("INSERT INTO cmdb.cmdb_ci (sys_class_name, name, support_group) VALUES "
+                          "('cmdb_ci_linux_server', %s, %s) RETURNING sys_id", (f"dup-{tag}", canon)).fetchone()[0]
+    try:
+        with make_client(MANAGER, "konum-giren") as maker, make_client(MANAGER, "konum-onaylayan") as checker:
+            body = maker.get("/api/v1/refdata/sys_user_group/duplicates").json()
+            group = next(g for g in body["groups"] if g["key"] == f"ag ekibi {tag}")
+            assert {r["sys_id"] for r in group["rows"]} == {canon, dup, dup2}
+            assert group["suggested"] == canon and group["rows"][0]["used_by"] == 1   # en çok kullanılan önerilir
+            summary = {t["table"]: t for t in maker.get("/api/v1/refdata").json()["tables"]}
+            assert summary["sys_user_group"]["duplicates"] >= 1
+            csv = maker.get("/api/v1/refdata/sys_user_group/duplicates", params={"format": "csv"})
+            assert csv.status_code == 200 and csv.headers["content-type"].startswith("text/csv")
+            assert "Anahtar;Ad;Kaynak;sys_id;Kullanan CI;Önerilen kanonik" in csv.text and f"AG EKIBI {tag}" in csv.text
+
+            # Doğrulamalar: kendine, bilinmeyen kayda, bozuk kimlikle eşleme yok
+            bad = maker.post(f"/api/v1/refdata/sys_user_group/{dup}/alias", headers=CSRF,
+                             json={"canonical": dup, "reason": WHY})
+            assert bad.json()["error"]["code"] == "kendine_esleme"
+            assert maker.post(f"/api/v1/refdata/sys_user_group/{dup}/alias", headers=CSRF,
+                              json={"canonical": uuid.uuid4().hex, "reason": WHY}).status_code == 404
+            assert maker.post(f"/api/v1/refdata/sys_user_group/{dup}/alias", headers=CSRF,
+                              json={"canonical": "x' OR 1=1", "reason": WHY}).status_code == 422
+            assert maker.post(f"/api/v1/refdata/sys_user_group/{dup}/unalias", headers=CSRF,
+                              json={"reason": WHY}).json()["error"]["code"] == "esli_degil"
+
+            r = maker.post(f"/api/v1/refdata/sys_user_group/{dup}/alias", headers=CSRF, json={"canonical": canon, "reason": WHY})
+            assert r.status_code == 202 and "onaya gönderildi" in r.json()["message"]
+            item = next(i for i in checker.get("/api/v1/refdata/requests").json()["items"] if i["id"] == r.json()["request"])
+            assert item["action_label"] == "Kanonik kayda eşleme" and item["changes"] == [
+                {"field": "canonical", "label": "Kanonik kayıt", "value": f"Ağ Ekibi {tag}", "before": None}]
+            assert _decide(maker, item["id"]).json()["error"]["code"] == "dort_goz"
+            assert _decide(checker, item["id"]).status_code == 200
+            assert any("kanonik kaydına eşlendi" in n for n in apply_reference())
+            row = _row(maker, "sys_user_group", f"AG EKIBI {tag}")
+            assert row["alias"] is True and row["canonical"] == canon and row["canonical_display"] == f"Ağ Ekibi {tag}"
+            assert row["source"] == "servicenow"                     # kaynak satırı değişmedi
+            # Zincir yok: takma ada eşlenmez; kanonik kayıt başka yere eşlenmez
+            z1 = maker.post(f"/api/v1/refdata/sys_user_group/{dup2}/alias", headers=CSRF,
+                            json={"canonical": dup, "reason": WHY})
+            assert z1.json()["error"]["code"] == "kanonik_takma_ad"
+            z2 = maker.post(f"/api/v1/refdata/sys_user_group/{canon}/alias", headers=CSRF,
+                            json={"canonical": dup2, "reason": WHY})
+            assert z2.json()["error"]["code"] == "takma_adlari_var"
+            again = maker.post(f"/api/v1/refdata/sys_user_group/{dup}/alias", headers=CSRF,
+                               json={"canonical": dup2, "reason": WHY})
+            assert again.json()["error"]["code"] == "zaten_esli"
+            # Takma ad gruptan çıkar; eşleme kaldırılınca geri gelir
+            group = next(g for g in maker.get("/api/v1/refdata/sys_user_group/duplicates").json()["groups"]
+                         if g["key"] == f"ag ekibi {tag}")
+            assert {r["sys_id"] for r in group["rows"]} == {canon, dup2}
+            assert next(r for r in group["rows"] if r["sys_id"] == canon)["aliases"] == 1
+            un = maker.post(f"/api/v1/refdata/sys_user_group/{dup}/unalias", headers=CSRF, json={"reason": WHY})
+            assert un.status_code == 202
+            assert _decide(checker, un.json()["request"]).status_code == 200
+            apply_reference()
+            assert _row(maker, "sys_user_group", f"AG EKIBI {tag}")["alias"] is False
+    finally:
+        with psycopg.connect(autocommit=True) as conn:
+            conn.execute("UPDATE cmdb.cmdb_ci SET install_status = 7 WHERE sys_id = %s", (ci,))
+
+
+def test_name_check_uses_the_master_key():
+    """Yazım farkı aynı kayıttır: "İstanbul DC" varken "istanbul-dc" konumu açılmaz; şirkette tür eki de fark değildir."""
+    tag = uuid.uuid4().hex[:6]
+    with psycopg.connect(autocommit=True) as conn:
+        conn.execute("INSERT INTO ref.cmn_location (sys_id, name) VALUES (%s, %s)", (uuid.uuid4().hex, f"İstanbul DC {tag}"))
+    with make_client(MANAGER, "konum-giren") as maker:
+        r = maker.post("/api/v1/refdata/cmn_location", headers=CSRF,
+                       json={"values": {"name": f"ISTANBUL-dc {tag}"}, "reason": WHY})
+        assert r.status_code == 409 and r.json()["error"]["code"] == "ayni_ad"
+        assert f"İstanbul DC {tag}" in r.json()["error"]["message"]
+        pre = maker.post("/api/v1/refdata/cmn_location/import", headers=CSRF,
+                         json={"csv": f"Ad;Ülke\nistanbul / dc {tag};TR\n", "reason": WHY}).json()
+        assert pre["counts"] == {"update": 1} and pre["rows"][0]["adopt"] is True   # aynı kayıt: devralma güncellemesi

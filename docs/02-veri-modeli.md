@@ -114,6 +114,13 @@ değiştirilmez (kural 13). Yetkili kaynağı Evren olan tek tablo konumdur (`re
 - Satır silinmez; destek grubu ve maliyet merkezi pasifleşir. Konumun etkinlik alanı yok (ServiceNow'da da yok).
 - ServiceNow replikası referans alanını yalnız ServiceNow'da karşılığı olan satırla gönderir (kaynağı ServiceNow ya da
   ServiceNow alım kaydı duran devralınmış satır).
+- **Tek ad anahtarı (M1.2, ADR-0099).** Beş referans tablosunda üretilmiş `name_key` sütunu (`meta.name_key`,
+  `evren_core.master_key.name_key` ile aynı sonuç): açık harf eşlemesi, yerel ayardan bağımsız; şirkette tür ekleri atılır.
+  Ad denetimi, CSV planı, uzlaştırıcı ve üretici çözümü bu anahtarı kullanır. Konumda kanonik Evren satırları arasında
+  tekil (dizin).
+- **Kanonik eşleme.** Kaynaktaki mükerrer satır `canonical` sütunuyla aynı tablodaki kanonik satıra eşlenir (istek
+  `alias`/`unalias`, dört göz, uzlaştırıcı uygular; zincir yok). Kaynak satırı değişmez. CI başvurusu takma ada düşerse
+  uzlaştırıcı kanonik kaydı yazar; eşleme değişince ilgili CI'lar yeniden uzlaştırılır (`meta.rule_rollout.value_match`).
 - Kişi (`sys_user`) bu sayfada yok. Kaynağı kurum dizinidir (F1-42): Entra kipinde Evren'de açılmaz; yerel giriş ve
   geliştirme kipinde (test ortamı) Kullanıcılar ve Roller → Kişi ekle ile açılır.
 

@@ -6,7 +6,8 @@
 import { h, append, clear, dataTable, formatDateTime, kv, pill, section, tabs } from '../lib/dom.js';
 import { closeDetail, closeOverlay, dialog, openDetail, setHeader, toast } from '../lib/shell.js';
 import {
-  backend, refdataCreate, refdataDecide, refdataHistory, refdataImport, refdataRequests, refdataRows, refdataSummary, refdataUpdate,
+  backend, refdataAlias, refdataCreate, refdataDecide, refdataDuplicates, refdataDuplicatesCsvUrl, refdataHistory, refdataImport,
+  refdataRequests, refdataRows, refdataSummary, refdataUnalias, refdataUpdate,
 } from '../lib/data.js';
 
 const SLUG = {
@@ -19,7 +20,10 @@ const CI_FIELDS = {
   sys_user_group: ['support_group', 'assignment_group'], cmn_location: ['location'], cmn_department: ['department'],
   cmn_cost_center: ['cost_center'], core_company: ['company', 'manufacturer'],
 };
-const ACTION_TR = { create: 'Oluşturma', update: 'Değişiklik', deactivate: 'Pasifleştirme', activate: 'Etkinleştirme' };
+const ACTION_TR = {
+  create: 'Oluşturma', update: 'Değişiklik', deactivate: 'Pasifleştirme', activate: 'Etkinleştirme',
+  alias: 'Kanonik kayda eşleme', unalias: 'Eşlemeyi kaldırma',
+};
 const STATUS_TONE = { proposed: 'warn', pending: 'warn', applied: 'good', rejected: 'bad', declined: 'bad' };
 const PLAN = {
   create: ['Yeni', 'good'], update: ['Güncellenecek', ''], unchanged: ['Değişiklik yok', 'neutral'],
@@ -52,6 +56,7 @@ function statePills(row) {
     row.request === 'proposed' ? pill('Onay bekliyor', 'warn') : null,
     row.request === 'pending' ? pill('Uygulanıyor', 'warn') : null,
     row.legacy ? pill('Eski Evren kaydı', 'neutral') : null,
+    row.alias ? pill(`Takma ad → ${row.canonical_display || 'kanonik kayıt'}`, 'neutral') : null,
     row.conflict ? pill('ServiceNow\'da da var', 'warn') : null,
   ].filter(Boolean);
 }
@@ -297,6 +302,95 @@ function openDeclineDialog(item, onDone) {
   });
 }
 
+/** Kanonik kayda eşleme (ADR-0099): gruptan kanonik kaydı seçin; öteki satırlar ona eşlenir. Kaynak satırı değişmez;
+ *  istek başka bir Konfigürasyon yöneticisi onaylayınca uygulanır. */
+function openAliasDialog(table, group, onDone) {
+  const name = `canonical-${group.key.replace(/[^a-z0-9]/g, '')}`;
+  const radios = group.rows.map((r, i) => {
+    const input = h('input', { type: 'radio', name, id: `${name}-${i}`, value: r.sys_id, checked: r.sys_id === group.suggested });
+    return h('label', { class: 'check', for: `${name}-${i}` }, input,
+      ` ${r.name} · ${r.source_label} · ${num(r.used_by)} CI`, r.sys_id === group.suggested ? [' ', pill('Önerilen', 'good')] : '');
+  });
+  const reason = h('textarea', { id: 'refAliasReason', rows: '2', maxlength: '2000' });
+  const out = h('div', { 'aria-live': 'polite' });
+  const go = h('button', { class: 'btn', type: 'button', id: 'refAliasGo' }, 'Onaya gönder');
+  go.addEventListener('click', async () => {
+    clear(out);
+    const picked = radios.map((l) => l.querySelector('input')).find((i) => i.checked)?.value;
+    if (reason.value.trim().length < 10) {
+      out.append(h('div', { class: 'notice bad', role: 'alert' }, 'Gerekçe en az 10 karakter olmalı.'));
+      reason.focus();
+      return;
+    }
+    go.disabled = true;
+    try {
+      let sent = 0;
+      for (const r of group.rows.filter((x) => x.sys_id !== picked && !x.pending)) {
+        await refdataAlias(table, r.sys_id, { canonical: picked, reason: reason.value.trim() });
+        sent += 1;
+      }
+      toast(`${num(sent)} eşleme onaya gönderildi.`);
+      closeOverlay();
+      await onDone();
+    } catch (err) {
+      go.disabled = false;
+      out.append(errorBox(err));
+    }
+  });
+  dialog({
+    title: 'Kanonik kayda eşle',
+    body: [h('p', {}, 'Bu satırlar aynı ad anahtarını taşıyor. Aynı kayıt mı, karar sizin: ad tek başına kimlik değildir. Kanonik kaydı seçin; öteki satırlar ona eşlenir, kaynakta değişmez. CI\'lar kanonik kayda çözülür.'),
+      h('fieldset', {}, h('legend', {}, 'Kanonik kayıt'), ...radios),
+      h('label', { class: 'field', for: 'refAliasReason' }, 'Gerekçe'), reason, out],
+    footer: [h('button', { class: 'btn secondary', type: 'button', onclick: closeOverlay }, 'Vazgeç'), go],
+    focus: radios[0]?.querySelector('input'),
+  });
+}
+
+function openUnaliasDialog(table, row, onDone) {
+  const reason = h('textarea', { id: 'refUnaliasReason', rows: '2', maxlength: '2000' });
+  const out = h('div', { 'aria-live': 'polite' });
+  const go = h('button', { class: 'btn danger', type: 'button', id: 'refUnaliasGo' }, 'Onaya gönder');
+  go.addEventListener('click', async () => {
+    clear(out);
+    if (reason.value.trim().length < 10) {
+      out.append(h('div', { class: 'notice bad', role: 'alert' }, 'Gerekçe en az 10 karakter olmalı.'));
+      reason.focus();
+      return;
+    }
+    go.disabled = true;
+    try {
+      toast((await refdataUnalias(table, row.sys_id, { reason: reason.value.trim() })).message);
+      closeOverlay();
+      await onDone();
+    } catch (err) {
+      go.disabled = false;
+      out.append(errorBox(err));
+    }
+  });
+  dialog({
+    title: `Eşlemeyi kaldır · ${row.name}`,
+    body: [h('p', {}, `Kayıt "${row.canonical_display}" kaydının takma adı olmaktan çıkar; CI'lar kaynağın yazdığı kayda döner.`),
+      h('label', { class: 'field', for: 'refUnaliasReason' }, 'Gerekçe'), reason, out],
+    footer: [h('button', { class: 'btn secondary', type: 'button', onclick: closeOverlay }, 'Vazgeç'), go],
+    focus: reason,
+  });
+}
+
+/** Olası mükerrerler: aynı ad anahtarını taşıyan kanonik satırlar; kaynak sahibine bildirmek için CSV. */
+function duplicatesBox(table, res, canWrite, onDone) {
+  return h('details', { id: 'refDuplicates', class: 'card' },
+    h('summary', {}, h('strong', {}, `Olası mükerrerler: ${num(res.groups.length)} grup`)),
+    h('p', { class: 'muted small' }, res.note, ' ',
+      h('a', { href: refdataDuplicatesCsvUrl(table), download: `${SLUG[table]}-mukerrer.csv`, id: 'refDupCsv' }, 'Kaynak sahibi için CSV indir')),
+    h('ol', { class: 'mini', id: 'refDupList' }, res.groups.map((g) => h('li', { 'data-key': g.key },
+      h('div', {}, g.rows.map((r, i) => [i ? ' · ' : '', h('strong', {}, r.name), ` (${r.source_label}, ${num(r.used_by)} CI)`,
+        r.pending ? [' ', pill('İstek bekliyor', 'warn')] : ''])),
+      canWrite && g.rows.some((r) => !r.pending && r.sys_id !== g.suggested)
+        ? h('button', { class: 'btn secondary small', type: 'button', 'data-alias': g.key, onclick: () => openAliasDialog(table, g, onDone) }, 'Eşle…')
+        : null))));
+}
+
 /** Onay bekleyen ana veri istekleri: neyin neye değiştiği, gerekçe, isteyen; kendi isteğine karar verilemez. */
 function approvalList(items, onDone) {
   return h('ol', { class: 'mini', id: 'refApprovalList' }, items.map((x) => h('li', { 'data-request': x.id },
@@ -339,10 +433,11 @@ export async function renderRefdata(view, param) {
     h('option', { value: '' }, 'Bütün kaynaklar'), h('option', { value: 'evren' }, 'Evren\'de girilenler'), h('option', { value: 'servicenow' }, 'ServiceNow\'dan gelenler'));
   const actions = h('div', { class: 'filters', id: 'refActions' });
   const approvals = h('div', { id: 'refApprovals' });
+  const dupBox = h('div', { id: 'refDupBox' });
   const listBox = h('div', { id: 'refList' });
   const pager = h('div', { class: 'toolbar', id: 'refPager' });
   const status = h('p', { class: 'muted small', role: 'status', id: 'refStatus' });
-  view.append(tabBox, note, approvals, h('div', { class: 'toolbar' }, h('div', { class: 'filters' }, search, srcSel), actions), status, listBox, pager);
+  view.append(tabBox, note, approvals, dupBox, h('div', { class: 'toolbar' }, h('div', { class: 'filters' }, search, srcSel), actions), status, listBox, pager);
   const spec = () => summary.tables.find((t) => t.table === state.table);
   const route = () => { const want = `#/referans-verileri/${SLUG[state.table]}`; if (location.hash !== want) history.replaceState(null, '', want); };
 
@@ -368,6 +463,7 @@ export async function renderRefdata(view, param) {
         row.pending ? h('p', { class: 'muted small' }, row.request === 'proposed' ? 'Bu kayıtta onay bekleyen bir istek var; karar verilmeden yenisi açılmaz.'
           : 'Onaylanan istek uygulanıyor.') : null,
         kv([...s.fields.map((f) => [f.label, shownValue(f, row)]), ['Kaynak', row.source_label],
+          ...(row.alias ? [['Kanonik kayıt', row.canonical_display || '—']] : []),
           ['Kullanan CI', row.used_by ? h('a', { href: usedHref(state.table, row.sys_id), id: 'refUsed' }, `${num(row.used_by)} CI'ı listele →`) : '0'],
           ['Son güncelleme', row.sys_updated_on ? formatDateTime(row.sys_updated_on) : '—']]),
         section('Geçmiş', hist),
@@ -376,6 +472,8 @@ export async function renderRefdata(view, param) {
         canEdit ? h('button', { class: 'btn', type: 'button', id: 'refEdit', onclick: () => openEditDialog(s, row, reload) }, 'Düzenle…') : null,
         canToggle ? h('button', { class: 'btn secondary', type: 'button', id: 'refActive', onclick: () => openActiveDialog(s, row, reload) },
           row.active === false ? 'Etkinleştir…' : 'Pasifleştir…') : null,
+        summary.can_write && row.alias && !row.pending
+          ? h('button', { class: 'btn secondary', type: 'button', id: 'refUnalias', onclick: () => openUnaliasDialog(state.table, row, reload) }, 'Eşlemeyi kaldır…') : null,
       ].filter(Boolean),
     });
     try {
@@ -406,8 +504,6 @@ export async function renderRefdata(view, param) {
       s.evren_owned ? null : h('div', { class: 'notice', role: 'note', id: 'refAuthority' }, h('strong', {}, `${s.label} salt okunur. `),
         `Yetkili kaynak: ${s.authority}. Evren'de yeni kayıt açılmaz, alan değişmez; kayıtlar kaynaktan alımla gelir.`,
         s.legacy ? ` ${num(s.legacy)} kayıt kural değişmeden önce Evren'de girilmişti ("Eski Evren kaydı"); bağlı CI'ları kaynaktaki kayda taşıyıp ${s.can_deactivate ? 'pasifleştirin' : 'kullanılmaz bırakın'}.` : ''),
-      s.conflicts ? h('div', { class: 'notice warn', role: 'note', id: 'refConflicts' }, h('strong', {}, `${num(s.conflicts)} Evren kaydı ServiceNow'da da var. `),
-        'Bağlı CI\'ları ServiceNow kaydına taşıyıp Evren kaydını bırakın; "ServiceNow\'da da var" işaretli satırlara bakın.') : null,
       s.pending ? h('p', { class: 'muted small', id: 'refPending' }, `${num(s.pending)} onaylanmış istek uzlaştırıcıda bekliyor.`) : null,
     ]);
     append(clear(actions), !s.evren_owned ? [] : summary.can_write ? [
@@ -427,10 +523,15 @@ export async function renderRefdata(view, param) {
       clear(approvals).append(errorBox(err));
       return;
     }
-    clear(approvals).append(section(`Onay bekleyen istekler (${num(res.items.length)})`,
-      h('p', { class: 'muted small' }, 'Dört göz: isteği açan değil başka bir Konfigürasyon yöneticisi karar verir. Onaylanan istek birkaç saniye içinde yazılır; onaylanmayan kapanır, gerekçesi geçmişte kalır.',
-        summary.awaiting_my_decision ? h('strong', {}, ` Kararınızı bekleyen: ${num(summary.awaiting_my_decision)}.`) : ''),
-      approvalList(res.items, reload)));
+    // Kararınızı bekleyen istek varsa açık gelir; yalnız kendi istekleriniz bekliyorsa kapalı (liste sayfayı itmesin)
+    const box = h('details', { id: 'refApprovalsBox', class: 'card' },
+      h('summary', {}, h('strong', {}, `Onay bekleyen istekler: ${num(res.items.length)}`),
+        summary.awaiting_my_decision ? [' ', pill(`Kararınızı bekleyen: ${num(summary.awaiting_my_decision)}`, 'warn')] : ''),
+      h('p', { class: 'muted small' }, 'Dört göz: isteği açan değil başka bir Konfigürasyon yöneticisi karar verir. Onaylanan istek birkaç saniye içinde yazılır; onaylanmayan kapanır, gerekçesi geçmişte kalır.'),
+      approvalList(res.items, reload));
+    box.open = summary.awaiting_my_decision > 0 || approvals.dataset.open === '1';
+    box.addEventListener('toggle', () => { approvals.dataset.open = box.open ? '1' : ''; });
+    clear(approvals).append(box);
   }
 
   function paintRows() {
@@ -477,7 +578,18 @@ export async function renderRefdata(view, param) {
       return;
     }
     paintSummary();
-    await Promise.all([loadRows(), loadApprovals()]);
+    await Promise.all([loadRows(), loadApprovals(), loadDuplicates()]);
+  }
+
+  // Olası mükerrerler yalnız varsa yüklenir (sayı özetten)
+  async function loadDuplicates() {
+    const s = spec();
+    if (!s.duplicates) { clear(dupBox); return; }
+    try {
+      clear(dupBox).append(duplicatesBox(state.table, await refdataDuplicates(state.table), summary.can_write, reload));
+    } catch (err) {
+      clear(dupBox).append(errorBox(err));
+    }
   }
 
   let timer = null;

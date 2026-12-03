@@ -609,6 +609,11 @@ export const refdataCreate = (table, body) => api(refPath(table), { method: 'POS
 export const refdataUpdate = (table, id, body) => api(refPath(table, `/${encodeURIComponent(id)}`), { method: 'PATCH', body: JSON.stringify(body) });
 export const refdataImport = (table, body) => api(refPath(table, '/import'), { method: 'POST', body: JSON.stringify(body) });
 // Ana veri istekleri (M1.1, ADR-0098): onay bekleyenler ve dört gözlü karar
+// Kanonik eşleme (M1.2, ADR-0099): olası mükerrerler, eşleme ve eşlemenin kaldırılması (dört gözle)
+export const refdataDuplicates = (table) => api(refPath(table, '/duplicates'));
+export const refdataDuplicatesCsvUrl = (table) => refPath(table, '/duplicates?format=csv');
+export const refdataAlias = (table, id, body) => api(refPath(table, `/${encodeURIComponent(id)}/alias`), { method: 'POST', body: JSON.stringify(body) });
+export const refdataUnalias = (table, id, body) => api(refPath(table, `/${encodeURIComponent(id)}/unalias`), { method: 'POST', body: JSON.stringify(body) });
 export const refdataRequests = (state = 'proposed') => api(`/api/v1/refdata/requests?state=${encodeURIComponent(state)}`);
 export const refdataDecide = (id, body) => api(`/api/v1/refdata/requests/${encodeURIComponent(id)}/decision`, { method: 'POST', body: JSON.stringify(body) });
 export const licenseView = () => api('/api/v1/licenses');

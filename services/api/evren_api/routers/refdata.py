@@ -13,17 +13,20 @@ departman, maliyet merkezi, şirket.
 """
 from __future__ import annotations
 
+import csv
+import io
 import re
 import uuid
 from typing import Any
 
 import psycopg
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 from psycopg import sql
 from pydantic import BaseModel, ConfigDict, Field
 
+from evren_core.audit import safe_cell
 from evren_core.governance import not_retired_sql
-from evren_core.refdata import TABLES, RefTable, clean_values, fold_name, parse_csv, plan_csv
+from evren_core.refdata import TABLES, RefTable, clean_values, key_of, parse_csv, plan_csv
 from evren_core.reference import REFERENCE_TABLES
 
 from ..deps import Ctx, context, require_csrf
@@ -32,7 +35,8 @@ from ..errors import ApiError
 router = APIRouter(prefix="/api/v1", tags=["referans verileri"])
 
 SOURCE_TR = {"servicenow": "ServiceNow", "entra": "Entra ID", "evren": "Evren"}
-ACTION_TR = {"create": "Yeni kayıt", "update": "Düzenleme", "deactivate": "Pasifleştirme", "activate": "Yeniden etkinleştirme"}
+ACTION_TR = {"create": "Yeni kayıt", "update": "Düzenleme", "deactivate": "Pasifleştirme", "activate": "Yeniden etkinleştirme",
+             "alias": "Kanonik kayda eşleme", "unalias": "Eşlemeyi kaldırma"}
 STATUS_TR = {"proposed": "Onay bekliyor", "pending": "Onaylandı, uygulanıyor", "applied": "Uygulandı",
              "rejected": "Uygulanamadı", "declined": "Onaylanmadı"}
 _SYSID = re.compile(r"^[0-9a-f]{32}\Z")
@@ -54,7 +58,7 @@ def _resolver(ctx: Ctx):
     cache: dict[tuple[str, str, str], str | None] = {}
 
     def resolve(ref_table: str, key: str, value: str) -> str | None:
-        k = (ref_table, key, fold_name(value))
+        k = (ref_table, key, key_of(ref_table, value))
         if k not in cache:
             active = REFERENCE_TABLES[ref_table].has_active
             rows = ctx.conn.execute(sql.SQL("SELECT sys_id FROM {} WHERE lower({}) = lower(%s){} LIMIT 2").format(
@@ -95,6 +99,20 @@ def _display(ctx: Ctx, spec: RefTable, values: list[dict[str, Any]]) -> Any:
     return shown
 
 
+def _usage(ctx: Ctx, spec: RefTable, ids: list[str]) -> dict[str, int]:
+    """Kayıt başına ona başvuran emekli olmayan CI sayısı."""
+    used: dict[str, int] = {}
+    if not ids:
+        return used
+    live = not_retired_sql("")  # emeklinin tek tanımı (C1.10); sabit metin
+    for col in spec.ci_fields:
+        for sid, n in ctx.conn.execute(sql.SQL("SELECT {c}, count(*) FROM cmdb.cmdb_ci WHERE {c} = ANY(%s::bpchar[]) "  # noqa: S608
+                                               "AND " + live + " GROUP BY 1").format(
+                c=sql.Identifier(col)), (ids,)).fetchall():
+            used[sid] = used.get(sid, 0) + n
+    return used
+
+
 def _label(spec: RefTable, name: str) -> str:
     f = spec.field(name)
     return f.label_tr if f else name
@@ -115,16 +133,21 @@ def summary(ctx: Ctx = Depends(context)) -> dict[str, Any]:
     for name, spec in TABLES.items():
         t = _t(name)
         active = REFERENCE_TABLES[name].has_active
+        live = sql.SQL(" AND active") if active else sql.SQL("")
         row = ctx.conn.execute(sql.SQL(
             "SELECT count(*), count(*) FILTER (WHERE source = 'evren'), count(*) FILTER (WHERE source <> 'evren'), "
             "{inactive}, (SELECT count(*) FROM {t} e WHERE e.source = 'evren' AND EXISTS (SELECT 1 FROM {t} s "
-            "WHERE s.source <> 'evren' AND lower(s.name) = lower(e.name) AND s.sys_id <> e.sys_id)) FROM {t}").format(
-            t=t, inactive=sql.SQL("count(*) FILTER (WHERE NOT active)") if active else sql.SQL("0"))).fetchone()
+            "WHERE s.source <> 'evren' AND s.name_key = e.name_key AND s.sys_id <> e.sys_id)), "
+            "count(*) FILTER (WHERE canonical IS NOT NULL), "
+            "(SELECT count(*) FROM (SELECT 1 FROM {t} d WHERE d.canonical IS NULL AND d.name_key <> ''{live} "
+            "GROUP BY d.name_key HAVING count(*) > 1) g) FROM {t}").format(
+            t=t, live=live, inactive=sql.SQL("count(*) FILTER (WHERE NOT active)") if active else sql.SQL("0"))).fetchone()
         proposed, pending = ctx.conn.execute(
             "SELECT count(*) FILTER (WHERE status = 'proposed'), count(*) FILTER (WHERE status = 'pending') "
             "FROM ingest.reference_edit WHERE table_name = %s AND status IN ('proposed', 'pending')", (name,)).fetchone()
         out.append({"table": name, "label": spec.label_tr, "singular": spec.singular_tr, "total": row[0], "evren": row[1],
-                    "servicenow": row[2], "inactive": row[3], "conflicts": row[4], "proposed": proposed,
+                    "servicenow": row[2], "inactive": row[3], "conflicts": row[4], "aliases": row[5],
+                    "duplicates": row[6], "proposed": proposed,
                     "pending": pending, "authority": spec.authority, "evren_owned": spec.evren_owned,
                     # ADR-0090 döneminden kalan Evren satırı: yalnız etkinliği değişir
                     "legacy": 0 if spec.evren_owned else row[1],
@@ -156,10 +179,14 @@ def requests(state: str = Query("proposed", pattern="^(proposed|open|decided)$")
         spec = TABLES[table]
         rows = [r for r in data if r[1] == table]
         cols = [f.name for f in spec.fields]
-        current = {r[0]: dict(zip(["source", *cols], r[1:], strict=True)) for r in ctx.conn.execute(
-            sql.SQL("SELECT sys_id, source, {} FROM {} WHERE sys_id = ANY(%s::bpchar[])").format(
+        current = {r[0]: dict(zip(["source", "canonical", *cols], r[1:], strict=True)) for r in ctx.conn.execute(
+            sql.SQL("SELECT sys_id, source, canonical, {} FROM {} WHERE sys_id = ANY(%s::bpchar[])").format(
                 sql.SQL(", ").join(map(sql.Identifier, cols)), _t(table)), ([r[2] for r in rows],)).fetchall()}
         shown = _display(ctx, spec, [r[4] for r in rows] + list(current.values()))
+        canon_ids = sorted({str(r[4].get("canonical")) for r in rows if r[3] == "alias"}
+                           | {c["canonical"] for c in current.values() if c.get("canonical")})
+        canon_names = dict(ctx.conn.execute(sql.SQL("SELECT sys_id, name FROM {} WHERE sys_id = ANY(%s::bpchar[])").format(
+            _t(table)), (canon_ids,)).fetchall()) if canon_ids else {}
         for (rid, _, ref, action, values, reason, by, at, status, dby, dat, dnote, rnote) in rows:
             now = current.get(ref)
             items.append({
@@ -170,9 +197,15 @@ def requests(state: str = Query("proposed", pattern="^(proposed|open|decided)$")
                 "name": values.get("name") or (now or {}).get("name") or "(kayıt bulunamadı)",
                 # ServiceNow'dan gelen konumun ilk düzenlemesi: onaylanınca kayıt Evren'e devralınır
                 "adopts": action == "update" and now is not None and now["source"] != "evren",
-                "changes": [{"field": k, "label": _label(spec, k), "value": shown(k, v),
-                             "before": shown(k, now.get(k)) if now is not None and action == "update" else None}
-                            for k, v in _ordered(spec, values)],
+                "changes": ([{"field": "canonical", "label": "Kanonik kayıt",
+                              "value": canon_names.get(str(values.get("canonical")), "(kayıt bulunamadı)"), "before": None}]
+                            if action == "alias" else
+                            [{"field": "canonical", "label": "Kanonik kayıt", "value": "(eşleme kalkar)",
+                              "before": canon_names.get((now or {}).get("canonical") or "", "(yok)")}]
+                            if action == "unalias" else
+                            [{"field": k, "label": _label(spec, k), "value": shown(k, v),
+                              "before": shown(k, now.get(k)) if now is not None and action == "update" else None}
+                             for k, v in _ordered(spec, values)]),
                 "can_decide": can and status == "proposed" and by != me,
                 "own": by == me})
     items.sort(key=lambda i: i["decided_at"] or "" if state == "decided" else i["requested_at"], reverse=state == "decided")
@@ -230,11 +263,11 @@ def rows(table: str, q: str | None = Query(None, max_length=100), source: str | 
         where.append(sql.SQL("source <> 'evren'"))
     cond = sql.SQL(" AND ").join(where)
     total = ctx.conn.execute(sql.SQL("SELECT count(*) FROM {} WHERE {}").format(t, cond), params).fetchone()[0]
-    sel = sql.SQL(", ").join([sql.Identifier(c) for c in ["sys_id", *cols, "source", "sys_updated_on"]]
+    sel = sql.SQL(", ").join([sql.Identifier(c) for c in ["sys_id", *cols, "source", "sys_updated_on", "canonical"]]
                              + ([sql.Identifier("active")] if rt.has_active else []))
     data = ctx.conn.execute(sql.SQL("SELECT {} FROM {} WHERE {} ORDER BY lower(name), sys_id LIMIT %s OFFSET %s").format(
         sel, t, cond), [*params, limit, offset]).fetchall()
-    keys = ["sys_id", *cols, "source", "sys_updated_on", *(["active"] if rt.has_active else [])]
+    keys = ["sys_id", *cols, "source", "sys_updated_on", "canonical", *(["active"] if rt.has_active else [])]
     items = [dict(zip(keys, r, strict=True)) for r in data]
     ids = [i["sys_id"] for i in items]
     # Başvuruların görünen adı (üst konum, yönetici, şirket)
@@ -246,17 +279,13 @@ def rows(table: str, q: str | None = Query(None, max_length=100), source: str | 
             sql.Identifier(f.ref_key), _t(str(f.ref_table))), (refs,)).fetchall()) if refs else {}
         for i in items:
             i[f"{f.name}_display"] = names.get(i[f.name]) if i[f.name] else None
-    # Kullanım: bu kayda başvuran CI'lar (emekliler hariç)
-    used: dict[str, int] = {}
-    for col in spec.ci_fields:
-        live = not_retired_sql("")  # emeklinin tek tanımı (C1.10); sabit metin
-        for sid, n in ctx.conn.execute(sql.SQL("SELECT {c}, count(*) FROM cmdb.cmdb_ci WHERE {c} = ANY(%s::bpchar[]) "  # noqa: S608
-                                               "AND " + live + " GROUP BY 1").format(
-                c=sql.Identifier(col)), (ids,)).fetchall():
-            used[sid] = used.get(sid, 0) + n
+    used = _usage(ctx, spec, ids)
     clash = {r[0] for r in ctx.conn.execute(sql.SQL(
-        "SELECT e.sys_id FROM {t} e JOIN {t} s ON lower(s.name) = lower(e.name) AND s.sys_id <> e.sys_id "
+        "SELECT e.sys_id FROM {t} e JOIN {t} s ON s.name_key = e.name_key AND s.sys_id <> e.sys_id "
         "WHERE e.sys_id = ANY(%s::bpchar[]) AND e.source = 'evren' AND s.source <> 'evren'").format(t=t), (ids,)).fetchall()}
+    canon_ids = sorted({i["canonical"] for i in items if i["canonical"]})
+    canon_names = dict(ctx.conn.execute(sql.SQL("SELECT sys_id, name FROM {} WHERE sys_id = ANY(%s::bpchar[])").format(t),
+                                        (canon_ids,)).fetchall()) if canon_ids else {}
     open_req = dict(ctx.conn.execute(
         "SELECT ref_sys_id, min(status) FROM ingest.reference_edit WHERE table_name = %s AND status IN ('proposed', 'pending') "
         "AND ref_sys_id = ANY(%s::bpchar[]) GROUP BY 1", (table, ids)).fetchall())  # 'pending' < 'proposed'
@@ -268,6 +297,8 @@ def rows(table: str, q: str | None = Query(None, max_length=100), source: str | 
         i["legacy"] = not spec.evren_owned and i["source"] == "evren"
         i["used_by"] = used.get(i["sys_id"], 0)
         i["conflict"] = i["sys_id"] in clash
+        i["alias"] = bool(i["canonical"])
+        i["canonical_display"] = canon_names.get(i["canonical"]) if i["canonical"] else None
         i["request"] = open_req.get(i["sys_id"])
         i["pending"] = i["request"] is not None
         i["sys_updated_on"] = i["sys_updated_on"].isoformat() if i["sys_updated_on"] else None
@@ -302,14 +333,15 @@ class RefEdit(BaseModel):
 
 def _name_taken(ctx: Ctx, table: str, name: str, sys_id: str | None) -> dict[str, Any] | None:
     """Aynı adla kayıt ya da aynı adı getirecek açık istek (onay bekleyen yeni kayıt veya ad değişikliği)."""
-    row = ctx.conn.execute(sql.SQL("SELECT sys_id, source FROM {} WHERE lower(name) = lower(%s) AND sys_id <> %s{} "
+    key = key_of(table, name)
+    row = ctx.conn.execute(sql.SQL("SELECT sys_id, source, name FROM {} WHERE name_key = %s AND sys_id <> %s{} "
                                    "LIMIT 1").format(_t(table), sql.SQL(" AND active") if REFERENCE_TABLES[table].has_active
-                                                     else sql.SQL("")), (name, sys_id or "")).fetchone()
+                                                     else sql.SQL("")), (key, sys_id or "")).fetchone()
     if row:
-        return {"sys_id": row[0], "source": SOURCE_TR.get(row[1], row[1])}
+        return {"sys_id": row[0], "source": SOURCE_TR.get(row[1], row[1]), "name": row[2]}
     req = ctx.conn.execute("""SELECT ref_sys_id FROM ingest.reference_edit WHERE table_name = %s AND status IN ('proposed', 'pending')
-                                 AND lower(values->>'name') = lower(%s) AND ref_sys_id <> %s LIMIT 1""",
-                           (table, name, sys_id or "")).fetchone()
+                                 AND meta.name_key(values->>'name', %s) = %s AND ref_sys_id <> %s LIMIT 1""",
+                           (table, table == "core_company", key, sys_id or "")).fetchone()
     return {"sys_id": req[0], "source": "onay bekleyen istek"} if req else None
 
 
@@ -346,7 +378,8 @@ def create(table: str, body: RefEdit, ctx: Ctx = Depends(context)) -> dict[str, 
         raise ApiError(422, "gecersiz_alan", "Bazı alanlar doğrulanamadı.", [{"hata": e} for e in errors])
     taken = _name_taken(ctx, table, values["name"], None)
     if taken:
-        raise ApiError(409, "ayni_ad", f"Bu adla kayıt var ({taken['source']}); yenisi açılmaz.", [taken])
+        raise ApiError(409, "ayni_ad", f"Bu adla kayıt var: \"{taken.get('name') or values['name']}\" ({taken['source']}); "
+                                       "yazım farkı (büyük/küçük harf, Türkçe harf, ayraç) aynı kayıt sayılır.", [taken])
     sid = uuid.uuid4().hex
     with ctx.conn.transaction():
         rid = _request(ctx, table, sid, "create", values, body.reason)
@@ -371,7 +404,8 @@ def update(table: str, sys_id: str, body: RefEdit, ctx: Ctx = Depends(context)) 
         if errors:
             raise ApiError(422, "gecersiz_alan", "Bazı alanlar doğrulanamadı.", [{"hata": e} for e in errors])
         if values.get("name") and (taken := _name_taken(ctx, table, values["name"], sys_id)):
-            raise ApiError(409, "ayni_ad", f"Bu adla kayıt var ({taken['source']}).", [taken])
+            raise ApiError(409, "ayni_ad", f"Bu adla kayıt var: \"{taken.get('name') or values['name']}\" "
+                                           f"({taken['source']}).", [taken])
     else:
         values = {}
     if body.active is not None and not spec.can_deactivate:
@@ -388,6 +422,113 @@ def update(table: str, sys_id: str, body: RefEdit, ctx: Ctx = Depends(context)) 
     return {"sys_id": sys_id, "requests": rids, "status": "proposed", "adopts": adopt,
             "message": AWAITING + (" Kayıt ServiceNow'dan geliyor; onaylanınca Evren'e devralınır, ServiceNow alımı "
                                    "artık ezmez." if adopt else "")}
+
+
+@router.get("/refdata/{table}/duplicates", response_model=None)
+def duplicates(table: str, format: str = Query("json", pattern="^(json|csv)$"),
+               ctx: Ctx = Depends(context)) -> dict[str, Any] | Response:
+    """Olası mükerrerler (ADR-0099): aynı ad anahtarını taşıyan kanonik satırlar, grup başına önerilen kanonik kayıtla.
+    Öneri: konumda Evren satırı; öteki tablolarda kaynaktan gelen ve en çok CI'ın kullandığı satır. ``format=csv``
+    kaynak sahibine bildirmek içindir (formül enjeksiyonuna karşı korunmuş hücreler)."""
+    ctx.require("cmdb_ci", "read")
+    spec = _spec(table)
+    t = _t(table)
+    live = sql.SQL(" AND active") if REFERENCE_TABLES[table].has_active else sql.SQL("")
+    data = ctx.conn.execute(sql.SQL(
+        "SELECT sys_id, name, source, name_key FROM {t} WHERE canonical IS NULL{live} AND name_key IN "
+        "(SELECT name_key FROM {t} WHERE canonical IS NULL AND name_key <> ''{live} GROUP BY name_key HAVING count(*) > 1) "
+        "ORDER BY name_key, name, sys_id LIMIT 2000").format(t=t, live=live)).fetchall()
+    ids = [r[0] for r in data]
+    used = _usage(ctx, spec, ids)
+    aliases = dict(ctx.conn.execute(sql.SQL("SELECT canonical, count(*) FROM {} WHERE canonical = ANY(%s::bpchar[]) "
+                                            "GROUP BY 1").format(t), (ids,)).fetchall()) if ids else {}
+    busy = {r[0] for r in ctx.conn.execute(
+        "SELECT DISTINCT ref_sys_id FROM ingest.reference_edit WHERE table_name = %s AND status IN ('proposed', 'pending') "
+        "AND ref_sys_id = ANY(%s::bpchar[])", (table, ids)).fetchall()} if ids else set()
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for sid, name, source, key in data:
+        groups.setdefault(key, []).append({"sys_id": sid, "name": name, "source": source,
+                                           "source_label": SOURCE_TR.get(source, source), "used_by": used.get(sid, 0),
+                                           "aliases": aliases.get(sid, 0), "pending": sid in busy})
+
+    def rank(r: dict[str, Any]) -> tuple[Any, ...]:
+        own = r["source"] == "evren" if spec.evren_owned else r["source"] != "evren"
+        return (not own, -r["used_by"], -r["aliases"], r["name"])
+
+    out = [{"key": k, "rows": sorted(rows, key=rank), "suggested": min(rows, key=rank)["sys_id"]}
+           for k, rows in groups.items()]
+    if format == "csv":
+        buf = io.StringIO()
+        w = csv.writer(buf, delimiter=";")
+        w.writerow(["Anahtar", "Ad", "Kaynak", "sys_id", "Kullanan CI", "Önerilen kanonik"])
+        for g in out:
+            for r in g["rows"]:
+                w.writerow([safe_cell(g["key"]), safe_cell(r["name"]), safe_cell(r["source_label"]), r["sys_id"],
+                            r["used_by"], "evet" if r["sys_id"] == g["suggested"] else ""])
+        return Response("\ufeff" + buf.getvalue(), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="{table}-mukerrer.csv"'})
+    return {"table": table, "label": spec.label_tr, "groups": out, "can_write": _can_write(ctx),
+            "note": "Aynı ad anahtarı aynı kayıt demek değildir (ad tek başına kimlik değil). Eşleme kaynak satırını "
+                    "değiştirmez; CI'lar kanonik kayda çözülür."}
+
+
+class AliasBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    canonical: str = Field(pattern=r"^[0-9a-f]{32}$")
+    reason: str = Field(min_length=10, max_length=2000)
+
+
+class ReasonBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    reason: str = Field(min_length=10, max_length=2000)
+
+
+def _ref_row(ctx: Ctx, table: str, sys_id: str) -> tuple[str, str | None]:
+    if not _SYSID.match(sys_id):
+        raise ApiError(404, "bulunamadi", "Kayıt yok.")
+    row = ctx.conn.execute(sql.SQL("SELECT name, canonical FROM {} WHERE sys_id = %s").format(_t(table)),
+                           (sys_id,)).fetchone()
+    if row is None:
+        raise ApiError(404, "bulunamadi", "Kayıt yok.")
+    return row[0], (row[1].strip() if row[1] else None)
+
+
+@router.post("/refdata/{table}/{sys_id}/alias", status_code=202, dependencies=[Depends(require_csrf)])
+def alias(table: str, sys_id: str, body: AliasBody, ctx: Ctx = Depends(context)) -> dict[str, Any]:
+    """Kaynaktaki mükerrer satırı kanonik kayda eşleme isteği (ADR-0099): dört gözle onaylanır, uzlaştırıcı uygular.
+    Kanonik kayıt aynı tablodadır ve kendisi takma ad değildir; takma adı olan kayıt başka kayda eşlenmez (zincir yok)."""
+    ctx.require("reference", "write")
+    _spec(table)
+    name, current = _ref_row(ctx, table, sys_id)
+    if body.canonical == sys_id:
+        raise ApiError(422, "kendine_esleme", "Kayıt kendine eşlenemez.")
+    if current:
+        raise ApiError(409, "zaten_esli", "Kayıt zaten bir kanonik kayda eşli; önce eşlemeyi kaldırın.")
+    target_name, target_canon = _ref_row(ctx, table, body.canonical)
+    if target_canon:
+        raise ApiError(409, "kanonik_takma_ad", f"\"{target_name}\" kendisi bir takma ad; kanonik kayıt takma ad olamaz.")
+    if ctx.conn.execute(sql.SQL("SELECT 1 FROM {} WHERE canonical = %s LIMIT 1").format(_t(table)), (sys_id,)).fetchone():
+        raise ApiError(409, "takma_adlari_var", "Bu kayda eşlenmiş takma adlar var; önce onları yeni kanonik kayda eşleyin.")
+    _open_request(ctx, table, sys_id)
+    with ctx.conn.transaction():
+        rid = _request(ctx, table, sys_id, "alias", {"canonical": body.canonical}, body.reason)
+    return {"sys_id": sys_id, "request": rid, "status": "proposed",
+            "message": f"\"{name}\" → \"{target_name}\" eşlemesi onaya gönderildi. Onaylanınca CI'lar kanonik kayda "
+                       "çözülür; kaynak satırı değişmez."}
+
+
+@router.post("/refdata/{table}/{sys_id}/unalias", status_code=202, dependencies=[Depends(require_csrf)])
+def unalias(table: str, sys_id: str, body: ReasonBody, ctx: Ctx = Depends(context)) -> dict[str, Any]:
+    ctx.require("reference", "write")
+    _spec(table)
+    name, current = _ref_row(ctx, table, sys_id)
+    if not current:
+        raise ApiError(409, "esli_degil", "Kayıt bir kanonik kayda eşli değil.")
+    _open_request(ctx, table, sys_id)
+    with ctx.conn.transaction():
+        rid = _request(ctx, table, sys_id, "unalias", {}, body.reason)
+    return {"sys_id": sys_id, "request": rid, "status": "proposed",
+            "message": f"\"{name}\" eşlemesinin kaldırılması onaya gönderildi."}
 
 
 class RefImport(BaseModel):
@@ -410,18 +551,18 @@ def import_csv(table: str, body: RefImport, ctx: Ctx = Depends(context)) -> dict
         raise ApiError(422, "gecersiz_csv", "CSV okunamadı.", [{"hata": e} for e in errors])
     cols = [f.name for f in spec.fields if f.name != "name"]
     existing = {}
-    for r in ctx.conn.execute(sql.SQL("SELECT sys_id, name, source{} FROM {}").format(
+    for r in ctx.conn.execute(sql.SQL("SELECT sys_id, name_key, source{} FROM {} WHERE canonical IS NULL").format(
             sql.SQL("").join(sql.SQL(", {}").format(sql.Identifier(c)) for c in cols), _t(table))).fetchall():
-        existing[fold_name(r[1])] = (r[0], r[2], dict(zip(cols, r[3:], strict=True)))
+        existing[r[1]] = (r[0], r[2], dict(zip(cols, r[3:], strict=True)))
     plan = plan_csv(spec, parsed, existing, _resolver(ctx))
     busy = {r[0] for r in ctx.conn.execute(
         "SELECT DISTINCT ref_sys_id FROM ingest.reference_edit WHERE table_name = %s AND status IN ('proposed', 'pending')",
         (table,)).fetchall()}
-    waiting = {fold_name(r[0]) for r in ctx.conn.execute(
+    waiting = {key_of(table, r[0]) for r in ctx.conn.execute(
         "SELECT values->>'name' FROM ingest.reference_edit WHERE table_name = %s AND action = 'create' "
         "AND status IN ('proposed', 'pending')", (table,)).fetchall()}
     for p in plan:  # açık isteği olan kayıt ya da onay bekleyen yeni kayıtla aynı ad: ikinci istek açılmaz
-        if (p["action"] == "update" and p["sys_id"] in busy) or (p["action"] == "create" and fold_name(p["name"]) in waiting):
+        if (p["action"] == "update" and p["sys_id"] in busy) or (p["action"] == "create" and key_of(table, p["name"]) in waiting):
             p.update(action="invalid", errors=["Bu kayıtta karar ya da uygulama bekleyen bir istek var"])
     counts: dict[str, int] = {}
     for p in plan:
@@ -431,13 +572,13 @@ def import_csv(table: str, body: RefImport, ctx: Ctx = Depends(context)) -> dict
         ids: dict[str, str] = {}
         for p in plan:
             if p["action"] == "create":
-                ids[f"pending:{fold_name(p['name'])}"] = uuid.uuid4().hex
+                ids[f"pending:{key_of(table, p['name'])}"] = uuid.uuid4().hex
         with ctx.conn.transaction():  # toplu giriş bütün olarak (yarım dosya kalmaz)
             for p in plan:
                 if p["action"] not in ("create", "update"):
                     continue
                 values = {k: ids.get(v, v) if isinstance(v, str) else v for k, v in p["values"].items()}
-                sid = ids[f"pending:{fold_name(p['name'])}"] if p["action"] == "create" else p["sys_id"]
+                sid = ids[f"pending:{key_of(table, p['name'])}"] if p["action"] == "create" else p["sys_id"]
                 _request(ctx, table, sid, p["action"], values, body.reason, batch)
     return {"table": table, "applied": body.apply, "counts": counts, "rows": plan[:500], "total_rows": len(plan),
             "message": (f"{counts.get('create', 0)} yeni, {counts.get('update', 0)} güncelleme isteği onaya gönderildi."

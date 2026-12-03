@@ -23,10 +23,12 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from .master_key import COMPANY_TABLES, name_key
 from .normalize import ascii_fold
 from .reference import OWNED_BY_EVREN, REFERENCE_TABLES
 
-__all__ = ["MAX_CSV_ROWS", "TABLES", "RefField", "RefTable", "clean_values", "fold_name", "parse_csv", "plan_csv"]
+__all__ = ["MAX_CSV_ROWS", "TABLES", "RefField", "RefTable", "clean_values", "fold_name", "key_of", "parse_csv",
+           "plan_csv"]
 
 FieldType = Literal["text", "email", "bool", "ref"]
 MAX_CSV_ROWS = 2000
@@ -94,6 +96,12 @@ TABLES: dict[str, RefTable] = {t.name: t for t in (
 assert all(f.name in REFERENCE_TABLES[t.name].columns for t in TABLES.values() for f in t.fields)  # nosec B101
 # Yetkili kaynağı Evren olan tablo yalnız konum; ekrandaki etiket aynı kümeyi söyler
 assert {t.name for t in TABLES.values() if t.authority == "Evren"} == set(OWNED_BY_EVREN)  # nosec B101
+
+
+def key_of(table: RefTable | str, name: Any) -> str:
+    """Kaydın tek ad anahtarı (ADR-0099): şirkette tür ekleri atılır; veritabanındaki ``name_key`` ile aynı."""
+    t = table if isinstance(table, str) else table.name
+    return name_key(name, company=t in COMPANY_TABLES)
 
 
 def fold_name(name: Any) -> str:
@@ -178,7 +186,7 @@ def parse_csv(table: RefTable, text: str) -> tuple[list[dict[str, str]], list[st
 
 def plan_csv(table: RefTable, rows: list[dict[str, str]], existing: Mapping[str, tuple[str, str, dict[str, Any]]],
              resolve: Callable[[str, str, str], str | None]) -> list[dict[str, Any]]:
-    """Satırları işleme çevirir. ``existing``: katlanmış ad → (sys_id, kaynak, bugünkü değerler).
+    """Satırları işleme çevirir. ``existing``: ad anahtarı (``key_of``) → (sys_id, kaynak, bugünkü değerler).
 
     ``create`` yeni kayıt; ``update`` var olan kayıtta değişen alanlar; ``unchanged`` değişiklik yok; ``servicenow``
     aynı ad yetkili kaynağı başka olan bir kayıtta (dokunulmaz); ``duplicate`` aynı dosyada ikinci kez; ``invalid``
@@ -192,12 +200,12 @@ def plan_csv(table: RefTable, rows: list[dict[str, str]], existing: Mapping[str,
     pending: dict[str, str] = {}
 
     def resolve_in_file(ref_table: str, key: str, value: str) -> str | None:
-        if ref_table == table.name and key == "name" and fold_name(value) in pending:
-            return pending[fold_name(value)]
+        if ref_table == table.name and key == "name" and key_of(table, value) in pending:
+            return pending[key_of(table, value)]
         return resolve(ref_table, key, value)
 
     for i, raw in enumerate(rows, 1):
-        key = fold_name(raw.get("name"))
+        key = key_of(table, raw.get("name"))
         item: dict[str, Any] = {"row": i, "name": (raw.get("name") or "").strip()}
         if key in seen:
             out.append({**item, "action": "duplicate", "errors": ["Aynı ad dosyada daha önce geçiyor"]})

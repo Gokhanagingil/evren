@@ -3132,6 +3132,63 @@ def test_choice_lists_are_managed_from_data_model_with_keyboard(page, base_url, 
             conn.execute("UPDATE cmdb.cmdb_ci SET install_status = 7 WHERE sys_id = %s", (ci,))
 
 
+def test_reference_duplicates_are_mapped_to_a_canonical_with_keyboard(page, base_url):
+    """M1.2 (ADR-0099): aynı ad anahtarını taşıyan gruplar "Olası mükerrerler"de görünür; Eşle… önerilen kanonik kaydı
+    seçili açar, istek onaya gider (isteği açan karar veremez). Takma ad satırı işaretlidir, eşleme kaldırılabilir."""
+    import uuid as _uuid
+
+    import psycopg
+
+    tag = _uuid.uuid4().hex[:6]
+    canon, dup, mapped, target = (_uuid.uuid4().hex for _ in range(4))
+    with psycopg.connect(autocommit=True) as conn:
+        conn.execute("""INSERT INTO iam.principal_role (principal_type, principal_id, role, granted_by, expires_at,
+                                                        justification)
+                        VALUES ('user', 'arayuz-testi', 'evren_config_manager', 'test-kurulum', now() + interval '1 hour',
+                                'Arayüz testi') ON CONFLICT DO NOTHING""")
+        conn.execute("INSERT INTO ref.sys_user_group (sys_id, name) VALUES (%s, %s), (%s, %s), (%s, %s)",
+                     (canon, f"Web Ağ Ekibi {tag}", dup, f"WEB AG EKIBI {tag}", target, f"Web Hedef {tag}"))
+        conn.execute("INSERT INTO ref.sys_user_group (sys_id, name, canonical) VALUES (%s, %s, %s)",
+                     (mapped, f"Web Eski Ad {tag}", target))
+        ci = conn.execute("INSERT INTO cmdb.cmdb_ci (sys_class_name, name, support_group) VALUES "
+                          "('cmdb_ci_linux_server', %s, %s) RETURNING sys_id", (f"web-dup-{tag}", canon)).fetchone()[0]
+    try:
+        page.goto(base_url + "/#/referans-verileri/destek-gruplari")
+        page.wait_for_selector("#refList table")
+        page.locator("#refDuplicates summary").focus()
+        page.keyboard.press("Enter")
+        group = page.locator("#refDupList li", has_text=f"WEB AG EKIBI {tag}")
+        expect(group).to_contain_text(f"Web Ağ Ekibi {tag}")
+        expect(page.locator("#refDupCsv")).to_have_attribute("href", re.compile(r"duplicates\?format=csv$"))
+        shot(page, "api_refdata_duplicates")
+        group.locator("[data-alias]").focus()
+        page.keyboard.press("Enter")
+        checked = page.locator("input[type=radio]:checked")
+        expect(checked).to_have_value(canon)                       # en çok kullanılan önerilir
+        page.click("#refAliasGo")
+        expect(page.locator("[role=alert]")).to_contain_text("en az 10")
+        page.fill("#refAliasReason", "ServiceNow'da aynı ekip iki kez açılmış")
+        page.click("#refAliasGo")
+        expect(page.locator("#toast")).to_contain_text("1 eşleme onaya gönderildi")
+        mine = page.locator("#refApprovalList li", has_text=f"WEB AG EKIBI {tag}")
+        expect(mine).to_contain_text("Kanonik kayda eşleme")
+        expect(mine).to_contain_text("Sizin isteğiniz")
+        # Önceden eşlenmiş satır: işaretli, kanonik kayıt görünür, eşleme kaldırılabilir
+        page.fill("#refSearch", f"Web Eski Ad {tag}")
+        row = page.locator("#refList tbody tr", has_text=f"Web Eski Ad {tag}")
+        expect(row).to_contain_text(f"Takma ad → Web Hedef {tag}")
+        row.click()
+        expect(page.locator("#detailContent")).to_contain_text(f"Web Hedef {tag}")
+        page.click("#refUnalias")
+        page.fill("#refUnaliasReason", "Eşleme yanlış yapılmış, iki ayrı ekip")
+        page.click("#refUnaliasGo")
+        expect(page.locator("#toast")).to_contain_text("onaya gönderildi")
+    finally:
+        with psycopg.connect(autocommit=True) as conn:
+            conn.execute("UPDATE cmdb.cmdb_ci SET install_status = 7 WHERE sys_id = %s", (ci,))
+            conn.execute("DELETE FROM iam.principal_role WHERE principal_id = 'arayuz-testi'")
+
+
 def test_reference_data_is_entered_by_hand_and_csv_with_keyboard(page, base_url, browser):
     """C1.8b (ADR-0090) ve M1.1 (ADR-0098): Yönetim → Referans verileri. Grup sekmesi salt okunurdur (yetkili kaynak
     Entra ID); konum Evren'de girilir ve onaya gider; başka bir yöneticinin isteği Onayla ya da gerekçeyle Onaylama ile

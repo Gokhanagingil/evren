@@ -89,7 +89,7 @@ topics:
      summary: "Dönemsel gözden geçirme kampanyası, kaydı aynı ekranda düzeltmek, kontrol listesiyle teyit, kanıt ve GRC.",
      routes: [gozden-gecir]}
   - {id: referans-verileri, file: 26-referans-verileri.md, title: "Referans verileri ve seçim listeleri",
-     summary: "Konum girmek ve onaylamak; öteki referans verisinin yetkili kaynağı; seçim listesine değer eklemek, kaldırmak, eşlemek.",
+     summary: "Konum girmek ve onaylamak; öteki referans verisinin yetkili kaynağı; mükerrerleri kanonik kayda eşlemek; seçim listesine değer eklemek, kaldırmak, eşlemek.",
      routes: [referans-verileri]}
   - {id: kurulum, file: 33-kurulum-ve-yukseltme.md, title: "Kurulum ve yükseltme",
      summary: "Kurum sunucularına kurulum, yükseltme ve geri dönüş; ilk yönetici; kurumdan gelenler."}

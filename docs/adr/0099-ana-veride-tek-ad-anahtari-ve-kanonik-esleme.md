@@ -1,6 +1,6 @@
 # ADR-0099: Ana veride tek ad anahtarı ve kanonik eşleme
 
-- Durum: Taslak — uygulama sürüyor (M1.2: çekirdek ve göç 0096 tamam; uzlaştırıcı, API ve ekran sırada)
+- Durum: Kabul edildi
 - Tarih: 03.12.2026
 - Karar verenler: Mimari (M1.2, F1-45; ADR-0095 §3 "takma ad ve kanonik eşleme" istisnasının uygulaması). Proje
   sahibinin ölçütü: "Bir yerde Arçelik olarak kaydedilen veri başka yerde Arcelik olarak kaydedilirse tekillik

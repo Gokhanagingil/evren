@@ -54,6 +54,7 @@ from evren_core.identity.adapters import source_record_from_ingest
 from evren_core.identity.index import CandidateProfile
 from evren_core.identity.model import IdentityKeys
 from evren_core.identity.rules import IdentificationRule
+from evren_core.master_key import COMPANY_TABLES, name_key
 from evren_core.metadata import CORE_COLUMNS, Metadata
 from evren_core.normalization import company_key, resolve_company
 from evren_core.normalize import ascii_fold
@@ -85,6 +86,8 @@ _SYSID = re.compile(r"^[0-9a-f]{32}$")
 DEFERRED_HASH = "deferred"
 #: Kaynağın ad olarak yazabildiği başvuru alanları (C1.4, ADR-0085): metin normalleştirme kataloğuyla şirket kaydına çözülür
 NAME_RESOLVED = frozenset({"manufacturer"})
+#: Kanonik eşleme taşıyan referans tabloları (göç 0096, ADR-0099); CI başvurusu takma addan kanonik kayda çözülür
+CANONICAL_TABLES = ("sys_user_group", "cmn_location", "cmn_department", "cmn_cost_center", "core_company")
 REFERENCE_COLUMNS = frozenset({
     "manufacturer", "model_id", "location", "company", "department", "support_group", "assignment_group",
     "change_control", "managed_by", "owned_by", "assigned_to", "cost_center", "attested_by",
@@ -269,6 +272,7 @@ class ReconcilerStore:
         self._retired_cis: set[str] = set()  # son eskime taramasında yaşam döngüsü zaten emekli olan CI'lar
         self.normalization = metadata.normalization_policy
         self._company_index: dict[str, list[tuple[str, bool]]] | None = None  # bu deponun ömrü boyunca (bir tur)
+        self._canonical: dict[str, dict[str, str]] | None = None  # tablo → takma ad → kanonik (ADR-0099; bir tur)
 
     # ------------------------------------------------------------------ çalışma yaşam döngüsü
     def start_run(self, run_id: UUID, data_source: str, *, mode: str = "snapshot",
@@ -1344,7 +1348,8 @@ class ReconcilerStore:
         if self._company_index is None:
             index: dict[str, list[tuple[str, bool]]] = {}
             with self.conn.cursor() as cur:
-                cur.execute("SELECT sys_id, name, manufacturer FROM ref.core_company")
+                # Takma ad satırı dışarıda: anahtar kanonik kayda tek başına uyar (ADR-0099)
+                cur.execute("SELECT sys_id, name, manufacturer FROM ref.core_company WHERE canonical IS NULL")
                 for sid, name, maker in cur.fetchall():
                     index.setdefault(company_key(name), []).append((sid, bool(maker)))
             self._company_index = index
@@ -1357,6 +1362,26 @@ class ReconcilerStore:
             return value, None
         sid, why = resolve_company(value, self.normalization, self._companies())
         return sid, (why or None)
+
+    def _canonical_map(self) -> dict[str, dict[str, str]]:
+        """Kanonik eşlemeler (M1.2, ADR-0099): tablo → takma ad sys_id → kanonik sys_id (bir turda bir kez okunur)."""
+        if self._canonical is None:
+            out: dict[str, dict[str, str]] = {}
+            with self.conn.cursor() as cur:
+                for t in CANONICAL_TABLES:
+                    cur.execute(sql.SQL("SELECT sys_id, canonical FROM {} WHERE canonical IS NOT NULL").format(
+                        sql.Identifier("ref", REFERENCE_TABLES[t].db_table)))
+                    out[t] = {a.strip(): c.strip() for a, c in cur.fetchall()}
+            self._canonical = out
+        return self._canonical
+
+    def _resolve_canonical(self, fdef: Mapping[str, Any] | None, value: Any) -> Any:
+        """Başvurusu takma ada (kaynaktaki mükerrer) düşen değer kanonik kayıtla yazılır (ADR-0099). Kaynağın yazdığı
+        değer "bu değer nereden geldi?" sorusunda ``normalized_from`` olarak kalır."""
+        target = (fdef or {}).get("reference")
+        if target not in CANONICAL_TABLES or not isinstance(value, str) or not _SYSID.match(value):
+            return value
+        return self._canonical_map()[target].get(value, value)
 
     def _resolve_choice(self, fdef: Mapping[str, Any] | None, attribute: str, value: Any) -> Any:
         """Seçim alanında liste dışı değer eşlenen eski değerse liste değerine çevrilir (C1.8b, ADR-0090). Listedeki ya
@@ -1425,6 +1450,7 @@ class ReconcilerStore:
         dropped: dict[str, Any] = {}
         for name, d in report.decisions.items():
             resolved, why = self._resolve_name(name, d.value)
+            resolved = self._resolve_canonical(fields.get(name), resolved)
             resolved = self._resolve_choice(fields.get(name), name, resolved)
             placed = self._coerce(name, resolved, fields.get(name)) if resolved is not None else None
             if placed is None:
@@ -2883,7 +2909,11 @@ class ReconcilerStore:
           isteği gerekçeyle reddedilir (göç 0095 kısıtının savunma derinliği).
         * Satır ``source = 'evren'`` ile yazılır; ServiceNow alımı bu satırı ezmez (``apply_reference`` koruması).
           ServiceNow'dan ilk yüklemeyle gelen konum onaylı ilk düzenlemede devralınır (kaynağı ``evren`` olur).
-        * Aynı adla (büyük/küçük harf duyarsız) ikinci satır açılmaz; ad değişikliği de aynı denetimden geçer.
+        * Aynı ad anahtarıyla (``master_key.name_key``: Türkçe katlama, şirkette tür ekleri; ADR-0099) ikinci satır
+          açılmaz; ad değişikliği de aynı denetimden geçer.
+        * Kanonik eşleme (``alias``/``unalias``, ADR-0099): kaynaktaki mükerrer satır aynı tablodaki kanonik satıra
+          eşlenir; kaynak satırı değişmez. Kanonik satır kendisi takma ad olamaz, takma ada eşlenmiş başka satır varsa
+          önce o taşınır (zincir yok). Eşleme değişince o alanda ilgili değeri taşıyan CI'lar yeniden uzlaştırılır.
         * Sütunlar ve türler alımla aynı (``coerce_reference``); satır silinmez, etkinlik sütunu olan tabloda pasifleşir.
         """
         def handle(req: dict[str, Any]) -> ApplyResult:
@@ -2898,12 +2928,13 @@ class ReconcilerStore:
                     raise ExceptionBlocked("ana veri yetkili kaynağından gelir; Evren'de oluşturulmaz ve değiştirilmez")
                 if action == "create" and row is not None:
                     raise ExceptionBlocked("bu kimlikle kayıt zaten var")
-                if action != "create":
-                    if row is None:
-                        raise ExceptionBlocked("kayıt bulunamadı")
+                if action != "create" and row is None:
+                    raise ExceptionBlocked("kayıt bulunamadı")
+                if action in ("alias", "unalias"):
+                    note = self._apply_alias(dcur, spec.name, table, row, action, values)
+                elif action in ("deactivate", "activate"):
                     if row.get("source", "servicenow") != "evren" and not owned:
                         raise ExceptionBlocked("kaynaktan gelen kayıt Evren'de değişmez; yetkili kaynağında değiştirin")
-                if action in ("deactivate", "activate"):
                     if not spec.has_active:
                         raise ExceptionBlocked("bu tabloda kayıt pasifleştirilemez")
                     dcur.execute(sql.SQL("UPDATE {} SET active = %s, sys_updated_on = now() WHERE sys_id = %s").format(
@@ -2917,10 +2948,12 @@ class ReconcilerStore:
                     cols = [c for c in typed if c in values]
                     name = typed.get("name")
                     if "name" in values:
-                        dcur.execute(sql.SQL("SELECT 1 FROM {} WHERE lower(name) = lower(%s) AND sys_id <> %s{}").format(
-                            table, sql.SQL(" AND active") if spec.has_active else sql.SQL("")), (name, sid))
-                        if dcur.fetchone():
-                            raise ExceptionBlocked(f"\"{name}\" adıyla kayıt zaten var")
+                        dcur.execute(sql.SQL("SELECT name FROM {} WHERE name_key = %s AND sys_id <> %s{} LIMIT 1").format(
+                            table, sql.SQL(" AND active") if spec.has_active else sql.SQL("")),
+                            (name_key(name, company=spec.name in COMPANY_TABLES), sid))
+                        same = dcur.fetchone()
+                        if same:
+                            raise ExceptionBlocked(f"\"{name}\" adıyla kayıt zaten var (\"{same['name']}\")")
                     if action == "create":
                         dcur.execute(sql.SQL("INSERT INTO {t} (sys_id, {cols}, source, sys_updated_on) "
                                              "VALUES (%s, {vals}, 'evren', now())").format(
@@ -2950,6 +2983,61 @@ class ReconcilerStore:
             SELECT sys_id, table_name, ref_sys_id, action, values, requested_by FROM ingest.reference_edit
              WHERE status = 'pending' ORDER BY requested_at, sys_id
              LIMIT 1 FOR UPDATE SKIP LOCKED""", handle, fail, limit)
+
+    def _ci_reference_fields(self, table: str) -> list[str]:
+        """Bu referans tablosuna başvuran CI kök alanları (sütun): metadata'dan (ör. grup → destek, atama, onay grubu)."""
+        return sorted(n for n, f in self.md.fields_of("cmdb_ci").items()
+                      if f.get("reference") == table and n in CORE_COLUMNS)
+
+    def _apply_alias(self, dcur: psycopg.Cursor[Any], table_name: str, table: sql.Composable, row: dict[str, Any],
+                     action: str, values: dict[str, Any]) -> str:
+        """Kanonik eşlemeyi uygular (ADR-0099) ve etkilenen CI'lar için yeniden uzlaştırma işi açar. Döner: sonuç notu."""
+        sid = row["sys_id"].strip()
+        if action == "alias":
+            target = str(values.get("canonical") or "")
+            if target == sid:
+                raise ExceptionBlocked("kayıt kendine eşlenemez")
+            if row.get("canonical"):
+                raise ExceptionBlocked("kayıt zaten bir kanonik kayda eşli; önce eşlemeyi kaldırın")
+            dcur.execute(sql.SQL("SELECT name, canonical FROM {} WHERE sys_id = %s").format(table), (target,))
+            canon = dcur.fetchone()
+            if canon is None:
+                raise ExceptionBlocked("kanonik kayıt bulunamadı")
+            if canon["canonical"]:
+                raise ExceptionBlocked(f"\"{canon['name']}\" kendisi bir takma ad; kanonik kayıt takma ad olamaz")
+            dcur.execute(sql.SQL("SELECT count(*) AS n FROM {} WHERE canonical = %s").format(table), (sid,))
+            if dcur.fetchone()["n"]:
+                raise ExceptionBlocked("bu kayda eşlenmiş takma adlar var; önce onları yeni kanonik kayda eşleyin")
+            dcur.execute(sql.SQL("UPDATE {} SET canonical = %s WHERE sys_id = %s").format(table), (target, sid))
+            moved = [sid]
+            note = f"{row['name']} → {canon['name']} kanonik kaydına eşlendi"
+        else:
+            if not row.get("canonical"):
+                raise ExceptionBlocked("kayıt bir kanonik kayda eşli değil")
+            moved = [row["canonical"].strip()]
+            dcur.execute(sql.SQL("UPDATE {} SET canonical = NULL WHERE sys_id = %s").format(table), (sid,))
+            note = f"{row['name']} eşlemesi kaldırıldı"
+        self._canonical = None
+        if table_name == "core_company":
+            self._company_index = None
+        total = 0
+        for col in self._ci_reference_fields(table_name):
+            dcur.execute(sql.SQL("SELECT count(*) AS n FROM cmdb.cmdb_ci WHERE {} = ANY(%s::bpchar[])").format(
+                sql.Identifier(col)), (moved,))
+            n = dcur.fetchone()["n"]
+            if n:
+                match = {"field": col, "storage": "column", "values": moved, "reason": "canonical"}
+                dcur.execute("""INSERT INTO meta.rule_rollout (value_match, total) VALUES (%s, %s)""", (Jsonb(match), n))
+                total += n
+        if table_name == "core_company":
+            # Mükerrer şirket yüzünden üreticisi çözülemeyip düşmüş CI'lar: eşlemeyle anahtar tek kayda uyar (C1.4)
+            dcur.execute("SELECT count(*) AS n FROM cmdb.ci_reconciliation_state "
+                         "WHERE conflicts -> '_dropped' ? 'manufacturer'")
+            n = dcur.fetchone()["n"]
+            if n:
+                dcur.execute("INSERT INTO meta.rule_rollout (dropped_attr, total) VALUES ('manufacturer', %s)", (n,))
+                total += n
+        return note + (f"; {total} CI yeniden uzlaştırılacak" if total else "")
 
     def apply_requests(self, limit: int = 100) -> dict[str, list[ApplyResult]]:
         """Tüm insan isteklerini bir tur uygular: elle oluşturma, elle düzenleme, elle ilişki, sahiplik onayı, eskime

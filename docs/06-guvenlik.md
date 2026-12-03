@@ -739,6 +739,19 @@ CSV; Entra kipinde "Kişi ekle".
 | R | Kimin onayladığının kaybolması | Karar veren, zaman ve gerekçe istek satırında; satır silinmez, karar değişmez; denetçi okur | göç 0095, `GET /api/v1/refdata/{tablo}/{id}/history` |
 | D | Bekleyen eski isteğin uzlaştırıcı kuyruğunu tıkaması | Konum dışındaki bekleyen eski oluşturma ve düzenleme istekleri göçte gerekçesiyle kapatıldı (kısıt güncellemeyi de denetler) | göç 0095 |
 
+### Tek ad anahtarı ve kanonik eşleme (ADR-0099)
+
+Yeni uçlar: `GET /api/v1/refdata/{tablo}/duplicates` (JSON ve CSV), `POST /api/v1/refdata/{tablo}/{id}/alias`,
+`.../unalias`. Yeni işlev `meta.name_key` (göç 0096).
+
+| Tehdit | Senaryo | Denetim | Nerede |
+| --- | --- | --- | --- |
+| T | Yanlış eşlemeyle CI'ların başka bir gruba ya da şirkete bağlanması (yetki koşulları ve raporlar kayar) | Eşleme dört gözden geçer; Evren yalnız önerir; kaynak satırı değişmez; eşleme kaldırılınca CI'lar geri döner | `routers/refdata.alias`, `ReconcilerStore._apply_alias`, `test_duplicate_group_is_mapped_to_its_canonical_and_cis_follow` |
+| T | Eşleme zinciriyle döngü ya da belirsiz kanonik kayıt | Kanonik kayıt takma ad olamaz, takma adı olan kayıt başka kayda eşlenmez, kayıt kendine eşlenmez (API, uzlaştırıcı ve tablo kısıtı) | `ref.*_canonical_not_self`, `_apply_alias` |
+| E | API'nin ya da replikanın eşlemeyi doğrudan yazması | `canonical` sütununa yalnız uzlaştırıcı yazar (sütun yetkisi) | göç 0096, `test_postgres.py` |
+| T | CSV'de formül enjeksiyonu (kaynak sahibine giden mükerrer listesi) | Hücreler `audit.safe_cell` ile korunur | `routers/refdata.duplicates` |
+| D | Yerel ayara bağlı anahtarın Python ile veritabanında ayrışması (mükerrer görünmez ya da tekillik yanlış çalışır) | Açık harf eşlemesi, `lower()` yok; eşdeğerlik 400'den fazla adla test | `master_key`, `test_master_key_pg.py` |
+
 ### Devredilen modüllerin dondurulması (ADR-0096)
 
 Saldırı yüzeyi küçülür. Kapanan yüzeyler: 17 REST ucu (süreç kayıtları, onaylar, süreç tanımı, değişiklik riski ve
