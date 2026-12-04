@@ -66,7 +66,7 @@ def _staleness_cases(cur: Any, md: Metadata, cis: list[tuple[str, str, str]]
     return [(sid, name, cls, obs.get(sid, [])) for sid, name, cls in cis]
 
 
-class _ReadOnlyIndex:
+class ReadOnlyIndex:
     """Uzlaştırıcının PostgreSQL aday dizini, yalnızca okuma: prova dizine yazamaz (API rolünün de yazma yetkisi yok)."""
 
     def __init__(self, cur: Any) -> None:
@@ -190,7 +190,7 @@ def rule_dry_run(cur: Any, base: Metadata, proposed: Metadata, changes: Iterable
     if independent:
         cases, more = _identify_cases(cur, independent, min(limit, rule_center.IDENTITY_DRY_RUN_LIMIT),
                                       _company_sources(base))
-        ide = rule_center.identification_dry_run(base, proposed, cases, _ReadOnlyIndex(cur))
+        ide = rule_center.identification_dry_run(base, proposed, cases, ReadOnlyIndex(cur))
         names = _ci_names(cur, {x for s in ide["samples"] for x in (s["current_ci"], s["to_ci"]) if x})
         for smp in ide["samples"]:
             smp["current_name"] = names.get(smp["current_ci"] or "")
