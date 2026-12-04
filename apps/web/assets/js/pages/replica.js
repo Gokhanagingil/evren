@@ -58,12 +58,18 @@ function modeDialog(d, reload) {
   const radios = radioGroup('replicaMode', 'Mod', options, mode, (v) => { mode = v; });
   const hint = d.shadow_done ? null
     : h('p', { class: 'muted small', id: 'replicaShadowHint' }, 'Etkin mod, gölge modda en az bir tur tamamlanınca açılır.');
+  // C2.5: IRE ilişki silmez; açılırsa Evren'de kalkan ilişki ServiceNow'da Table API ile silinir
+  const del = h('input', { type: 'checkbox', id: 'replicaDeleteRels' });
+  del.checked = !!d.setting.delete_relations;
+  const delBox = h('label', { class: 'check', for: 'replicaDeleteRels' }, del,
+    h('span', {}, 'Evren\'de kalkan ilişkiyi ServiceNow\'da da sil (yalnız Evren\'in oluşturduğu; tur sınırını aşan toplu silme bekletilir)'));
   noteDialog({
     title: 'Replika modunu değiştir', action: 'Kaydet', reload,
     intro: 'Yeni ürün gibi replika da önce gölgede çalışır: ServiceNow\'un kayıtları nasıl tanıyacağını görün, çelişkileri çözün, sonra etkin moda geçin.',
     placeholder: 'Ör. Gölge turunda çelişki kalmadı; değişiklik kurulu onayı DK-114',
-    extra: [radios, hint, wfield('Tur başına en çok değişiklik', limit, 'Bu sayıyı aşan toplu değişiklik gönderilmez, onayınızı bekler.')],
-    run: (note) => replicaSetting({ mode, max_changes: Number(limit.value), note }),
+    extra: [radios, hint, wfield('Tur başına en çok değişiklik', limit, 'Bu sayıyı aşan toplu değişiklik gönderilmez, onayınızı bekler.'),
+      delBox],
+    run: (note) => replicaSetting({ mode, max_changes: Number(limit.value), note, delete_relations: del.checked }),
     focus: radios.querySelector('input:checked'),
   });
 }
@@ -180,7 +186,10 @@ export async function renderReplica(view) {
         stat('Eşit', d.counts.in_sync, d.counts.in_sync ? 'good' : ''),
         stat('Bekleyen', d.counts.pending_push),
         stat('Karar bekleyen', pending, pending ? 'warn' : ''),
-        stat('İlişki', d.relations.in_sync)),
+        stat('İlişki', d.relations.in_sync),
+        d.relations.removed || d.relations.deletes_held
+          ? stat(d.relations.deletes_held ? 'Silme bekletildi' : 'Silinecek ilişki', d.relations.deletes_held || d.relations.removed,
+            d.relations.deletes_held ? 'warn' : '') : null),
       h('p', { class: 'muted small', id: 'replicaModeText' }, MODE_SUB[s.mode],
         s.updated_at ? ` Son değişiklik ${formatDateTime(s.updated_at)} · ${s.updated_by}.` : ''),
       worker, held,

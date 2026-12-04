@@ -2350,13 +2350,19 @@ def test_servicenow_replica_page_mode_approval_and_conflict_decision(browser, co
     if not shadow_done:
         expect(pg.locator("#replicaMode-active")).to_be_disabled()
     pg.locator("#replicaMode-shadow").check()
+    # C2.5: ServiceNow'da ilişki silme öntanımlı kapalı; kutu klavyeyle açılır, kayıtla birlikte saklanır
+    expect(pg.locator("#replicaDeleteRels")).not_to_be_checked()
+    pg.locator("#replicaDeleteRels").check()
     pg.fill("#replicaNote", "kısa")
     pg.click("#replicaSave")
     expect(pg.locator("#replicaError")).to_contain_text("en az 10")
     pg.fill("#replicaNote", f"Arayüz testi {tag}: önce gölge")
     pg.click("#replicaSave")
     expect(pg.locator("#toast")).to_contain_text("Gölge")
+    expect(pg.locator("#toast")).to_contain_text("ServiceNow'da silinir")
     expect(pg.locator("#replicaStats")).to_contain_text("Gölge")
+    with psycopg.connect(autocommit=True) as o:
+        o.execute("UPDATE sync.replica_setting SET delete_relations = false")
 
     # Bekletilen toplu itme: onay klavyeyle
     with psycopg.connect(autocommit=True) as o:

@@ -12,7 +12,9 @@ Tur (``poll_seconds``'ta bir veya ``LISTEN evren_replica`` bildirimiyle hemen):
    gönderilir. Eşlemesi doğrulanmamış CI önce denenir; yalnızca beklenen kayıtla eşleşenler yazılır (önce doğrula,
    sonra yaz). Yazılan CI'ın ServiceNow sys_id'si eşlemeye yazılır.
 5. **İlişkiler** (etkin): iki ucu da eşit olan ilişki ``relations`` ile gönderilir. Evren'de kalkan ilişki
-   "kaldırıldı" işaretlenir (IRE ilişki silmez; ServiceNow'da kaldırılması işletim prosedürü).
+   "kaldırıldı" işaretlenir. IRE ilişki silmez: ayar açıksa (``delete_relations``, öntanımlı kapalı) yalnız Evren'in
+   oluşturduğu ilişki Table API ile silinir; bekleyen silme tur sınırını aşarsa hiçbiri silinmez (C2.5). Öteki
+   ilişkilerin ServiceNow'da kaldırılması işletim prosedürüdür.
 
 Çalışan CMDB'ye yazamaz (``evren_app_sync``). Hata iletileri sır ve sunucu gövdesi içermez.
 """
@@ -406,7 +408,7 @@ class ReplicaWorker:
         self._fields.clear()
         self._refs.clear()
         totals = {"sent": 0, "inserted": 0, "updated": 0, "unchanged": 0, "conflicts": 0, "errors": 0, "relations": 0,
-                  "held": 0, "skipped_same": 0}
+                  "held": 0, "skipped_same": 0, "relations_deleted": 0, "relation_deletes_held": 0}
         if not self.leader.acquire(conn):  # başka örnek etkin: yalnızca nabız (sistem durumunda "bekliyor")
             self.heartbeat(conn)
             return totals
@@ -439,8 +441,11 @@ class ReplicaWorker:
                 self.close_run(conn, run, totals, failure, more or len(changed) > limit)
         if mode == "active":
             conn.execute("""UPDATE sync.sn_rel_map x SET state = 'removed', removed_at = now(), updated_at = now()
-                             WHERE x.state <> 'removed'
+                             WHERE x.state IN ('in_sync', 'error')
                                AND NOT EXISTS (SELECT 1 FROM cmdb.cmdb_rel_ci r WHERE r.sys_id = x.evren_rel)""")
+            if self.client is not None and self.delete_enabled(conn):
+                self.delete_removed_relations(conn, max_changes, totals)
+        self._rel_held = totals["relation_deletes_held"]
         self.heartbeat(conn, failed_now=failure is not None)
         if self.config.health_file:
             Path(self.config.health_file).touch()
@@ -627,6 +632,61 @@ class ReplicaWorker:
                 else:
                     t["errors"] += 1
 
+    @staticmethod
+    def delete_enabled(conn: psycopg.Connection[Any]) -> bool:
+        row = conn.execute("SELECT delete_relations FROM sync.replica_setting WHERE id = 1").fetchone()
+        return bool(row and row[0])
+
+    def delete_removed_relations(self, conn: psycopg.Connection[Any], max_changes: int, t: dict[str, int]) -> None:
+        """Evren'de kalkan ilişkiyi ServiceNow'da siler (C2.5). Yalnız Evren'in entegrasyon kullanıcısının oluşturduğu
+        ilişki; uçların ServiceNow karşılığı bilinmeli; Evren'de aynı ilişki (aynı uçlar ve tip) yeniden varsa silinmez.
+        Bekleyen silme tur sınırını (``max_changes``) aşarsa hiçbiri silinmez: toplu değişiklik freni (ör. Evren'de
+        hatalı toplu kaldırma) — sayı sistem durumunda görünür."""
+        assert self.client is not None
+        if not self.integration_user:
+            return
+        pending = int(conn.execute("SELECT count(*) FROM sync.sn_rel_map WHERE state = 'removed'").fetchone()[0])  # type: ignore[index]
+        if pending > max_changes:
+            t["relation_deletes_held"] = pending
+            return
+        rows = conn.execute(
+            """SELECT x.evren_rel, mp.sn_sys_id, mc.sn_sys_id, x.type_name, x.attempts,
+                      EXISTS (SELECT 1 FROM cmdb.cmdb_rel_ci r JOIN cmdb.cmdb_rel_type rt ON rt.sys_id = r.type
+                               WHERE r.parent = x.parent AND r.child = x.child AND rt.name = x.type_name)
+                 FROM sync.sn_rel_map x
+                 LEFT JOIN sync.sn_ci_map mp ON mp.evren_sys_id = x.parent
+                 LEFT JOIN sync.sn_ci_map mc ON mc.evren_sys_id = x.child
+                WHERE x.state = 'removed' AND (x.next_try_at IS NULL OR x.next_try_at <= now())
+                ORDER BY x.removed_at LIMIT %s""", (self.config.limit,)).fetchall()
+
+        def mark(rid: str, state: str, msg: str | None, *, attempts: int = 0, retry: bool = False) -> None:
+            conn.execute("""UPDATE sync.sn_rel_map SET state = %s, message = %s, attempts = %s, next_try_at = %s,
+                                   deleted_at = CASE WHEN %s = 'deleted' THEN now() END, updated_at = now()
+                             WHERE evren_rel = %s""",
+                         (state, msg, attempts, datetime.now(UTC) + _backoff(attempts) if retry else None, state, rid))
+
+        for rid, sp, sc, tname, attempts, again in rows:
+            if again:
+                mark(rid, "kept", "Evren'de aynı ilişki yeniden var; ServiceNow'daki ilişki korunur")
+                continue
+            if not sp or not sc:
+                mark(rid, "kept", "Uçların ServiceNow karşılığı bilinmiyor; işletim prosedürüyle kaldırılır")
+                continue
+            try:
+                outcome = self.client.delete_relation(str(sp).strip(), str(sc).strip(), tname, self.integration_user)
+            except HttpError as exc:
+                mark(rid, "removed", str(exc)[:300], attempts=attempts + 1, retry=True)
+                t["errors"] += 1
+                continue
+            except ValueError:
+                mark(rid, "kept", "İlişki ServiceNow'da aranamadı (geçersiz tip adı); işletim prosedürüyle kaldırılır")
+                continue
+            if outcome == "foreign":
+                mark(rid, "kept", "ServiceNow'da başkasının oluşturduğu ilişki; silinmedi, işletim prosedürüyle")
+            else:
+                mark(rid, "deleted", None if outcome == "deleted" else "ServiceNow'da zaten yoktu")
+                t["relations_deleted"] += outcome == "deleted"
+
     # ------------------------------------------------------------------ nabız
     def heartbeat(self, conn: psycopg.Connection[Any], *, stopped: bool = False, failed_now: bool = False) -> None:
         mode, max_changes = self.setting(conn)
@@ -634,7 +694,7 @@ class ReplicaWorker:
         held = conn.execute("SELECT count(*) FROM sync.replica_run WHERE status = 'held'").fetchone()[0]  # type: ignore[index]
         details = {"connection": self.connection, "mode": mode, "max_changes": max_changes, "source": self.source_name,
                    "states": {k: int(v) for k, v in states.items()}, "held": int(held),
-                   "role": self.leader.role}
+                   "role": self.leader.role, "relation_deletes_held": int(getattr(self, "_rel_held", 0))}
         conn.execute(
             """INSERT INTO ingest.worker_heartbeat (worker_id, started_at, seen_at, stopped_at, processed, failed,
                                                    last_error_at, poll_seconds, kind, details)

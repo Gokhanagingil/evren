@@ -343,6 +343,31 @@ class IreClient:
         return parse_response(self.http.post_json(path, body, ok=(200,)))
 
     TABLE = "/api/now/table/cmdb_ci"
+    REL_TABLE = "/api/now/table/cmdb_rel_ci"
+
+    def delete_relation(self, parent: str, child: str, type_name: str, integration_user: str) -> str:
+        """Evren'de kalkan ilişkiyi ServiceNow'da siler (C2.5; IRE ilişki silmez). Yalnız Evren'in entegrasyon
+        kullanıcısının oluşturduğu ilişki silinir. Sonuç: ``deleted`` (silindi), ``absent`` (ServiceNow'da zaten yok),
+        ``foreign`` (başkasının oluşturduğu ilişki var; silinmez). Kimlikler, tip adı ve kullanıcı adı doğrulanır;
+        sorguya başka değer girmez."""
+        if not (_SYSID.match(parent) and _SYSID.match(child)):
+            raise ValueError("Geçersiz ServiceNow sys_id")
+        if not _USER.match(integration_user):
+            raise ValueError("Geçersiz entegrasyon kullanıcısı adı")
+        if not type_name or len(type_name) > 100 or any(ch in type_name for ch in "^=\n\r"):
+            raise ValueError("Geçersiz ilişki tipi adı")
+        doc = self.http.get_json(self.REL_TABLE, sysparm_query=f"parent={parent}^child={child}^type.name={type_name}",
+                                 sysparm_fields="sys_id,sys_created_by", sysparm_limit=5,
+                                 sysparm_exclude_reference_link="true")
+        rows = [r for r in (doc or {}).get("result") or []
+                if isinstance(r, Mapping) and _SYSID.match(str(r.get("sys_id", "")))]
+        if not rows:
+            return "absent"
+        if any(str(r.get("sys_created_by") or "") != integration_user for r in rows):
+            return "foreign"
+        for r in rows:
+            self.http.request("DELETE", f"{self.REL_TABLE}/{r['sys_id']}", ok=(200, 204))
+        return "deleted"
 
     def updated_by_others(self, sn_sys_ids: Sequence[str], integration_user: str) -> dict[str, str]:
         """Son güncelleyeni Evren'in entegrasyon kullanıcısı olmayan replika kayıtları: ServiceNow sys_id → son
@@ -391,6 +416,8 @@ class IreSimulator:
         self.clock = clock or (lambda: datetime.now(UTC))
         self.cis: dict[str, _SnCi] = {}
         self.relations: set[tuple[str, str, str]] = set()
+        #: İlişki → (ServiceNow sys_id'si, oluşturan); Table API ile okuma ve silme için (C2.5)
+        self.relation_rows: dict[tuple[str, str, str], tuple[str, str]] = {}
         self.allowed_sources = set(allowed_sources)
         self.fail_next = fail_next
         self.calls: list[tuple[str, int]] = []     # (uç nokta, öğe sayısı)
@@ -400,6 +427,31 @@ class IreSimulator:
         """ServiceNow'da önceden var olan kayıt; ``source`` (kaynak adı, yerel anahtar) önceki itmenin izidir."""
         self.cis[sys_id] = _SnCi(sys_id, class_name, {"sys_class_name": class_name, **values},
                                  {source} if source else set())
+
+    def seed_relation(self, parent: str, child: str, type_name: str, created_by: str = "admin") -> None:
+        """ServiceNow'da önceden var olan (ör. bir kişinin oluşturduğu) ilişki."""
+        triple = (parent, child, type_name)
+        self.relations.add(triple)
+        self.relation_rows[triple] = (uuid.uuid4().hex, created_by)
+
+    def _relation_table(self, method: str, path: str, q: Mapping[str, str]) -> HttpResponse:
+        """``cmdb_rel_ci`` Table API alt kümesi: ``parent=…^child=…^type.name=…`` okuma ve sys_id ile silme."""
+        if method == "DELETE":
+            sys_id = path.rsplit("/", 1)[-1]
+            hit = next((t for t, (sid, _by) in self.relation_rows.items() if sid == sys_id), None)
+            if hit is None:
+                return self._json(404, {"error": {"message": "No Record found"}, "status": "failure"})
+            self.relations.discard(hit)
+            del self.relation_rows[hit]
+            self.calls.append(("rel_delete", 1))
+            return HttpResponse(204, {}, b"")
+        m = re.fullmatch(r"parent=([0-9a-f]{32})\^child=([0-9a-f]{32})\^type\.name=(.+)", q.get("sysparm_query", ""))
+        if method != "GET" or not m:
+            return self._json(400, {"error": {"message": "Invalid query"}, "status": "failure"})
+        self.calls.append(("rel_table", 0))
+        triple = (m.group(1), m.group(2), m.group(3))
+        rows = [{"sys_id": sid, "sys_created_by": by} for t, (sid, by) in self.relation_rows.items() if t == triple]
+        return self._json(200, {"result": rows})
 
     def human_edit(self, sys_id: str, user: str, **values: str) -> None:
         """Bir kişinin ServiceNow formunda kaydı elle değiştirmesi (sys_updated_by = kişi)."""
@@ -477,6 +529,8 @@ class IreSimulator:
         if method == "GET" and parts.path == IreClient.TABLE:
             self.calls.append(("table", 0))
             return self._table(q)
+        if parts.path == IreClient.REL_TABLE or parts.path.startswith(IreClient.REL_TABLE + "/"):
+            return self._relation_table(method, parts.path, q)
         if method != "POST" or parts.path not in (IreClient.COMMIT, IreClient.QUERY):
             return self._json(400, {"error": {"message": "Invalid request"}, "status": "failure"})
         if q.get("sysparm_data_source") not in self.allowed_sources:
@@ -533,6 +587,8 @@ class IreSimulator:
             op = "NO_CHANGE" if triple in self.relations else "INSERT"
             if commit:
                 self.relations.add(triple)
+                if op == "INSERT":
+                    self.relation_rows[triple] = (uuid.uuid4().hex, self.writer)
             out_rels.append({"className": "cmdb_rel_ci", "operation": op, "inputIndices": [idx], "errorCount": 0})
         if commit:
             self.commits += 1

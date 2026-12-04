@@ -268,6 +268,67 @@ def test_relations_follow_and_removed_relation_is_marked(tx):
     assert tx.execute("SELECT state FROM sync.sn_rel_map WHERE evren_rel = %s", (rel,)).fetchone()[0] == "removed"
 
 
+def _rel(conn, p, c, name="Depends on::Used by"):
+    rt = conn.execute("SELECT sys_id FROM cmdb.cmdb_rel_type WHERE name = %s", (name,)).fetchone()[0]
+    return conn.execute("INSERT INTO cmdb.cmdb_rel_ci (parent, child, type) VALUES (%s, %s, %s) RETURNING sys_id",
+                        (p, c, rt)).fetchone()[0]
+
+
+def _rel_state(conn, rel):
+    return conn.execute("SELECT state, message FROM sync.sn_rel_map WHERE evren_rel = %s", (rel,)).fetchone()
+
+
+def test_removed_relation_is_deleted_in_servicenow_only_when_enabled_and_created_by_evren(tx):
+    """C2.5: IRE ilişki silmez. Ayar açıksa Evren'in oluşturduğu ilişki Table API ile silinir; başkasının oluşturduğu
+    ilişki ve Evren'de aynı ilişki yeniden varsa korunur. Ayar kapalıyken yalnız "kaldırıldı" işaretlenir."""
+    mode(tx, "active")
+    a, b, c = (ci(tx, f"sil-{x}", serial=f"S-SIL-{x}") for x in "abc")
+    r_ab, r_ac, r_bc = _rel(tx, a, b), _rel(tx, a, c), _rel(tx, b, c)
+    sim = IreSimulator()
+    w = worker(sim)
+    out = cycle(tx, w)
+    assert out["relations"] == 3
+    sn = {x: row(tx, x)[1] for x in (a, b, c)}
+    # a→c ServiceNow'da önceden bir kişinin oluşturduğu ilişki gibi (IRE NO_CHANGE ile eşleşmiş)
+    triple_ac = (sn[a], sn[c], "Depends on::Used by")
+    sim.relation_rows[triple_ac] = (uuid.uuid4().hex, "ayse.yilmaz")
+    tx.execute("DELETE FROM cmdb.cmdb_rel_ci WHERE sys_id = ANY(%s::bpchar[])", ([r_ab, r_ac, r_bc],))
+    _rel(tx, b, c)  # b→c Evren'de yeniden açıldı (yeni satır)
+    cycle(tx, w)
+    assert _rel_state(tx, r_ab)[0] == "removed" and len(sim.relations) == 3   # ayar kapalı: silinmez
+    tx.execute("UPDATE sync.replica_setting SET delete_relations = true")
+    out = cycle(tx, w)
+    assert out["relations_deleted"] == 1
+    assert _rel_state(tx, r_ab) == ("deleted", None) and (sn[a], sn[b], "Depends on::Used by") not in sim.relations
+    state, msg = _rel_state(tx, r_ac)
+    assert state == "kept" and "başkasının" in msg and triple_ac in sim.relations
+    state, msg = _rel_state(tx, r_bc)
+    assert state == "kept" and "yeniden var" in msg and (sn[b], sn[c], "Depends on::Used by") in sim.relations
+    calls = len(sim.calls)
+    cycle(tx, w)                                    # silinen ve korunan yeniden denenmez
+    assert not [x for x in sim.calls[calls:] if x[0].startswith("rel_")]
+
+
+def test_mass_relation_removal_is_held_by_the_brake(tx):
+    """C2.5: bekleyen silme tur sınırını aşarsa hiçbiri silinmez; sayı nabızda (sistem durumu) görünür."""
+    mode(tx, "active")
+    hub = ci(tx, "fren-hub", serial="S-FREN-H")
+    leaves = [ci(tx, f"fren-{i}", serial=f"S-FREN-{i}") for i in range(3)]
+    rels = [_rel(tx, hub, x) for x in leaves]
+    tx.execute("UPDATE sync.replica_setting SET delete_relations = true")
+    sim = IreSimulator()
+    w = worker(sim)
+    cycle(tx, w)
+    tx.execute("UPDATE sync.replica_setting SET max_changes = 2")
+    assert len(sim.relations) == 3
+    tx.execute("DELETE FROM cmdb.cmdb_rel_ci WHERE sys_id = ANY(%s::bpchar[])", (rels,))
+    out = cycle(tx, w)
+    assert out["relation_deletes_held"] == 3 and out["relations_deleted"] == 0 and len(sim.relations) == 3
+    details = tx.execute("""SELECT details FROM ingest.worker_heartbeat WHERE worker_id = %s""",
+                         (w.config.worker_id,)).fetchone()[0]
+    assert details["relation_deletes_held"] == 3
+
+
 def test_unreachable_servicenow_backs_off(tx):
     mode(tx, "active")
     b = ci(tx, "erisilemez-01", serial="S-E1")

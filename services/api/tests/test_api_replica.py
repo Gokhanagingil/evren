@@ -86,6 +86,26 @@ def test_mode_change_needs_reason_and_shadow_before_active(cm):
                   headers=CSRF).status_code == 422
 
 
+def test_relation_delete_setting_is_kept_unless_given_and_audited(cm):
+    """C2.5: ServiceNow'da ilişki silme ayarı öntanımlı kapalı; verilmezse değişmez; durumda silme sayıları görünür."""
+    with owner() as o:
+        o.execute("UPDATE sync.replica_setting SET mode = 'off', delete_relations = false")
+    body = cm.get("/api/v1/replica").json()
+    assert body["setting"]["delete_relations"] is False
+    assert set(body["relations"]) >= {"in_sync", "removed", "deleted", "kept", "deletes_held"}
+    r = cm.put("/api/v1/replica/settings", json={"mode": "off", "max_changes": 50, "note": NOTE,
+                                                 "delete_relations": True}, headers=CSRF)
+    assert r.status_code == 200 and "ServiceNow'da silinir" in r.json()["message"]
+    assert cm.get("/api/v1/replica").json()["setting"]["delete_relations"] is True
+    r = cm.put("/api/v1/replica/settings", json={"mode": "off", "max_changes": 50, "note": NOTE}, headers=CSRF)
+    assert r.status_code == 200 and cm.get("/api/v1/replica").json()["setting"]["delete_relations"] is True
+    with owner() as o:
+        last = o.execute("""SELECT detail FROM audit.security_event WHERE action = 'replica_setting'
+                             ORDER BY id DESC LIMIT 2""").fetchall()
+        o.execute("UPDATE sync.replica_setting SET delete_relations = false")
+    assert last[1][0]["to"]["delete_relations"] is True and last[1][0]["from"]["delete_relations"] is False
+
+
 def test_scope_toggle_is_audited(cm):
     r = cm.put("/api/v1/replica/scope/cmdb_ci_appl", json={"enabled": False, "note": NOTE}, headers=CSRF)
     assert r.status_code == 200

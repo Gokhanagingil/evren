@@ -79,8 +79,9 @@ def sn_edit_rows(ctx: Ctx, rows: list[tuple[Any, ...]]) -> list[dict[str, Any]]:
 def replica(ctx: Ctx = Depends(context)) -> dict[str, Any]:
     _require_view(ctx)
     c = ctx.conn
-    mode, max_changes, by, at, note = c.execute(
-        "SELECT mode, max_changes, updated_by, updated_at, note FROM sync.replica_setting WHERE id = 1").fetchone()
+    mode, max_changes, by, at, note, delete_rels = c.execute(
+        "SELECT mode, max_changes, updated_by, updated_at, note, delete_relations FROM sync.replica_setting WHERE id = 1"
+    ).fetchone()
     states = dict(c.execute("SELECT state, count(*) FROM sync.sn_ci_map GROUP BY state").fetchall())
     shadow = dict(c.execute("SELECT shadow_verdict, count(*) FROM sync.sn_ci_map WHERE shadow_verdict IS NOT NULL "
                             "GROUP BY shadow_verdict").fetchall())
@@ -119,13 +120,15 @@ def replica(ctx: Ctx = Depends(context)) -> dict[str, Any]:
             ORDER BY e.detected_at DESC, e.id DESC LIMIT 20""").fetchall()
     return {
         "setting": {"mode": mode, "mode_label": MODES[mode], "max_changes": max_changes, "updated_by": by,
-                    "updated_at": at, "note": note},
+                    "updated_at": at, "note": note, "delete_relations": bool(delete_rels)},
         "worker": {"live": bool(hb and hb[2]), "seen_at": hb[1] if hb else None,
                    "connection": (hb[0] or {}).get("connection") if hb else None,
                    "source": (hb[0] or {}).get("source") if hb else None},
         "counts": {k: int(states.get(k, 0)) for k in STATES},
         "shadow": {k: int(shadow.get(k, 0)) for k in SHADOW_TR},
-        "relations": {k: int(rels.get(k, 0)) for k in ("in_sync", "error", "removed")},
+        # C2.5: removed = Evren'de kalktı, ServiceNow'da silinmeyi bekliyor; deleted = silindi; kept = korundu (prosedür)
+        "relations": {**{k: int(rels.get(k, 0)) for k in ("in_sync", "error", "removed", "deleted", "kept")},
+                      "deletes_held": int((hb[0] or {}).get("relation_deletes_held", 0)) if hb else 0},
         "open_run": held,
         "runs": run_list,
         "scope": [{"class": r[0], "label": r[1], "enabled": r[2], "include_descendants": r[3], "notes": r[4],
@@ -173,6 +176,8 @@ class SettingIn(BaseModel):
     mode: Literal["off", "shadow", "active"]
     max_changes: int = Field(ge=1, le=100000)
     note: str = Field(max_length=1000)
+    #: C2.5: Evren'de kalkan ilişki ServiceNow'da silinsin mi (yalnız Evren'in oluşturduğu); verilmezse değişmez
+    delete_relations: bool | None = None
 
 
 @router.put("/replica/settings", dependencies=[Depends(require_csrf)])
@@ -180,21 +185,26 @@ def put_setting(body: SettingIn, ctx: Ctx = Depends(context)) -> dict[str, Any]:
     ctx.require("platform", "replica_admin")
     note = _note(body.note, "Replika ayarı değişikliği")
     with ctx.conn.transaction():
-        old = ctx.conn.execute("SELECT mode, max_changes FROM sync.replica_setting WHERE id = 1 FOR UPDATE").fetchone()
+        old = ctx.conn.execute("SELECT mode, max_changes, delete_relations FROM sync.replica_setting WHERE id = 1 "
+                               "FOR UPDATE").fetchone()
+        delete_rels = old[2] if body.delete_relations is None else body.delete_relations
         if body.mode == "active" and old[0] != "active":
             done = ctx.conn.execute("SELECT EXISTS (SELECT 1 FROM sync.replica_run WHERE mode = 'shadow' "
                                     "AND status = 'done')").fetchone()[0]
             if not done:
                 raise ApiError(409, "golge_gerekli", "Etkin moda geçmeden önce gölge modda en az bir tur tamamlanmalı: "
                                                      "ServiceNow'un kayıtları nasıl tanıyacağını önce görün.")
-        ctx.conn.execute("""UPDATE sync.replica_setting SET mode = %s, max_changes = %s, updated_by = %s,
-                                   updated_at = now(), note = %s WHERE id = 1""",
-                         (body.mode, body.max_changes, ctx.principal.audit_id, note))
-        _audit(ctx, "replica_setting", "replica:setting", {"from": {"mode": old[0], "max_changes": old[1]},
-                                                          "to": {"mode": body.mode, "max_changes": body.max_changes},
-                                                          "note": note})
+        ctx.conn.execute("""UPDATE sync.replica_setting SET mode = %s, max_changes = %s, delete_relations = %s,
+                                   updated_by = %s, updated_at = now(), note = %s WHERE id = 1""",
+                         (body.mode, body.max_changes, delete_rels, ctx.principal.audit_id, note))
+        _audit(ctx, "replica_setting", "replica:setting",
+               {"from": {"mode": old[0], "max_changes": old[1], "delete_relations": old[2]},
+                "to": {"mode": body.mode, "max_changes": body.max_changes, "delete_relations": delete_rels},
+                "note": note})
         ctx.conn.execute("NOTIFY evren_replica")
-    return {"message": f"Replika modu: {MODES[body.mode]}. Tur başına sınır {body.max_changes} CI."}
+    deletes = (" Evren'de kalkan ilişki ServiceNow'da silinir (yalnız Evren'in oluşturduğu)." if delete_rels
+               else " Evren'de kalkan ilişki ServiceNow'da silinmez; yalnız işaretlenir.")
+    return {"message": f"Replika modu: {MODES[body.mode]}. Tur başına sınır {body.max_changes} CI.{deletes}"}
 
 
 class ScopeIn(BaseModel):

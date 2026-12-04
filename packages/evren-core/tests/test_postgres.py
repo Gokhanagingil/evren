@@ -1153,6 +1153,9 @@ def test_least_privilege_boundaries(role, statement):
         ("evren_app_archive", "SELECT id, sys_created_on FROM itsm.sys_audit LIMIT 1"),
         # 0108 (C2.2): görev çalışanı atama bildirimi için kuyruğun yalnız atama sütunlarını okur
         ("evren_app_governance", "SELECT assigned_user, assigned_group, assigned_at FROM ingest.match_candidate LIMIT 1"),
+        # 0110 (C2.5): ServiceNow'da ilişki silme ayarını API değiştirir; sn-sync silineni işaretler
+        ("evren_app_api", "UPDATE sync.replica_setting SET delete_relations = delete_relations WHERE false"),
+        ("evren_app_sync", "UPDATE sync.sn_rel_map SET state = 'deleted', deleted_at = now() WHERE false"),
     ],
 )
 def test_allowed_paths_work(role, statement):
