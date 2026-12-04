@@ -128,7 +128,7 @@ def test_panel_edit_and_yz01_follow_policy(md):
     use_fields = [f["path"] for f in spec.form["uses"]["fields"]]
     assert use_fields == [[u, k] for u in ("kurum-asistani", "eslesme-aciklama", "anomali-aciklama", "dogal-dil-sorgu",
                                            "operasyon-yardimcisi")
-                          for k in ("state", "data_sensitivity", "require_model")]  # yalnız var olan yetenekler panelde
+                          for k in ("state", "data_sensitivity", "require_model", "grc_system")]  # yalnız var olanlar
     rows = [dict(a) for a in md.ai_governance["assessments"]]
     rows[0]["next_review"] = "2026-11-30"  # bugünden önce: geçersiz
     rows[0]["assessed_on"] = "2026-06-01"
@@ -149,3 +149,76 @@ def test_panel_edit_and_yz01_follow_policy(md):
         apply_changes(md, [Change("set_policy", "ai_governance", "max_residual", {"value": "çok"})])
     assert any("max_residual" in e for e in exc.value.errors)
     assert list(ctl.CATALOG)[-3:] == ["YZ-01", "YZ-02", "LIS-01"]
+
+
+# ------------------------------------------------------------------ G1 (ADR-0107): GRC'deki yapay zekâ sistemi kaydı
+
+def _grc(**over):
+    from evren_core.ai_governance import GrcAiRecord
+    base = {"code": "YZS-0003", "name": "Evren kurum asistanı", "lifecycle": "production", "risk_class": "limited",
+            "review_date": date(2027, 6, 1), "last_evaluated_on": date(2026, 12, 1), "human_oversight": True}
+    base.update(over)
+    return GrcAiRecord(**base)
+
+
+def _linked(md, **uses_over):
+    d = copy.deepcopy(md.ai_governance)
+    d["uses"]["kurum-asistani"] = {**d["uses"]["kurum-asistani"], "grc_system": "YZS-0003", **uses_over}
+    assert validate_ai_governance(d) == []
+    return load_ai_governance(d)
+
+
+@pytest.mark.parametrize(("record", "code"), [
+    ({"risk_class": "prohibited"}, "grc_yasakli"),
+    ({"risk_class": "unassessed"}, "grc_siniflandirilmadi"),
+    ({"risk_class": "bilinmeyen"}, "grc_siniflandirilmadi"),
+    ({"lifecycle": "idea"}, "grc_yasam_dongusu"),
+    ({"lifecycle": "retired"}, "grc_yasam_dongusu"),
+    ({"review_date": date(2026, 11, 30)}, "grc_gozden_gecirme"),
+    ({"risk_class": "high", "human_oversight": False}, "grc_insan_gozetimi"),
+])
+def test_gate_follows_grc_record_for_linked_use(md, record, code):
+    from dataclasses import replace
+    pol = replace(_linked(md), grc={"YZS-0003": _grc(**record)})
+    d = gate(pol, "kurum-asistani", model="kurum-llm", today=TODAY)
+    assert not d.allowed and code in d.codes and d.source == "grc"
+    assert "GRC" in d.message
+
+
+def test_grc_record_replaces_local_assessment_and_fallback_is_explicit(md):
+    from dataclasses import replace
+    pol = _linked(md)
+    # GRC kaydı geçerliyse yerel değerlendirmenin süresi geçmiş olsa da kapı açıktır (değerlendirmenin sahibi GRC)
+    expired = replace(pol, assessments={**pol.assessments, "kurum-asistani": replace(
+        pol.assessments["kurum-asistani"], next_review=date(2026, 1, 1))})
+    ok = gate(replace(expired, grc={"YZS-0003": _grc(risk_class="high")}), "kurum-asistani", model="kurum-llm",
+              today=TODAY)
+    assert ok.allowed and ok.source == "grc"
+    # Kayıt GRC'de yoksa kapanır
+    missing = gate(replace(pol, grc={}), "kurum-asistani", model="kurum-llm", today=TODAY)
+    assert not missing.allowed and missing.codes == ("grc_kayit_yok",)
+    # Yansıma yoksa yerel değerlendirmeye düşülür ve bu söylenir; yerel değerlendirme de geçersizse kapanır
+    fb = gate(pol, "kurum-asistani", model="kurum-llm", today=TODAY)
+    assert fb.allowed and fb.source == "local_fallback"
+    fb_bad = gate(expired, "kurum-asistani", model="kurum-llm", today=TODAY)
+    assert not fb_bad.allowed and "degerlendirme_suresi_doldu" in fb_bad.codes
+    # Evren'deki durum ve model onayı GRC yolunda da geçerli
+    closed = replace(_linked(md, state="disabled"), grc={"YZS-0003": _grc()})
+    assert "kullanim_kapali" in gate(closed, "kurum-asistani", model="kurum-llm", today=TODAY).codes
+    assert "model_onayli_degil" in gate(replace(pol, grc={"YZS-0003": _grc()}), "kurum-asistani",
+                                        model="baska-model", today=TODAY).codes
+    # Bağlanmamış kullanım yerel değerlendirmeyle sürer
+    assert gate(replace(pol, grc={}), "eslesme-aciklama", model="kurum-llm", today=TODAY).source == "local"
+    st = status_of(replace(pol, grc={"YZS-0003": _grc()}), "kurum-asistani", TODAY)
+    assert st["assessment_source"] == "grc" and st["grc_record"]["risk_class_tr"] == "sınırlı riskli"
+    assert status_of(pol, "kurum-asistani", TODAY)["grc_record"] is None
+
+
+def test_grc_code_is_validated_and_editable_from_panel(md):
+    d = copy.deepcopy(md.ai_governance)
+    d["uses"]["kurum-asistani"]["grc_system"] = "YZS 0003; DROP"
+    assert any("grc_system" in e for e in validate_ai_governance(d))
+    d["uses"]["kurum-asistani"]["grc_system"] = ""
+    assert validate_ai_governance(d) == []
+    fields = {tuple(f["path"]) for f in POLICIES["ai_governance"].form["uses"]["fields"]}
+    assert ("kurum-asistani", "grc_system") in fields

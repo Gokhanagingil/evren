@@ -23,6 +23,7 @@ from evren_core.ai_governance import USES, Decision, gate
 
 from ..deps import Ctx, context, require_csrf
 from ..errors import ApiError
+from ..policy_state import ai_policy
 
 router = APIRouter(prefix="/api/v1", tags=["öneri"])
 
@@ -44,7 +45,7 @@ def ai_gate(ctx: Ctx, *, kind: str | None = None, model: str | None = None, chan
     """Yapay zekâ kapısı (Z1.5, ADR-0070): kullanım açık, etki değerlendirmesi geçerli, (öneride ya da Evren'in kendi
     model çağrısında) model onaylı. Ret denetim izine yazılır ve 403 ``yz_kapisi`` döner; neden cümleleri politikadan
     gelir (girdi yansıtılmaz)."""
-    pol = ctx.policy_md.ai_policy
+    pol = ai_policy(ctx)
     use = use or (pol.use_for_kind(kind) if kind else None)
     with_model = kind is not None if with_model is None else with_model
     if use is None:

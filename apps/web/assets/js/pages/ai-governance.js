@@ -10,17 +10,36 @@ const ISO_TONE = { ok: 'good', gap: 'bad', external: 'neutral' };
 const CTL_TONE = { pass: 'good', fail: 'bad', inconclusive: 'warn', not_applicable: 'neutral' };
 const CTL_TR = { pass: 'Geçti', fail: 'İstisna var', inconclusive: 'Kesin değil', not_applicable: 'İncelenecek kayıt yok' };
 
+// G1 (ADR-0107): değerlendirmeyi GRC Platformu'ndaki yapay zekâ sistemi kaydı veriyorsa onun özeti; bağlı ama yansıma
+// yoksa yerel değerlendirmeye düşüldüğü açıkça yazılır
+const GRC_RISK_TONE = { prohibited: 'bad', high: 'warn', limited: 'info', minimal: 'good', unassessed: 'bad' };
+
+function grcLine(u) {
+  if (!u.grc_system) return null;
+  const r = u.grc_record;
+  if (u.assessment_source === 'local_fallback') {
+    return h('div', { class: 'cell-sub', id: `aiGrc-${u.id}` }, `GRC kaydı ${u.grc_system} okunamadı; yerel etki değerlendirmesi kullanılıyor.`);
+  }
+  if (!r) return h('div', { class: 'cell-sub', id: `aiGrc-${u.id}` }, `GRC kaydı ${u.grc_system} GRC Platformu'nda bulunamadı.`);
+  return h('div', { class: 'cell-sub', id: `aiGrc-${u.id}` }, `GRC kaydı ${r.code} (${r.name}): ${r.risk_class_tr}, ${r.lifecycle_tr}`
+    + (r.review_date ? ` · gözden geçirme ${formatDate(r.review_date)}` : '')
+    + (r.risk_class === 'high' ? ` · insan gözetimi ${r.human_oversight ? 'tanımlı' : 'tanımsız'}` : ''));
+}
+
 function useItem(u) {
   const a = u.assessment;
   const stats = u.proposals;
+  const byGrc = u.assessment_source === 'grc';
   return h('li', { id: `aiUse-${u.id}` },
     h('div', { class: 'pills' }, pill(u.state_tr, u.state === 'disabled' ? 'neutral' : 'info'),
       u.usable ? pill('Kapıdan geçiyor', 'good') : pill('Kapıda duruyor', 'bad'),
-      a ? pill(`Kalan risk: ${a.residual_tr}`, LEVEL_TONE[a.residual]) : pill('Değerlendirme yok', 'bad')),
+      byGrc ? (u.grc_record ? pill(`GRC: ${u.grc_record.risk_class_tr}`, GRC_RISK_TONE[u.grc_record.risk_class] || 'neutral') : pill('GRC kaydı yok', 'bad'))
+        : (a ? pill(`Kalan risk: ${a.residual_tr}`, LEVEL_TONE[a.residual]) : pill('Değerlendirme yok', 'bad'))),
     h('strong', {}, u.label),
     h('div', { class: 'cell-sub' }, u.purpose),
     u.reasons.length ? h('p', { class: 'small' }, u.reasons.join(' ')) : null,
-    a ? h('div', { class: 'cell-sub' }, `Etki değerlendirmesi ${formatDate(a.assessed_on)} · gözden geçirme ${formatDate(a.next_review)}`
+    grcLine(u),
+    a && !byGrc ? h('div', { class: 'cell-sub' }, `Etki değerlendirmesi ${formatDate(a.assessed_on)} · gözden geçirme ${formatDate(a.next_review)}`
       + (a.days_left >= 0 ? ` (${a.days_left} gün)` : ' (süresi geçti)') + ` · önlemlerden önce ${a.inherent_tr.toLocaleLowerCase('tr')}`) : null,
     stats ? h('div', { class: 'cell-sub' }, `Son 30 gün: ${stats.proposed_30d} öneri, ${stats.accepted_30d} kabul, ${stats.rejected_30d} ret · `
       + `bekleyen ${stats.pending}` + (stats.oldest_pending_days !== null ? ` (en eskisi ${stats.oldest_pending_days} gün)` : '')) : null,
@@ -73,7 +92,12 @@ export async function renderAiGovernance(view) {
       metric({ label: 'Kapıda duran', value: blocked, tone: blocked ? 'bad' : '', foot: 'Değerlendirme ya da model eksik' }),
       metric({ label: 'Öneri (30 gün)', value: proposed, href: '#/oneriler', foot: `Karar süresi ${d.decision_days} gün` }),
       metric({ label: 'Reddedilen istek (30 gün)', value: d.denied_30d, tone: d.denied_30d ? 'warn' : '', foot: 'Kapı · denetim izinde' })),
-    section('Kullanımlar', h('ul', { class: 'mini', id: 'aiUses' }, built.map(useItem)),
+    section('Kullanımlar', d.grc?.linked ? h('p', { class: `notice ${d.grc.available ? '' : 'warn'}`.trim(), id: 'aiGrcNote', role: 'note' },
+      d.grc.available
+        ? `${d.grc.linked} kullanımın değerlendirmesini GRC Platformu'ndaki yapay zekâ sistemi kaydı veriyor (risk sınıfı ve yaşam döngüsü GRC'nin kararı; `
+          + `son okuma ${formatDate(d.grc.synced_at)}).`
+        : `${d.grc.linked} kullanım GRC kaydına bağlı ama kayıtlar okunamıyor: ${d.grc.note || 'GRC yanıt vermiyor.'} Bu sürede yerel etki değerlendirmesi kullanılıyor.`) : null,
+      h('ul', { class: 'mini', id: 'aiUses' }, built.map(useItem)),
       planned.length ? h('details', { id: 'aiPlanned' }, h('summary', {}, `Planlı yetenekler (${planned.length}) · kapalı`),
         h('ul', { class: 'mini' }, planned.map((u) => h('li', {}, h('strong', {}, u.label), h('span', { class: 'cell-sub' }, ` ${u.plan} · ${u.purpose}`))))) : null,
       h('p', { class: 'muted small' }, `Kabul edilen en yüksek kalan risk: ${d.max_residual_tr.toLocaleLowerCase('tr')}. `,

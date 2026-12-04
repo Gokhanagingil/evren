@@ -15,6 +15,7 @@ from evren_core import controls as ctl
 from evren_core.ai_governance import DEPLOYMENTS, LEVEL_TR, SENSITIVITY_TR, USES, iso_status, status_of
 
 from ..deps import Ctx, context
+from ..policy_state import ai_policy
 from .policies import _need_view
 
 router = APIRouter(prefix="/api/v1", tags=["yapay zekâ"])
@@ -23,11 +24,22 @@ WHERE_TR = {"evren": "Evren", "grc": "GRC Platformu", "kurum": "Kurumun süreci"
 STATUS_TR = {"ok": "Kanıt var", "gap": "Eksik", "external": "Evren dışında"}
 
 
+def _grc_block(ctx: Ctx, pol: Any, uses: list[dict[str, Any]]) -> dict[str, Any]:
+    """GRC Platformu'ndaki yapay zekâ kayıtlarının durumu (G1, ADR-0107): kaç kullanım bağlı, yansıma var mı, ne zaman
+    okundu, neden okunamadı."""
+    row = ctx.conn.execute("SELECT synced_at, items, error, tried_at FROM gov.grc_ai_sync").fetchone()
+    linked = [u for u in uses if u.get("grc_system")]
+    return {"available": pol.grc is not None, "records": len(pol.grc or {}), "note": pol.grc_note,
+            "synced_at": row[0].isoformat() if row and row[0] else None,
+            "tried_at": row[3].isoformat() if row and row[3] else None,
+            "linked": len(linked), "fallback": sum(1 for u in linked if u["assessment_source"] == "local_fallback")}
+
+
 @router.get("/ai/governance")
 def ai_governance(ctx: Ctx = Depends(context)) -> dict[str, Any]:
     _need_view(ctx)
     md = ctx.policy_md
-    pol = md.ai_policy
+    pol = ai_policy(ctx)
     now = datetime.now(UTC)
     today = now.date()
     stats = {r[0]: {"proposed_30d": int(r[1]), "accepted_30d": int(r[2]), "rejected_30d": int(r[3]),
@@ -73,6 +85,7 @@ def ai_governance(ctx: Ctx = Depends(context)) -> dict[str, Any]:
         "max_residual_tr": LEVEL_TR[pol.max_residual], "decision_days": pol.decision_days,
         "uses": uses, "models": models, "iso42001": iso, "controls": controls,
         "denied_30d": int(sum(denied.values())),
+        "grc": _grc_block(ctx, pol, uses),
         "can": {"policy": ctx.grant("policy", "policy_draft").allowed},
         "note": "Madde numaraları herkese açık ikincil kaynaklardan; başlıklar Evren'in kendi özetidir, standardın metni "
                 "değildir. Kurumun lisanslı ISO/IEC 42001 metni GRC Platformu'nun standart kütüphanesine aktarılınca "

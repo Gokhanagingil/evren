@@ -288,6 +288,26 @@ class GrcClient:
         return out
 
 
+    # ----------------------------------------------------------- yapay zekâ sistemleri (G1, F2-18, ADR-0107)
+    def ai_systems(self) -> list[dict[str, Any]]:
+        """GRC'deki yapay zekâ sistemleri envanteri (``GET /api/tdr/ai_systems``; ``tedarik/modules/ai_inventory.py``).
+        Evren'in yapay zekâ kapısı kullanımın bağlı olduğu kaydın risk sınıfını, yaşam döngüsünü ve gözden geçirme
+        tarihini okur. GRC bugün bu kaynağı makine anahtarına açmaz (403); açılınca (GRC'de ``machine="r"``) kapı GRC
+        kaydına bakar. Yalnız kapının gereken alanları alınır; insan gözetiminin metni değil, tanımlı olup olmadığı."""
+        out = []
+        for r in self._list("/api/tdr/ai_systems"):
+            code = str(r.get("code") or "")
+            if not _CODE.match(code) or not r.get("name"):
+                continue
+            out.append({"code": code, "name": str(r["name"])[:200],
+                        "lifecycle": _short(r.get("lifecycle")) or "idea",
+                        "risk_class": _short(r.get("risk_class")) or "unassessed",
+                        "review_date": _date(r.get("review_date")),
+                        "last_evaluated_on": _date(r.get("last_evaluated_on")),
+                        "human_oversight": bool(str(r.get("human_oversight") or "").strip())})
+        return out
+
+
 _CODE = re.compile(r"^[A-Za-z0-9-]{2,40}$")
 
 
@@ -319,6 +339,8 @@ class GrcSimulator:
     contracts: list[dict[str, Any]] = field(default_factory=list)   # GET /api/tdr/contracts
     policy_exceptions: list[dict[str, Any]] = field(default_factory=list)   # GET /api/tdr/policy_exceptions (C1.7)
     exceptions_readable: bool = False  # GRC bugün makine anahtarına istisnaları açmaz (machine=""): 403
+    ai_systems: list[dict[str, Any]] = field(default_factory=list)   # GET /api/tdr/ai_systems (G1)
+    ai_readable: bool = False  # GRC bugün yapay zekâ envanterini makine anahtarına açmaz (machine=""): 403
     seen: dict[str, tuple[str, str, Any]] = field(default_factory=dict)   # anahtar → (yol, gövde özeti, yanıt)
     lose_next_response: int = 0     # kaydı yap ama yanıtı kaybet (ağ kopması): yeniden deneme sınanır
     fail_next: int = 0              # 503
@@ -354,6 +376,16 @@ class GrcSimulator:
                  "start_date": "2023-01-01", "end_date": "2025-12-31", "notice_days": 30, "status": "expired"},
                 {"id": 62, "code": "SOZ-0062", "supplier_id": 40, "title": "Veritabanı lisans ve destek",
                  "start_date": "2024-06-01", "end_date": "2027-05-31", "notice_days": 90, "status": "active"}]
+        if not self.ai_systems:  # Sentetik yapay zekâ sistemleri (yalnız simülatör; G1)
+            self.ai_systems = [
+                {"id": 3, "code": "YZS-0003", "name": "Evren kurum asistanı", "lifecycle": "production",
+                 "risk_class": "limited", "review_date": "2027-06-01", "last_evaluated_on": "2026-12-01",
+                 "human_oversight": "Öneriyi yetkili kişi kabul eder; öneren karar veremez."},
+                {"id": 4, "code": "YZS-0004", "name": "Evren eşleşme açıklaması", "lifecycle": "pilot",
+                 "risk_class": "minimal", "review_date": "2027-06-01", "last_evaluated_on": "2026-12-01",
+                 "human_oversight": "Analist karar verir."},
+                {"id": 7, "code": "YZS-0007", "name": "Deneme sohbet robotu", "lifecycle": "idea",
+                 "risk_class": "unassessed", "review_date": None, "last_evaluated_on": None, "human_oversight": ""}]
         if not self.policy_exceptions:  # Sentetik politika istisnaları (yalnız simülatör; C1.7)
             self.policy_exceptions = [
                 {"id": 4, "code": "IST-2026-0004", "title": "Eski muhasebe sunucusunun yaşam sonu istisnası",
@@ -386,6 +418,12 @@ class GrcSimulator:
             q = dict(urllib.parse.parse_qsl(parts.query))
             off, lim = int(q.get("offset", 0)), max(1, min(int(q.get("limit", 200)), 1000))
             return self._json(200, sorted(self.policy_exceptions, key=lambda r: r["id"])[off:off + lim])
+        if method == "GET" and parts.path == "/api/tdr/ai_systems":
+            if not self.ai_readable:  # GRC: ai_inventory.SYSTEMS kaynağında machine="" (G1)
+                return self._json(403, {"error": "MCP anahtarı bu işleme yetkili değil"})
+            q = dict(urllib.parse.parse_qsl(parts.query))
+            off, lim = int(q.get("offset", 0)), max(1, min(int(q.get("limit", 200)), 1000))
+            return self._json(200, sorted(self.ai_systems, key=lambda r: r["id"])[off:off + lim])
         if method == "GET" and parts.path in ("/api/tdr/suppliers", "/api/tdr/contracts"):
             q = dict(urllib.parse.parse_qsl(parts.query))
             rows = self.suppliers if parts.path.endswith("suppliers") else self.contracts

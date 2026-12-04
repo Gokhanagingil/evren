@@ -26,6 +26,7 @@ from evren_core.llm import ModelError
 
 from ..deps import Ctx, context, require_csrf
 from ..errors import ApiError
+from ..policy_state import ai_policy
 from .proposals import _audit, ai_gate, create_proposal
 
 router = APIRouter(prefix="/api/v1", tags=["insight"])
@@ -197,7 +198,7 @@ def _availability(ctx: Ctx) -> dict[str, Any]:
     model = ctx.state.ai_model
     if model is None:
         return {"available": False, "reason": "Bu kurulumda dil modeli bağlı değil; kurallı ipuçları yeterli."}
-    d = gate(ctx.policy_md.ai_policy, USE, model=model.model_id, today=datetime.now(UTC).date(), with_model=True)
+    d = gate(ai_policy(ctx), USE, model=model.model_id, today=datetime.now(UTC).date(), with_model=True)
     return {"available": d.allowed, "model": model.model_id,
             "reason": None if d.allowed else f"Yapay zekâ kullanımı şu an açık değil: {d.message}"}
 

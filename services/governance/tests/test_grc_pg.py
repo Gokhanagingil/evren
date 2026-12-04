@@ -432,3 +432,63 @@ def test_concurrent_evaluation_does_not_double_a_send_now_request(sim):
                              (lid,)).fetchone() == (1, "sent")
         finally:
             o.execute("UPDATE gov.grc_link SET state = 'retired' WHERE sys_id = %s", (lid,))
+
+
+def test_grc_ai_systems_mirror_feeds_the_ai_gate_and_survives_bad_reads(tx, sim):
+    """G1 (ADR-0107): GRC yapay zekâ envanterini makine anahtarına açmıyorsa (bugünkü GRC) yansıma boş kalır, neden
+    yazılır ve kapı yerel değerlendirmeye bakar. Açınca yansıma dolar, kapı GRC kaydına bakar; GRC boş liste dönerse
+    önceki yansıma korunur; yansıma yedi günden eskiyse kapı yine yerel değerlendirmeye döner. YZ-01 de aynı kapıyı
+    kullanır."""
+    import copy
+    import dataclasses
+    from datetime import date
+
+    from evren_core import controls
+    from evren_core.ai_governance import gate, load_ai_governance, with_grc
+
+    tx.execute("DELETE FROM gov.grc_ai_system")
+    tx.execute("UPDATE gov.grc_ai_sync SET synced_at = NULL, items = 0, error = NULL, tried_at = NULL")
+    doc = copy.deepcopy(MD.ai_governance)
+    doc["uses"]["kurum-asistani"]["grc_system"] = "YZS-0003"
+    doc["uses"]["eslesme-aciklama"]["grc_system"] = "YZS-0007"   # GRC'de fikir aşamasında, sınıflandırılmamış
+    pol = load_ai_governance(doc)
+    today = date(2026, 12, 4)
+    ex = exporter(sim)
+    as_worker(tx)
+    assert ex.refresh_ai_systems(tx, force=True) == 0                 # GRC: 403 (kaynakta machine="")
+    as_owner(tx)
+    sync = tx.execute("SELECT synced_at, error FROM gov.grc_ai_sync").fetchone()
+    assert sync[0] is None and "403" in sync[1]
+    fb = with_grc(pol, tx)
+    assert fb.grc is None and "403" in fb.grc_note
+    assert gate(fb, "kurum-asistani", model="kurum-llm", today=today).source == "local_fallback"
+
+    sim.ai_readable = True                                            # GRC'de machine="r" açıldı
+    as_worker(tx)
+    assert ex.refresh_ai_systems(tx, force=True) == 3
+    as_owner(tx)
+    live = with_grc(pol, tx)
+    ok = gate(live, "kurum-asistani", model="kurum-llm", today=today)
+    assert ok.allowed and ok.source == "grc"
+    no = gate(live, "eslesme-aciklama", model="kurum-llm", today=today)
+    assert not no.allowed and {"grc_siniflandirilmadi", "grc_yasam_dongusu"} <= set(no.codes)
+    yz01 = controls.evaluate_builtin(tx, dataclasses.replace(MD, ai_governance=doc), "YZ-01")
+    assert yz01.status == "fail" and [e["sys_id"] for e in yz01.evidence] == ["eslesme-aciklama"]
+
+    # GRC boş liste dönerse önceki yansıma korunur
+    sim.ai_systems.clear()
+    as_worker(tx)
+    assert ex.refresh_ai_systems(tx, force=True) == 0
+    as_owner(tx)
+    assert tx.execute("SELECT count(*) FROM gov.grc_ai_system").fetchone()[0] == 3
+    assert "boş" in tx.execute("SELECT error FROM gov.grc_ai_sync").fetchone()[0]
+    # Yedi günden eski yansımaya güvenilmez
+    tx.execute("UPDATE gov.grc_ai_sync SET synced_at = now() - interval '8 days'")
+    stale = with_grc(pol, tx)
+    assert stale.grc is None and "7 günden" in stale.grc_note
+    # API rolü yansımayı okur, yazamaz
+    tx.execute("SET LOCAL ROLE evren_app_api")
+    assert tx.execute("SELECT count(*) FROM gov.grc_ai_system").fetchone()[0] == 3
+    with pytest.raises(psycopg.errors.InsufficientPrivilege), tx.transaction():
+        tx.execute("UPDATE gov.grc_ai_system SET risk_class = 'minimal'")
+    as_owner(tx)

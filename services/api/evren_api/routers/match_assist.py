@@ -23,6 +23,7 @@ from evren_core.match_explain import DECISIONS, PROMPT_VERSION, explain, facts, 
 
 from ..deps import Ctx, context, require_csrf
 from ..errors import ApiError
+from ..policy_state import ai_policy
 from .proposals import _audit, create_proposal
 from .queue import _items
 
@@ -58,7 +59,7 @@ def _availability(ctx: Ctx) -> dict[str, Any]:
     if model is None:
         return {"available": False, "reason": "Bu kurulumda dil modeli bağlı değil; kurallı açıklama yeterli."}
     from datetime import UTC, datetime
-    d = gate(ctx.policy_md.ai_policy, USE, model=model.model_id, today=datetime.now(UTC).date(), with_model=True)
+    d = gate(ai_policy(ctx), USE, model=model.model_id, today=datetime.now(UTC).date(), with_model=True)
     return {"available": d.allowed, "model": model.model_id,
             "reason": None if d.allowed else f"Yapay zekâ kullanımı şu an açık değil: {d.message}"}
 

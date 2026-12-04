@@ -338,14 +338,16 @@ def _cost_notes(ctx: Ctx, before: Any, after: Any, out: dict[str, Any]) -> None:
 
 def _ai_notes(ctx: Ctx, before: Any, after: Any, out: dict[str, Any]) -> None:
     """Yapay zekâ yönetişimi (ADR-0070): kapıdan geçen kullanımın değişmesi ve bekleyen öneriler."""
-    from evren_core.ai_governance import USES, gate
+    from evren_core.ai_governance import USES, gate, with_grc
 
     today = datetime.now().date()
     pending = dict(ctx.conn.execute("SELECT ai_use, pending FROM ai.proposal_stats").fetchall())
     start = len(out["notes"])
+    # GRC kayıtları her iki tarafta aynıdır; değişen yalnız politika (ör. kullanımın GRC'ye bağlanması, G1)
+    pol_before, pol_after = with_grc(before.ai_policy, ctx.conn), with_grc(after.ai_policy, ctx.conn)
     for u, meta in USES.items():
-        was = gate(before.ai_policy, u, today=today, with_model=False)
-        now = gate(after.ai_policy, u, today=today, with_model=False)
+        was = gate(pol_before, u, today=today, with_model=False)
+        now = gate(pol_after, u, today=today, with_model=False)
         if was.allowed and not now.allowed:
             n = int(pending.get(u, 0))
             out["notes"].append(f"{meta['label']} kapıdan geçemeyecek: {now.message} Yeni öneri ve MCP çağrısı "

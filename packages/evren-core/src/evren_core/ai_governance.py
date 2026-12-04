@@ -14,6 +14,14 @@ setiyle, dört gözle düzenlenir (ADR-0067). Kapı ``gate`` ile denetlenir:
 
 Kapının kararı saklanmaz; her istekte yürürlükteki politikayla verilir. Reddedilen istek denetim izine yazılır.
 
+**GRC Platformu'ndaki kayıt (G1, ADR-0107):** yapay zekâ sistemleri envanterinin ve risk sınıflandırmasının sahibi GRC
+Platformu'dur (``ai_systems``, AB Yapay Zekâ Tüzüğü). Bir kullanım politikada GRC kaydına bağlanırsa
+(``uses.<kullanım>.grc_system``, ör. ``YZS-0003``) değerlendirmeyi o kayıt verir: kayıt olmalı, risk sınıfı belirlenmiş
+ve yasaklı olmamalı, yaşam döngüsü pilot ya da üretim olmalı, gözden geçirme tarihi geçmemiş olmalı, yüksek riskte insan
+gözetimi tanımlı olmalı. Kayıtları görev çalışanı salt okunur yansıtır (``gov.grc_ai_system``). Yansıma yoksa (GRC
+makine okumasını açmamış ya da yedi günden uzun süredir okunamıyor) kapı yerel etki değerlendirmesine bakar ve bunu
+gerekçesinde söyler. Kullanımın Evren'deki durumu (açık, pilot, kapalı) ve model onayı her iki yolda da geçerlidir.
+
 ISO/IEC 42001 eşlemesi (``ISO42001``): Annex A madde numaraları ve Evren'deki karşılıkları. Başlıklar Evren'in kendi
 Türkçe özetidir, standardın metni değildir. Standart lisanslı metindir; kurum metni GRC Platformu'nun standart
 kütüphanesine aktarınca maddeler oradaki kontrollere bağlanır. Madde numaraları herkese açık ikincil kaynaklardan
@@ -34,10 +42,12 @@ __all__ = [
     "USES",
     "AiPolicy",
     "Decision",
+    "GrcAiRecord",
     "gate",
     "load_ai_governance",
     "risk_level",
     "validate_ai_governance",
+    "with_grc",
 ]
 
 STATES = ("enabled", "pilot", "disabled")
@@ -87,7 +97,16 @@ USES: dict[str, dict[str, Any]] = {
 }
 _KEYS = {"version", "max_residual", "decision_days", "models", "uses", "assessments"}
 _MODEL_KEYS = {"id", "label", "match", "deployment", "max_sensitivity", "supplier", "source"}
-_USE_KEYS = {"state", "data_sensitivity", "require_model"}
+_USE_KEYS = {"state", "data_sensitivity", "require_model", "grc_system"}
+_GRC_CODE = re.compile(r"^[A-Za-z0-9-]{2,40}$")
+#: GRC'deki risk sınıfları (AB Yapay Zekâ Tüzüğü; ``tedarik/modules/ai_inventory.py``) ve yaşam döngüsü
+GRC_RISK_TR = {"prohibited": "yasaklı", "high": "yüksek riskli", "limited": "sınırlı riskli", "minimal": "asgari riskli",
+               "unassessed": "sınıflandırılmamış"}
+GRC_LIFECYCLE_TR = {"idea": "fikir", "development": "geliştirme", "pilot": "pilot", "production": "üretim",
+                    "retired": "emekli"}
+GRC_USABLE_LIFECYCLE = ("pilot", "production")
+#: Yansıma bu süreden eskiyse GRC kaydına güvenilmez; kapı yerel değerlendirmeye döner
+GRC_STALE_DAYS = 7
 _ASSESS_KEYS = {"use", "assessed_on", "next_review", "affected", "harms", "likelihood", "severity", "mitigations",
                 "residual_likelihood", "residual_severity", "source"}
 
@@ -149,12 +168,36 @@ class Assessment:
 
 
 @dataclass(frozen=True)
+class GrcAiRecord:
+    """GRC Platformu'ndaki yapay zekâ sistemi kaydının kapının baktığı alanları (salt okunur yansıma)."""
+
+    code: str
+    name: str
+    lifecycle: str
+    risk_class: str
+    review_date: date | None = None
+    last_evaluated_on: date | None = None
+    human_oversight: bool = False
+
+    def as_json(self) -> dict[str, Any]:
+        return {"code": self.code, "name": self.name, "lifecycle": self.lifecycle,
+                "lifecycle_tr": GRC_LIFECYCLE_TR.get(self.lifecycle, self.lifecycle),
+                "risk_class": self.risk_class, "risk_class_tr": GRC_RISK_TR.get(self.risk_class, self.risk_class),
+                "review_date": self.review_date.isoformat() if self.review_date else None,
+                "last_evaluated_on": self.last_evaluated_on.isoformat() if self.last_evaluated_on else None,
+                "human_oversight": self.human_oversight}
+
+
+@dataclass(frozen=True)
 class Decision:
     allowed: bool
     use: str
     reasons: tuple[str, ...] = ()
     model_id: str | None = None
     codes: tuple[str, ...] = ()
+    #: değerlendirmeyi kim verdi: ``grc`` (GRC kaydı), ``local`` (yerel değerlendirme), ``local_fallback`` (kullanım
+    #: GRC'ye bağlı ama yansıma yok; yerel değerlendirmeye düşüldü)
+    source: str = "local"
 
     @property
     def message(self) -> str:
@@ -166,8 +209,11 @@ class AiPolicy:
     max_residual: str
     decision_days: int
     models: tuple[Model, ...]
-    uses: dict[str, dict[str, Any]]           # kullanım → {state, data_sensitivity, require_model}
+    uses: dict[str, dict[str, Any]]           # kullanım → {state, data_sensitivity, require_model, grc_system}
     assessments: dict[str, Assessment] = field(default_factory=dict)
+    #: GRC kayıtlarının yansıması (kod → kayıt); ``None``: yansıma yok ya da eski (``with_grc``)
+    grc: Mapping[str, GrcAiRecord] | None = None
+    grc_note: str | None = None
 
     def model_for(self, reported: Any) -> Model | None:
         return next((m for m in self.models if m.accepts(reported)), None) if reported else None
@@ -184,7 +230,8 @@ def load_ai_governance(doc: Mapping[str, Any] | None) -> AiPolicy:
     raw = d.get("uses") or {}
     uses = {u: {"state": str((raw.get(u) or {}).get("state") or "disabled"),
                 "data_sensitivity": str((raw.get(u) or {}).get("data_sensitivity") or "internal"),
-                "require_model": bool((raw.get(u) or {}).get("require_model", True))} for u in USES}
+                "require_model": bool((raw.get(u) or {}).get("require_model", True)),
+                "grc_system": str((raw.get(u) or {}).get("grc_system") or "").strip() or None} for u in USES}
     assessments: dict[str, Assessment] = {}
     for a in d.get("assessments") or []:
         if not isinstance(a, Mapping):
@@ -209,18 +256,25 @@ def gate(policy: AiPolicy, use: str, *, model: Any = None, today: date, with_mod
     if spec["state"] == "disabled":
         reasons.append("Kullanım kapalı (Politikalar → Yapay zekâ yönetişimi).")
         codes.append("kullanim_kapali")
-    a = policy.assessments.get(use)
-    if a is None:
-        reasons.append("Etki değerlendirmesi yok.")
-        codes.append("degerlendirme_yok")
+    source = "local"
+    if spec.get("grc_system") and policy.grc is not None:
+        source = "grc"
+        _grc_checks(policy.grc.get(spec["grc_system"]), spec["grc_system"], today, reasons, codes)
     else:
-        if a.next_review < today:
-            reasons.append(f"Etki değerlendirmesinin gözden geçirme tarihi geçti ({a.next_review:%d.%m.%Y}).")
-            codes.append("degerlendirme_suresi_doldu")
-        if LEVELS.index(a.residual) > LEVELS.index(policy.max_residual):
-            reasons.append(f"Kalan risk {LEVEL_TR[a.residual].lower()}; kabul edilen en yüksek düzey "
-                           f"{LEVEL_TR[policy.max_residual].lower()}.")
-            codes.append("kalan_risk_yuksek")
+        if spec.get("grc_system"):
+            source = "local_fallback"
+        a = policy.assessments.get(use)
+        if a is None:
+            reasons.append("Etki değerlendirmesi yok.")
+            codes.append("degerlendirme_yok")
+        else:
+            if a.next_review < today:
+                reasons.append(f"Etki değerlendirmesinin gözden geçirme tarihi geçti ({a.next_review:%d.%m.%Y}).")
+                codes.append("degerlendirme_suresi_doldu")
+            if LEVELS.index(a.residual) > LEVELS.index(policy.max_residual):
+                reasons.append(f"Kalan risk {LEVEL_TR[a.residual].lower()}; kabul edilen en yüksek düzey "
+                               f"{LEVEL_TR[policy.max_residual].lower()}.")
+                codes.append("kalan_risk_yuksek")
     model_id = None
     if with_model:
         m = policy.model_for(model)
@@ -237,7 +291,61 @@ def gate(policy: AiPolicy, use: str, *, model: Any = None, today: date, with_mod
                 reasons.append(f"Model {SENSITIVITY_TR[spec['data_sensitivity']].lower()} veriyi işlemeye onaylı değil "
                                f"(en çok {SENSITIVITY_TR[m.max_sensitivity].lower()}).")
                 codes.append("veri_hassasiyeti")
-    return Decision(not reasons, use, tuple(reasons), model_id, tuple(codes))
+    return Decision(not reasons, use, tuple(reasons), model_id, tuple(codes), source)
+
+
+def _grc_checks(rec: GrcAiRecord | None, code: str, today: date, reasons: list[str], codes: list[str]) -> None:
+    """GRC kaydının kapı koşulları (risk sınıfını ve yaşam döngüsünü GRC belirler; Evren yalnız okur)."""
+    if rec is None:
+        reasons.append(f"GRC Platformu'nda {code} yapay zekâ sistemi kaydı yok.")
+        codes.append("grc_kayit_yok")
+        return
+    if rec.risk_class == "prohibited":
+        reasons.append(f"GRC'de {code} yasaklı uygulama sınıfında (AB Yapay Zekâ Tüzüğü md. 5).")
+        codes.append("grc_yasakli")
+    elif rec.risk_class not in GRC_RISK_TR or rec.risk_class == "unassessed":
+        reasons.append(f"GRC'de {code} için risk sınıfı belirlenmemiş.")
+        codes.append("grc_siniflandirilmadi")
+    if rec.lifecycle not in GRC_USABLE_LIFECYCLE:
+        reasons.append(f"GRC'de {code} yaşam döngüsü {GRC_LIFECYCLE_TR.get(rec.lifecycle, rec.lifecycle)}; kullanım "
+                       "için pilot ya da üretim olmalı.")
+        codes.append("grc_yasam_dongusu")
+    if rec.review_date is not None and rec.review_date < today:
+        reasons.append(f"GRC'deki gözden geçirme tarihi geçti ({rec.review_date:%d.%m.%Y}).")
+        codes.append("grc_gozden_gecirme")
+    if rec.risk_class == "high" and not rec.human_oversight:
+        reasons.append(f"GRC'de {code} yüksek riskli ama insan gözetimi tanımlı değil.")
+        codes.append("grc_insan_gozetimi")
+
+
+_GRC_SQL = """SELECT s.synced_at, s.error, s.items,
+                     COALESCE((SELECT json_agg(json_build_object(
+                         'code', r.code, 'name', r.name, 'lifecycle', r.lifecycle, 'risk_class', r.risk_class,
+                         'review_date', r.review_date, 'last_evaluated_on', r.last_evaluated_on,
+                         'human_oversight', r.human_oversight)) FROM gov.grc_ai_system r), '[]'::json)
+                FROM gov.grc_ai_sync s"""
+
+
+def with_grc(policy: AiPolicy, conn: Any, *, today: date | None = None) -> AiPolicy:
+    """Politikaya GRC kayıtlarının yansımasını ekler (``gov.grc_ai_system``). Yansıma hiç yazılmamışsa ya da
+    ``GRC_STALE_DAYS`` günden eskiyse ``grc`` boş kalır ve kapı yerel değerlendirmeye bakar; neden ``grc_note``'ta.
+    API, MCP ve görev çalışanı (YZ-01) aynı işlevi kullanır."""
+    from dataclasses import replace
+    from datetime import UTC, datetime, timedelta
+    if conn is None:  # veritabanısız değerlendirme (ör. birim sınaması, politika provası): yerel değerlendirme
+        return replace(policy, grc=None, grc_note="GRC kayıtları okunmadı.")
+    row = conn.execute(_GRC_SQL).fetchone()
+    if row is None or row[0] is None:
+        note = (row[1] if row and row[1] else "GRC Platformu'ndaki yapay zekâ sistemleri henüz okunmadı.")
+        return replace(policy, grc=None, grc_note=note)
+    synced_at, error, _items, rows = row
+    now = datetime.now(UTC)
+    if synced_at < now - timedelta(days=GRC_STALE_DAYS):
+        return replace(policy, grc=None, grc_note=f"GRC kayıtları {GRC_STALE_DAYS} günden uzun süredir okunamadı"
+                       f"{f' ({error})' if error else ''}; yerel değerlendirme kullanılıyor.")
+    recs = {r["code"]: GrcAiRecord(r["code"], r["name"], r["lifecycle"], r["risk_class"], _date(r["review_date"]),
+                                   _date(r["last_evaluated_on"]), bool(r["human_oversight"])) for r in rows}
+    return replace(policy, grc=recs, grc_note=error)
 
 
 def status_of(policy: AiPolicy, use: str, today: date) -> dict[str, Any]:
@@ -251,6 +359,11 @@ def status_of(policy: AiPolicy, use: str, today: date) -> dict[str, Any]:
         "data_sensitivity": spec["data_sensitivity"], "data_sensitivity_tr": SENSITIVITY_TR[spec["data_sensitivity"]],
         "require_model": spec["require_model"], "usable": d.allowed, "reasons": list(d.reasons),
         "built": meta["plan"] is None,
+        # G1 (ADR-0107): değerlendirmeyi kim veriyor; GRC'ye bağlıysa kaydın özeti
+        "grc_system": spec.get("grc_system"), "assessment_source": d.source,
+        "grc_record": (policy.grc[spec["grc_system"]].as_json()
+                       if spec.get("grc_system") and policy.grc is not None and spec["grc_system"] in policy.grc
+                       else None),
         "assessment": None if a is None else {
             "assessed_on": a.assessed_on.isoformat(), "next_review": a.next_review.isoformat(),
             "days_left": (a.next_review - today).days, "inherent": a.inherent, "inherent_tr": LEVEL_TR[a.inherent],
@@ -333,6 +446,9 @@ def validate_ai_governance(doc: Mapping[str, Any] | None) -> list[str]:
             errs.append(f"{at}: data_sensitivity {list(SENSITIVITY)} değerlerinden biri olmalı")
         if not isinstance(spec.get("require_model", True), bool):
             errs.append(f"{at}: require_model evet/hayır olmalı")
+        grc = spec.get("grc_system")
+        if grc not in (None, "") and not _GRC_CODE.match(str(grc)):
+            errs.append(f"{at}: grc_system GRC Platformu'ndaki yapay zekâ sistemi kodu olmalı (ör. YZS-0003)")
     assessments = doc.get("assessments") or []
     if not isinstance(assessments, list):
         errs.append("ai_governance.yaml: assessments liste olmalı")

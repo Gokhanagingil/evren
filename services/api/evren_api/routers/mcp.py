@@ -355,7 +355,9 @@ TOOLS: dict[str, Tool] = {t.name: t for t in [
 def _open_uses(ctx: Ctx) -> set[str]:
     """Kapısı açık kullanımlar (listeleme için; ret denetim izine yazılmaz, çağrı ayrıca denetlenir)."""
     from evren_core.ai_governance import gate
-    pol, today = ctx.policy_md.ai_policy, datetime.now(UTC).date()
+
+    from ..policy_state import ai_policy
+    pol, today = ai_policy(ctx), datetime.now(UTC).date()
     if not gate(pol, "kurum-asistani", today=today, with_model=False).allowed:
         return set()  # her araç önce kurum asistanının kapısından geçer
     return {u for u in {t.use for t in TOOLS.values()} | {p.use for p in PROMPTS.values()}

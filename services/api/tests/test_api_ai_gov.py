@@ -132,3 +132,59 @@ def test_published_policy_closes_and_reopens_the_gate_immediately():
             assert appr.post(f"/api/v1/schema/change-sets/{rid}/publish", headers=CSRF).status_code == 200
         assert rpc(agent, "tools/call", {"name": "search_ci", "arguments": {"query": "yz"}}).json()[
             "result"]["isError"] is False
+
+
+def test_linked_use_follows_grc_record_everywhere_and_falls_back_when_unread():
+    """G1 (ADR-0107): kullanım GRC'deki yapay zekâ sistemi kaydına bağlanınca (panelden, dört gözle) değerlendirmeyi o
+    kayıt verir. Yansıma yoksa yerel değerlendirmeye düşülür ve sayfa bunu söyler; GRC'de yasaklı sınıftaki sistemin
+    önerisi ve MCP çağrısı reddedilir, sınıf düzelince açılır. Öneri ucu, MCP ve Yapay zekâ sayfası aynı kararı verir."""
+    ci = a_ci("yz-grc")
+    with psycopg.connect(autocommit=True) as o:
+        o.execute("DELETE FROM gov.grc_ai_system")
+        o.execute("""UPDATE gov.grc_ai_sync SET synced_at = NULL, items = 0, tried_at = now(),
+                            error = 'GRC Platformu makine anahtarına yapay zekâ sistemleri envanterini açmıyor (403).'""")
+    with make_client(("evren_policy_manager",), "yz-grc-hazirlayan") as prep, \
+            make_client(("evren_policy_manager",), "yz-grc-onaylayan") as appr, \
+            make_client(AGENT, "yz-grc-ajan") as agent:
+        sec = next(s for s in prep.get("/api/v1/policies/ai_governance").json()["sections_view"] if s["id"] == "uses")
+        assert ["kurum-asistani", "grc_system"] in [f["path"] for f in sec["form"]["fields"]]
+        linked = {**sec["value"], "kurum-asistani": {**sec["value"]["kurum-asistani"], "grc_system": "YZS-0003"}}
+        sid = _publish(prep, appr, [{"op": "set_policy", "table": "ai_governance", "element": "uses",
+                                     "payload": {"value": linked}}], "Kurum asistanı GRC kaydına bağlansın")
+        try:
+            view = agent.get("/api/v1/ai/governance").json()
+            assistant = next(u for u in view["uses"] if u["id"] == "kurum-asistani")
+            assert assistant["usable"] and assistant["assessment_source"] == "local_fallback"
+            assert view["grc"]["linked"] == 1 and view["grc"]["fallback"] == 1 and not view["grc"]["available"]
+            assert "403" in view["grc"]["note"]
+            with psycopg.connect(autocommit=True) as o:   # GRC açtı; kayıt yasaklı sınıfta
+                o.execute("""INSERT INTO gov.grc_ai_system (code, name, lifecycle, risk_class, review_date, human_oversight)
+                             VALUES ('YZS-0003', 'Evren kurum asistanı', 'production', 'prohibited', '2099-01-01', true)""")
+                o.execute("UPDATE gov.grc_ai_sync SET synced_at = now(), items = 1, error = NULL")
+            r = agent.post("/api/v1/proposals", json=_proposal(ci, model="kurum-llm"), headers=CSRF)
+            assert r.status_code == 403 and "grc_yasakli" in r.json()["error"]["details"][0]["neden"], r.text
+            res = call(agent, "search_ci", {"query": "yz"})
+            assert res["isError"] is True and "yz_kapisi" in res["content"][0]["text"]
+            view = agent.get("/api/v1/ai/governance").json()
+            assistant = next(u for u in view["uses"] if u["id"] == "kurum-asistani")
+            assert not assistant["usable"] and assistant["grc_record"]["risk_class_tr"] == "yasaklı"
+            assert view["controls"][0]["id"] == "YZ-01" and view["controls"][0]["status"] == "fail"
+            with psycopg.connect(autocommit=True) as o:   # GRC'de sınıflandırma düzeltildi
+                o.execute("UPDATE gov.grc_ai_system SET risk_class = 'limited' WHERE code = 'YZS-0003'")
+            ok = agent.post("/api/v1/proposals", json=_proposal(ci, model="kurum-llm"), headers=CSRF)
+            assert ok.status_code == 201, ok.text
+            view = agent.get("/api/v1/ai/governance").json()
+            assistant = next(u for u in view["uses"] if u["id"] == "kurum-asistani")
+            assert assistant["usable"] and assistant["assessment_source"] == "grc" and view["grc"]["available"]
+        finally:
+            rv = prep.post(f"/api/v1/schema/change-sets/{sid}/revert",
+                           json={"idempotency_key": f"yz-grc-rv-{sid[:8]}"}, headers=CSRF)
+            assert rv.status_code == 201, rv.text
+            rid = rv.json()["id"]
+            assert prep.post(f"/api/v1/schema/change-sets/{rid}/submit", headers=CSRF).status_code == 200
+            assert appr.post(f"/api/v1/schema/change-sets/{rid}/approve", json={"note": "Test sonu geri alma"},
+                             headers=CSRF).status_code == 200
+            assert appr.post(f"/api/v1/schema/change-sets/{rid}/publish", headers=CSRF).status_code == 200
+            with psycopg.connect(autocommit=True) as o:
+                o.execute("DELETE FROM gov.grc_ai_system")
+                o.execute("UPDATE gov.grc_ai_sync SET synced_at = NULL, items = 0, error = NULL, tried_at = NULL")

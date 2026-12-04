@@ -4316,6 +4316,10 @@ def test_ai_governance_page_shows_gate_assessment_and_iso_mapping(browser, polic
     shot(pg, "web_api_ai_policy_preview")
     pg.keyboard.press("Escape")
     expect(pg.locator("#policyRowEdit-assessments-0")).to_be_focused()
+    # G1 (ADR-0107): kullanım GRC'deki yapay zekâ sistemi kaydına panelden bağlanır (kod alanı)
+    pg.locator("#policyEdit-uses").click()
+    expect(pg.locator("#pf-uses-kurum-asistani-grc_system")).to_be_visible()
+    pg.keyboard.press("Escape")
     assert not problems, problems
     context.close()
     mobile = browser.new_context(viewport={"width": 390, "height": 844}, locale="tr-TR")

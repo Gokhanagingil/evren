@@ -234,3 +234,24 @@ def test_machine_key_never_follows_a_redirect_and_other_clients_stay_on_origin()
     finally:
         for srv in (thief, origin):
             srv.shutdown()
+
+
+def test_ai_systems_are_closed_until_grc_opens_them_and_carry_only_gate_fields():
+    """G1 (ADR-0107): GRC bugün yapay zekâ envanterini makine anahtarına açmaz (403). Açılınca yalnız kapının alanları
+    alınır: insan gözetiminin metni değil, tanımlı olup olmadığı; geçersiz kodlu kayıt atlanır."""
+    from evren_core.connectors.http import HttpError
+
+    sim = GrcSimulator()
+    client = GrcClient("https://grc.ornek.test", key=sim.api_key, transport=sim)
+    with pytest.raises(HttpError) as exc:
+        client.ai_systems()
+    assert exc.value.status == 403
+    sim.ai_readable = True
+    sim.ai_systems.append({"id": 99, "code": "kötü kod!", "name": "Geçersiz", "lifecycle": "pilot",
+                           "risk_class": "minimal"})
+    got = {r["code"]: r for r in client.ai_systems()}
+    assert set(got) == {"YZS-0003", "YZS-0004", "YZS-0007"}
+    assert got["YZS-0003"] == {"code": "YZS-0003", "name": "Evren kurum asistanı", "lifecycle": "production",
+                               "risk_class": "limited", "review_date": "2027-06-01", "last_evaluated_on": "2026-12-01",
+                               "human_oversight": True}
+    assert got["YZS-0007"]["human_oversight"] is False and got["YZS-0007"]["review_date"] is None

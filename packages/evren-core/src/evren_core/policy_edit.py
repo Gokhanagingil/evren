@@ -403,7 +403,9 @@ POLICIES: dict[str, PolicySpec] = {
             f for u, meta in AI_USES.items() if meta["plan"] is None for f in (
                 _choice(f"{meta['label']}: durum", _AI_STATE, u, "state"),
                 _choice(f"{meta['label']}: modele giden en hassas veri", _AI_SENS, u, "data_sensitivity"),
-                _choice(f"{meta['label']}: model bildirilmesi", _AI_REQ, u, "require_model"))]},
+                _choice(f"{meta['label']}: model bildirilmesi", _AI_REQ, u, "require_model"),
+                _text(f"{meta['label']}: GRC'deki yapay zekâ sistemi kodu (ör. YZS-0003; boşsa yerel değerlendirme)",
+                      0, 40, u, "grc_system"))]},
          "assessments": {"kind": "rows", "key": "use", "per_row": True, "removable": True,
                          "row_labels": {u: m["label"] for u, m in AI_USES.items()},
                          "fields": _AI_ASSESS,

@@ -204,7 +204,7 @@ def evaluate_builtin(conn: Any, md: Any, cid: str, *, states: dict[str, str] | N
     if cid == ATTESTATION.id:
         return _attestation(conn, md, now)
     if cid == AI_ASSESSMENT.id:
-        return _ai_assessment(md, now)
+        return _ai_assessment(conn, md, now)
     if cid == AI_OVERSIGHT.id:
         return _ai_oversight(conn, md, now)
     states = breaker_states(conn) if states is None else states
@@ -233,11 +233,12 @@ def _provenance(c: BuiltinControl, now: datetime) -> dict[str, Any]:
             "depends_on": None, "evaluated_at": now.isoformat()}
 
 
-def _ai_assessment(md: Any, now: datetime) -> ControlResult:
-    """YZ-01: açık ya da pilot kullanımlardan kapıdan (model dışında) geçemeyenler. Toplama hep tamdır (politika)."""
-    from .ai_governance import USES, gate
+def _ai_assessment(conn: Any, md: Any, now: datetime) -> ControlResult:
+    """YZ-01: açık ya da pilot kullanımlardan kapıdan (model dışında) geçemeyenler. Toplama hep tamdır (politika).
+    GRC'ye bağlı kullanımda kapı GRC kaydına bakar (G1, ADR-0107); yansıma yoksa yerel değerlendirmeye."""
+    from .ai_governance import USES, gate, with_grc
 
-    pol = md.ai_policy
+    pol = with_grc(md.ai_policy, conn)
     open_uses = [u for u, spec in pol.uses.items() if spec["state"] != "disabled"]
     evidence = []
     for u in open_uses:

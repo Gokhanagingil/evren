@@ -65,6 +65,7 @@ class GrcExporter:
         self._refreshed = float("-inf")
         self._ref_refreshed = float("-inf")
         self._exc_refreshed = float("-inf")
+        self._ai_refreshed = float("-inf")
 
     @classmethod
     def from_config(cls, config: Any, metadata: Metadata) -> GrcExporter:
@@ -88,6 +89,7 @@ class GrcExporter:
             self.refresh_controls(conn)
             self.refresh_reference(conn)
             self.refresh_exceptions(conn, totals)
+            self.refresh_ai_systems(conn)
             self.enqueue(conn, totals)
             self.send(conn, totals)
         except psycopg.Error:
@@ -191,6 +193,39 @@ class GrcExporter:
             log.info("GRC istisnası kalkan %d bulgu yeniden açıldı", len(reopened))
             if totals is not None:
                 totals["grc_exception_reopened"] = totals.get("grc_exception_reopened", 0) + len(reopened)
+        return len(items)
+
+    def refresh_ai_systems(self, conn: psycopg.Connection[Any], *, force: bool = False) -> int:
+        """GRC'deki yapay zekâ sistemleri envanterini salt okunur yansımaya yazar (saatte bir; G1, ADR-0107). Yapay
+        zekâ kapısı GRC'ye bağlı kullanımda risk sınıfını, yaşam döngüsünü ve gözden geçirme tarihini buradan okur.
+        Okuma başarısızsa (GRC bu kaynağı makine anahtarına açmamışsa 403) yansıma olduğu gibi kalır, neden durum
+        satırına yazılır; yansıma hiç yoksa ya da yedi günden eskiyse kapı yerel etki değerlendirmesine bakar. GRC boş
+        liste dönerse önceki yansıma korunur (yanlışlıkla bütün kullanımlar kapanmasın)."""
+        if not force and time.monotonic() - self._ai_refreshed < REFRESH_SECONDS:
+            return 0
+        assert self.client is not None
+        self._ai_refreshed = time.monotonic()
+        try:
+            items = self.client.ai_systems()
+        except HttpError as exc:
+            reason = ("GRC Platformu makine anahtarına yapay zekâ sistemleri envanterini açmıyor (403); kapı yerel etki "
+                      "değerlendirmesine bakıyor.") if exc.status == 403 else str(exc)[:200]
+            log.warning("GRC yapay zekâ sistemleri okunamadı: %s", reason)
+            conn.execute("UPDATE gov.grc_ai_sync SET tried_at = now(), error = %s", (reason,))
+            return 0
+        had = conn.execute("SELECT items FROM gov.grc_ai_sync").fetchone()[0]
+        if not items and had:
+            conn.execute("UPDATE gov.grc_ai_sync SET tried_at = now(), error = %s",
+                         ("GRC Platformu boş yapay zekâ envanteri döndü; önceki yansıma korundu.",))
+            return 0
+        with conn.transaction(), conn.cursor() as cur:
+            cur.execute("DELETE FROM gov.grc_ai_system")
+            cur.executemany("""INSERT INTO gov.grc_ai_system (code, name, lifecycle, risk_class, review_date,
+                                                             last_evaluated_on, human_oversight)
+                               VALUES (%(code)s, %(name)s, %(lifecycle)s, %(risk_class)s, %(review_date)s,
+                                       %(last_evaluated_on)s, %(human_oversight)s) ON CONFLICT DO NOTHING""", items)
+            cur.execute("UPDATE gov.grc_ai_sync SET synced_at = now(), tried_at = now(), items = %s, error = NULL",
+                        (len(items),))
         return len(items)
 
     def enqueue(self, conn: psycopg.Connection[Any], totals: dict[str, int], *,
