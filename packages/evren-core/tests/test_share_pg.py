@@ -89,16 +89,25 @@ def world(conn):
         ("d2", "cmdb_ci_win_server", "provider", 7, {}),
     ]
     for key, cls, company, install, attrs in rows:
+        # IP yok: ortak veritabanında başka testin kimlik çözümlemesiyle eşleşmesin (ad etiketli, sonda silinir)
         conn.execute("""INSERT INTO cmdb.cmdb_ci (sys_id, sys_class_name, name, company, install_status, operational_status,
-                                                 class_attributes, ip_address)
-                        VALUES (%s, %s, %s, %s, %s, 1, %s, '10.0.0.1')""",
+                                                 class_attributes)
+                        VALUES (%s, %s, %s, %s, %s, 1, %s)""",
                      (w[key], cls, PREFIX + key, w[company], install, psycopg.types.json.Jsonb(attrs)))
     conn.execute("UPDATE cmdb.cmdb_ci SET duplicate_of = %s WHERE sys_id = %s", (w["d2"], w["d1"]))
     conn.execute("UPDATE cmdb.cmdb_ci SET duplicate_of = %s WHERE sys_id = %s", (w["srv1"], w["d2"]))
     for child in ("srv1", "srv2"):
         conn.execute("INSERT INTO cmdb.cmdb_rel_ci (sys_id, parent, child, type) VALUES (%s, %s, %s, %s)",
                      (_sid(), w["app"], w[child], DEPENDS))
-    return w
+    yield w
+    # Ortak test veritabanı: sonra koşan testler (ör. uzlaştırıcının bağımlı CI sayımı) bu verileri görmesin
+    cis = [w[k] for k in ("srv1", "srv2", "srv3", "srv4", "app", "d1", "d2")]
+    with conn.transaction():
+        conn.execute("DELETE FROM cmdb.cmdb_rel_ci WHERE parent = ANY(%s::bpchar[]) OR child = ANY(%s::bpchar[])", (cis, cis))
+        conn.execute("DELETE FROM gov.ci_support WHERE sys_id = ANY(%s::bpchar[])", (cis,))
+        conn.execute("DELETE FROM cmdb.cmdb_ci WHERE sys_id = ANY(%s::bpchar[])", (cis,))
+        conn.execute("DELETE FROM ref.core_company WHERE sys_id = ANY(%s::bpchar[])",
+                     ([w["alias"], w["cust"], w["provider"]],))
 
 
 @pytest.fixture(scope="module")
@@ -128,7 +137,7 @@ def as_role(conn, role: str, query: str, params=()):
 
 
 def names(conn, role: str, view: str = "ci") -> set[str]:
-    return {r[0].removeprefix(PREFIX) for r in as_role(conn, role, f"SELECT name FROM share_v1.{view} WHERE name LIKE %s",  # noqa: S608  # nosec B608 - görünüm adı sabit
+    return {r[0].removeprefix(PREFIX) for r in as_role(conn, role, f"SELECT name FROM share_v1.{view} WHERE name LIKE %s",  # nosec B608 - görünüm adı sabit
                                                       (PREFIX + "%",))}
 
 
@@ -189,7 +198,7 @@ def test_customer_and_retired_columns_match_evren_definitions(conn, consumers, w
         (PREFIX + "%",))}
     truth = {r[0].strip(): (r[1], r[2]) for r in conn.execute(
         f"""SELECT c.sys_id, ref.customer_of(c.company::text), NOT {not_retired_sql('c')}
-              FROM cmdb.cmdb_ci c WHERE c.name LIKE %s""", (PREFIX + "%",)).fetchall()}  # noqa: S608  # nosec B608
+              FROM cmdb.cmdb_ci c WHERE c.name LIKE %s""", (PREFIX + "%",)).fetchall()}  # nosec B608
     assert shared == truth
     assert shared[world["srv2"]][0] == world["cust"]  # eski ad kanonik müşteriye çözülür
     row = as_role(conn, consumers["all"].role,
@@ -255,7 +264,7 @@ def test_plan_rejects_privileged_role_unknown_class_and_unknown_customer(conn, c
                 share.Consumer(name=f"cls{TAG}", description="Sınama", classes=("cmdb_ci_yok",)),
                 share.Consumer(name=f"cuz{TAG}", description="Sınama", customers=("Olmayan Müşteri Ltd",))]
         with conn.transaction():
-            steps, errs, _ = share.plan(conn, cons)
+            _, errs, _ = share.plan(conn, cons)
         joined = " | ".join(errs)
         assert "başka bir role üye (evren_readonly)" in joined
         assert "veritabanında olmayan CI sınıfı: cmdb_ci_yok" in joined
