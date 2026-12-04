@@ -75,6 +75,19 @@ def test_add_request_validation_and_status(editor, reader, pair):
     assert [(p["direction"], p["target"]) for p in pend_srv] == [("child", app)]
 
 
+def test_off_mode_does_not_check_manual_relations(pair):
+    """C2.4: uygulama kipi kapalıysa elle ilişki kurallarla denetlenmez (yön ters ilişki de istek olur)."""
+    from evren_core.changeset import Change, apply_changes
+
+    app, srv = pair
+    with make_client(("evren_reader", "evren_cmdb_editor"), "iliski-kapali") as c:
+        md = c.app.state.metadata
+        c.app.state.metadata = apply_changes(md, [Change("set_relation_enforcement", "cmdb_rel_rule", None,
+                                                         {"enforcement": "off"})])
+        res = c.post(f"/api/v1/ci/{srv}/relations", json=body(app), headers=CSRF)  # sunucu → uygulama: yön ters
+    assert res.status_code == 202, res.text
+
+
 def test_remove_only_manual_relations(editor, pair):
     app, srv = pair
     with psycopg.connect(autocommit=True) as c:  # keşfin yazdığı ilişki

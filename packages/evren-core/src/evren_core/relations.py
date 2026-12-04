@@ -17,9 +17,17 @@ from typing import Any
 
 from .classes import ClassHierarchy
 
-__all__ = ["ENFORCEMENT_MODES", "RelationRule", "RelationRules", "RelationVerdict"]
+__all__ = ["ENFORCEMENT_HELP", "ENFORCEMENT_MODES", "ENFORCEMENT_TR", "RelationRule", "RelationRules", "RelationVerdict"]
 
 ENFORCEMENT_MODES = ("off", "warn", "enforce")
+#: Uygulama kipi (C2.4): panelde ve değişiklik setinde görünen adlar ve anlamları
+ENFORCEMENT_TR = {"off": "Kapalı", "warn": "Uyar", "enforce": "Zorla"}
+ENFORCEMENT_HELP = {
+    "off": "Kurallar denetlenmez: kaynak ve elle ilişki olduğu gibi yazılır, \"izinli olmayan ilişki\" bulgusu açılmaz.",
+    "warn": "Kaynaktan gelen izinsiz ilişki yazılır ve kalite bulgusu olur; elle izinsiz ilişki girilemez.",
+    "enforce": "Kaynaktan gelen izinsiz ilişki yazılmaz; var olan izinsiz kaynak ilişkisi bildirilmediği için ilişki "
+               "yaşam döngüsüyle (tam ve sağlıklı çalışmada) kalkar. Elle izinsiz ilişki girilemez.",
+}
 
 
 @dataclass(frozen=True)

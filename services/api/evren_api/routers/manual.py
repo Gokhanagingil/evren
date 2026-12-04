@@ -244,8 +244,9 @@ def relation_request(sys_id: str, body: RelationRequest, ctx: Ctx = Depends(cont
     existing = manual_relation_keys(ctx.conn, sys_id)
     if body.action == "add":
         ctx.require("cmdb_rel_ci", "create")
+        # Uygulama kipi (C2.4): kapalıysa denetlenmez; uyar ve zorla kiplerinde elle izinsiz ilişki girilemez
         verdict = md.relations.check(parent_cls, body.type, child_cls)
-        if not verdict.allowed:
+        if not verdict.allowed and md.relations.enforcement != "off":
             raise ApiError(422, "iliski_kurali", verdict.message(parent_cls, body.type, child_cls))
         if (body.type, body.direction, body.target) in existing:
             raise ApiError(409, "iliski_var", "Bu ilişki zaten elle girilmiş.")

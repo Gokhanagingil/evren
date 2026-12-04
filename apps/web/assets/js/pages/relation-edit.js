@@ -6,6 +6,14 @@ import { h } from '../lib/dom.js';
 import { validateChangeSet } from '../lib/data.js';
 import { openFlow } from './rule-edit.js';
 
+// Uygulama kipi (C2.4): çekirdekteki ENFORCEMENT_TR / ENFORCEMENT_HELP ile aynı anlam
+export const ENF_TR = { off: 'Kapalı', warn: 'Uyar', enforce: 'Zorla' };
+export const ENF_TEXT = {
+  off: 'Kurallar denetlenmez: kaynak ve elle ilişki olduğu gibi yazılır, "izinli olmayan ilişki" bulgusu açılmaz.',
+  warn: 'Kaynaktan gelen izinsiz ilişki yazılır ve kalite bulgusu olur; elle izinsiz ilişki girilemez.',
+  enforce: 'Kaynaktan gelen izinsiz ilişki yazılmaz; var olan izinsiz kaynak ilişkisi bildirilmediği için ilişki yaşam '
+    + 'döngüsüyle (tam ve sağlıklı çalışmada) kalkar. Elle izinsiz ilişki girilemez.',
+};
 export const IMPACT_TR = { parent: 'Ebeveyn çocuğa bağımlı', child: 'Çocuk ebeveyne bağımlı', none: 'Bağımlılık yok' };
 const IMPACT_HELP = {
   parent: 'Çocuk düşerse ebeveyn etkilenir (ör. uygulama "Runs on" sunucu: sunucu düşerse uygulama etkilenir).',
@@ -139,6 +147,29 @@ export function addRelationType({ opener }) {
       return { change: { op: 'add_relationship_type', table: 'cmdb_rel_type', element: name.value.trim(),
         payload: { label_tr: label.value.trim(), impact: impact.value } },
       name: `İlişki tipi eklenir: ${name.value.trim()}`.slice(0, 120) };
+    },
+  }, opener);
+}
+
+/** İlişki kurallarının uygulama kipi (C2.4): kapalı, uyar, zorla. Etki provası bugünkü izinsiz ilişkileri sayar. */
+export function setRelationEnforcement({ current, opener }) {
+  const mode = h('select', { id: 'relEnfMode', 'aria-label': 'Uygulama kipi' },
+    Object.entries(ENF_TR).map(([v, label]) => h('option', { value: v, selected: v === current }, label)));
+  const help = h('p', { class: 'muted small', id: 'relEnfHelp' }, ENF_TEXT[mode.value]);
+  mode.addEventListener('change', () => { help.textContent = ENF_TEXT[mode.value]; });
+  const reason = h('input', { type: 'text', id: 'relEnfReason', maxlength: '300', 'aria-label': 'Gerekçe',
+    placeholder: 'Ör. Eksik kurallar tamamlandı; izinsiz ilişki artık yazılmasın' });
+  flow({
+    title: 'İlişki kurallarının uygulama kipi',
+    intro: `Bugün: ${ENF_TR[current]}. Kip, kaynaktan ve elle gelen ilişkilere izinli ilişki kurallarının nasıl `
+      + 'uygulanacağını belirler. Etki provası bugünkü izinsiz ilişkileri sayar.',
+    fields: [field('Kip', mode), help, field('Gerekçe', reason, 'Değişiklik setinin açıklamasına yazılır; onaylayan okur.')],
+    focus: mode,
+    read: () => {
+      if (mode.value === current) return { error: 'Kip değişmedi: başka bir kip seçin.' };
+      if (reason.value.trim().length < 5) return { error: 'Gerekçe yazın (en az 5 karakter).' };
+      return { change: { op: 'set_relation_enforcement', table: 'cmdb_rel_rule', payload: { enforcement: mode.value } },
+        name: `İlişki kuralları: uygulama kipi ${ENF_TR[mode.value]}`, description: reason.value.trim() };
     },
   }, opener);
 }

@@ -65,7 +65,7 @@ __all__ = ["OPERATIONS", "POLICY_OPERATIONS", "PRIORITY_RANGE", "PROCESS_OPERATI
 OPERATIONS = ("add_class", "add_field", "modify_field", "deprecate_field", "add_choice", "modify_choice", "add_data_source",
               "set_source_lifecycle", "set_reconciliation_rule", "set_refresh_rule", "set_staleness_rule",
               "set_identification_rule", "add_relationship_type", "modify_relationship_type", "add_relation_rule",
-              "remove_relation_rule", "set_policy", "set_process")
+              "remove_relation_rule", "set_relation_enforcement", "set_policy", "set_process")
 #: Politika işlemi (Z1.3, ADR-0067): kurum politikasının bir bölümü (dondurma takvimi, onay kuralları, eşikler)
 POLICY_OPERATIONS = ("set_policy",)
 #: Süreç işlemi (E1.4b, ADR-0081): süreç kaydı sınıfının formu, geçişleri ve durum kuralları (şema; dağıtımla yürürlükte)
@@ -73,10 +73,12 @@ PROCESS_OPERATIONS = ("set_process",)
 #: Kural işlemleri: değişiklik seti ekranında ve Kural merkezi'nde etki provası bunlar için yapılır.
 RULE_OPERATIONS = ("set_reconciliation_rule", "set_refresh_rule", "set_staleness_rule", "set_identification_rule")
 #: İlişki modeli işlemleri (F1-22): Veri modeli → İlişki kuralları'ndan hazırlanır; etki, ilişki sayımıyla.
-RELATION_OPERATIONS = ("add_relationship_type", "modify_relationship_type", "add_relation_rule", "remove_relation_rule")
+RELATION_OPERATIONS = ("add_relationship_type", "modify_relationship_type", "add_relation_rule", "remove_relation_rule",
+                       "set_relation_enforcement")
 #: Geri alınabilen işlemler (K1.4): tip eklemenin tersi yok (tip ServiceNow anahtarıdır, ilişkiler ona bağlanır).
 #: Seçim değerinin değiştirilmesi de geri alınır (C1.8b): etiket, sıra, kullanım ve eşleme önceki hâline döner.
 _INVERTIBLE = (*RULE_OPERATIONS, "modify_relationship_type", "add_relation_rule", "remove_relation_rule",
+               "set_relation_enforcement",
                *POLICY_OPERATIONS, *PROCESS_OPERATIONS, "modify_choice")
 #: Uzlaştırma önceliği aralığı (küçük kazanır) ve kural açıklaması üst sınırı.
 PRIORITY_RANGE = (1, 999)
@@ -94,6 +96,7 @@ OP_TR = {"add_class": "Sınıf ekle", "add_field": "Alan ekle", "modify_field": 
          "set_staleness_rule": "Eskime kuralı", "set_identification_rule": "Tanımlama kuralı",
          "add_relationship_type": "İlişki tipi ekle", "modify_relationship_type": "İlişki tipini değiştir",
          "add_relation_rule": "İzinli ilişki kuralı ekle", "remove_relation_rule": "İzinli ilişki kuralını kaldır",
+         "set_relation_enforcement": "İlişki kurallarının uygulama kipi",
          "set_policy": "Politika değişikliği", "set_process": "Süreç tanımı"}
 IMPACT_TR = {"parent": "ebeveyn çocuğa bağımlı", "child": "çocuk ebeveyne bağımlı", "none": "bağımlılık yok"}
 _CUSTOM = re.compile(r"^u_[a-z][a-z0-9_]{0,60}$")
@@ -223,6 +226,10 @@ def describe(c: Change) -> str:
         return f"İzinli ilişki eklenir: {p.get('parent')} --{p.get('type')}--> {p.get('child')}"
     if c.op == "remove_relation_rule":
         return f"İzinli ilişki kaldırılır: {p.get('parent')} --{p.get('type')}--> {p.get('child')}"
+    if c.op == "set_relation_enforcement":
+        from .relations import ENFORCEMENT_TR
+        mode = str(p.get("enforcement"))
+        return f"İlişki kurallarının uygulama kipi: {ENFORCEMENT_TR.get(mode, mode)}"
     if c.op == "set_policy":
         from .policy_edit import policy_summary  # döngüsel içe aktarmayı önler
         return policy_summary(c.table, c.element, p)
@@ -453,6 +460,17 @@ def _apply_relation(cur: Any, c: Change, p: Mapping[str, Any], where: str) -> No
 
     types = cur.relationship_types
     rules = cur.relationship_rules.setdefault("rules", [])
+    if c.op == "set_relation_enforcement":
+        # Uygulama kipi (C2.4): kapalı, uyar, zorla — kural listesine dokunmaz
+        from .relations import ENFORCEMENT_MODES
+
+        mode = p.get("enforcement")
+        if c.table != "cmdb_rel_rule" or set(p) != {"enforcement"} or mode not in ENFORCEMENT_MODES:
+            raise ChangeError([f"{where}: uygulama kipi off, warn ya da enforce olmalı"])
+        if cur.relationship_rules.get("enforcement", "warn") == mode:
+            raise ChangeError([f"{where}: uygulama kipi zaten bu"])
+        cur.relationship_rules["enforcement"] = mode
+        return
 
     def label_ok(v: Any) -> bool:
         return isinstance(v, str) and bool(_REL_NAME.match(v.strip()))
@@ -795,6 +813,8 @@ def rule_target(c: Change) -> tuple[str, ...] | None:
     if c.op in ("add_relation_rule", "remove_relation_rule"):
         p = c.payload
         return ("relation_rule", str(p.get("parent")), str(p.get("type")), str(p.get("child")))
+    if c.op == "set_relation_enforcement":
+        return ("relation_enforcement",)
     if c.op in ("add_relationship_type", "modify_relationship_type"):
         return ("relation_type", str(c.element))
     if c.op in POLICY_OPERATIONS:
@@ -851,6 +871,8 @@ def _inverse(md: Any, c: Change) -> Change:
         if old.get("description"):
             back_rule["description"] = str(old["description"])[:200]
         return Change("add_relation_rule", "cmdb_rel_rule", None, back_rule)
+    if c.op == "set_relation_enforcement":
+        return Change(c.op, c.table, None, {"enforcement": (md.relationship_rules or {}).get("enforcement", "warn")})
     if c.op == "modify_relationship_type":
         old_t = next(t for t in md.relationship_types if t["name"] == c.element)
         return Change(c.op, c.table, c.element, {k: old_t.get(k, "none" if k == "impact" else "") for k in p})

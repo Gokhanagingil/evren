@@ -5,18 +5,14 @@ import { h, append, clear, dataTable, fold, formatNumber, kv, metric, pill, sect
 import { closeDetail, openDetail, setHeader } from '../lib/shell.js';
 import { dataModel } from '../lib/data.js';
 import { openFieldWizard } from './schema-wizard.js';
-import { IMPACT_TR, addRelationRule, addRelationType, editRelationType, removeRelationRule } from './relation-edit.js';
+import {
+  ENF_TEXT, ENF_TR, IMPACT_TR, addRelationRule, addRelationType, editRelationType, removeRelationRule, setRelationEnforcement,
+} from './relation-edit.js';
 import { addChoice, convertToChoice, convertibleFields, editChoice, mapUnlisted } from './choice-edit.js';
 
 const TYPE_TR = { string: 'Metin', integer: 'Tam sayı', decimal: 'Ondalık', boolean: 'Evet/hayır', reference: 'Referans',
   glide_date: 'Tarih', glide_date_time: 'Tarih-saat' };
 const SENS_TR = { public: 'Genel', internal: 'İç', confidential: 'Gizli', restricted: 'Kısıtlı' };
-const ENF_TR = { off: 'Kapalı', warn: 'Uyar', enforce: 'Zorla' };
-const ENF_TEXT = {
-  off: 'Kurallar denetlenmez.',
-  warn: 'İzinsiz ilişki yazılır ama kalite bulgusu olarak işaretlenir. Golden record\'a yazımda uygulanması U7\'de.',
-  enforce: 'İzinsiz ilişki reddedilir; kaynak kaydı eşleştirme kuyruğuna gider.',
-};
 const BACKLOG_TR = [['classes', 'Sınıflar'], ['fields', 'Alanlar'], ['choices', 'Değer listeleri'],
   ['relationship_types', 'İlişki tipleri'], ['relationship_rules', 'İlişki kuralları'], ['identification', 'Kimlik kuralları']];
 const TABS = ['siniflar', 'iliskiler', 'dogrulama'];
@@ -169,7 +165,7 @@ export async function renderModel(view, param) {
     const rels = relationsFor(c.name);
     if (!rels.length) return section('İzinli ilişkiler', h('p', { class: 'muted' }, 'Kural yok.'));
     return section('İzinli ilişkiler',
-      h('p', { class: 'muted small' }, `Zorlama kipi: ${ENF_TR[m.relationship_rules.enforcement]}. Kurallar alt sınıflara kalıtılır.`),
+      h('p', { class: 'muted small' }, `Uygulama kipi: ${ENF_TR[m.relationship_rules.enforcement]}. Kurallar alt sınıflara kalıtılır.`),
       h('ul', { class: 'rel-list' }, rels.map((r) => h('li', {},
         r.dir === 'parent'
           ? h('span', {}, h('strong', {}, 'Bu sınıf'), ` ${descriptor(r.rule.type, 'parent')} → `, classLink(r.other))
@@ -277,8 +273,10 @@ export async function renderModel(view, param) {
     const btn = (text, id, onclick, aria) => h('button', { class: 'btn small secondary', type: 'button', id, 'aria-label': aria || null,
       onclick: (ev) => onclick(ev.currentTarget) }, text);
     return [
-      h('div', { class: 'notice' }, h('strong', {}, `Zorlama kipi: ${ENF_TR[rr.enforcement]}. `), ENF_TEXT[rr.enforcement],
-        ' ServiceNow bu listeyi yalnızca önerir; Evren denetler ve ters yönü ayrıca tanır.'),
+      h('div', { class: 'notice', id: 'relEnforcement' }, h('strong', {}, `Uygulama kipi: ${ENF_TR[rr.enforcement]}. `),
+        ENF_TEXT[rr.enforcement], ' ServiceNow bu listeyi yalnızca önerir; Evren denetler ve ters yönü ayrıca tanır.',
+        edit ? h('span', {}, ' ', btn('Kipi değiştir…', 'relEnforcementEdit',
+          (o) => setRelationEnforcement({ current: rr.enforcement, opener: o }))) : null),
       edit ? h('div', { class: 'toolbar', id: 'relToolbar' },
         h('button', { class: 'btn', type: 'button', id: 'relRuleAdd',
           onclick: (ev) => addRelationRule({ classes: m.classes, types: m.relationship_types, opener: ev.currentTarget }) }, 'Kural ekle…'),

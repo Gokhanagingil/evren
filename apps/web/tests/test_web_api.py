@@ -3176,6 +3176,18 @@ def test_relation_rule_and_impact_change_are_drafted_from_data_model(page, base_
     expect(page.locator("#relImpactHelp")).to_contain_text("Ebeveyn düşerse")
     page.click("#ruleImpactBtn")
     expect(page.locator("#rulePreviewNotes")).to_contain_text("ilişkinin etki yönü değişir")
+    page.keyboard.press("Escape")
+    # C2.4: uygulama kipi panelden (aynı kip seçilemez; zorla kipinin provası izinsiz ilişkileri sayar)
+    expect(page.locator("#relEnforcement")).to_contain_text("Uygulama kipi: Uyar")
+    page.locator("#relEnforcementEdit").focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("#relEnfMode")).to_be_focused()
+    page.select_option("#relEnfMode", "enforce")
+    expect(page.locator("#relEnfHelp")).to_contain_text("yazılmaz")
+    page.fill("#relEnfReason", "Eksik kurallar tamamlandı")
+    page.click("#ruleImpactBtn")
+    expect(page.locator("#rulePreviewNotes")).to_contain_text("Uyar → Zorla")
+    expect(page.locator("#ruleCreate")).to_be_enabled()
     shot(page, "api_relation_rules")
 
 

@@ -206,6 +206,22 @@ def test_relation_changes_report_impact_on_existing_relations(designer, reader):
     assert not ops & {"add_relationship_type", "modify_relationship_type", "add_relation_rule", "remove_relation_rule"}
 
 
+def test_relation_enforcement_mode_preview_counts_disallowed_relations(designer, reader):
+    """C2.4: uygulama kipi değişikliğinin etki provası bugünkü izinsiz ilişkileri sayar; aynı kip reddedilir."""
+    change = {"op": "set_relation_enforcement", "table": "cmdb_rel_rule", "payload": {"enforcement": "enforce"}}
+    doc = _validate(designer, change)
+    assert doc["ok"] is True
+    [item] = doc["impact"]
+    notes = " ".join(item["notes"])
+    assert "Uyar → Zorla" in notes and "izinsiz ilişki" in notes and "Dağıtımla" in notes
+    assert isinstance(item["relation_count"], int)
+    off = _validate(designer, {**change, "payload": {"enforcement": "off"}})
+    assert off["ok"] is True and "denetlenmez" in " ".join(off["impact"][0]["notes"])
+    same = _validate(designer, {**change, "payload": {"enforcement": "warn"}})
+    assert same["ok"] is False and "zaten bu" in same["errors"][0]
+    assert reader.post("/api/v1/schema/change-sets/validate", json={"changes": [change]}, headers=CSRF).status_code == 403
+
+
 def test_relation_rule_set_is_drafted_submitted_with_impact(designer, approver):
     name = f"İlişki kuralı kaldırma {uuid.uuid4().hex[:6]}"
     r = designer.post("/api/v1/schema/change-sets", headers=CSRF, json={

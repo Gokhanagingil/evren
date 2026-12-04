@@ -50,7 +50,7 @@ from evren_core.changeset import (
 from evren_core.handover import message as handover_message
 from evren_core.model_view import model_view
 from evren_core.normalize import ascii_fold
-from evren_core.relations import RelationRules
+from evren_core.relations import ENFORCEMENT_HELP, ENFORCEMENT_TR, RelationRules
 
 from ..deps import Ctx, context, require_csrf
 from ..errors import ApiError
@@ -322,11 +322,49 @@ def _choice_impact(ctx: Ctx, cur: Any, c: Change) -> dict[str, Any]:
     return out
 
 
+#: Zorla kipine geçişte bu kadar izinsiz ilişki kalkacaksa yüksek etki (onaylayan gerekçe yazar)
+ENFORCE_HIGH = 50
+
+
+def _enforcement_impact(cur: Any, base: Any, mode: str) -> dict[str, Any]:
+    """Uygulama kipi değişikliğinin etkisi (C2.4): bugünkü ilişkilerden kaçı kurallara göre izinsiz (sınıf çifti ve tip
+    başına sayılır), kaynağın bildirdiği ve yalnız elle girilmiş olanlar. Yalnız sayı."""
+    current = (base.relationship_rules or {}).get("enforcement", "warn")
+    cur.execute("""SELECT pc.sys_class_name, t.name, cc.sys_class_name,
+                          count(*) FILTER (WHERE EXISTS (SELECT 1 FROM cmdb.cmdb_rel_ci_source s
+                                                          WHERE s.rel_sys_id = r.sys_id AND s.data_source <> 'Manual')),
+                          count(*)
+                     FROM cmdb.cmdb_rel_ci r JOIN cmdb.cmdb_rel_type t ON t.sys_id = r.type
+                     JOIN cmdb.cmdb_ci pc ON pc.sys_id = r.parent JOIN cmdb.cmdb_ci cc ON cc.sys_id = r.child
+                    GROUP BY 1, 2, 3""")
+    rules = base.relations
+    sourced = total = 0
+    for pcls, rtype, ccls, n_src, n in cur.fetchall():
+        if not rules.check(pcls, rtype, ccls).allowed:
+            sourced += n_src
+            total += n
+    notes = [f"Kip: {ENFORCEMENT_TR.get(current, current)} → {ENFORCEMENT_TR.get(mode, mode)}. {ENFORCEMENT_HELP.get(mode, '')}",
+             f"Bugün kurallara göre izinsiz ilişki: {total} (kaynağın bildirdiği {sourced})."]
+    high = False
+    if mode == "enforce" and sourced:
+        notes.append(f"Kaynağın bildirdiği {sourced} izinsiz ilişki yazılmaz olur ve bir sonraki tam ve sağlıklı çalışmada "
+                     "kalkar (devre kesici OK iken). Önce eksik kural mı, yanlış ilişki mi ayırın: eksik kural "
+                     "eklenmezse doğru bağımlılık da kaybolur.")
+        high = sourced >= ENFORCE_HIGH
+    if mode == "off" and total:
+        notes.append("Açık \"izinli olmayan ilişki\" bulguları sonraki değerlendirmede kapanır; elle ilişki girişinde "
+                     "kural denetimi yapılmaz.")
+    notes.append("Dağıtımla yürürlüğe girer (değişiklik dosyası); tersi taslak olarak hazırlanabilir.")
+    return {"relation_count": total, "notes": notes, "high": high}
+
+
 def _relation_impact(ctx: Ctx, cur: Any, c: Change) -> dict[str, Any]:
     """İlişki işleminin etkisi (F1-22): bugünkü ``cmdb_rel_ci``'da kaç ilişkinin izin durumu veya etki yönü değişir.
     Sınıf çifti başına sayılır, kural motoru eski ve yeni kurallarla değerlendirilir (yalnızca sayı)."""
     base = _effective_metadata(ctx, cur)
     p = c.payload
+    if c.op == "set_relation_enforcement":
+        return _enforcement_impact(cur, base, str(p.get("enforcement")))
     rtype = str(p.get("type") or c.element or "")
     cur.execute("""SELECT pc.sys_class_name, cc.sys_class_name, count(*)
                      FROM cmdb.cmdb_rel_ci r JOIN cmdb.cmdb_rel_type t ON t.sys_id = r.type

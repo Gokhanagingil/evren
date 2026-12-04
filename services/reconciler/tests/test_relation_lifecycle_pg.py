@@ -224,3 +224,38 @@ def test_many_relations_of_one_record_are_written_with_one_event_per_end(as_reco
     outbox = fetch_owner(as_reconciler, """SELECT count(*) FROM events.outbox WHERE aggregate_id = %s
                                              AND payload->'changes'->0->>'attribute' = 'relation'""", host)[0][0]
     assert outbox == 25
+
+
+def test_enforce_mode_does_not_write_a_disallowed_source_relation(as_reconciler, metadata):
+    """C2.4: zorla kipinde kaynaktan gelen izinsiz ilişki yazılmaz (sunucu "Runs on" sunucu kuralsız); izinli ilişki
+    yazılır. Uyar kipinde ikisi de yazılır (izinsiz olan kalite bulgusu olur)."""
+    from evren_core.relations import RelationRules
+
+    tag = uuid.uuid4().hex[:6].upper()
+    runs_on = "Runs on::Runs"
+    assert not metadata.relations.check("cmdb_ci_linux_server", runs_on, "cmdb_ci_linux_server").allowed
+
+    def fleet(store, prefix):
+        run = store.start_run(uuid.uuid4(), "BMC", mode="snapshot", started_at=NOW)
+        rels = [RelationRef(type=DEPENDS, direction="parent", target_source_key=f"{prefix}-{tag}-b"),
+                RelationRef(type=runs_on, direction="parent", target_source_key=f"{prefix}-{tag}-b")]
+        a = store.apply(IngestRecord(data_source="BMC", run_id=run, source_key=f"{prefix}-{tag}-a",
+                                     class_hint="cmdb_ci_linux_server", relations=rels, observed_at=NOW,
+                                     attributes={"name": f"enf-{prefix}-{tag}-a", "serial_number": f"EN{prefix}{tag}A"}))
+        b = store.apply(server("BMC", f"{prefix}-{tag}-b", run, f"{prefix}{tag}", "b"))
+        store.finish_run(run, completed=True)
+        return a.ci_sys_id, b.ci_sys_id
+
+    def types(a, b):
+        return sorted(r[0] for r in fetch(as_reconciler, """SELECT t.name FROM cmdb.cmdb_rel_ci r
+                                                              JOIN cmdb.cmdb_rel_type t ON t.sys_id = r.type
+                                                             WHERE r.parent = %s AND r.child = %s""", a, b))
+
+    strict = ReconcilerStore(as_reconciler, metadata, clock=lambda: NOW)
+    strict.relation_rules = RelationRules.from_metadata({**metadata.relationship_rules, "enforcement": "enforce"},
+                                                        metadata.hierarchy)
+    a, b = fleet(strict, "z")
+    assert types(a, b) == [DEPENDS]
+    warn = ReconcilerStore(as_reconciler, metadata, clock=lambda: NOW)
+    a, b = fleet(warn, "u")
+    assert types(a, b) == [DEPENDS, runs_on]

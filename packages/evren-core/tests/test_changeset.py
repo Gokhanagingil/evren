@@ -18,6 +18,7 @@ from evren_core.changeset import (
     rule_target,
 )
 from evren_core.metadata import load_metadata
+from evren_core.quality import relation_violations
 
 REPO = Path(__file__).resolve().parents[3]
 
@@ -311,3 +312,31 @@ def test_relationship_type_add_and_impact_change(md):
     assert inverse_changes(md, [add]) is None
     assert "etki yönü → ebeveyn çocuğa bağımlı" in describe(flip)
     assert rule_target(flip) == ("relation_type", "Connects to::Connected by")
+
+
+def test_relation_enforcement_mode_changes_through_change_set_and_inverse(md):
+    """C2.4: uygulama kipi (kapalı, uyar, zorla) değişiklik setiyle değişir; kurallara dokunmaz, tersi önceki kip."""
+    assert md.relations.enforcement == "warn"
+    c = Change("set_relation_enforcement", "cmdb_rel_rule", None, {"enforcement": "enforce"})
+    after = apply_changes(md, [c])
+    assert after.relations.enforcement == "enforce"
+    assert _rel_rules(after) == _rel_rules(md)
+    [back] = inverse_changes(md, [c])
+    assert back.payload == {"enforcement": "warn"} and rule_target(back) == rule_target(c) == ("relation_enforcement",)
+    assert apply_changes(after, [back]).relations.enforcement == "warn"
+    assert describe(c) == "İlişki kurallarının uygulama kipi: Zorla"
+    # Kapalı kipte izinsiz ilişki kalite bulgusu olmaz
+    off = apply_changes(md, [Change("set_relation_enforcement", "cmdb_rel_rule", None, {"enforcement": "off"})])
+    row = [("cmdb_ci_linux_server", "Runs on::Runs", "cmdb_ci_appl", "uyg-1")]
+    assert relation_violations(md, row) and relation_violations(off, row) == []
+
+
+@pytest.mark.parametrize(("payload", "fragment"), [
+    ({"enforcement": "warn"}, "zaten bu"),
+    ({"enforcement": "strict"}, "off, warn ya da enforce"),
+    ({"enforcement": "off", "rules": []}, "off, warn ya da enforce"),
+])
+def test_invalid_relation_enforcement_is_rejected(md, payload, fragment):
+    with pytest.raises(ChangeError) as exc:
+        apply_changes(md, [Change("set_relation_enforcement", "cmdb_rel_rule", None, payload)])
+    assert fragment in " ".join(exc.value.errors)

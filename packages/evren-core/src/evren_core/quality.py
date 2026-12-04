@@ -817,8 +817,11 @@ def _provisioning_plan(md: Any, scope_sql: str, scope_params: list[Any], params:
 
 
 def relation_violations(md: Any, rows: Sequence[tuple[str, str, str, str]]) -> list[dict[str, str]]:
-    """``rows``: (ebeveyn sınıfı, ilişki tipi, çocuk sınıfı, çocuk adı). İzinli olmayan veya yönü ters olanlar."""
+    """``rows``: (ebeveyn sınıfı, ilişki tipi, çocuk sınıfı, çocuk adı). İzinli olmayan veya yönü ters olanlar.
+    Uygulama kipi kapalıysa (C2.4) kural denetlenmez: bulgu yok."""
     rules = md.relations
+    if rules.enforcement == "off":
+        return []
     out = []
     for parent_class, rel_type, child_class, child_name in rows:
         verdict = rules.check(parent_class, rel_type, child_class)

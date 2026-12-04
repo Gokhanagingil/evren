@@ -1988,6 +1988,18 @@ class ReconcilerStore:
                   AND jsonb_array_length(sr.relations) > 0 AND tl.ci_sys_id <> l.ci_sys_id""").format(where),
             (data_source, value))
         rows = cur.fetchall()
+        if rows and self.relation_rules.enforcement == "enforce":
+            # Zorla kipi (C2.4): izinsiz ya da yönü ters ilişki yazılmaz. Bildirilmediği için var olan izinsiz kaynak
+            # ilişkisi ilişki yaşam döngüsüyle (tam ve sağlıklı çalışmada, ADR-0031) kalkar; elle girilen kalır.
+            cur.execute("SELECT sys_id, sys_class_name FROM cmdb.cmdb_ci WHERE sys_id = ANY(%s::bpchar[])",
+                        (sorted({r[5] for r in rows} | {r[6] for r in rows}),))
+            classes = dict(cur.fetchall())
+            kept = [r for r in rows if r[5] in classes and r[6] in classes
+                    and self.relation_rules.check(classes[r[5]], r[4], classes[r[6]]).allowed]
+            if len(kept) < len(rows):
+                log.info("İzinsiz ilişki yazılmadı (zorla kipi): %s kaynağından %d ilişki bildirimi", data_source,
+                         len(rows) - len(kept))
+            rows = kept
         if not rows:
             return
         # İlişki başına ilk ve son görülme; kayıt başına bildiren (aynı ilişkiyi iki kez listeleyen kayıt tek satır)
