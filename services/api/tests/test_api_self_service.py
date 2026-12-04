@@ -119,6 +119,22 @@ def test_requester_reads_only_own_cis_and_form_pick_lists(world):
         assert world["other"] not in json.dumps(listed) and world["app"] not in json.dumps(listed)
 
 
+def test_requester_reads_history_of_own_ci_only(world):
+    """Koşullu okuma zaman çizelgesinde de geçerli (C2): kişi sorumlu olduğu CI'ın geçmişini ve geçmiş bir andaki
+    hâlini görür; koşulu sağlamayan CI reddedilir (yalnız koşulsuz okuyan görürdü)."""
+    from datetime import UTC, datetime
+
+    now = datetime.now(UTC).isoformat()
+    with requester(world) as c:
+        own = c.get(f"/api/v1/ci/{world['own']}/timeline")
+        assert own.status_code == 200, own.text
+        as_of = c.get(f"/api/v1/ci/{world['own']}/as-of", params={"at": now})
+        assert as_of.status_code == 200 and as_of.json()["name"] == f"{world['tag']}-own"
+        for path in (f"/api/v1/ci/{world['other']}/timeline", f"/api/v1/ci/{world['other']}/as-of?at={now}"):
+            r = c.get(path.replace("+", "%2B"))
+            assert r.status_code == 403 and "koşulunu" in r.json()["error"]["message"], path
+
+
 def test_requester_without_person_record_sees_no_cis(world):
     with make_client(REQUESTER, f"{world['tag']}.kayitsiz") as c:
         r = c.get("/api/now/table/cmdb_ci_server", params={"sysparm_query": f"nameSTARTSWITH{world['tag']}"})

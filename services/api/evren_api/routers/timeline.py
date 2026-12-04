@@ -161,7 +161,7 @@ def ci_as_of(sys_id: str, at: datetime = Query(..., description="Sorgulanan an (
     md, pres = ctx.state.metadata, ctx.state.presenter
     doc = _load_ci(ctx, sys_id)
     cls_now = doc["sys_class_name"]
-    grant = ctx.require(cls_now, "read")
+    grant = ctx.require_record(cls_now, "read", sys_id)  # koşullu okuma: CI'ın bugünkü hâli koşulu sağlamalı
     created = _created_on(doc)
     require_online(ctx, at)
     with ctx.conn.cursor() as cur:
@@ -242,7 +242,7 @@ def ci_timeline(sys_id: str, ctx: Ctx = Depends(context), before: str | None = Q
     md, pres = ctx.state.metadata, ctx.state.presenter
     doc = _load_ci(ctx, sys_id)
     cls = doc["sys_class_name"]
-    grant = ctx.require(cls, "read")
+    grant = ctx.require_record(cls, "read", sys_id)
     cursor = _cursor_decode(before) if before else None
     with ctx.conn.cursor() as cur:
         cur.execute(_TIMELINE_SQL,
