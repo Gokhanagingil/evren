@@ -530,6 +530,19 @@ Değişen dış arayüz: `/api/v1` artık Entra taşıyıcı belirteciyle de oku
 | I/D | Çakışma denetimiyle ağ haritası çıkarma (IP ve ad taraması) ya da API'nin boğulması | İstek başına en çok 5 ad, 5 IP; kimlik başına dar istek sınırı, istek değil denetlenen değer sayılır (dakikada 30 değer); belirteçli istemcilere genel sınır (dakikada 600); 429 ve `Retry-After`; her aşım denetim izine bir kez (`rate_limited`), metrik `evren_http_rate_limited_total` (testli). Sınır süreç belleğindedir: küresel sınır ters vekilde | `evren_core.ratelimit`, `deps.enforce_limit` |
 | I | Etki analizinde gizli ara katmanın adının ya da gizli hizmetin kritikliğinin sızması | Gizli düğüm yalnız sayıyla; kritiklik yalnız görülebilen hizmetlerden ve kritiklik alanı görülebiliyorsa (testli) | `routers/impact.py` |
 
+### Olaydan CI'a bağlama ve replikada ilişki silme (C2, ADR-0109)
+
+Yeni okuma ucu: `GET /api/v1/identity/resolve` (olaydaki ad, FQDN, IP, seri, UUID ya da MAC → CI; yazma yok). Değişen
+dış arayüz: sn-sync, ayar açıksa ServiceNow'da `cmdb_rel_ci` Table API ile okur ve siler (`GET`, `DELETE`).
+
+| Tehdit | Senaryo | Denetim | Nerede |
+| --- | --- | --- | --- |
+| I | Çözümle görme yetkisi dışındaki CI'ın adının, sınıfının, kimliğinin öğrenilmesi | Görülemeyen CI yanıtta yer almaz, yalnız `hidden` sayısına girer (ad denetimiyle aynı görünürlük: sınıf izni, koşul, ad alanının hassasiyeti); geçersiz girdi yansıtılmaz; müşteri personeline kapalı (izin listesinde değil) (testli) | `routers/event_ci.py`, test_api_event_ci |
+| T | Çözümün kimlik dizinini, bağları ya da kuyruğu değiştirmesi | Çözümleyici salt okunur dizinle ve boş bağ deposuyla çalışır; API rolünün dizine yazma yetkisi yok; testte dizin, bağ ve kuyruk sayısı değişmez | `evren_core.event_ci.NoLinks`, `rule_preview.ReadOnlyIndex` |
+| D | Olay fırtınasında API'nin boğulması | Belirteçli istemciye genel istek sınırı (429, `Retry-After`); tek olay, alan başına en çok 5 IP/MAC | `deps.enforce_limit` |
+| T | ServiceNow'da bir kişinin oluşturduğu ilişkinin Evren'ce silinmesi | Yalnız `sys_created_by` entegrasyon kullanıcısı olan ilişki silinir; başkasınınki korunur (`kept`); Evren'de aynı ilişki yeniden varsa silinmez; sorguya giren sys_id, tip ve kullanıcı adı doğrulanır (testli) | `IreClient.delete_relation`, test_sn_sync_pg |
+| T/D | Evren'de hatalı toplu ilişki kaldırmanın ServiceNow'a yayılması | Ayar öntanımlı kapalı ve gerekçeli (denetim izinde); bekleyen silme tur sınırını aşarsa hiçbiri silinmez, sayı sistem durumunda (testli) | göç 0110, `ReplicaWorker.delete_removed_relations` |
+
 ### Değişiklik zekâsı (ADR-0065)
 
 Yeni okuma uçları: `/api/v1/changes`, `/api/v1/changes/{number}`, `/api/v1/change-risk`, `/api/v1/ci/{sys_id}/recent-changes`. Yazma yok; ServiceNow'a gidilmez.

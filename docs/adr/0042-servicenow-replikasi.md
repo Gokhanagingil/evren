@@ -103,7 +103,7 @@ Zaman damgası karşılaştırması bir değişikliği kaçırabilirdi: itme sı
 
 İki ucu da replikada eşit olan ilişki `relations` ile gönderilir. Uçlar kaynak anahtarıyla tanınır; uçlar için yalnızca sınıf ve ad gönderilir, diğer alanlar değişmez.
 
-IRE ilişki silmez. Evren'de kalkan ilişki eşlemede **kaldırıldı** olarak işaretlenir. ServiceNow'da kaldırılması şimdilik işletim prosedürüdür; bkz. Sonuçlar.
+IRE ilişki silmez. Evren'de kalkan ilişki eşlemede **kaldırıldı** olarak işaretlenir. ServiceNow'da kaldırılması şimdilik işletim prosedürüdür; bkz. Sonuçlar. Güncelleme (04.12.2026, ADR-0109): ayar açıksa sn-sync yalnız Evren'in oluşturduğu ilişkiyi Table API ile siler; öteki ilişkiler için prosedür sürer.
 
 ### 8. Hata ve yeniden deneme
 

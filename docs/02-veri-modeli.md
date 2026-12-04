@@ -90,7 +90,7 @@ ServiceNow hangi sınıfın hangi sınıfa hangi tiple bağlanacağını yalnız
   - **izinli**;
   - **yön ters**: "sunucu Runs on uygulama" yazılmış, tersi izinli;
   - **izinsiz**.
-- Zorlama kipi `off`, `warn` veya `enforce` olabilir. Bugün `warn`; golden record'a yazımda uygulanması U7'dedir. Bağlayıcı eşlemeleri ve demo verisi bu kurallarla test edilir.
+- Uygulama kipi `off` (kapalı), `warn` (uyar) veya `enforce` (zorla) olabilir; öntanımlı `warn`. Kapalı: kural denetlenmez, bulgu açılmaz, elle ilişki denetlenmez. Uyar: kaynak ilişkisi yazılır ve "izinli olmayan ilişki" bulgusu olur; elle izinsiz ilişki girilemez. Zorla: kaynaktan gelen izinsiz ilişki yazılmaz, var olan izinsiz kaynak ilişkisi bildirilmediği için ilişki yaşam döngüsüyle kalkar. Kip Veri modeli → İlişki kuralları'ndan değişiklik setiyle değişir (etki provası, onay, dağıtım; ADR-0109). Bağlayıcı eşlemeleri ve demo verisi bu kurallarla test edilir.
 
 ## Referans veriler
 

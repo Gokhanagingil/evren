@@ -2,7 +2,7 @@
 
 > Bu dosya `apps/web/content/roadmap.json` dosyasından üretilir (`python tools/build_plan.py`); elle düzenlemeyin. Aynı plan uygulamadaki **Yol Haritası** sayfasında, mimari ise **Büyük Resim** ve **Mimari Harita** sayfalarındadır.
 
-**Son güncelleme:** 04.12.2026 · **Etkin faz:** F0 — Temel ve gölge mod · **İlerleme:** 82/107 adım tamamlandı · 8 adım başka uygulamaya devredildi (ADR-0095)
+**Son güncelleme:** 04.12.2026 · **Etkin faz:** F0 — Temel ve gölge mod · **İlerleme:** 83/107 adım tamamlandı · 8 adım başka uygulamaya devredildi (ADR-0095)
 
 ## Nasıl izlenir
 
@@ -14,7 +14,7 @@
 
 > Proje sahibinin beklentisi (25.11.2026): PostgreSQL, Kafka ve OpenSearch altyapısı kurulsun; kaynak verisi anlamlandırılarak akıl katmanından geçsin (elle girdi dahil); veri modeli oluşsun; büyük resim uçtan uca tamamlansın ve tek arayüzden yönetilsin. Fazlar yönetişim için kalır; sıra bu izlekle belirlenir. Dış girdiler (Entra, ServiceNow hesabı, kaynak hesapları, hedef ortam) en sondadır. Revizyon (30.11.2026, proje sahibinin isteği): izlek gelecekteki işleri de tahminleriyle listeler; tahmin yalnız Claude'un işidir (şirket sunucularına aktarım, Entra, hesaplar ve gerçek veriyle çalışma proje sahibindedir, U10). Bir adım bitince proje sahibi 30 dakika içinde dönmezse önerilen sıradaki adımla devam edilir (zamanlayıcıyla). Kurum tarafı maddeler (F2-02, F2-03, F2-04, F3-01; isteğe bağlı F2-15) izleğe girmez.
 
-**İzlek ilerlemesi:** 24/27 adım tamamlandı
+**İzlek ilerlemesi:** 25/28 adım tamamlandı
 
 - [x] **U1** Altyapı yığını: Evren konteyner imajı; tek komutla PostgreSQL + Kafka + OpenSearch + Evren servisleri; şema/rol kurulum aracı; CI'da yığın ayağa kalkar ve sağlık denetlenir — _Tamamlandı_ (ilgili: F0-10)
 - [x] **U2** Olay omurgası: alım geçidi (bağlayıcı kimliği) → Kafka → uzlaştırıcı tüketicisi → golden record → değişiklik olayları Kafka'ya (outbox yayını) — _Tamamlandı_ (ilgili: F0-10)
@@ -47,6 +47,7 @@
 - [ ] **I1** ITSM devri: ITSM uygulaması canlıya geçince Evren'deki donmuş süreç modülünün kaldırılması (ITSM'e veri, P2'deki paylaşım şemasıyla) — _Planlandı_ (ilgili: F4-13, F2-19, F4-01) — tahmin: ~2–3 saat
   - Sizden gereken: ITSM uygulaması için depo
 - [x] **P2** Uygulamalar arası veri paylaşımı (FDW, Evren tarafı): sürümlü share_v1 paylaşım şeması, tüketici rolleri ve satır kapsamı, istenen durum aracı; ITSM ve GRC CI'ı salt okunur seçer — _Tamamlandı_ (ilgili: F2-20, F2-19, F4-13)
+- [x] **C2** CMDB'nin küçük eksikleri: zaman çizelgesi koşullu okumada, kuyruk ataması ve emeklilikte destek grubu bildirimi, olaydan CI'a bağlama (CI tanıma hizmeti), ilişki kurallarının uygulama kipi panelden, replikada kalkan ilişkinin silinmesi, yetim bağlayıcı süreci — _Tamamlandı_ (ilgili: F4-01, F1-15, F1-22, F2-01, F1-10)
 
 ## Sıradaki adımlar (fazlara göre)
 
@@ -388,12 +389,12 @@ ServiceNow formlarında CI seçimi Evren aramasıyla yapılır. Yapay zekâ öne
 
 ## F4 · ITSM ile yakın çalışma
 
-_Ay 12+ · 2028 (öneri)_ · 3/5 adım
+_Ay 12+ · 2028 (öneri)_ · 4/5 adım
 
 Süreç kayıtları ITSM uygulamasındadır (ADR-0095). Evren ITSM'e CI tanıma, etki, 'ne değişti?' ve görev isteği hizmetini verir; Evren'in içinde kurulan süreç modülü ITSM uygulamasına devredilir.
 
-- [ ] **F4-01** Olay → CI bağlama (event management) için kimlik motorunun kullanımı — _Planlandı_
-  - Not: 03.12.2026: Evren'de kalır (ADR-0095) — CI tanıma hizmeti: olaydaki ya da kayıttaki ad ve IP → CI, kimlik motoruyla; korelasyon ve olayın işlenmesi ITSM'de.
+- [x] **F4-01** Olay → CI bağlama (event management) için kimlik motorunun kullanımı
+  - Not: 03.12.2026: Evren'de kalır (ADR-0095) — CI tanıma hizmeti: olaydaki ya da kayıttaki ad ve IP → CI, kimlik motoruyla; korelasyon ve olayın işlenmesi ITSM'de. · 04.12.2026 (C2.3, ADR-0109): Evren tarafı tamam — GET /api/v1/identity/resolve olaydaki ad, FQDN, IP, seri, UUID ya da MAC'i uzlaştırıcının kimlik motoruyla CI'a çözer (yazma yok; bulundu, olası, belirsiz, bulunamadı). Korelasyon ve olayın işlenmesi ITSM'de.
 - [x] **F4-02** Task veri modeli tasarımı (ServiceNow task deseni)
   - Not: 02.12.2026 E1.1 (ADR-0077, göç 0073): ServiceNow task deseni metadata'da (metadata/task_model.yaml; evren_core.task_model). Soyağacı task → incident, problem, change_request, sc_request, sc_req_item, sc_task; ServiceNow alan adları (taban alanlar sütun, sınıf alanları class_attributes), sınıfa göre saklanan durum değerleri (Change -5…4 ve Incident 6/7/8 belgeden doğrulandı; doğrulanamayanlar verify: true, U10), seçim kalıtımı, etki × aciliyet önceliği, önekli 7 haneli numara. itsm şeması: kayıt silinmez, sınıf/numara/açılış değişmez, günlük (sys_journal_field) yalnız eklenir, etkilenen CI'lar task_ci. Süreç uzmanı rolü (Evren.ItsmAgent); CMDB okuyucusu kayıtları görmez; görülemeyen CI'ın adı yazılmaz. /api/v1/records (liste, ayrıntı, açma, not); İşlerim → Kayıtlar. İtirazla: ServiceNow kayıtları taşınmadı ve ServiceNow'a yazılmadı (kural 11), gov.task soyağacına alınmadı, F4-03 öne alındı (E1.7). · 03.12.2026: ITSM uygulamasına devredilecek (F4-13, ADR-0095)
 - [-] **F4-03** Incident/Change pilot kapsamı ve ServiceNow lisans çıkış planı — _Devredildi_
