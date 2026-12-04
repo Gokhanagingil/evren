@@ -176,7 +176,8 @@ Doğrulanınca bu bölümden kaldırılacak.
 - **GRC okuması:** `GrcClient.ai_systems` ve simülatör (bugün 403); görev çalışanı `refresh_ai_systems` (saatte bir; 403'te neden yazılır; boş liste önceki yansımayı silmez); göç 0106 (`gov.grc_ai_system`, `gov.grc_ai_sync`; yalnız görev çalışanı yazar).
 - **Tek karar:** öneri ucu, MCP, açıklama ve sorgu yardımcıları, YZ-01 ve politika provası aynı işlevi kullanır (`policy_state.ai_policy`); Yapay zekâ sayfası karar kaynağını ve GRC kaydını gösterir.
 - **Sözleşme:** docs/18 (konu başına GRC ve Evren, GRC'den istenenler G1–G6, yapay zekâ geçiş adımları, kaldırma planı, kabul ölçütleri); ADR-0107; docs/16'ya G6; docs/08, docs/06 (tehdit modeli), kılavuz (Yapay zekâ → GRC kaydı), mimari harita, CLAUDE.md.
-- **Testler:** çekirdek (her GRC koşulu, yerel değerlendirmenin yerine geçme, düşüş, durum ve model onayı, kod doğrulaması, panel alanı); GRC istemcisi ve simülatörü; görev çalışanı (gerçek PostgreSQL: 403, açılma, boş liste, eski yansıma, YZ-01, API rolü yazamaz); API (politika seti, öneri ve MCP aynı karar, sayfa); tarayıcı (panelde GRC kodu alanı).
+- **Testler:** çekirdek (her GRC koşulu, yerel değerlendirmenin yerine geçme, düşüş, durum ve model onayı, kod doğrulaması, panel alanı); GRC istemcisi ve simülatörü; görev çalışanı (gerçek PostgreSQL: 403, açılma, boş liste, eski yansıma, YZ-01, API rolü yazamaz); API (politika seti, öneri ve MCP aynı karar, sayfa); tarayıcı (panelde GRC kodu alanı, isteğe bağlı; Yapay zekâ sayfasında GRC'ye bağlı kullanım, son okuma zamanı ve GRC okunamadığında uyarı notu).
+- **Düzeltmeler:** son okuma zamanı tarih biçimleyiciyle bozuk yazılıyordu (önizlemede görüldü, testle kilitlendi); süreç kayıtları tarayıcı testinde 300 ms gecikmeli aramayla yarış (GitHub'da bir kez düştü) giderildi.
 
 ### V2 — Kaynak gözlem katmanı ve Kaynak verisi gezgini (03.12.2026) — izlek V2 tamam
 
