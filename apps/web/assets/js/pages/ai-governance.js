@@ -1,7 +1,7 @@
 // Yapay zekâ yönetişimi (Z1.5, F3-05, ADR-0070). Önce tek cümle özet ve dört kart, sonra kullanımlar (kapıdan geçiyor mu,
 // neden; etki değerlendirmesi özeti, ayrıntısı açılır), onaylı modeller, GRC'ye giden kontroller; ISO/IEC 42001
 // eşlemesi açılır bölümde. Değiştirmek için Politikalar → Yapay zekâ yönetişimi (değişiklik seti, dört göz). Yalnız okur.
-import { h, append, clear, formatDate, metric, pill, section } from '../lib/dom.js';
+import { h, append, clear, formatDate, formatDateTime, metric, pill, section } from '../lib/dom.js';
 import { setHeader } from '../lib/shell.js';
 import { aiGovernance, backend } from '../lib/data.js';
 
@@ -95,7 +95,7 @@ export async function renderAiGovernance(view) {
     section('Kullanımlar', d.grc?.linked ? h('p', { class: `notice ${d.grc.available ? '' : 'warn'}`.trim(), id: 'aiGrcNote', role: 'note' },
       d.grc.available
         ? `${d.grc.linked} kullanımın değerlendirmesini GRC Platformu'ndaki yapay zekâ sistemi kaydı veriyor (risk sınıfı ve yaşam döngüsü GRC'nin kararı; `
-          + `son okuma ${formatDate(d.grc.synced_at)}).`
+          + `son okuma ${formatDateTime(d.grc.synced_at)}).`
         : `${d.grc.linked} kullanım GRC kaydına bağlı ama kayıtlar okunamıyor: ${d.grc.note || 'GRC yanıt vermiyor.'} Bu sürede yerel etki değerlendirmesi kullanılıyor.`) : null,
       h('ul', { class: 'mini', id: 'aiUses' }, built.map(useItem)),
       planned.length ? h('details', { id: 'aiPlanned' }, h('summary', {}, `Planlı yetenekler (${planned.length}) · kapalı`),

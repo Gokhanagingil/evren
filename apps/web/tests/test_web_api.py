@@ -4330,6 +4330,57 @@ def test_ai_governance_page_shows_gate_assessment_and_iso_mapping(browser, polic
     mobile.close()
 
 
+def test_ai_governance_page_shows_grc_linked_use_and_unreadable_grc(browser, policy_manager_url):
+    """G1 (ADR-0107): GRC kaydına bağlı kullanımda kayıt (risk sınıfı, yaşam döngüsü, gözden geçirme) ve "GRC: <risk>"
+    rozeti görünür; bölüm notu son okumayı gün, ay, yıl ve saatle yazar. GRC okunamazsa not uyarıya döner ve yerel
+    değerlendirmeye düşüldüğü yazılır. Yanıt sunucudan alınıp yalnız GRC alanları değiştirilir (paylaşılan veritabanına
+    politika yayımlanmaz; arka uç tarafı API testinde)."""
+    import json
+
+    def linked(available: bool):
+        def handle(route):
+            body = route.fetch().json()
+            use = next(u for u in body["uses"] if u["id"] == "kurum-asistani")
+            use["grc_system"] = "YZS-0003"
+            if available:
+                use["assessment_source"] = "grc"
+                use["grc_record"] = {"code": "YZS-0003", "name": "Evren kurum asistanı", "lifecycle": "production",
+                                     "lifecycle_tr": "üretim", "risk_class": "limited", "risk_class_tr": "sınırlı riskli",
+                                     "review_date": "2027-06-01", "last_evaluated_on": "2026-11-20", "human_oversight": True}
+            else:
+                use["assessment_source"] = "local_fallback"
+                use["grc_record"] = None
+            body["grc"] = {"available": available, "records": 3 if available else 0, "linked": 1,
+                           "fallback": 0 if available else 1, "synced_at": "2026-12-04T05:28:55+00:00" if available else None,
+                           "tried_at": "2026-12-04T05:28:55+00:00",
+                           "note": None if available else "GRC kaynağı makine anahtarına kapalı (403)."}
+            route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
+        return handle
+
+    context = browser.new_context(viewport={"width": 1440, "height": 900}, locale="tr-TR")
+    pg = context.new_page()
+    problems: list[str] = []
+    pg.on("pageerror", lambda e: problems.append(str(e)))
+    pg.route("**/api/v1/ai/governance", linked(True))
+    pg.goto(policy_manager_url + "/#/yapay-zeka")
+    expect(pg.locator("#aiGrc-kurum-asistani")).to_contain_text("GRC kaydı YZS-0003 (Evren kurum asistanı): sınırlı riskli, üretim")
+    expect(pg.locator("#aiGrc-kurum-asistani")).to_contain_text("gözden geçirme 01.06.2027")
+    expect(pg.locator("#aiUse-kurum-asistani")).to_contain_text("GRC: sınırlı riskli")
+    expect(pg.locator("#aiGrcNote")).to_contain_text("1 kullanımın değerlendirmesini GRC Platformu")
+    expect(pg.locator("#aiGrcNote")).to_contain_text("son okuma 04.12.2026")
+    expect(pg.locator("#aiGrcNote")).not_to_contain_text("T05")
+    expect(pg.locator("#aiGrcNote")).not_to_have_class(re.compile(r"\bwarn\b"))
+    shot(pg, "web_api_ai_grc")
+    pg.unroute("**/api/v1/ai/governance")
+    pg.route("**/api/v1/ai/governance", linked(False))
+    pg.reload()
+    expect(pg.locator("#aiGrcNote")).to_have_class(re.compile(r"\bwarn\b"))
+    expect(pg.locator("#aiGrcNote")).to_contain_text("kayıtlar okunamıyor: GRC kaynağı makine anahtarına kapalı (403).")
+    expect(pg.locator("#aiGrc-kurum-asistani")).to_contain_text("okunamadı; yerel etki değerlendirmesi kullanılıyor")
+    assert not problems, problems
+    context.close()
+
+
 @pytest.fixture(scope="module")
 def license_manager_url():
     """Lisans yöneticisi oturumu (Z1.6, ADR-0071)."""
