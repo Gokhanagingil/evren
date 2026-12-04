@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -149,3 +150,42 @@ def test_archive_settings_require_a_valid_key_and_absolute_dir(tmp_path):
         with pytest.raises(ConfigError):
             RunnerConfig.from_env({**base, "EVREN_ARCHIVE_KEY_FILE": str(key), **bad})
     assert RunnerConfig.from_env({k: v for k, v in base.items() if k != "EVREN_ARCHIVE_DIR"}).archive_dir is None
+
+
+def _alive(pid: int) -> bool:
+    """Süreç yaşıyor mu (zombi ölü sayılır: konteynerde PID 1 her zaman toplamaz)."""
+    try:
+        with open(f"/proc/{pid}/status", encoding="ascii") as fh:
+            return not any(line.startswith("State:") and "Z" in line.split()[1] for line in fh)
+    except FileNotFoundError:
+        return False
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="PR_SET_PDEATHSIG yalnız Linux'ta")
+def test_connector_process_dies_with_the_runner():
+    """C2.6: çalıştırıcı ani ölümle (SIGKILL) giderse bağlayıcı süreci yetim kalıp yazmayı sürdürmez."""
+    import os
+    import signal
+    import subprocess
+    import time
+
+    code = ("import os, subprocess, sys, time\n"
+            "from evren_connector_runner.runner import die_with_parent\n"
+            "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], start_new_session=True,\n"
+            "                     preexec_fn=die_with_parent(os.getpid()))\n"
+            "print(p.pid, flush=True)\n"
+            "time.sleep(60)\n")
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)}
+    parent = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, env=env)
+    try:
+        child = int(parent.stdout.readline())
+        assert _alive(child)
+        parent.send_signal(signal.SIGKILL)
+        parent.wait(5)
+        deadline = time.monotonic() + 5
+        while _alive(child) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert not _alive(child)
+    finally:
+        parent.kill()
+        parent.stdout.close()

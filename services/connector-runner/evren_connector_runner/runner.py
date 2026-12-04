@@ -14,6 +14,8 @@ boş yuva kadar bekleyen isteği al ve başlat. Her saniye: biten süreçleri so
 """
 from __future__ import annotations
 
+import ctypes
+import ctypes.util
 import json
 import logging
 import os
@@ -56,6 +58,29 @@ PASS_ENV = ("PATH", "LANG", "LC_ALL", "SSL_CERT_FILE", "SSL_CERT_DIR", "HTTPS_PR
 SUMMARY_KEYS = ("fetched", "mapped", "skipped", "sent", "errors", "completed", "gateway_state", "archive",
                 "from_archive")  # archive: içeriksiz özet (C1.9c)
 _URL = re.compile(r"https?://[^\s\"'<>]+")
+
+
+#: Linux prctl(2) seçeneği: ebeveyn ölünce gönderilecek sinyal
+PR_SET_PDEATHSIG = 1
+
+
+def die_with_parent(parent_pid: int) -> Callable[[], None]:
+    """Alt süreç, çalıştırıcı ölünce (ör. bellek yetersizliğinde SIGKILL) SIGTERM alır; yetim kalıp kaynağa ve geçide
+    yazmayı sürdürmez (C2.6). Yalnız Linux; başka sistemde etkisiz. Çalıştırıcı alt süreci ana iş parçacığında başlatır
+    (Linux bu sinyali çatallayan iş parçacığı bitince gönderir). Ebeveyn ``prctl``'den önce öldüyse alt süreç hemen
+    çıkar. Konteynerde çalıştırıcı PID 1 olduğundan onun ölümü zaten bütün süreçleri bitirir; bu, systemd ve geliştirme
+    kurulumları içindir."""
+
+    def _apply() -> None:  # pragma: no cover - alt süreçte, exec'ten önce çalışır
+        try:
+            libc = ctypes.CDLL(ctypes.util.find_library("c") or "libc.so.6", use_errno=True)
+            libc.prctl(PR_SET_PDEATHSIG, signal.SIGTERM)
+        except (OSError, AttributeError):
+            return
+        if os.getppid() != parent_pid:
+            os._exit(1)
+
+    return _apply
 
 
 @dataclass
@@ -369,7 +394,7 @@ class Runner:
         # kabuk yok, argümanlar sabit liste; ortam en az hâliyle (child_env)
         proc = subprocess.Popen(self.argv(inst, mode, since, run_id, archived), env=self.child_env(inst),
                                 stdin=subprocess.DEVNULL, stdout=out, stderr=err, cwd=str(REPO_ROOT),
-                                start_new_session=True)
+                                start_new_session=True, preexec_fn=die_with_parent(os.getpid()))
         log.info("%s: çalışma başladı (istek=%s, çalışma=%s, mod=%s)", inst.name, rid, run_id, mode)
         return Job(rid, inst, run_id, mode, proc, out, err, time.monotonic() + inst.max_runtime_minutes * 60)
 
