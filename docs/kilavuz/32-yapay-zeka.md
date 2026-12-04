@@ -31,9 +31,21 @@ Gözden geçirme tarihi geçince kullanım kendiliğinden durur ve istekler redd
 
 Sayfadaki ISO/IEC 42001 eşlemesi Evren'in kendi özetidir; kurumun yapay zekâ politikasının yerine geçmez.
 
+### GRC Platformu'ndaki kayıt
+
+Yapay zekâ sistemlerinin envanteri ve risk sınıfı GRC Platformu'nun işidir. Bir kullanımı GRC'deki kaydına bağlamak için politikanın **Kullanımlar** bölümünde kullanımın GRC kodunu girin (ör. `YZS-0003`). Bundan sonra etki değerlendirmesinin yerine GRC kaydına bakılır:
+
+- risk sınıfı belirlenmiş ve yasaklı olmamalı;
+- yaşam döngüsü pilot ya da üretim olmalı;
+- gözden geçirme tarihi geçmemiş olmalı;
+- yüksek riskte insan gözetimi tanımlı olmalı.
+
+Evren GRC'deki kayıtları saatte bir okur. Okuyamıyorsa (GRC bu kaydı henüz açmadıysa ya da yedi günden uzun süredir ulaşılamıyorsa) Evren'deki etki değerlendirmesine döner. Sayfa bunu kullanımın altında yazar. Ayrıntı: [GRC devri](belge:18-grc-devri).
+
 ## Teknik ayrıntı
 
 - [Yapay zekâ ilkeleri](belge:11-yapay-zeka)
 - [MCP sözleşmesi](belge:09-mcp-sozlesmesi)
 - [Evren MCP sunucusu (karar kaydı)](belge:adr/0043-evren-mcp-sunucusu)
 - [Yapay zekâ etki değerlendirmesi (karar kaydı)](belge:adr/0070-yapay-zeka-etki-degerlendirmesi)
+- [GRC devri (karar kaydı)](belge:adr/0107-grc-devri)

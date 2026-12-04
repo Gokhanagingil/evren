@@ -150,7 +150,7 @@ def test_every_form_field_exists_in_the_policy_files(md):
                 for f in form["fields"]:
                     key_value = {str(k): v for k, v in value.items()} if all(not isinstance(v, dict) for v in value.values()) \
                         else {str(k): {str(a): b for a, b in v.items()} for k, v in value.items()}
-                    assert _resolve(key_value, f["path"]) is not None, (pid, section, f["path"])
+                    assert _resolve(key_value, f["path"]) is not None or f.get("optional"), (pid, section, f["path"])
             else:
                 assert isinstance(value, list) and all(form["key"] in row for row in value), (pid, section)
                 for f in form["fields"]:

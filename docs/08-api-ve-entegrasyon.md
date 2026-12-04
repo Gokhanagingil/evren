@@ -611,11 +611,18 @@ kayıtlar gözlem deposundan (OpenSearch `evren-observations`).
   `proposed_30d`, `accepted_30d`, `rejected_30d`, `pending`, `oldest_pending_days`), `denied_30d`), `models` (`id`,
   `label`, `deployment`, `max_sensitivity`, `supplier`), `iso42001` (`control`, `area`, `topic`, `evren`, `where`,
   `status`: `ok` | `gap` | `external`), `controls` (YZ-01, YZ-02), `denied_30d`, `max_residual`, `decision_days`,
-  `can.policy`.
+  `can.policy`. G1 (ADR-0107): her kullanımda `grc_system` (bağlı GRC kodu ya da `null`), `assessment_source`
+  (`grc` | `local` | `local_fallback`), `grc_record` (`code`, `name`, `lifecycle`, `risk_class`, Türkçe adları,
+  `review_date`, `last_evaluated_on`, `human_oversight` evet/hayır); üst düzeyde `grc` (`available`, `records`, `note`,
+  `synced_at`, `tried_at`, `linked`, `fallback`).
 - Öneri listesinde `ai_use`, `ai_use_label`, `model_id`.
 - Kontroller: `GET /api/v1/controls` `YZ-01` ve `YZ-02` içerir; GRC bağı (`gov.grc_link.control`) bunları kabul eder.
 - Politika: `set_policy`, `table: "ai_governance"`, bölümler `uses`, `assessments`, `models`, `max_residual`,
-  `decision_days` (ADR-0067).
+  `decision_days` (ADR-0067). `uses.<kullanım>.grc_system`: GRC Platformu'ndaki yapay zekâ sistemi kodu (`^[A-Za-z0-9-]{2,40}$`,
+  boş = yerel değerlendirme; G1).
+- GRC'den okunan: `GET /api/tdr/ai_systems` (makine anahtarıyla, görev çalışanı saatte bir; sözleşme
+  [docs/18](18-grc-devri.md)). Kapı nedenleri: `grc_kayit_yok`, `grc_yasakli`, `grc_siniflandirilmadi`,
+  `grc_yasam_dongusu`, `grc_gozden_gecirme`, `grc_insan_gozetimi`.
 - Kapı: öneri ve MCP çağrısında 403 / `isError` `yz_kapisi` (bkz. docs/09).
 
 ### Lisans yönetimi (ADR-0071)

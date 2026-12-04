@@ -405,7 +405,7 @@ POLICIES: dict[str, PolicySpec] = {
                 _choice(f"{meta['label']}: modele giden en hassas veri", _AI_SENS, u, "data_sensitivity"),
                 _choice(f"{meta['label']}: model bildirilmesi", _AI_REQ, u, "require_model"),
                 _text(f"{meta['label']}: GRC'deki yapay zekâ sistemi kodu (ör. YZS-0003; boşsa yerel değerlendirme)",
-                      0, 40, u, "grc_system"))]},
+                      0, 40, u, "grc_system") | {"optional": True})]},
          "assessments": {"kind": "rows", "key": "use", "per_row": True, "removable": True,
                          "row_labels": {u: m["label"] for u, m in AI_USES.items()},
                          "fields": _AI_ASSESS,

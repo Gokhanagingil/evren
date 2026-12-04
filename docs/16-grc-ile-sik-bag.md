@@ -14,6 +14,8 @@ yerleri belirle ve burada bir eksiğimiz olup olmadığını kontrol et."
 
 ## Özet
 
+Devrin tamamı (hangi işin GRC'ye geçtiği, hangisinin Evren'de kaldığı, kaldırma planı) [docs/18](18-grc-devri.md)'dedir.
+
 Bağ iki yönlüdür:
 
 - GRC Evren'i ServiceNow gibi okur (Table API).
@@ -80,6 +82,7 @@ Ayrıca GRC tarafında kurumun karar vereceği dört geliştirme önerisi var.
 | G3 | `policy_exceptions` kaynağında `machine="r"` (`tedarik/modules/compliance.py`). Evren istisna kodunu doğrular ve süresi dolanı kaldırır. | Bir sözcük |
 | G4 | (İleride) GRC bulgusu, erişim gözden geçirmesi ve denetim evreninde uygulamanın CI bağı (`ci_id`). Kontrol çalışmasında isteğe bağlı CI listesi. | GRC geliştirmesi |
 | G5 | (İleride) Makine anahtarının kapsamının daraltılması: istemci başına anahtar ve kaynak izni. | GRC geliştirmesi |
+| G6 | `ai_systems` kaynağında `machine="r"` (`tedarik/modules/ai_inventory.py`) ve Evren'in yapay zekâ kullanımlarının kayıtları. Evren'in yapay zekâ kapısı GRC kaydına bakar (G1, ADR-0107; [docs/18](18-grc-devri.md)). | Bir sözcük + veri girişi |
 
 ## Karar bekleyen
 

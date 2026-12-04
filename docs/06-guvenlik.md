@@ -585,6 +585,8 @@ Yeni uç: `GET /api/v1/ai/governance` (okur). Kapı öneri ucunda ve MCP `tools/
 | R | Reddedilen yapay zekâ isteğinin izinin kalmaması | Her ret `ai_use_denied` olarak denetim izinde (kullanım, kanal, model, neden kodu; girdi değil); mühürlü | `audit.security_event` |
 | I | GRC kanıtıyla öneri içeriğinin sızması | Görev çalışanı öneri tablosunu okuyamaz; YZ-02 içeriksiz görünümlerden (numara, tür, yaş) | `ai.proposal_stats`, `ai.proposal_waiting` |
 | T | Tek kişinin değerlendirmeyi kendisi onaylayıp kapıyı açması | Değerlendirme politika değişiklik setiyle: hazırlayan onaylayamaz, prova kapının kararını söyler | `policy_edit.POLICIES["ai_governance"]` |
+| S/T | GRC'deki kaydın değiştirilmesiyle (ya da sahte GRC yanıtıyla) kapının açılması (G1, ADR-0107) | GRC okuması yalnız görev çalışanında, makine anahtarı dosyadan, yönlendirme izlenmez, TLS; yalnız kapının alanları alınır ve biçimce denetlenir; kullanımın GRC koduna bağlanması dört gözlü politika setiyle; Evren'deki durum, model onayı ve veri hassasiyeti GRC'den bağımsız kalır (sınamalı) | `grc.GrcClient.ai_systems`, `ai_governance.gate`, göç 0106 |
+| D | GRC kesilince ya da boş liste dönünce yapay zekâ kullanımlarının toplu kapanması | Boş liste önceki yansımayı silmez; yansıma yedi gün geçerli, sonra yerel değerlendirmeye düşülür (geçiş döneminde); karar kaynağı sayfada görünür (sınamalı) | `evren_governance.grc.refresh_ai_systems`, `with_grc` |
 
 ### Lisans yönetimi (ADR-0071)
 
