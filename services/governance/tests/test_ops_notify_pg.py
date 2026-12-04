@@ -323,8 +323,11 @@ def test_retirement_candidates_notify_steward_daily_and_owner_once(tx):
     owner = person(tx, f"sahip.{tag}@ornek.local")
     tx.execute("UPDATE insight.staleness_case SET status = 'dismissed', closed_at = now(), decided_by = 'test', "
                "decision_note = 'sınama öncesi temizlik' WHERE status = 'open'")  # işlem sonunda geri alınır
-    cis = [tx.execute("""INSERT INTO cmdb.cmdb_ci (sys_class_name, name, owned_by) VALUES ('cmdb_ci_linux_server', %s, %s)
-                         RETURNING sys_id""", (f"eski-{tag}-{i}", owner if i == 0 else None)).fetchone()[0]
+    group = tx.execute("INSERT INTO ref.sys_user_group (sys_id, name) VALUES (%s, %s) RETURNING sys_id",
+                       (uuid.uuid4().hex, f"Linux Ekibi {tag}")).fetchone()[0]
+    cis = [tx.execute("""INSERT INTO cmdb.cmdb_ci (sys_class_name, name, owned_by, support_group)
+                         VALUES ('cmdb_ci_linux_server', %s, %s, %s) RETURNING sys_id""",
+                      (f"eski-{tag}-{i}", owner if i == 0 else None, group if i == 1 else None)).fetchone()[0]
            for i in range(3)]
     cases = [tx.execute("""INSERT INTO insight.staleness_case (ci_sys_id, stage, rule_class, last_seen, opened_at, updated_at)
                            VALUES (%s, %s, 'cmdb_ci_server', now() - make_interval(days => %s), now() - interval '30 days',
@@ -343,18 +346,64 @@ def test_retirement_candidates_notify_steward_daily_and_owner_once(tx):
                           WHERE dedup_key LIKE 'staleness%%' AND created_at = now() ORDER BY kind""").fetchall()
     digest = [r for r in rows if r[0] == "retirement_candidates"]
     if earlier:
-        assert digest == [] and made == 1                    # bugünün özeti zaten var: ikincisi yazılmaz
+        assert digest == [] and made == 2                    # bugünün özeti zaten var: ikincisi yazılmaz
     else:
         assert len(digest) == 1 and digest[0][1:3] == ("role", "evren_data_steward") and digest[0][4] == "#/eskime"
-        assert digest[0][3] == "1 CI emekliye ayırma adayı oldu (açık aday 2)" and made == 2
+        assert digest[0][3] == "1 CI emekliye ayırma adayı oldu (açık aday 2)" and made == 3
     own = [r for r in rows if r[0] == "retirement_candidate_owner"]
     assert own == [("retirement_candidate_owner", "user", owner, f"Sahibi olduğunuz CI 95 gündür görülmüyor: eski-{tag}-0",
                     f"#/ci/{cis[0]}")]
+    grp = [r for r in rows if r[0] == "retirement_candidate_group"]  # C2.2: destek grubuna da bir kez
+    assert grp == [("retirement_candidate_group", "group", group,
+                    f"Destek grubunuzun CI'ı 120 gündür görülmüyor: eski-{tag}-1", f"#/ci/{cis[1]}")]
     assert notifier().from_staleness(tx) == 0  # aynı gün ve aynı öneri için ikinci bildirim yok
     with pytest.raises(psycopg.errors.InsufficientPrivilege), tx.transaction():
         tx.execute("UPDATE insight.staleness_case SET status = 'retired' WHERE sys_id = %s", (cases[0],))
     with pytest.raises(psycopg.errors.InsufficientPrivilege), tx.transaction():
         tx.execute("SELECT observations FROM insight.staleness_case LIMIT 1")
+
+
+def _source(conn, key):
+    conn.execute("""INSERT INTO ingest.source_record (data_source, source_key, class_hint, attributes, content_hash)
+                    VALUES ('Zabbix', %s, 'cmdb_ci_linux_server', '{}', 'x')""", (key,))
+
+
+def test_queue_assignment_notifies_each_assignee_once_per_new_assignment(tx):
+    """C2.2: eşleştirme kuyruğunda atanan kişiye (kişi yoksa gruba) tek bildirim; toplu atamada kayıt başına değil.
+    Aynı atama ikinci turda bildirim üretmez; yeni atama yeni bildirim üretir. Görev çalışanı kuyruğun yalnız atama
+    sütunlarını okuyabilir (göç 0108)."""
+    tag = uuid.uuid4().hex[:6]
+    user = person(tx, f"analist.{tag}@ornek.local")
+    grp = tx.execute("INSERT INTO ref.sys_user_group (sys_id, name) VALUES (%s, %s) RETURNING sys_id",
+                       (uuid.uuid4().hex, f"Eşleştirme Ekibi {tag}")).fetchone()[0]
+    for i, (u, g) in enumerate(((user, None), (user, None), (user, grp), (None, grp))):
+        _source(tx, f"kuyruk-{tag}-{i}")
+        tx.execute("""INSERT INTO ingest.match_candidate (data_source, source_key, reason, assigned_user, assigned_group,
+                                                          assigned_by, assigned_at)
+                      VALUES ('Zabbix', %s, 'insufficient', %s, %s, 'test', now() - interval '1 minute')""",
+                   (f"kuyruk-{tag}-{i}", u, g))
+    as_worker(tx)
+    assert notifier().from_queue(tx) >= 2
+    rows = tx.execute("""SELECT audience_kind, audience, title, link FROM notify.notification
+                          WHERE kind = 'match_assigned' AND audience = ANY(%s::text[]) ORDER BY audience_kind""",
+                      ([user, grp],)).fetchall()
+    assert rows == [("group", grp, "Grubunuza atanmış 1 açık eşleştirme kaydı var", "#/kuyruk"),
+                    ("user", user, "Size atanmış 3 açık eşleştirme kaydı var", "#/kuyruk")]
+    before = len(rows)
+    notifier().from_queue(tx)
+    assert tx.execute("SELECT count(*) FROM notify.notification WHERE kind = 'match_assigned' AND audience = ANY(%s::text[])",
+                      ([user, grp],)).fetchone()[0] == before          # aynı atama: ikinci bildirim yok
+    tx.execute("RESET ROLE")
+    _source(tx, f"kuyruk-{tag}-yeni")
+    tx.execute("""INSERT INTO ingest.match_candidate (data_source, source_key, reason, assigned_user, assigned_by, assigned_at)
+                  VALUES ('Zabbix', %s, 'insufficient', %s, 'test', now())""", (f"kuyruk-{tag}-yeni", user))
+    as_worker(tx)
+    notifier().from_queue(tx)
+    titles = [r[0] for r in tx.execute("""SELECT title FROM notify.notification WHERE kind = 'match_assigned'
+                                           AND audience = %s ORDER BY created_at, title""", (user,)).fetchall()]
+    assert "Size atanmış 4 açık eşleştirme kaydı var" in titles
+    with pytest.raises(psycopg.errors.InsufficientPrivilege), tx.transaction():
+        tx.execute("SELECT features FROM ingest.match_candidate LIMIT 1")   # içerik okunamaz
 
 
 def test_customer_staff_gets_no_notification_about_another_customers_ci(tx):

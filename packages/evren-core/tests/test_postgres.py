@@ -1151,6 +1151,8 @@ def test_least_privilege_boundaries(role, statement):
         ("evren_auditor_ro", "SELECT count(*) FROM audit.trail WHERE source = 'itsm'"),
         ("evren_app_governance", "SELECT id, sys_created_on, value_digest FROM itsm.sys_audit LIMIT 1"),
         ("evren_app_archive", "SELECT id, sys_created_on FROM itsm.sys_audit LIMIT 1"),
+        # 0108 (C2.2): görev çalışanı atama bildirimi için kuyruğun yalnız atama sütunlarını okur
+        ("evren_app_governance", "SELECT assigned_user, assigned_group, assigned_at FROM ingest.match_candidate LIMIT 1"),
     ],
 )
 def test_allowed_paths_work(role, statement):

@@ -29,7 +29,9 @@ from evren_core.notify import (
     delivery_targets,
     email_message,
     exception_drafts,
+    match_assignment_drafts,
     retirement_digest_drafts,
+    retirement_group_drafts,
     retirement_owner_drafts,
     task_drafts,
     teams_card,
@@ -136,6 +138,46 @@ class Notifier:
                 ORDER BY s.updated_at LIMIT %s""", (self.batch,)).fetchall()
         for case_id, ci, name, label, days, owner in rows:
             made += insert_drafts(conn, retirement_owner_drafts(StaleCandidate(case_id, ci, name, label, days, owner)))
+        groups = conn.execute(  # destek grubuna da bir kez (C2.2)
+            """SELECT s.sys_id, c.sys_id, coalesce(c.name, '(adsız)'), coalesce(d.label_tr, c.sys_class_name),
+                      greatest(0, extract(day FROM now() - s.last_seen))::int, g.sys_id
+                 FROM insight.staleness_case s
+                 JOIN cmdb.cmdb_ci c ON c.sys_id = s.ci_sys_id
+                 JOIN ref.sys_user_group g ON g.sys_id = c.support_group AND g.active
+                 LEFT JOIN meta.sys_db_object d ON d.name = c.sys_class_name
+                WHERE s.status = 'open' AND s.stage = 'candidate'
+                  AND NOT EXISTS (SELECT 1 FROM notify.notification n WHERE n.dedup_key = 'staleness_case:' || s.sys_id
+                                                                                     || ':group')
+                ORDER BY s.updated_at LIMIT %s""", (self.batch,)).fetchall()
+        for case_id, ci, name, label, days, group in groups:
+            made += insert_drafts(conn, retirement_group_drafts(StaleCandidate(case_id, ci, name, label, days, ""), group))
+        return made
+
+    def from_queue(self, conn: psycopg.Connection[Any]) -> int:
+        """Eşleştirme kuyruğunda atama (C2.2): son yedi günde ataması yapılmış açık kayıtlar için atanan kişiye (kişi
+        yoksa gruba) tek bildirim; sayısı atananın bütün açık kayıtları. Yeni atama yeni bildirim üretir (son atama anı
+        tekrar anahtarında). Görev çalışanı kuyruktan yalnız atama sütunlarını okur (göç 0108)."""
+        rows = conn.execute(
+            """WITH a AS (
+                 SELECT CASE WHEN m.assigned_user IS NOT NULL THEN 'user' ELSE 'group' END AS kind,
+                        coalesce(m.assigned_user, m.assigned_group)::text AS aud,
+                        max(m.assigned_at) FILTER (WHERE m.assigned_at > now() - interval '7 days') AS latest,
+                        count(*) AS n
+                   FROM ingest.match_candidate m
+                  WHERE m.status = 'open' AND (m.assigned_user IS NOT NULL OR m.assigned_group IS NOT NULL)
+                  GROUP BY 1, 2)
+               SELECT a.kind, a.aud, a.n, extract(epoch FROM a.latest)::bigint
+                 FROM a
+                 LEFT JOIN ref.sys_user u ON a.kind = 'user' AND u.sys_id::text = a.aud
+                 LEFT JOIN ref.sys_user_group g ON a.kind = 'group' AND g.sys_id::text = a.aud
+                WHERE a.latest IS NOT NULL AND coalesce(u.active, g.active, false)
+                  AND NOT EXISTS (SELECT 1 FROM notify.notification n
+                                   WHERE n.dedup_key = 'match_assign:' || a.kind || ':' || a.aud || ':'
+                                                       || extract(epoch FROM a.latest)::bigint)
+                LIMIT %s""", (self.batch,)).fetchall()
+        made = 0
+        for kind, aud, n, latest in rows:
+            made += insert_drafts(conn, match_assignment_drafts(kind, aud.strip(), int(n), int(latest)))
         return made
 
     @staticmethod

@@ -253,3 +253,16 @@ def test_retirement_owner_notice_once_per_case_links_to_ci():
     assert (d.kind, d.audience_kind, d.audience) == ("retirement_candidate_owner", "user", "u" * 32)
     assert d.link == f"#/ci/{'a' * 32}" and safe_link(d.link) == d.link
     assert d.dedup_key == f"staleness_case:{'c' * 32}:owner" and "Karar Veri sorumlusunundur" in d.body
+
+
+def test_retirement_group_and_queue_assignment_notices():
+    from evren_core.notify import StaleCandidate, match_assignment_drafts, retirement_group_drafts, safe_link
+
+    (g,) = retirement_group_drafts(StaleCandidate("c" * 32, "a" * 32, "ist-app-02", "Linux sunucu", 95, ""), "g" * 32)
+    assert (g.kind, g.audience_kind, g.audience) == ("retirement_candidate_group", "group", "g" * 32)
+    assert g.dedup_key == f"staleness_case:{'c' * 32}:group" and g.title.startswith("Destek grubunuzun CI'ı 95 gündür")
+    (m,) = match_assignment_drafts("user", "u" * 32, 3, 1700000000)
+    assert (m.kind, m.audience_kind, m.link) == ("match_assigned", "user", "#/kuyruk") and safe_link(m.link) == m.link
+    assert m.title == "Size atanmış 3 açık eşleştirme kaydı var" and m.dedup_key == f"match_assign:user:{'u' * 32}:1700000000"
+    assert match_assignment_drafts("group", "g" * 32, 1, 1)[0].title == "Grubunuza atanmış 1 açık eşleştirme kaydı var"
+    assert match_assignment_drafts("role", "x", 1, 1) == [] and match_assignment_drafts("user", "u" * 32, 0, 1) == []

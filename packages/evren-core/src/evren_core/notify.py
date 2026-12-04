@@ -21,8 +21,8 @@ from typing import Any
 __all__ = ["APPROVER_ROLE", "EXCEPTION_NOTICE_DAYS", "EXCEPTION_ROLE", "KINDS", "PROCESS_ROLE", "SEVERITY_RANK",
            "STALENESS_ROLE", "ApprovalWait", "Draft", "ExceptionInfo", "Recipient", "Route", "SlaInfo", "StaleCandidate",
            "TaskInfo", "alert_drafts", "approval_reminder_drafts", "delivery_targets", "email_message", "exception_drafts",
-           "retirement_digest_drafts", "retirement_owner_drafts", "safe_link", "sla_drafts", "task_drafts", "teams_card",
-           "valid_email"]
+           "match_assignment_drafts", "retirement_digest_drafts", "retirement_group_drafts", "retirement_owner_drafts",
+           "safe_link", "sla_drafts", "task_drafts", "teams_card", "valid_email"]
 
 #: Tür → (Türkçe ad, varsayılan önem)
 KINDS: dict[str, tuple[str, str]] = {
@@ -42,6 +42,8 @@ KINDS: dict[str, tuple[str, str]] = {
     "approval_reminder": ("Karar bekleyen onay", "info"),
     "retirement_candidates": ("Emekliye ayırma adayı CI'lar", "info"),
     "retirement_candidate_owner": ("Sahibi olduğunuz CI görülmüyor", "info"),
+    "retirement_candidate_group": ("Destek grubunuzun CI'ı görülmüyor", "info"),
+    "match_assigned": ("Eşleştirme kaydı atandı", "info"),
     "test": ("Sınama bildirimi", "info"),
 }
 SEVERITY_RANK = {"info": 0, "warning": 1, "critical": 2}
@@ -226,6 +228,32 @@ def retirement_owner_drafts(x: StaleCandidate) -> list[Draft]:
     return [Draft("retirement_candidate_owner", "user", x.owner, _trim(title, 200), body, f"#/ci/{x.ci_sys_id}",
                   f"staleness_case:{x.case_id}", f"staleness_case:{x.case_id}:owner",
                   KINDS["retirement_candidate_owner"][1], x.ci_sys_id)]
+
+
+def retirement_group_drafts(x: StaleCandidate, group: str) -> list[Draft]:
+    """CI'ın destek grubuna bilgi (C2.2): sahibe gidenle aynı içerik, grup için. Destek grubu CI'ın hâlâ çalışıp
+    çalışmadığını çoğu zaman sahipten iyi bilir. Öneri başına bir kez; karar Veri sorumlusunundur."""
+    title = f"Destek grubunuzun CI'ı {x.days_unseen} gündür görülmüyor: {_trim(x.ci_name, 120)}"
+    body = (f"{x.class_label} kaynaklarda uzun süredir görünmüyor ve emekliye ayırma adayı oldu. Hâlâ kullanılıyorsa "
+            "Veri sorumlusuna bildirin (ör. ağdan kopmuş, izleme ajanı kaldırılmış olabilir); kullanılmıyorsa bir şey "
+            "yapmanız gerekmez. Karar Veri sorumlusunundur.")
+    return [Draft("retirement_candidate_group", "group", group, _trim(title, 200), body, f"#/ci/{x.ci_sys_id}",
+                  f"staleness_case:{x.case_id}", f"staleness_case:{x.case_id}:group",
+                  KINDS["retirement_candidate_group"][1], x.ci_sys_id)]
+
+
+def match_assignment_drafts(audience_kind: str, audience: str, open_count: int, latest: int) -> list[Draft]:
+    """Eşleştirme kuyruğunda atama (C2.2): atanan kişi ya da grup başına tek bildirim; toplu atamada kayıt başına
+    değil. ``latest`` son atamanın anı (saniye): yeni atama olunca yeni bildirim, aynı atama için bir kez."""
+    if audience_kind not in ("user", "group") or open_count < 1:
+        return []
+    who = "Size" if audience_kind == "user" else "Grubunuza"
+    title = f"{who} atanmış {open_count} açık eşleştirme kaydı var"
+    body = ("Kaynaktan gelen bu kayıtlar hangi CI olduğuna kendiliğinden karar verilemediği için kuyrukta bekliyor. "
+            "Eşleştirme kuyruğunda \"Bana atananlar\" süzgeciyle açın: ya bir CI ile eşleştirin, ya yeni CI açın ya da "
+            "reddedin. Karar uzlaştırmadan geçer.")
+    return [Draft("match_assigned", audience_kind, audience, title, body, "#/kuyruk", f"match_assign:{audience}",
+                  f"match_assign:{audience_kind}:{audience}:{int(latest)}", KINDS["match_assigned"][1])]
 
 
 @dataclass(frozen=True)

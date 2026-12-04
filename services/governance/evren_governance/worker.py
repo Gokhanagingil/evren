@@ -248,7 +248,8 @@ class GovernanceWorker:
             totals["alerts_fired"] = sum(t.action == "fired" for t in transitions)
             totals["alerts_resolved"] = sum(t.action == "resolved" for t in transitions)
             totals["notifications"] = (self.notifier.from_tasks(conn) + self.notifier.from_alerts(conn, transitions)
-                                       + self.notifier.from_exceptions(conn) + self.notifier.from_staleness(conn))
+                                       + self.notifier.from_exceptions(conn) + self.notifier.from_staleness(conn)
+                                       + self.notifier.from_queue(conn))
             totals["deliveries_planned"] = self.notifier.plan(conn)
             totals["deliveries_sent"], totals["deliveries_failed"] = self.notifier.send_due(conn)
         except psycopg.Error as exc:
