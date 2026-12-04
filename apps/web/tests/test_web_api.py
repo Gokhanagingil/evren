@@ -5054,6 +5054,8 @@ def test_records_page_lists_by_type_opens_record_and_adds_note_by_keyboard(brows
         expect(pg.locator('#subnav a[data-route="kayitlar"]')).to_have_attribute("aria-current", "page")
         pg.get_by_role("tab", name=re.compile("^Olay")).click()
         pg.locator("#recordSearch").fill(tag)
+        # Arama 300 ms gecikmeyle süzer; süzülmüş liste gelmeden satıra odaklanılırsa yeniden çizim odağı düşürür
+        expect(pg.locator("#recordList tbody tr")).to_have_count(1)
         expect(pg.locator("#recordList")).to_contain_text(number)
         expect(pg.locator("#recordList")).to_contain_text("Kritik")
         pg.locator("#recordList tbody tr").first.focus()
