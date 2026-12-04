@@ -290,6 +290,22 @@ yüzeyi: `/api/v1/observations*` (gizli düzey, yalnız Konfigürasyon yönetici
 | T | Çalışma profilinin sonradan değiştirilip sapma geçmişinin bozulması | Profil yalnız geçit rolüyle, çalışma açıkken ve bir kez yazılır (tetikleyici); görev çalışanı yalnız okur (testli) | göç 0105, test_observation_gateway |
 | D | Gözlem hattındaki hatanın CMDB alımını durdurması | Gözlemin reddi çalışmayı başarısız yapmaz (sayılır, raporlanır); dizinleyicide bozuk gözlem atlanır, depo hatasında ofset geri alınır (testli) | `connectors/runtime.py`, `IndexerWorker.poll_once`, test_observation_indexer_pg |
 
+### Uygulamalar arası veri paylaşımı — share_v1, postgres_fdw (ADR-0108)
+
+Yeni dış arayüz: tüketici uygulamaların veritabanı (GRC, ITSM…) → Evren veritabanı, postgres_fdw ile **salt okuma**
+(`share_v1` görünümleri; docs/19). Uygulama katmanı aradan çıkar: yetki veritabanında, tüketici rolü ve satır kapsamıyla.
+
+| Tehdit | Senaryo | Denetim | Nerede |
+| --- | --- | --- | --- |
+| S | Başka bir uygulamanın ya da kişinin tüketici rolüyle bağlanması | Rol parolasız; yalnız kurum sertifikasıyla (`hostssl … cert`, CN = rol adı) ve tüketici sunucusunun ağından; rol başına bağlantı sınırı | `pg_hba.conf` (docs/17), `tools/share_consumers.py hint` |
+| I | Tüketicinin temel tablolara, kısıtlı veriye ya da başka şemaya erişmesi | Rol yalnız `evren_share_reader` üyesi; grup yalnız `share_v1` görünümlerini okur; görünümler tablolara sahiple erişir; kısıtlı duruş ve e-posta/telefon sözleşmede yok (testli: hiçbir başka tabloda ve şemada yetki yok) | göç 0107, test_share_pg, test_postgres |
+| I | Kapsam dışındaki satırların sızması (ör. başka müşterinin CI'ı) | Satır süzgeci tüketici rolüne göre (`meta.share_ci_scope`, `current_user`); görünümler `security_barrier` (hata üreten koşulla bilgi sızdırma engellenir); kayıtsız rol hiç satır görmez; müşteri ve emeklilik Evren'in tek tanımıyla (testli) | göç 0107, test_share_pg |
+| I | Son kullanıcının yetkisi dışında CI görmesi | Kullanıcı kimliği FDW'den geçmez; süzgeç uygulama düzeyinde. Son kullanıcı süzmesi tüketicinin işi (customer sütunu verilir); Evren'in müşteri personeli FDW'yi kullanmaz. Bilinen sınır, belgede | docs/19 §2 |
+| T | Tüketicinin golden record'a yazması | Görünümlerde yazma yetkisi yok; çok tablolu görünüm güncellenemez (testli: postgres_fdw üzerinden de) | göç 0107, test_share_pg |
+| E | Bir servis rolünün tüketici rolüne çevrilip geniş yetkiyle dışarı açılması | Uygulayıcı, başka role üye ya da ayrıcalıklı rolü reddeder; rol ve kayıt yalnız sahip rolüyle (servislerin CREATEROLE yetkisi yok); her kayıt değişikliği denetim izinde (`share_consumer_*`) (testli) | `share.plan/apply`, tetikleyici `share_consumer_audit` |
+| R | Hangi uygulamanın ne zaman yetki aldığının izlenememesi | Kayıt değişikliği kişi adıyla denetim izinde; Sistem durumunda tüketiciler ve kapsamları görünür. Kişi bazında okuma izi Evren'de yok (tüketici kaydeder) | `audit.security_event`, Sistem durumu → Veri paylaşımı |
+| D | Tüketicinin ağır sorguyla Evren veritabanını yorması | Rol başına bağlantı sınırı; tüketici sunucusunda sorgu süre sınırı (`statement_timeout`) önerilir; düz görünümler | `connection_limit`, docs/19 §4 |
+
 ### ServiceNow uyumlu Table API (ADR-0044)
 
 Yeni dış arayüz: ServiceNow Table API'ye yazılmış betik ve entegrasyonlar → Evren, `GET /api/now/table/…` (salt okuma).

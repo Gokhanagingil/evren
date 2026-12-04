@@ -807,6 +807,19 @@ def test_segregation_of_duties_enforced():
         ("evren_app_governance", "SELECT count(*) FROM ui.list_view"),
         ("evren_app_reconciler", "SELECT count(*) FROM ui.list_view"),
         ("evren_app_mcp", "SELECT count(*) FROM ui.list_view"),
+        # 0107 (ADR-0108): paylaşım görünümlerini yalnız tüketici rolleri okur; kaydı yalnız sahip rolü (araç) yazar;
+        # destek sonu değerlerini yalnız görev çalışanı yazar
+        ("evren_readonly", "SELECT count(*) FROM share_v1.ci"),
+        ("evren_app_api", "SELECT count(*) FROM share_v1.ci"),
+        ("evren_app_mcp", "SELECT count(*) FROM share_v1.ci"),
+        ("evren_auditor_ro", "SELECT count(*) FROM share_v1.ci"),
+        ("evren_app_api", "UPDATE meta.share_consumer SET enabled = false WHERE false"),
+        ("evren_app_governance", "INSERT INTO meta.share_consumer (role_name, name, description, updated_by) "
+                                 "VALUES ('evren_share_x', 'x', 'xxx', 'x')"),
+        ("evren_app_api", "DELETE FROM gov.ci_support WHERE false"),
+        ("evren_app_reconciler", "SELECT count(*) FROM gov.ci_support"),
+        ("evren_share_reader", "SELECT count(*) FROM cmdb.cmdb_ci"),
+        ("evren_share_reader", "SELECT count(*) FROM meta.share_consumer"),
     ],
 )
 def test_least_privilege_boundaries(role, statement):
@@ -818,6 +831,9 @@ def test_least_privilege_boundaries(role, statement):
     ("role", "statement"),
     [
         ("evren_readonly", "SELECT count(*) FROM sn.cmdb_ci_server"),
+        ("evren_app_api", "SELECT count(*) FROM meta.share_consumer"),
+        ("evren_app_governance", "DELETE FROM gov.ci_support WHERE false"),
+        ("evren_share_reader", "SELECT count(*) FROM share_v1.ci"),
         ("evren_app_reconciler", "UPDATE cmdb.cmdb_ci SET comments = 'r' WHERE sys_id = 'eeee0000000000000000000000000004'"),
         ("evren_app_api", "SELECT count(*) FROM cmdb.ci_security_posture"),
         ("evren_auditor_ro", "SELECT count(*) FROM audit.ci_change"),

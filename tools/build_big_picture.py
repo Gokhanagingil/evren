@@ -26,6 +26,7 @@ OUT = REPO_ROOT / "apps" / "web" / "content" / "big-picture.svg"
 ROADMAP = REPO_ROOT / "apps" / "web" / "content" / "roadmap.json"
 COMPONENTS = REPO_ROOT / "apps" / "web" / "content" / "components.json"
 W, H = 2100, 1485  # A3 yatay: 420 × 297 mm, 1 mm = 5 birim
+GAPX, GAP5, EXT_LINES = 18, 10, 4  # panel aralığı, tüketim kutuları arası, dış uygulama amaç satırı
 FONT = "Inter, 'Segoe UI', 'DejaVu Sans', Arial, sans-serif"
 
 C = {
@@ -291,7 +292,7 @@ def build() -> str:
 
     top = 162
     # sütun genişlikleri: 1 kaynaklar, 2 alım, 3 akıl katmanı, 4 CMDB, 5 tüketim
-    gapx = 22
+    gapx = GAPX
     widths = [436, 254, 612, 392, 0]
     widths[4] = W - 2 * M - sum(widths) - 4 * gapx
     xs = [M]
@@ -345,14 +346,18 @@ def build() -> str:
 
     # 5 tüketim ---------------------------------------------------------------
     cons = [("consumer", "web_ui", "Evren arayüzü"), ("consumer", "rest_api", "REST API"),
-            ("consumer", "event_stream", "Olay akışı"), ("consumer", "evren_mcp", "Evren MCP sunucusu"),
-            ("external", "grc", "GRC Platformu (tedarik)"), ("external", "corp_mcp", "Kurum MCP uygulaması")]
+            ("consumer", "event_stream", "Olay akışı"), ("consumer", "share", "Veri paylaşımı (FDW)"),
+            ("consumer", "evren_mcp", "Evren MCP sunucusu")]
     c_items = [(k, item(c, lbl)) for k, c, lbl in cons]
+    ext = [("external", "grc", "GRC"), ("external", "corp_mcp", "Kurum MCP")]
+    e_items = [(k, item(c, lbl)) for k, c, lbl in ext]
     bw5 = w5 - 28
+    bw5e = (bw5 - 10) / 2
     rh5 = uniform(bw5, [i for _, i in c_items], purpose_lines=2)
+    rh5e = uniform(bw5e, [i for _, i in e_items], purpose_lines=EXT_LINES)
 
     ph = max(col1_h, head + 5 * rh2 + 4 * 26 + 16, head + 10 + 4 * rh3 + 3 * grow + 40,
-             head + 150 + 4 * rh4 + 3 * 12 + 14, head + 6 * rh5 + 5 * 14 + 12)
+             head + 150 + 4 * rh4 + 3 * 12 + 14, head + len(c_items) * (rh5 + GAP5) + rh5e + 12)
     bottom = top + ph
 
     cv.panel(x1, top, w1, ph, "1", "Kaynaklar", "Rol (başlık) → bugünkü ürün (teknoloji satırı)", pct=st.group_pct("sources"))
@@ -400,7 +405,9 @@ def build() -> str:
     y = top + head
     for kind, it in c_items:
         cv.cbox(x5 + 14, y, bw5, rh5, kind, it, purpose_lines=2)
-        y += rh5 + 14
+        y += rh5 + GAP5
+    for i, (kind, it) in enumerate(e_items):  # bağlanan dış uygulamalar yan yana
+        cv.cbox(x5 + 14 + i * (bw5e + 10), y, bw5e, rh5e, kind, it, purpose_lines=EXT_LINES)
 
     ay = top + ph / 2
     cv.arrow([(x1 + w1, ay), (x2 - 2, ay)])

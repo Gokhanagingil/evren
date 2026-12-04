@@ -2,7 +2,7 @@
 
 > Bu dosya `apps/web/content/roadmap.json` dosyasından üretilir (`python tools/build_plan.py`); elle düzenlemeyin. Aynı plan uygulamadaki **Yol Haritası** sayfasında, mimari ise **Büyük Resim** ve **Mimari Harita** sayfalarındadır.
 
-**Son güncelleme:** 03.12.2026 · **Etkin faz:** F0 — Temel ve gölge mod · **İlerleme:** 81/106 adım tamamlandı · 8 adım başka uygulamaya devredildi (ADR-0095)
+**Son güncelleme:** 04.12.2026 · **Etkin faz:** F0 — Temel ve gölge mod · **İlerleme:** 82/107 adım tamamlandı · 8 adım başka uygulamaya devredildi (ADR-0095)
 
 ## Nasıl izlenir
 
@@ -14,7 +14,7 @@
 
 > Proje sahibinin beklentisi (25.11.2026): PostgreSQL, Kafka ve OpenSearch altyapısı kurulsun; kaynak verisi anlamlandırılarak akıl katmanından geçsin (elle girdi dahil); veri modeli oluşsun; büyük resim uçtan uca tamamlansın ve tek arayüzden yönetilsin. Fazlar yönetişim için kalır; sıra bu izlekle belirlenir. Dış girdiler (Entra, ServiceNow hesabı, kaynak hesapları, hedef ortam) en sondadır. Revizyon (30.11.2026, proje sahibinin isteği): izlek gelecekteki işleri de tahminleriyle listeler; tahmin yalnız Claude'un işidir (şirket sunucularına aktarım, Entra, hesaplar ve gerçek veriyle çalışma proje sahibindedir, U10). Bir adım bitince proje sahibi 30 dakika içinde dönmezse önerilen sıradaki adımla devam edilir (zamanlayıcıyla). Kurum tarafı maddeler (F2-02, F2-03, F2-04, F3-01; isteğe bağlı F2-15) izleğe girmez.
 
-**İzlek ilerlemesi:** 23/26 adım tamamlandı
+**İzlek ilerlemesi:** 24/27 adım tamamlandı
 
 - [x] **U1** Altyapı yığını: Evren konteyner imajı; tek komutla PostgreSQL + Kafka + OpenSearch + Evren servisleri; şema/rol kurulum aracı; CI'da yığın ayağa kalkar ve sağlık denetlenir — _Tamamlandı_ (ilgili: F0-10)
 - [x] **U2** Olay omurgası: alım geçidi (bağlayıcı kimliği) → Kafka → uzlaştırıcı tüketicisi → golden record → değişiklik olayları Kafka'ya (outbox yayını) — _Tamamlandı_ (ilgili: F0-10)
@@ -44,8 +44,9 @@
 - [x] **X1** Sade ve role göre arayüz: role göre başlangıç, CMDB sekmelerinin azaltılması, tek 'Ana veriler' alanı, Ctrl+K ile eylemler, sade terimler; gerçek kullanıcıyla deneme — _Tamamlandı_ (ilgili: F1-53)
 - [ ] **G1** GRC devri (Evren tarafı): GRC sahibiyle liste, ölçüm ve kanıt sözleşmesi, GRC canlıya geçince Evren'den kaldırma; GRC deposundaki iş GRC izleğinde — _Engelli_ (ilgili: F2-18, F2-19) — tahmin: 2 adım · ~5–7 saat (Evren tarafı tamam; kalanı GRC sahibinin onayında)
   - Sizden gereken: Tedarik deposunda çalışmaya açık onay ve depo erişimi
-- [ ] **I1** ITSM devri: ITSM uygulamasının deposu açılınca süreç modülünün taşınması; Evren'in ITSM sözleşmesi (CI tanıma, etki, 'ne değişti?', görev isteği) — _Planlandı_ (ilgili: F4-13, F2-19, F4-01) — tahmin: ~6–8 saat
+- [ ] **I1** ITSM devri: ITSM uygulaması canlıya geçince Evren'deki donmuş süreç modülünün kaldırılması (ITSM'e veri, P2'deki paylaşım şemasıyla) — _Planlandı_ (ilgili: F4-13, F2-19, F4-01) — tahmin: ~2–3 saat
   - Sizden gereken: ITSM uygulaması için depo
+- [x] **P2** Uygulamalar arası veri paylaşımı (FDW, Evren tarafı): sürümlü share_v1 paylaşım şeması, tüketici rolleri ve satır kapsamı, istenen durum aracı; ITSM ve GRC CI'ı salt okunur seçer — _Tamamlandı_ (ilgili: F2-20, F2-19, F4-13)
 
 ## Sıradaki adımlar (fazlara göre)
 
@@ -285,7 +286,7 @@ Beş kaynağın tamamı canlı. Öznitelik düzeyinde uzlaştırma, devre kesici
 
 ## F2 · Evren ana kaynak, ServiceNow replika
 
-_Ay 6–9 · Haz – Ağu 2027 (öneri)_ · 10/19 adım
+_Ay 6–9 · Haz – Ağu 2027 (öneri)_ · 11/20 adım
 
 Evren ana kaynak olur. ServiceNow CMDB'yi IRE API üzerinden besler. Task kayıtları ve business rule'lar değişmeden çalışmaya devam eder.
 
@@ -328,7 +329,9 @@ Evren ana kaynak olur. ServiceNow CMDB'yi IRE API üzerinden besler. Task kayıt
   - Not: 03.12.2026 (ADR-0095): proje sahibi GRC'nin işlerinin GRC uygulamasına eklenmesini istedi. Eleştiri: GRC deposundaki iş Evren'in işi değil; ayrı bir izlek ve GRC sahibinin onayını ister. Her şeyi taşımak yerine GRC'nin gerçekten istediği taşınmalı, gerisi emekliye ayrılmalı. Lisans ve maliyet GRC'nin değil. İzlek G1. · 03.12.2026: proje sahibi GRC'nin yapacaklarına karar vermeyi bana bıraktı; karar ADR-0095 ekinde. Maliyet dağıtımı GRC'ye gitmez (dondurulur). · 03.12.2026 (O1, ADR-0096): maruziyet önceliklendirmesi ve görevleri dondu (410 devredildi, CMDB-07 GRC'ye gitmiyor). Kalan: kontroller, istisna, yapay zekâ yönetişimi ve lisans hakları G1'de, GRC sahibinin onayıyla. · 04.12.2026 (G1, ADR-0107): Evren tarafı tamam; sözleşme docs/18. Kontroller ve istisna için Evren'de değişiklik gerekmiyor; yapay zekâ kapısı GRC kaydını okuyor; lisans Evren'de kalıyor. Kalan: GRC'de G3 ve G6 (onayla) ve GRC canlıya geçince kaldırma.
   - Sizden gereken: Tedarik deposunda (GRC Platformu) çalışmaya proje sahibinin açık onayı ve depo erişimi
 - [ ] **F2-19** ESM platform sözleşmesine uyum (Evren tarafı): ortak oturum (Entra), ortak iş öğesi biçimiyle görev isteği (Evren işi ITSM'e iş isteği olarak verir), olay sözleşmesi, ortak denetim biçimi; tek arayüz kabuğu platformun işidir, Evren'in değil — _Planlandı_
-  - Not: 03.12.2026 (ADR-0095): federasyon hedefi. Kapsam süzgeci: kabuğu Evren'de kurmak da rol çalmak olur; Evren yalnız sözleşmeye uyar. İzlekler G1 ve I1.
+  - Not: 03.12.2026 (ADR-0095): federasyon hedefi. Kapsam süzgeci: kabuğu Evren'de kurmak da rol çalmak olur; Evren yalnız sözleşmeye uyar. İzlekler G1 ve I1. · 04.12.2026 (P2, ADR-0108): uygulamalar arası veri bağı FDW ile (share_v1, F2-20); iş öğesi biçimi ve ortak oturum ITSM ve platform belli olunca.
+- [x] **F2-20** Uygulamalar arası veri paylaşımı (Evren tarafı): ITSM, GRC ve sonraki uygulamalar Evren'in CI bilgisini PostgreSQL Foreign Data Wrappers ile sürümlü share_v1 şemasından salt okunur okur; tüketici rolüne göre satır kapsamı, istenen durumdan sahip rolüyle tüketici yönetimi
+  - Not: 04.12.2026 (P2, ADR-0108, docs/19). Canlı kurumda sertifikayla bağlantı ve tüketici tarafı U10'da.
 
 **Çıkış kriterleri**
 

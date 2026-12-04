@@ -57,6 +57,7 @@ from .licenses import LicenseTasks
 from .notifier import Notifier
 from .ops_watch import watch
 from .quality import RuleEvaluator, snapshot_health
+from .share_support import SupportRefresher
 from .sla_watch import watch as watch_sla
 from .tasks import NoChannel, open_ci_tasks
 from .trend import detect as detect_trends
@@ -100,6 +101,7 @@ class GovernanceWorker:
         self.leader = LeaderLock(GOVERNANCE_LOCK)  # tek etkin örnek: teslimler iki kez gitmez (ADR-0057)
         self.history = HistoryKeeper()              # bölümler ve olay kaydı temizliği (ADR-0058)
         self.baselines = BaselineKeeper(self.metadata)  # taban çizgisinin kopyası, saklama sınırından önce (ADR-0104)
+        self.share_support = SupportRefresher()  # paylaşım sözleşmesinin destek sonu değerleri (ADR-0108)
         self._webhooks: WebhookDispatcher | None = None
         self._grc: GrcExporter | None = None
         self.exposure = ExposureTasks(self.metadata, self._event)  # maruziyet görevleri (ADR-0062)
@@ -205,6 +207,7 @@ class GovernanceWorker:
                 log.warning("iş süresi sınaması tamamlanamadı (%s)", type(exc).__name__)
         self.history.run(conn, totals)  # mühürlemeden önce: yeni ayın bölümü hazır olsun
         self.baselines.run(conn, totals)
+        self.share_support.run(conn, self.metadata, totals)  # saatte bir ve politika değişince
         totals["audit_sealed"] = seal_streams(conn)
         totals["audit_verified"], totals["audit_seal_failed"] = verify_recent(conn)
         self.alerts_and_notifications(conn, totals)

@@ -2,7 +2,7 @@
   "title": "Evren CMDB",
   "heading": "Konfigürasyon evreni — kaynaktan karara",
   "width": 1280,
-  "height": 2771,
+  "height": 2910,
   "generated_from": "apps/web/content/architecture.yaml",
   "chapters": [
     {
@@ -33,16 +33,16 @@
       "id": "consume",
       "number": "04",
       "title": "Tüketim ve entegrasyon",
-      "lead": "Tek API, iki dil — yerel REST ve ServiceNow uyumlu uç noktalar. Yapay zekâ ajanları kurumun kendi MCP katmanından bağlanır.",
+      "lead": "Yerel REST ve ServiceNow uyumlu uç noktalar; ITSM ve GRC CI'ı paylaşım şemasından (FDW, salt okunur) seçer. Yapay zekâ ajanları kurumun kendi MCP katmanından bağlanır.",
       "y": 1653,
-      "height": 352
+      "height": 491
     },
     {
       "id": "servicenow",
       "number": "05",
       "title": "ServiceNow ile geçiş deseni",
       "lead": "Evren ana kaynaktır, ServiceNow CMDB replikadır. Task kayıtları SN'deki CI'ları göstermeye devam eder; business rule değişmez.",
-      "y": 2023,
+      "y": 2162,
       "height": 352
     },
     {
@@ -50,7 +50,7 @@
       "number": "06",
       "title": "Güvenlik ve yönetişim",
       "lead": "Varsayılan reddet, en az yetki, her değişiklik iz bırakır. Yapay zekâ önerir, insan karar verir.",
-      "y": 2393,
+      "y": 2532,
       "height": 352
     }
   ],
@@ -1015,7 +1015,7 @@
     "grc_app": {
       "label": "GRC Platformu",
       "sub": [
-        "CMDB'yi SN uyumlu API ile okur;",
+        "CMDB'yi FDW ya da Table API ile okur;",
         "kontrol sonucu ve kanıt alır"
       ],
       "kind": "external",
@@ -1077,6 +1077,54 @@
         "Veri sorumlusu",
         "Denetçi)",
         "Olay içeriği API'ye kapalı"
+      ]
+    },
+    "share_v1": {
+      "label": "Paylaşım şeması (FDW)",
+      "sub": [
+        "share_v1 · salt okunur,",
+        "tüketici rolüne göre süzülür"
+      ],
+      "kind": "engine",
+      "kind_label": "Evren bileşeni",
+      "chapter": "consume",
+      "phase": "F2",
+      "text": "Uygulamalar arası veri paylaşımı (P2, ADR-0108; docs/19). Evren, GRC ve ITSM (ve sonraki uygulamalar) PostgreSQL Foreign Data Wrappers ile bağlanır; Evren yalnız üreticidir. Tüketici uygulama Evren'in CI bilgisini salt okunur görür (ITSM'de olay ve değişiklik kaydında CI seçimi, GRC'de destek sonu riskinde sunucu seçimi) ve seçtiği CI'ın sys_id'sini kendi kaydına yazar. Sözleşme sürümlü share_v1 şemasıdır: yalnız görünümler (ci, ci_support, ci_redirect, ci_relation, ci_class, choice, consumer, contract), yalnız PostgreSQL'in yerleşik tipleri, her sütun açıklamalı; v1'de sütun kaldırılmaz, adı ve tipi değişmez (sözleşme testi). Satır süzgeci tüketici rolüne göredir (kök sınıflar, sağlayıcı ve müşteriler, emekli CI'lar; security_barrier). Destek sonu ve işletim sisteminin katalog adı kurum politikasından görev çalışanınca saatte bir ve politika değişince hesaplanır. Mükerrer birleştirmede eski CI'ın geçerli karşılığı ci_redirect'te. Tüketiciler istenen durum dosyasından sahip rolüyle uygulanır (tools/share_consumers.py: parolasız giriş rolü, sertifikayla bağlanır; dosyadan çıkan tüketici anında kesilir); her değişiklik denetim izinde; Sistem durumunda Veri paylaşımı kartı. Kullanıcı kimliği FDW'den geçmez: son kullanıcıya göre süzme tüketicinin işidir. FDW olay taşımaz; olay akışı ve REST, Table API, MCP kalır.",
+      "tech": [
+        "PostgreSQL 16 görünümleri (share_v1)",
+        "postgres_fdw (tüketici tarafı)",
+        "evren_core/share.py",
+        "tools/share_consumers.py",
+        "meta.share_consumer",
+        "gov.ci_support"
+      ],
+      "security": [
+        "Tüketici rolü yalnız share_v1 okur (başka şemada yetki yok, yazma yok; testli)",
+        "Satır süzgeci tüketici rolüne göre, security_barrier",
+        "Kısıtlı veri (Defender) ve kişisel iletişim bilgisi yok",
+        "Parolasız rol: kurum sertifikası ve pg_hba (hostssl … cert)",
+        "Rol ve kayıt yalnız sahip rolüyle; servislerin rol açma yetkisi yok",
+        "Kayıt değişikliği denetim izinde"
+      ]
+    },
+    "itsm_app": {
+      "label": "ITSM uygulaması",
+      "sub": [
+        "Olay ve değişiklikte CI seçer",
+        "(postgres_fdw, salt okunur)"
+      ],
+      "kind": "external",
+      "kind_label": "Dış sistem",
+      "chapter": "consume",
+      "phase": "F2",
+      "text": "ITSM uygulaması (başka ekip; ADR-0095). Olay, problem ve değişiklik kayıtlarında CI'ı Evren'in paylaşım şemasından postgres_fdw ile salt okunur seçer; kaydında sys_id tutar, mükerrer birleştirmede ci_redirect ile günceller. Süreç (kayıt, onay, iş süresi, değişiklik riski) ITSM'in işidir; Evren'deki süreç modülü donmuştur ve ITSM canlıya geçince kalkar (I1).",
+      "tech": [
+        "postgres_fdw",
+        "share_v1"
+      ],
+      "security": [
+        "Kendi giriş rolüyle bağlanır (evren_share_itsm)",
+        "Son kullanıcı yetkisi ITSM'de"
       ]
     },
     "evren_master": {

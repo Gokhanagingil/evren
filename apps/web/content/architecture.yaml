@@ -101,7 +101,7 @@ chapters:
   - id: consume
     number: "04"
     title: Tüketim ve entegrasyon
-    lead: Tek API, iki dil — yerel REST ve ServiceNow uyumlu uç noktalar. Yapay zekâ ajanları kurumun kendi MCP katmanından bağlanır.
+    lead: Yerel REST ve ServiceNow uyumlu uç noktalar; ITSM ve GRC CI'ı paylaşım şemasından (FDW, salt okunur) seçer. Yapay zekâ ajanları kurumun kendi MCP katmanından bağlanır.
     nodes:
       - {id: web_ui, kind: human, col: 0, row: 0, label: Evren arayüzü, sub: ["Türkçe, derlemesiz,", "sıkı CSP"]}
       - {id: rest_api, kind: engine, col: 1, row: 0, span: 2, label: Evren REST API, sub: ["/api/v1 · OpenAPI 3.1 ·", "idempotency_key · provenance"]}
@@ -109,15 +109,19 @@ chapters:
       - {id: event_stream, kind: engine, col: 4, row: 0, label: Olay akışı, sub: ["CloudEvents,", "imzalı webhook"]}
       - {id: evren_mcp, kind: engine, col: 5, row: 0, label: Evren MCP sunucusu, sub: ["POST /mcp · 16 araç,", "iş akışı şablonları"]}
       - {id: corp_mcp, kind: external, col: 5, row: 1, label: Kurum MCP uygulaması, sub: ["Sizin MCP katmanınız", "(ajan, orkestrasyon)"]}
-      - {id: grc_app, kind: external, col: 3, row: 1, span: 2, label: GRC Platformu, sub: ["CMDB'yi SN uyumlu API ile okur;", "kontrol sonucu ve kanıt alır"]}
+      - {id: grc_app, kind: external, col: 3, row: 1, span: 2, label: GRC Platformu, sub: ["CMDB'yi FDW ya da Table API ile okur;", "kontrol sonucu ve kanıt alır"]}
       - {id: other_apps, kind: external, col: 1, row: 1, span: 2, label: Diğer iç uygulamalar, sub: ["Tedarik portalı, raporlama,", "otomasyon"]}
       - {id: ops_status, kind: engine, col: 0, row: 1, label: Sistem durumu, sub: ["Nabız, uyarılar,", "bildirimler, /metrics"]}
+      - {id: share_v1, kind: engine, col: 1, row: 2, span: 2, label: Paylaşım şeması (FDW), sub: ["share_v1 · salt okunur,", "tüketici rolüne göre süzülür"]}
+      - {id: itsm_app, kind: external, col: 3, row: 2, span: 2, label: ITSM uygulaması, sub: ["Olay ve değişiklikte CI seçer", "(postgres_fdw, salt okunur)"]}
     edges:
       - {from: web_ui, to: rest_api}
       - {from: ops_status, to: web_ui}
       - {from: corp_mcp, to: evren_mcp}
       - {from: grc_app, to: sn_compat_api}
       - {from: other_apps, to: rest_api}
+      - {from: itsm_app, to: share_v1}
+      - {from: grc_app, to: share_v1}
 
   - id: servicenow
     number: "05"
@@ -386,6 +390,16 @@ details:
     text: "GRC Platformu (tedarik reposu) CMDB modülü Evren'i ServiceNow uyumlu Table API ile okur (görünen değer, tek düzey dot-walk, Entra istemci kimliği ve Evren.Reader; GRC'de kod değişikliği yok). Görev çalışanı bağlı kontrollerin (CMDB-01…07, kalite kuralları, kampanyalar; CMDB-07 maruziyet yalnız sayı, ADR-0062) sonucunu ve kanıt dosyasını GRC'nin makine ucuna gönderir; işlem anahtarı, iki sistemde SHA-256 karşılaştırması, kısmi veride inconclusive (ADR-0061). Kontrol listeli kampanyada kanıt dosyası her teyidin özünü taşır (kişi, an, sonuç, işaretli madde sayısı, kaydın özeti; ADR-0087). Sıkı bağ (C1.7, ADR-0088; docs/16) — GRC'nin yaşam sonu kuralları Table API'deki hesaplanan sütunları (evren_os_end_of_support, evren_end_of_support), riskin etkisi iş uygulamasının business_criticality alanını okur; GRC'ye bağlı kuralda bulgu istisnası GRC'deki onaylı politika istisnasına (kod) dayanır, sahibin geçerli değil kararı yalnız talep olur, kodsuz istisna sapma sayılır; görev çalışanı GRC istisnalarını saatte bir yansıtır ve GRC'de kalkan istisnanın Evren karşılığını kaldırır. Lisans köprüsü (Z1.6b, ADR-0071): görev çalışanı GRC'deki tedarikçi ve sözleşme kodlarını saatte bir salt okunur yansımaya alır, hak girişi bu kodlarla denetlenir; lisans uyumu LIS-01 kontrolüyle GRC'ye kanıt olarak gider; GRC tedarikçinin haklarını Table API'deki alm_license tablosundan okur. G1 (ADR-0107; docs/18): devir sözleşmesi — kontrolde devredilecek parça yok, lisans Evren'de kalır, Evren'in yapay zekâ kapısı GRC'deki yapay zekâ sistemi kaydını okur (gov.grc_ai_system)."
     tech: [SN uyumlu Table API, gov.grc_link, gov.grc_delivery, insight.evidence_snapshot, sam.grc_supplier / sam.grc_contract]
     security: [Salt okunur makine hesabı (Entra), GRC makine anahtarı yalnız görev çalışanında, Salt eklenir kanıt]
+  share_v1:
+    phase: F2
+    text: "Uygulamalar arası veri paylaşımı (P2, ADR-0108; docs/19). Evren, GRC ve ITSM (ve sonraki uygulamalar) PostgreSQL Foreign Data Wrappers ile bağlanır; Evren yalnız üreticidir. Tüketici uygulama Evren'in CI bilgisini salt okunur görür (ITSM'de olay ve değişiklik kaydında CI seçimi, GRC'de destek sonu riskinde sunucu seçimi) ve seçtiği CI'ın sys_id'sini kendi kaydına yazar. Sözleşme sürümlü share_v1 şemasıdır: yalnız görünümler (ci, ci_support, ci_redirect, ci_relation, ci_class, choice, consumer, contract), yalnız PostgreSQL'in yerleşik tipleri, her sütun açıklamalı; v1'de sütun kaldırılmaz, adı ve tipi değişmez (sözleşme testi). Satır süzgeci tüketici rolüne göredir (kök sınıflar, sağlayıcı ve müşteriler, emekli CI'lar; security_barrier). Destek sonu ve işletim sisteminin katalog adı kurum politikasından görev çalışanınca saatte bir ve politika değişince hesaplanır. Mükerrer birleştirmede eski CI'ın geçerli karşılığı ci_redirect'te. Tüketiciler istenen durum dosyasından sahip rolüyle uygulanır (tools/share_consumers.py: parolasız giriş rolü, sertifikayla bağlanır; dosyadan çıkan tüketici anında kesilir); her değişiklik denetim izinde; Sistem durumunda Veri paylaşımı kartı. Kullanıcı kimliği FDW'den geçmez: son kullanıcıya göre süzme tüketicinin işidir. FDW olay taşımaz; olay akışı ve REST, Table API, MCP kalır."
+    tech: [PostgreSQL 16 görünümleri (share_v1), postgres_fdw (tüketici tarafı), evren_core/share.py, tools/share_consumers.py, meta.share_consumer, gov.ci_support]
+    security: ["Tüketici rolü yalnız share_v1 okur (başka şemada yetki yok, yazma yok; testli)", "Satır süzgeci tüketici rolüne göre, security_barrier", "Kısıtlı veri (Defender) ve kişisel iletişim bilgisi yok", "Parolasız rol: kurum sertifikası ve pg_hba (hostssl … cert)", "Rol ve kayıt yalnız sahip rolüyle; servislerin rol açma yetkisi yok", "Kayıt değişikliği denetim izinde"]
+  itsm_app:
+    phase: F2
+    text: "ITSM uygulaması (başka ekip; ADR-0095). Olay, problem ve değişiklik kayıtlarında CI'ı Evren'in paylaşım şemasından postgres_fdw ile salt okunur seçer; kaydında sys_id tutar, mükerrer birleştirmede ci_redirect ile günceller. Süreç (kayıt, onay, iş süresi, değişiklik riski) ITSM'in işidir; Evren'deki süreç modülü donmuştur ve ITSM canlıya geçince kalkar (I1)."
+    tech: [postgres_fdw, share_v1]
+    security: [Kendi giriş rolüyle bağlanır (evren_share_itsm), Son kullanıcı yetkisi ITSM'de]
   other_apps:
     phase: F2
     text: Tedarik portalı, raporlama ve otomasyonlar aynı API'yi kullanır. ServiceNow Table API'ye yazılmış eski betikler uyumlu uç noktaya yönlenebilir.

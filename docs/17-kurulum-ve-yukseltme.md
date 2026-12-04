@@ -213,6 +213,21 @@ docker compose run --rm migrate local-account bootstrap --username evren.yonetic
 Komut yönetici bağlantısıyla (göç işinin sır klasörü) çalışır. Geçici parolayı bir kez gösterir; ilk girişte
 değiştirilir. Entra bağlanınca kip `entra` olur, yerel girişler kapatılır (docs/07).
 
+### 4.9 Veri paylaşımı tüketicileri (ITSM, GRC; ADR-0108)
+
+Evren'in CI bilgisini postgres_fdw ile okuyacak uygulamalar bir istenen durum dosyasında tanımlanır
+(`deploy/production/share-consumers.example.yaml`) ve yönetici bağlantısıyla uygulanır:
+
+```bash
+docker compose run --rm migrate share-consumers plan  --file /etc/evren/share-consumers.yaml
+docker compose run --rm migrate share-consumers apply --file /etc/evren/share-consumers.yaml --by <kişi>
+docker compose run --rm migrate share-consumers hint --name itsm
+```
+
+Tüketici rolü parolasızdır. DBA `pg_hba.conf`'a tüketici sunucusu için `hostssl evren evren_share_<ad> <ağ> cert`
+satırını ekler ve kurum sertifika altyapısından CN'si rol adı olan istemci sertifikası verir. Tüketici tarafı komutlar
+`hint` çıktısındadır ve docs/19'da anlatılır. Sistem durumu → Veri paylaşımı kartı tüketicileri ve kapsamlarını gösterir.
+
 ## 5. Yükseltme
 
 Her sürüm notunda yeni göçler, yeni ya da kaldırılan ayarlar ve geri dönüş biçimi yazılır. Sıra her zaman aynıdır:

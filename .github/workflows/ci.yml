@@ -90,9 +90,9 @@ jobs:
           python tools/load_metadata.py --sql build/seed.sql
           psql -v ON_ERROR_STOP=1 -q -f build/seed.sql
           psql -v ON_ERROR_STOP=1 -q -f build/seed.sql
-      - name: Entegrasyon testleri (+ göç aracı, kendi geçici veritabanlarında)
+      - name: Entegrasyon testleri (+ göç aracı, kendi geçici veritabanlarında; paylaşım şeması gerçek postgres_fdw ile)
         working-directory: packages/evren-core
-        run: python -m pytest -q tests/test_postgres.py tests/test_migrate_pg.py tests/test_history_pg.py
+        run: python -m pytest -q tests/test_postgres.py tests/test_migrate_pg.py tests/test_history_pg.py tests/test_share_pg.py
       - name: Yedekleme ve geri yükleme tatbikatı (kendi geçici PostgreSQL kümesinde; ADR-0057)
         # Çalıştırıcı imajındaki PostgreSQL 16 sunucu araçları (initdb, pg_ctl, pg_basebackup) kullanılır; bulunamazsa
         # test atlanmaz, iş kırmızı olur.

@@ -9,6 +9,7 @@
 | Alım geçidi `/ingest/v1` | Bağlayıcılar (vCenter, Zabbix, keşif …) | `services/ingest-gateway` (ADR-0017) |
 | Olay akışı (CloudEvents + imzalı webhook) | Değişikliğe tepki veren uygulamalar | Kafka `evren.cmdb.ci.changed.v1`, webhook (F2-06) |
 | MCP | Kurumun kendi MCP uygulaması ve yapay zekâ ajanları | `services/mcp`, docs/09 |
+| Paylaşım şeması `share_v1` (postgres_fdw, salt okuma) | ITSM, GRC ve sonraki uygulamalar (CI seçimi, destek sonu) | göç 0107, docs/19 (ADR-0108) |
 
 Hepsi aynı yetki modelinden (docs/07) ve aynı golden record'dan geçer.
 

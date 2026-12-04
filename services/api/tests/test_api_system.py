@@ -21,7 +21,7 @@ from .conftest import make_client
 
 COMPONENTS = {"api", "gates", "database", "migrations", "kafka", "opensearch", "svc_requests", "svc_ingest", "svc_indexer",
               "svc_connector", "svc_gateway", "svc_governance", "svc_sn_sync", "outbox", "webhooks", "grc", "queues", "sources",
-              "backup", "history", "audit_seals"}
+              "backup", "history", "audit_seals", "share"}
 
 
 @pytest.fixture
@@ -328,3 +328,39 @@ def test_platform_components_are_shared_with_the_smoke_check_and_auth_is_labelle
     api = status(operator)["by_id"]["api"]
     assert {"label": "Kimlik doğrulama", "value": "geliştirme (dev)"} in api["items"]
     assert AUTH_LABEL["local"] == "yerel hesap (parola)" and AUTH_LABEL["entra"] == "Entra ID"
+
+
+def test_data_sharing_component_lists_consumers_and_support_freshness(operator):
+    """P2 (ADR-0108): tüketici yoksa "bu kurulumda yok"; açık tüketici ve taze destek sonu değerleriyle "çalışıyor";
+    değerler eskiyse "dikkat"; kapatılan tüketici "kapalı" görünür. Kayıt sahip rolüyle yazılır (araç), API yalnız okur."""
+    import uuid
+
+    tag = uuid.uuid4().hex[:8]
+
+    def share() -> dict[str, Any]:
+        return status(operator)["by_id"]["share"]
+
+    with psycopg.connect(autocommit=True) as c:
+        c.execute("DELETE FROM meta.share_consumer WHERE name LIKE 'stt%'")
+        if not c.execute("SELECT 1 FROM meta.share_consumer WHERE enabled").fetchone():
+            assert share()["state"] == "off" and "Kayıtlı tüketici yok" in share()["summary"]
+        try:
+            c.execute("""INSERT INTO meta.share_consumer (role_name, name, description, classes, updated_by)
+                         VALUES (%s, %s, 'ITSM sınaması', ARRAY['cmdb_ci_server'], 'sinama'),
+                                (%s, %s, 'Kapalı sınama', NULL, 'sinama')""",
+                      (f"evren_share_stt{tag}a", f"stt{tag}a", f"evren_share_stt{tag}b", f"stt{tag}b"))
+            c.execute("UPDATE meta.share_consumer SET enabled = false WHERE name = %s", (f"stt{tag}b",))
+            c.execute("UPDATE gov.ci_support_run SET computed_at = now(), items = 12 WHERE id = 1")
+            got = share()
+            assert got["state"] == "ok" and f"stt{tag}a" in got["summary"]
+            items = {i["label"]: i["value"] for i in got["items"]}
+            assert items[f"stt{tag}a"] == "ITSM sınaması — cmdb_ci_server (alt sınıflarıyla); sağlayıcının kendi " \
+                                          "CI'ları ve bütün müşterilerin CI'ları; emekli CI'lar dahil."
+            assert items[f"stt{tag}b"] == "kapalı (giriş kapandı)"
+            assert items["Sözleşme"] == "share_v1 · sürüm 1.0" and items["Destek sonu değerleri"].startswith("12 CI · ")
+            assert "tools/share_consumers.py" in got["note"]
+            c.execute("UPDATE gov.ci_support_run SET computed_at = now() - interval '5 hours' WHERE id = 1")
+            assert share()["state"] == "warn"
+        finally:
+            c.execute("DELETE FROM meta.share_consumer WHERE name LIKE %s", (f"stt{tag}%",))
+            c.execute("UPDATE gov.ci_support_run SET computed_at = NULL, items = 0 WHERE id = 1")

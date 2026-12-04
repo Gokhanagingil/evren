@@ -19,6 +19,7 @@ from evren_core import retention as rt
 from evren_core import webhooks as wh
 from evren_core.opensearch_client import OpenSearchError
 from evren_core.search import ALIAS
+from evren_core.share import CONTRACT_VERSION, consumers_view
 
 from ..config import REPO_ROOT
 from ..deps import Ctx, context
@@ -511,6 +512,35 @@ def _audit_seals(cur: Any, now: datetime) -> dict[str, Any]:
     return _component("audit_seals", label, "ok", f"Son mühür {_ago(last_end, now)}; doğrulamada bozulma yok", items)
 
 
+#: Destek sonu değerleri saatte bir hesaplanır; bundan eskiyse görev çalışanı hesaplamıyor demektir.
+SHARE_STALE = timedelta(hours=3)
+
+
+def _share(cur: Any, now: datetime) -> dict[str, Any]:
+    """Veri paylaşımı (P2, ADR-0108): Evren'in CI bilgisini postgres_fdw ile salt okunur okuyan uygulamalar, kapsamları,
+    sözleşme sürümü ve politikaya bağlı değerlerin tazeliği. Tüketici yoksa "bu kurulumda yok" (öntanımlı)."""
+    rows = consumers_view(cur)
+    cur.execute("SELECT computed_at, items FROM gov.ci_support_run WHERE id = 1")
+    run = cur.fetchone() or (None, 0)
+    active = [r for r in rows if r["enabled"]]
+    items: list[tuple[str, Any]] = [(r["name"], (f"{r['description']} — {r['scope']}" if r["enabled"]
+                                                 else "kapalı (giriş kapandı)")) for r in rows]
+    items += [("Sözleşme", f"share_v1 · sürüm {CONTRACT_VERSION}"),
+              ("Destek sonu değerleri", f"{run[1]} CI · {_ago(run[0], now)}" if run[0] else "henüz hesaplanmadı")]
+    note = ("Tüketiciler istenen durum dosyasından sahip rolüyle uygulanır: tools/share_consumers.py (ADR-0108, docs/19). "
+            "Kullanıcı kimliği FDW'den geçmez; son kullanıcıya göre süzme tüketici uygulamanın işidir.")
+    label = "Veri paylaşımı (FDW)"
+    if not active:
+        return _component("share", label, "off", "Kayıtlı tüketici yok: Evren'in CI bilgisini okuyan uygulama tanımlanmadı",
+                          items, note)
+    names = ", ".join(r["name"] for r in active)
+    if run[0] is None or now - run[0] > SHARE_STALE:
+        return _component("share", label, "warn", f"{len(active)} uygulama okuyor ({names}); destek sonu değerleri "
+                          "güncel değil (görev çalışanı hesaplamıyor)", items, note)
+    return _component("share", label, "ok", f"{len(active)} uygulama Evren'in CI bilgisini salt okunur okuyor: {names}",
+                      items, note)
+
+
 def platform_components(cur: Any, now: datetime) -> list[dict[str, Any]]:
     """API ve OpenSearch dışındaki bütün bileşenler: veritabanından hesaplanır. Sistem durumu sayfası ve kurulum
     sonrası duman testi (``tools/smoke_check.py --database``) aynı hesabı kullanır."""
@@ -523,6 +553,7 @@ def platform_components(cur: Any, now: datetime) -> list[dict[str, Any]]:
         _outbox(cur, beats, now),
         _webhooks(cur, now),
         _grc(cur, now, beats),
+        _share(cur, now),
         _queues(cur, beats),
         _sources(cur, now),
         _backup(cur, now),

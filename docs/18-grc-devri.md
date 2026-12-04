@@ -15,7 +15,7 @@ istenenler" bu yüzden öneridir; Evren tarafı GRC'yi beklemeden çalışır ve
 
 | Konu | GRC'nin işi | Evren'in işi | Bugün | Devir |
 | --- | --- | --- | --- | --- |
-| CMDB verisi | Okur (CMDB modülü) | Table API: CI, ilişki, sahip, kritiklik, yaşam sonu | Çalışıyor (A1.5, C1.7) | Devir yok |
+| CMDB verisi | Okur (CMDB modülü) | Table API: CI, ilişki, sahip, kritiklik, yaşam sonu; FDW ile paylaşım şeması `share_v1` (ADR-0108, docs/19) | Çalışıyor (A1.5, C1.7); FDW Evren tarafı hazır (P2) | Devir yok; FDW'ye geçiş GRC sahibinin kararı |
 | Kontroller | Kontrolün tanımı, otomatik mod, sıklık, önem; bulgu ve tekrar | Ölçüm (örnek, istisna sayısı), kısmi veride `inconclusive`, kanıt dosyası, otomatik kontrole sonuç | Çalışıyor (ADR-0061) | Devir gerekmiyor (aşağıda) |
 | İstisna | Talep, onay, süre (politika istisnası) | Bulgu istisnasını GRC kodu bağlar, GRC yansımasını okur, kalkanı yeniden açar | Evren hazır (C1.7); GRC okumaya kapalı (G3) | GRC'de G3 |
 | Yapay zekâ yönetişimi | Yapay zekâ sistemleri envanteri, AB Yapay Zekâ Tüzüğü risk sınıfı, yaşam döngüsü, gözden geçirme, insan gözetimi; ISO/IEC 42001 eşlemesi (standart kütüphanesi) | Kapı: kullanım GRC kaydına bağlanır, kaydı okur; model onayı ve veri hassasiyeti (hangi verinin hangi modele gittiği) | Evren hazır (G1.1); GRC okumaya kapalı (G6) | Aşağıdaki adımlar |

@@ -1,0 +1,19 @@
+# Evren'in paylaşım şemasını (share_v1) postgres_fdw ile okuyan uygulamalar — istenen durum (ADR-0108; docs/19).
+# Uygulama: python tools/share_consumers.py plan|apply --file <bu dosya> [--by <kişi>]
+# Dosyadan çıkarılan tüketici kapatılır (giriş kapanır, satırlar anında kesilir; kayıt ve denetim izi kalır).
+#
+# Alanlar:
+#   name              tüketici adı; giriş rolü evren_share_<name> olur (küçük harf, rakam, alt çizgi)
+#   description       hangi uygulama, ne için (panelde ve denetim izinde görünür)
+#   classes           görebileceği kök CI sınıfları, alt sınıflarıyla (yoksa bütün sınıflar)
+#   provider          sağlayıcının kendi (müşterisiz) CI'larını görür mü (varsayılan true)
+#   customers         all (varsayılan) | none | [müşteri adı ya da sys_id, …]
+#   retired           emekli CI'ları görür mü (varsayılan true: eski kayıtlarda gösterim için)
+#   connection_limit  en çok eşzamanlı bağlantı (varsayılan 10)
+consumers:
+  - name: itsm
+    description: ITSM uygulaması — olay, problem ve değişiklik kayıtlarında CI seçimi (salt okunur)
+    connection_limit: 20
+  - name: grc
+    description: GRC Platformu — destek sonu (EOS) gibi risk kayıtlarında sunucu seçimi (salt okunur)
+    classes: [cmdb_ci_server, cmdb_ci_appl, cmdb_ci_business_app]
