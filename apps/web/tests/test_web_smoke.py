@@ -306,7 +306,7 @@ def test_data_model_tree_detail_and_tabs(page, base_url):
     page.click("#tab-iliskiler")
     assert page.locator("table[aria-label='İzinli ilişki kuralları'] tbody tr").count() == \
         model["stats"]["relationship_rules"]
-    assert "Zorlama kipi: Uyar" in page.locator("#view").inner_text()
+    assert "Uygulama kipi: Uyar" in page.locator("#view").inner_text()
     page.click("#tab-dogrulama")
     assert f"{model['stats']['to_verify']} öğe" in page.locator("#view .notice.warn").inner_text()
     assert page.evaluate("location.hash") == "#/veri-modeli/dogrulama"
