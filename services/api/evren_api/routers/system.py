@@ -523,8 +523,7 @@ def _share(cur: Any, now: datetime) -> dict[str, Any]:
     cur.execute("SELECT computed_at, items FROM gov.ci_support_run WHERE id = 1")
     run = cur.fetchone() or (None, 0)
     active = [r for r in rows if r["enabled"]]
-    items: list[tuple[str, Any]] = [(r["name"], (f"{r['description']} — {r['scope']}" if r["enabled"]
-                                                 else "kapalı (giriş kapandı)")) for r in rows]
+    items: list[tuple[str, Any]] = [(r["name"], r["scope"] if r["enabled"] else "kapalı (giriş kapandı)") for r in rows]
     items += [("Sözleşme", f"share_v1 · sürüm {CONTRACT_VERSION}"),
               ("Destek sonu değerleri", f"{run[1]} CI · {_ago(run[0], now)}" if run[0] else "henüz hesaplanmadı")]
     note = ("Tüketiciler istenen durum dosyasından sahip rolüyle uygulanır: tools/share_consumers.py (ADR-0108, docs/19). "

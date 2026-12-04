@@ -354,8 +354,8 @@ def test_data_sharing_component_lists_consumers_and_support_freshness(operator):
             got = share()
             assert got["state"] == "ok" and f"stt{tag}a" in got["summary"]
             items = {i["label"]: i["value"] for i in got["items"]}
-            assert items[f"stt{tag}a"] == "ITSM sınaması — cmdb_ci_server (alt sınıflarıyla); sağlayıcının kendi " \
-                                          "CI'ları ve bütün müşterilerin CI'ları; emekli CI'lar dahil."
+            assert items[f"stt{tag}a"] == "cmdb_ci_server (alt sınıflarıyla); sağlayıcının kendi CI'ları ve bütün " \
+                                          "müşterilerin CI'ları; emekli CI'lar dahil."
             assert items[f"stt{tag}b"] == "kapalı (giriş kapandı)"
             assert items["Sözleşme"] == "share_v1 · sürüm 1.0" and items["Destek sonu değerleri"].startswith("12 CI · ")
             assert "tools/share_consumers.py" in got["note"]
