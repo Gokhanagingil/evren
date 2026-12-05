@@ -168,11 +168,15 @@ class WebhookDispatcher:
         out = {"delivered": 0, "failed": 0, "skipped": 0, "expired": 0, "suspended": 0}
         if self.box is None:
             return out
+        # Süresi geçen eski sır (R1.4) temizlenir: artık imzalanmaz
+        conn.execute("""UPDATE events.webhook_subscription SET previous_secret_enc = NULL, previous_secret_until = NULL
+                         WHERE previous_secret_until <= now()""")
         cols = ("id", "subscription", "kind", "event_ids", "attempts", "url", "role", "secret_enc", "failures", "name",
-                "classes")
+                "classes", "previous_enc")
         rows = [dict(zip(cols, r, strict=True)) for r in conn.execute(
             """SELECT d.id, d.subscription, d.kind, d.event_ids, d.attempts, s.url, s.role, s.secret_enc, s.failures,
-                      s.name, s.classes
+                      s.name, s.classes,
+                      CASE WHEN s.previous_secret_until > now() THEN s.previous_secret_enc END
                  FROM events.webhook_delivery d JOIN events.webhook_subscription s ON s.sys_id = d.subscription
                 WHERE d.status = 'pending' AND d.next_try_at <= now() AND s.status = 'active'
                   AND (s.next_try_at IS NULL OR s.next_try_at <= now())
@@ -183,6 +187,7 @@ class WebhookDispatcher:
         for sid, items in by_sub.items():
             try:
                 secret = self.box.open(items[0]["secret_enc"])
+                previous = self.box.open(items[0]["previous_enc"]) if items[0]["previous_enc"] else None
             except WebhookError as exc:
                 self._suspend(conn, sid, str(exc))
                 out["suspended"] += 1
@@ -197,7 +202,7 @@ class WebhookDispatcher:
                                   else "Rolün okuyabileceği olay kalmadı", d["id"]))
                     out[state] += 1
                     continue
-                ok, code, error, ms, permanent = self._post(d["url"], secret, f"dlv_{d['id']}", body)
+                ok, code, error, ms, permanent = self._post(d["url"], secret, f"dlv_{d['id']}", body, previous)
                 attempts = d["attempts"] + 1
                 if ok:
                     conn.execute("""UPDATE events.webhook_delivery SET status = 'delivered', attempts = %s,
@@ -223,16 +228,19 @@ class WebhookDispatcher:
                 break  # sıra korunur: bu abonelik bir sonraki denemeye kadar bekler
         return out
 
-    def _post(self, url: str, secret: str, msg_id: str, body: bytes) -> tuple[bool, int | None, str | None, int, bool]:
+    def _post(self, url: str, secret: str, msg_id: str, body: bytes,
+              previous: str | None = None) -> tuple[bool, int | None, str | None, int, bool]:
         """(başarılı, durum kodu, hata, süre ms, kalıcı hata mı)."""
         t0 = time.monotonic()
         try:
-            resp = self.transport.post(url, signed_headers(secret, msg_id, int(time.time()), body), body)
+            resp = self.transport.post(url, signed_headers(secret, msg_id, int(time.time()), body, previous), body)
         except WebhookError as exc:
             return False, None, str(exc)[:300], int((time.monotonic() - t0) * 1000), not exc.retryable
         ms = int((time.monotonic() - t0) * 1000)
         if 200 <= resp.status < 300:
             return True, resp.status, None, ms, False
+        if resp.status == 410:  # Standard Webhooks: alıcı bu uç noktayı kapattı; yeniden denenmez (R1.4)
+            return False, 410, "Alıcı 410 döndü: uç nokta kapatılmış; abonelik askıya alındı", ms, True
         if 300 <= resp.status < 400:
             return False, resp.status, "Alıcı yönlendirme döndü (yönlendirme izlenmez; adresi güncelleyin)", ms, False
         return False, resp.status, f"Alıcı {resp.status} döndü", ms, False

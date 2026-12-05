@@ -1483,9 +1483,9 @@ Doğrulanınca bu bölümden kaldırılacak.
   - Canlı alıcıyla kabul yapılmadı (U10); testler simülatör alıcı ve yerel TLS sunucusuyla.
   - Görev, uyarı ve sağlık olaylarına abonelik yok (yalnız CI olayları).
   - Koşullu izinli (ABAC) sınıflar aboneye gitmez (olay anında koşul değerlendirilmez).
-  - Sır yenilemede eski ve yeni sır birlikte geçerli değil.
+  - ~~Sır yenilemede eski ve yeni sır birlikte geçerli değil.~~ R1.4: eski sır geçiş süresinde (öntanımlı 24 saat, 0–168) geçerli; teslim iki imzayla gider (göç 0111).
   - Teslim tek etkin görev çalışanında; çok sayıda abonelikte ayrı teslim servisi gerekebilir.
-  - 410 yanıtı ayrıca ele alınmaz.
+  - ~~410 yanıtı ayrıca ele alınmaz.~~ R1.4: alıcı 410 dönerse abonelik hemen askıya alınır, yeniden denenmez; olay kaybolmaz.
 - Değişim geçmişinin saklanması (A1.2, ADR-0058):
   - Saklama süreleri başlangıç önerisidir; kurumun saklama ve imha politikasıyla (KVKK), hukuk ve veri koruma sorumlusunun görüşüyle kesinleşir.
   - Arşivlenmiş dönemi sorgulanabilir hâle getirme (arşivden geri yükleme) araçla yapılmaz; arşiv çözülüp ayrı bir veritabanına yüklenebilir.

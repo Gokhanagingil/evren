@@ -40,7 +40,8 @@ DELIVERY_TR = {"pending": "Gönderilecek", "delivered": "Teslim edildi", "skippe
                "expired": "Süresi doldu"}
 _SYSID_LEN = 32
 _COLS = ("sys_id, name, url, event_types, classes, role, status, secret_fingerprint, failures, next_try_at, "
-         "last_success_at, last_failure_at, last_error, suspended_at, created_by, created_at, updated_by, updated_at")
+         "last_success_at, last_failure_at, last_error, suspended_at, created_by, created_at, updated_by, updated_at, "
+         "previous_secret_until")
 
 
 @functools.lru_cache(maxsize=4)
@@ -215,19 +216,25 @@ def update_subscription(sys_id: str, body: SubscriptionPatch, ctx: Ctx = Depends
 
 
 @router.post("/webhooks/{sys_id}/secret", dependencies=[Depends(require_csrf)])
-def rotate_secret(sys_id: str, ctx: Ctx = Depends(context)) -> dict[str, Any]:
-    """Sırrı yeniler; eski sır hemen geçersiz olur. Yeni sır yanıtta bir kez döner."""
+def rotate_secret(sys_id: str, grace_hours: int = Query(24, ge=0, le=168),
+                  ctx: Ctx = Depends(context)) -> dict[str, Any]:
+    """Sırrı yeniler. Yeni sır yanıtta bir kez döner. Eski sır ``grace_hours`` boyunca (öntanımlı 24, en çok 168)
+    geçerli kalır: teslimler iki imzayla gider, alıcı yeni sırrı girene kadar düşmez (R1.4). 0: eski sır hemen geçersiz
+    (sızıntı şüphesinde)."""
     ctx.require("platform", "ops_admin")
     _get(ctx, sys_id)
     box = _require_box(ctx)
     secret = new_secret()
     with ctx.conn.transaction():
-        ctx.conn.execute("""UPDATE events.webhook_subscription SET secret_enc = %s, secret_fingerprint = %s,
-                                   updated_by = %s, updated_at = now() WHERE sys_id = %s""",
-                         (box.seal(secret), secret_fingerprint(secret), ctx.principal.audit_id, sys_id))
-        _event(ctx, "webhook_secret_rotate", sys_id, {"fingerprint": secret_fingerprint(secret)})
-    return {"item": _get(ctx, sys_id), "secret": secret,
-            "message": "Sır yenilendi; eski sırla imzalanan istek artık gelmez. Yeni sırrı alıcıya hemen girin."}
+        until = ctx.conn.execute("SELECT events.webhook_rotate_secret(%s, %s, %s, %s, %s)",
+                                 (sys_id, box.seal(secret), secret_fingerprint(secret), grace_hours,
+                                  ctx.principal.audit_id)).fetchone()[0]
+        _event(ctx, "webhook_secret_rotate", sys_id, {"fingerprint": secret_fingerprint(secret),
+                                                      "grace_hours": grace_hours})
+    message = (f"Sır yenilendi. Eski sır {grace_hours} saat daha geçerli: bu sürede her teslim iki imzayla gider. "
+               "Yeni sırrı alıcıya bu süre içinde girin." if until else
+               "Sır yenilendi; eski sır hemen geçersiz. Yeni sırrı alıcıya hemen girin.")
+    return {"item": _get(ctx, sys_id), "secret": secret, "previous_valid_until": until, "message": message}
 
 
 @router.post("/webhooks/{sys_id}/ping", dependencies=[Depends(require_csrf)], status_code=202)

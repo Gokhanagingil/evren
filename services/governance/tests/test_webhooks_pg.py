@@ -166,6 +166,41 @@ def test_receiver_failures_back_off_then_suspend_and_alert(tx):
     assert evaluate(OpsSnapshot(now=snap.now, webhooks_suspended=("Test x",)), [rule])[0].subject == "Test x"
 
 
+def test_rotation_grace_signs_with_both_secrets_until_it_ends(tx):
+    """R1.4: geçiş süresinde teslim iki imzayla gider; eski ya da yeni sırrı bilen alıcı doğrular. Süre geçince eski
+    sır silinir ve yalnız yeni sırla imzalanır."""
+    sid, old = subscription(tx)
+    new = new_secret()
+    tx.execute("""UPDATE events.webhook_subscription SET previous_secret_enc = secret_enc,
+                         previous_secret_until = now() + interval '1 hour', secret_enc = %s, secret_fingerprint = %s
+                   WHERE sys_id = %s""", (BOX.seal(new), secret_fingerprint(new), sid))
+    event(tx, "cmdb.ci.changed.v1", LINUX)
+    rx_old = SimulatedReceiver(secret=old)
+    run(tx, rx_old)
+    sig = rx_old.requests[0]["headers"]["webhook-signature"]
+    assert rx_old.requests[0]["verified"] is True and len(sig.split()) == 2
+    verify(new, rx_old.requests[0]["headers"], rx_old.requests[0]["raw"])          # yeni sır da doğrular
+    tx.execute("UPDATE events.webhook_subscription SET previous_secret_until = now() - interval '1 second' "
+               "WHERE sys_id = %s", (sid,))
+    event(tx, "cmdb.ci.changed.v1", LINUX)
+    rx_new = SimulatedReceiver(secret=old)
+    run(tx, rx_new)
+    assert rx_new.requests[0]["verified"] is False and len(rx_new.requests[0]["headers"]["webhook-signature"].split()) == 1
+    assert tx.execute("SELECT previous_secret_enc, previous_secret_until FROM events.webhook_subscription "
+                      "WHERE sys_id = %s", (sid,)).fetchone() == (None, None)
+
+
+def test_gone_receiver_suspends_at_once_without_retry(tx):
+    """R1.4: alıcı 410 dönerse uç nokta kapatılmış sayılır; abonelik hemen askıya alınır, olay kaybolmaz."""
+    sid, _ = subscription(tx)
+    event(tx, "cmdb.ci.changed.v1", LINUX)
+    run(tx, SimulatedReceiver(plan=[410]))
+    status, error = tx.execute("SELECT status, last_error FROM events.webhook_subscription WHERE sys_id = %s",
+                               (sid,)).fetchone()
+    assert status == "suspended" and "410" in error and "kapatılmış" in error
+    assert deliveries(tx, sid)[0][2] == "pending"
+
+
 def test_forbidden_address_suspends_at_once(tx):
     sid, _ = subscription(tx, url="https://ic-sistem.kurum.local/evren")
     event(tx, "cmdb.ci.created.v1", LINUX)

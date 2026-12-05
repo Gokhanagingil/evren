@@ -101,6 +101,12 @@ def test_pause_resume_rotate_ping_and_resend(operator):
         "active", 0, None, None)
     rotated = operator.post(f"/api/v1/webhooks/{sid}/secret", headers=CSRF).json()
     assert rotated["item"]["secret_fingerprint"] == secret_fingerprint(rotated["secret"]) != item["secret_fingerprint"]
+    assert rotated["previous_valid_until"] and rotated["item"]["previous_secret_until"]    # öntanımlı 24 saat geçiş
+    assert "24 saat" in rotated["message"]
+    now_only = operator.post(f"/api/v1/webhooks/{sid}/secret?grace_hours=0", headers=CSRF).json()
+    assert now_only["previous_valid_until"] is None and now_only["item"]["previous_secret_until"] is None
+    assert "hemen geçersiz" in now_only["message"]
+    assert operator.post(f"/api/v1/webhooks/{sid}/secret?grace_hours=200", headers=CSRF).status_code == 422
     ping = operator.post(f"/api/v1/webhooks/{sid}/ping", headers=CSRF)
     assert ping.status_code == 202
     hist = operator.get(f"/api/v1/webhooks/{sid}/deliveries").json()["items"]
@@ -115,7 +121,8 @@ def test_pause_resume_rotate_ping_and_resend(operator):
     with psycopg.connect() as c:
         actions = [r[0] for r in c.execute("""SELECT action FROM audit.security_event WHERE resource = %s ORDER BY id""",
                                            (f"webhook:{sid}",)).fetchall()]
-    assert actions == ["webhook_create", "webhook_update", "webhook_update", "webhook_secret_rotate", "webhook_ping",
+    assert actions == ["webhook_create", "webhook_update", "webhook_update", "webhook_secret_rotate", "webhook_secret_rotate",
+                       "webhook_ping",
                        "webhook_resend", "webhook_update"]
     dup = operator.post("/api/v1/webhooks", json={"name": item["name"], "url": "https://93.184.216.34/x",
                                                   "event_types": ["cmdb.ci.changed.v1"]}, headers=CSRF)

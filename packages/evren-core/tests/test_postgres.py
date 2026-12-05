@@ -736,6 +736,9 @@ def test_segregation_of_duties_enforced():
         # 0058 (ADR-0059): olay aboneliği — API sırrı yazar ama okuyamaz; görev çalışanı aboneliğin tanımını (adres,
         # rol, sır) değiştiremez, olay içeriğini değiştiremez; salt okur ve öteki servisler abonelikleri göremez
         ("evren_app_api", "SELECT secret_enc FROM events.webhook_subscription LIMIT 1"),
+        ("evren_app_api", "SELECT previous_secret_enc FROM events.webhook_subscription LIMIT 1"),  # R1.4
+        ("evren_app_api", "UPDATE events.webhook_subscription SET previous_secret_until = now() WHERE false"),
+        ("evren_app_governance", "SELECT events.webhook_rotate_secret('x', '\\x00', 'x', 1, 'x')"),
         ("evren_app_api", "UPDATE events.webhook_subscription SET role = 'evren_integration' WHERE false"),
         ("evren_app_api", "UPDATE events.webhook_delivery SET status = 'delivered' WHERE false"),
         ("evren_app_api", "DELETE FROM events.webhook_subscription WHERE false"),

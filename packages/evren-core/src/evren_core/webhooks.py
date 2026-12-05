@@ -92,9 +92,13 @@ def sign(secret: str, msg_id: str, timestamp: int, body: bytes) -> str:
     return "v1," + base64.b64encode(mac).decode()
 
 
-def signed_headers(secret: str, msg_id: str, timestamp: int, body: bytes) -> dict[str, str]:
+def signed_headers(secret: str, msg_id: str, timestamp: int, body: bytes,
+                   previous: str | None = None) -> dict[str, str]:
+    """İmzalı başlıklar. ``previous``: döndürmenin geçiş süresindeki eski sır (R1.4); imza listesine o da eklenir
+    (Standard Webhooks: boşlukla ayrılmış ``v1,…`` listesi), alıcı hangisini biliyorsa onunla doğrular."""
+    sigs = [sign(secret, msg_id, timestamp, body)] + ([sign(previous, msg_id, timestamp, body)] if previous else [])
     return {"content-type": BATCH_CONTENT_TYPE, "user-agent": "Evren-Webhook/1", "webhook-id": msg_id,
-            "webhook-timestamp": str(timestamp), "webhook-signature": sign(secret, msg_id, timestamp, body)}
+            "webhook-timestamp": str(timestamp), "webhook-signature": " ".join(sigs)}
 
 
 def verify(secret: str, headers: Mapping[str, str], body: bytes, *, now: float | None = None,
