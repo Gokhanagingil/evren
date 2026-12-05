@@ -53,7 +53,8 @@ def overview(ctx: Ctx = Depends(context)) -> dict[str, Any]:
     labels, roles = _labels(ctx)
     counts: dict[str, dict[str, int]] = {}
     for ds, outcome, n in ctx.conn.execute(
-            f"SELECT sr.data_source, {OUTCOME_SQL}, count(*) FROM ingest.source_record sr GROUP BY 1, 2").fetchall():
+            f"SELECT sr.data_source, {OUTCOME_SQL}, count(*) FROM ingest.source_record sr GROUP BY 1, 2"  # noqa: S608  # nosec B608 - sabit ifade
+    ).fetchall():
         counts.setdefault(ds, dict.fromkeys(OUTCOMES, 0))[outcome] = n
     runs = {ds: (start, done, ok, breaker) for ds, start, done, ok, breaker in ctx.conn.execute(
         """SELECT DISTINCT ON (data_source) data_source, started_at, finished_at, completed, breaker_state
@@ -105,14 +106,14 @@ SELECT x.source_key, x.class_hint, x.attributes->>'name', x.last_seen, x.status,
   LEFT JOIN ingest.admission_hold h ON h.data_source = x.data_source AND h.source_key = x.source_key
   LEFT JOIN LATERAL (SELECT kind, reason FROM ingest.match_candidate c
                       WHERE c.data_source = x.data_source AND c.source_key = x.source_key AND c.status = 'open'
-                      ORDER BY c.created_at DESC LIMIT 1) m ON true"""
+                      ORDER BY c.created_at DESC LIMIT 1) m ON true"""  # noqa: S608  # nosec B608 - OUTCOME_SQL sabit, değerler parametre
 
 
 def _dict(r: tuple[Any, ...]) -> dict[str, Any]:
     keys = ("source_key", "class", "name", "last_seen", "status", "outcome", "ci", "method", "rule_ref", "probability",
             "hold_rule", "hold_action", "hold_reason", "ignored", "queue_kind", "queue_reason", "first_seen",
             "attributes")
-    return dict(zip(keys, r))
+    return dict(zip(keys, r, strict=True))
 
 
 @router.get("/dataflow/records")

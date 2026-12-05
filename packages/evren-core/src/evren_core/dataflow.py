@@ -14,7 +14,8 @@ Kişi, grup, konum ve değişiklik kayıtları CI değildir; bu görünüme girm
 """
 from __future__ import annotations
 
-from typing import Any, Mapping
+from collections.abc import Mapping
+from typing import Any
 
 OUTCOMES: dict[str, str] = {
     "cmdb": "CMDB'de",
