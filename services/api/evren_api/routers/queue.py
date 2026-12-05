@@ -252,8 +252,8 @@ def decide(item_id: str, body: Decision, ctx: Ctx = Depends(context)) -> JSONRes
             if class_hint in h and trow[0] in h and not h.compatible(class_hint, trow[0]):
                 raise ApiError(422, "sinif_uyumsuz", "Kaynak kaydının sınıfı hedef CI ile uyumsuz.",
                                [{"kayit": class_hint, "hedef": trow[0]}])
-            if found := strong_conflicts(cur, data_source, source_key, target):
-                raise ApiError(422, found[0].code, " ".join(b.message for b in found), [b.as_json() for b in found])
+            if blockers := strong_conflicts(cur, data_source, source_key, target):
+                raise ApiError(422, blockers[0].code, " ".join(b.message for b in blockers), [b.as_json() for b in blockers])
         new_status = STATUS_FOR[body.decision]
         cur.execute(
             """UPDATE ingest.match_candidate SET status = %s, decision = %s, decision_ci = %s, decided_by = %s,
@@ -322,8 +322,8 @@ def _plan(ctx: Ctx, cur: Any, ids: list[str], decision: str, *, lock: bool) -> l
                 item["reason"] = "Bu CI ile birleştirme yasağı istisnası var."
             elif class_hint in h and tclass[target] in h and not h.compatible(class_hint, tclass[target]):
                 item["reason"] = "Kaynak kaydının sınıfı aday CI ile uyumsuz."
-            elif found := strong_conflicts(cur, ds, key, target):
-                item["reason"] = found[0].message
+            elif blockers := strong_conflicts(cur, ds, key, target):
+                item["reason"] = blockers[0].message
             else:
                 item.update(ok=True, target={"sys_id": target, "name": tname[target], "probability": round(p1, 3)})
         else:

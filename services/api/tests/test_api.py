@@ -104,8 +104,8 @@ def test_ci_filters_use_roles_not_products(client):
     assert client.get("/api/v1/ci", params={"scope": "bilinmeyen"}).status_code == 400
     assert client.get("/api/v1/ci", params={"class": "yok_sinif"}).status_code == 400
     servers = client.get("/api/v1/ci", params={"class": "cmdb_ci_server", "limit": 1000}).json()
-    assert {i["class"] for i in servers["items"]} <= {"cmdb_ci_win_server", "cmdb_ci_linux_server", "cmdb_ci_server",
-                                                      "cmdb_ci_esx_server"}
+    tree = load_metadata(REPO / "metadata").hierarchy.descendants("cmdb_ci_server")  # alt sınıflar dahil (ör. cmdb_ci_lb)
+    assert servers["items"] and {i["class"] for i in servers["items"]} <= tree | {"cmdb_ci_server"}
 
 
 def test_ci_detail_has_provenance_and_rejected_attempts(client):

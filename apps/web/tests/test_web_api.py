@@ -973,7 +973,9 @@ def test_staleness_page_dismiss_and_retire_recheck_with_keyboard(page, base_url)
         shot(page, "web_api_staleness")
         # Eskimiş öneriyi koru (klavye)
         page.locator("#tab-stale").click()
-        page.fill("#staleSearch", stale_name)
+        # Arama 250 ms gecikmeyle tabloyu yeniden çizer; yanıt gelmeden odaklanılan düğme yeniden çizimde kaybolur
+        with page.expect_response(lambda r: "/api/v1/staleness/cases" in r.url and "q=" in r.url):
+            page.fill("#staleSearch", stale_name)
         expect(page.locator("#staleTable")).to_contain_text(stale_name)
         expect(page.locator(f'button[data-retire="{stale_case}"]')).to_have_count(0)  # eskimiş: emekliye ayrılamaz
         page.locator(f'button[data-dismiss="{stale_case}"]').focus()
