@@ -151,7 +151,7 @@ class ExceptionBlocked(Exception):
 
 #: Kaydın değerleri CI'a işlenmediği sonuçlar (kuyruk, bekletme, istisna)
 _NOT_APPLIED = frozenset({"review", "insufficient", "deferred", "ignored", "unmatched_shadow", "unmatched_retiring",
-                          "not_admitted"})
+                          "not_admitted", "deleted"})
 
 
 def _parse_sn_time(value: Any) -> datetime | None:
@@ -920,6 +920,11 @@ class ReconcilerStore:
                 assert dep_rule is not None
                 return self._process_dependent(cur, record, dep_rule, digest, links, linked, row)
             self._upsert_source_record(cur, record, digest)
+            if record.deleted and not linked and method != "manual":
+                # Kaynağın sildiğini bildirdiği ve hiçbir CI'a bağlı olmayan nesne CI açmaz, kuyruğa da düşmez; açık
+                # adayı varsa kapanır (Q1). Bağlı kaydın silinmesi uzlaştırmayla değerini bırakır (aşağıda).
+                self._close_open_candidates(cur, record, "Kaynak nesneyi sildi")
+                return ApplyResult("deleted", None, [], "Kaynak nesneyi sildi; bağlı CI yok, CI açılmadı")
             if attach_to is None and not linked and self._ignored(cur, record.data_source, record.source_key):
                 # İstisna (K1.3): kayıt saklanır ama çözümlenmez, CI açmaz, bağlanmaz
                 return ApplyResult("ignored", None, [], "İstisna: kayıt yok sayılıyor")
@@ -966,8 +971,9 @@ class ReconcilerStore:
                                  method="rule" if res.outcome is Outcome.RULE_MATCH else "score", rule=res.rule,
                                  resolution=res)
                 else:
-                    index.upsert(CandidateProfile(ci, self._profile_class(index, ci, record.class_hint),
-                                                  resolver.family(record.class_hint), keys))
+                    # Aile profilin sınıfından: kaydın sınıf ipucu CI'ın sınıfından farklı olabilir (Q1)
+                    cls = self._profile_class(index, ci, record.class_hint)
+                    index.upsert(CandidateProfile(ci, cls, resolver.family(cls), keys))
                 self._close_open_candidates(cur, record, "Kimlik otomatik çözüldü")
                 self._write_posture(cur, record, ci)
                 observed = self._observation(record, row) if res.outcome is Outcome.LINKED else None
@@ -1479,6 +1485,15 @@ class ReconcilerStore:
             (record.data_source, record.source_key, ci, method, rule,
              resolution.probability if resolution else None, Jsonb(features), self.actor,
              record.data_source, record.source_key))
+        self._clear_hold(cur, record)  # CI'a bağlanan kayıt artık "alınmadı" değildir (Q1)
+
+    @staticmethod
+    def _clear_hold(cur: psycopg.Cursor[Any], record: IngestRecord) -> None:
+        """CMDB'ye alma bekletmesi yalnız CI açılmayı bekleyen kayıt içindir: CI'a bağlanan ya da insan kararı bekleyen
+        kaydın bekletme satırı kalkar (alınmayanlar ekranı ve Veri akışı onu "alınmadı" saymaz; yeniden değerlendirme
+        onu boşuna işlemez)."""
+        cur.execute("DELETE FROM ingest.admission_hold WHERE data_source = %s AND source_key = %s",
+                    (record.data_source, record.source_key))
 
     def _enqueue(self, cur: psycopg.Cursor[Any], record: IngestRecord, res: Resolution, kind: str, *, priority: int,
                  note: str | None) -> None:
@@ -1493,6 +1508,7 @@ class ReconcilerStore:
             (record.data_source, record.source_key, reason[:2000], res.ci_sys_id, res.probability,
              Jsonb([{"code": f.code, "weight": f.weight, "detail": f.detail} for f in res.features]),
              Jsonb([{"sys_id": c, "probability": round(p, 5)} for c, p in res.candidates]), priority, kind))
+        self._clear_hold(cur, record)  # kuyruktaki kayıt "bekliyor"dur, "alınmadı" değil (Q1)
 
     def _close_open_candidates(self, cur: psycopg.Cursor[Any], record: IngestRecord, note: str) -> None:
         cur.execute(
@@ -1550,8 +1566,7 @@ class ReconcilerStore:
                               attributes=record.attributes, first_seen=(row[0] if row and row[0] else record.observed_at),
                               now=self.clock(), hierarchy=self.hierarchy)
         if decision is None:
-            cur.execute("DELETE FROM ingest.admission_hold WHERE data_source = %s AND source_key = %s",
-                        (record.data_source, record.source_key))
+            self._clear_hold(cur, record)
             return None
         rule = decision.rule
         cur.execute(
@@ -1582,11 +1597,10 @@ class ReconcilerStore:
         for row in rows:
             res = self.apply(_record_from_row(row))
             out["checked"] += 1
-            if res.outcome == "not_admitted":
-                continue
+            if res.outcome == "not_admitted" or not res.ci_sys_id:
+                continue  # hâlâ bekletilen ya da kuyruğa düşen kayıt "alındı" sayılmaz (Q1)
             out["admitted"] += 1
-            if res.ci_sys_id:
-                self._admitted_relations(row["data_source"], row["source_key"])
+            self._admitted_relations(row["data_source"], row["source_key"])
         return out
 
     def _admitted_relations(self, data_source: str, source_key: str) -> None:
@@ -1613,8 +1627,14 @@ class ReconcilerStore:
                                                              "data_source": record.data_source, "import": True})
         return created
 
+    def _discovers(self, data_source: str) -> bool:
+        """Keşif tarihini yalnız etkin ya da devredilen keşif kaynağı yazar: gölgedeki ve emekli ürün golden record'a
+        dokunmaz (ADR-0009; Q1)."""
+        return (self.registry.role_of(data_source) in DISCOVERY_ROLES
+                and self.registry.source(data_source).lifecycle in ("active", "retiring"))
+
     def _touch_discovered(self, cur: psycopg.Cursor[Any], ci: str, data_source: str, observed: datetime) -> None:
-        if self.registry.role_of(data_source) in DISCOVERY_ROLES:
+        if self._discovers(data_source):
             cur.execute("""UPDATE cmdb.cmdb_ci SET last_discovered = %s
                             WHERE sys_id = %s AND (last_discovered IS NULL OR last_discovered < %s)""",
                         (observed, ci, observed))
@@ -1898,11 +1918,12 @@ class ReconcilerStore:
                                 "reason": "split" if reason == "reconciliation" else reason})
         if cls != current["sys_class_name"]:
             columns["sys_class_name"] = cls
-        discovered = [r[2] for r in rows if self.registry.role_of(r[0]) in DISCOVERY_ROLES]
+        discovered = [r[2] for r in rows if self._discovers(r[0])]
         if discovered and (current["last_discovered"] is None or max(discovered) > current["last_discovered"]):
             columns["last_discovered"] = max(discovered)
-        if current["first_discovered"] is None and rows:
-            columns["first_discovered"] = min(r[4] for r in rows)
+        writers = [r[4] for r in rows if self.registry.source(r[0]).lifecycle in ("active", "retiring")]
+        if current["first_discovered"] is None and writers:
+            columns["first_discovered"] = min(writers)
         if attrs != (current["class_attributes"] or {}):
             columns["class_attributes"] = Jsonb(attrs)
         if columns:
@@ -1973,7 +1994,10 @@ class ReconcilerStore:
         Küme tabanlıdır (F1-33, ADR-0056): ilişki hedefleri tek sorguda çözülür; ilişkiler, bildirenler ve yeni
         ilişkilerin değişim kaydı ile olayı dizi parametreli birkaç sorguda yazılır (ilişki başına sorgu yok).
         Değişmeyen ilişki ve bildiren satırı güncellenmez. Sonuç ilişki başına yazımla aynıdır: yeni açılan ilişki
-        iki ucun değişim geçmişine ``relation`` kaydı olarak düşer (zaman içinde sorgu, F1-19) ve CI olayı üretir."""
+        iki ucun değişim geçmişine ``relation`` kaydı olarak düşer (zaman içinde sorgu, F1-19) ve CI olayı üretir.
+        Gölgedeki ve emekli kaynak ilişki yazmaz: ilişki golden record'dur (ADR-0009; Q1)."""
+        if self.registry.source(data_source).lifecycle not in ("active", "retiring"):
+            return
         cur.execute(sql.SQL(
             """SELECT sr.source_key, sr.last_seen, sr.last_run, t.sys_id, t.name,
                       CASE WHEN x.e->>'direction' = 'parent' THEN l.ci_sys_id ELSE tl.ci_sys_id END,
@@ -2162,6 +2186,9 @@ class ReconcilerStore:
                 if row["status"] == "accepted" and row["decision_ci"] in self._no_merge(
                         cur, row["data_source"], row["source_key"]):
                     raise ExceptionBlocked("Birleştirme yasağı istisnası bu CI'a bağlamayı engelliyor")
+                if row["status"] == "created_new" and not self.registry.may_create_ci(row["data_source"]):
+                    # Gölgedeki ya da devredilen kaynak yeni CI açamaz; insan kararı da bunu aşmaz (ADR-0009, Q1)
+                    raise ExceptionBlocked("Kaynak gölgede ya da devrediliyor; yeni CI açamaz. Var olan bir CI'a bağlayın")
                 if row["status"] in ("accepted", "created_new"):
                     # Seçilen CI karardan sonra mükerrer olarak birleştirildiyse kayıt ana CI'a bağlanır (ADR-0094)
                     ci = (self._merged_into(cur, row["decision_ci"]) if row["status"] == "accepted"

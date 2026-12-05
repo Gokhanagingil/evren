@@ -47,13 +47,25 @@ function workerNotice(w) {
 
 export async function renderOverview(view) {
   const { mode, me } = await backend();
+  // CMDB'yi tam okuyamayan rol (operatör, yetki yöneticisi, yalnız koşullu okuyan Talep eden) kurum özetini çağırmaz:
+  // kısayolları ve işleri görür (Q1)
+  if (mode === 'api' && me?.can && !me.can.read_ci) {
+    setHeader({ title: 'Genel Bakış', sub: 'Size düşen işler ve rolünüze göre kısayollar.', crumbs: [['Genel Bakış']] });
+    view.append(await startSection(mode, me));
+    return;
+  }
   const [d, start] = await Promise.all([overview(), startSection(mode, me)]);
   const sm = d.summary;
   const writers = d.sources.filter((x) => x.runs.length);
   const quarantined = writers.filter((x) => x.breaker === 'open');
   const warned = writers.filter((x) => x.breaker === 'warn');
   const records = writers.reduce((n, x) => n + x.stats.records, 0);
-  const auto = records ? (100 * (records - sm.queue_review - sm.queue_insufficient)) / records : 100;
+  // Otomatik kimlik çözümü: CI'a bağlanan ya da karar bekleyen kayıtlardan analist kararı gerekmeden bağlananlar.
+  // Alınmayan, artık gelmeyen kayıtlar oranın dışında (Veri akışı ekranı onları ayrıca sayar; Q1)
+  const resolved = writers.reduce((n, x) => n + x.stats.linked + (x.stats.new || 0), 0);
+  const byAnalyst = writers.reduce((n, x) => n + (x.stats.manual || 0), 0);
+  const pending = sm.queue_review + sm.queue_insufficient;
+  const auto = resolved + pending ? (100 * (resolved - byAnalyst)) / (resolved + pending) : 100;
   const date = new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'long', year: 'numeric', weekday: 'long', timeZone: 'Europe/Istanbul' })
     .format(new Date(d.generated_at));
 
@@ -77,7 +89,7 @@ export async function renderOverview(view) {
           h('a', { class: 'btn secondary', href: '#/buyuk-resim' }, 'Büyük resim'))),
       h('a', { class: 'hero-score', href: '#/kuyruk', id: 'heroScore' }, gauge(auto),
         h('div', {}, h('strong', {}, 'Otomatik kimlik çözümü'),
-          h('span', {}, 'Kaynak kayıtlarının kural veya skorla insan müdahalesi olmadan bağlanan oranı')))),
+          h('span', {}, 'CI\'a bağlanan ya da karar bekleyen kayıtlardan analist kararı gerekmeden bağlananlar')))),
 
     h('div', { class: 'domain' }, 'Karar bekleyenler'),
     h('div', { class: 'cards', id: 'overviewStats' },

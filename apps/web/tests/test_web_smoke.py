@@ -204,6 +204,9 @@ def test_sources_breaker_and_roles(page, base_url):
 def test_product_swap_drill_panel(page, base_url):
     """Ürün değişimi tatbikatı (F1-13): 4 aşama, tüm denetimler geçti, bulgu görünür; atlama düğmesi rotayı bozmaz."""
     page.goto(base_url + "/#/kaynaklar")
+    page.wait_for_selector("#sourcesRef")
+    assert not page.locator("#drillPanel").is_visible()  # başvuru içeriği kapalı gelir (Q1)
+    page.click("#sourcesRef > summary")
     page.wait_for_selector("#drillPanel")
     assert page.locator(".drill-phase").count() == len(DRILL["phases"]) == 4
     assert page.locator("#drillChecks li.ok").count() == len(DRILL["checks"]) and DRILL["passed"]

@@ -99,9 +99,9 @@ const ROUTES = {
     help: 'Mevcut CMDB (ServiceNow) ile Evren gözlemlerinin karşılaştırması: keşfin görmediği kayıtlar, CMDB\'de olmayan keşif kayıtları, mükerrer adayları ve değer farkları. Rapor GRC Platformu için değiştirilemez kanıt olarak kaydedilebilir.' },
   oneriler: { title: 'Yapay Zekâ Önerileri', tab: 'Öneriler', icon: 'check', render: renderProposals,
     help: 'MCP ajanlarının veya kurum MCP uygulamasının önerileri: CI değişikliği ve eşleştirme kararı. Yapay zekâ Evren\'e yazamaz; öneriyi yetkili bir kişi gerekçesini okuyup kabul eder veya reddeder. Kabul, sizin yetkinizle her zamanki yoldan uygulanır (elle düzenleme Manual kaynağı olarak uzlaştırmaya girer). Kendi önerinize karar veremezsiniz.' },
-  replika: { title: 'ServiceNow Replikası', tab: 'SN replikası', icon: 'layers', render: renderReplica,
+  replika: { title: 'ServiceNow Replikası', tab: 'SN replikası', icon: 'layers', render: renderReplica, need: 'replica',
     help: 'Evren ana kaynaktır, ServiceNow CMDB replikadır. Kapsamdaki CI\'lar ServiceNow\'a kimlik ve uzlaştırma API\'siyle (IRE) yazılır. Önce gölge modda çalışır: ServiceNow\'a yazılmaz, kayıtların nasıl tanınacağı denenir. Etkin modda bir CI\'ın ilk itmesi yine önce denenir; ServiceNow beklenenden başka bir kayıt bulursa yazılmaz, "Karar bekleyenler"e düşer. Tur sınırını aşan toplu değişiklik onay bekler. Konfigürasyon yöneticisi ve Platform yöneticisi yönetir.' },
-  'olay-abonelikleri': { title: 'Olay Abonelikleri', tab: 'Olay abonelikleri', icon: 'bell', render: renderWebhooks,
+  'olay-abonelikleri': { title: 'Olay Abonelikleri', tab: 'Olay abonelikleri', icon: 'bell', render: renderWebhooks, need: 'system',
     help: 'Dış sistemleri (ITSM, izleme, GRC) CI değişikliklerine abone edin: CI oluşturuldu, değişti, birleştirme ayrıldı. Her teslim imzalıdır (HMAC-SHA256); alıcı imzayı abonelik sırrıyla doğrular, olay kimliğiyle tekrarı ayıklar. Alıcı yalnız bağlı makine rolünün okuyabildiği sınıfları ve alanları alır. Alıcı hata verirse üstel aralıklarla yeniden denenir; 10 başarısızlıktan sonra abonelik askıya alınır ve uyarı açılır. Bir aboneliğe tıklayın: sınama, duraklatma, sır yenileme ve teslim geçmişi. Platform operatörü yönetir.' },
   'veri-akisi': { title: 'Veri akışı', tab: 'Veri akışı', icon: 'graph', render: renderDataflow,
     help: 'Kaynaktan gelen her kaydın akıl katmanından sonra nereye vardığı. Kaynak başına dört sayı: CMDB\'de (bir CI\'a bağlandı), Bekliyor (eşleştirme kararı ya da sıradaki tur), Alınmadı (CMDB\'ye alma politikası, kayıt istisnası, devre kesici) ve Artık gelmiyor. Sayıya tıklayın: kayıtlar ve kısa nedeni. Kayda tıklayın: kaynağın değerleri, CMDB\'de hangisinin kullanıldığı ve hangisinde başka kaynağın öne geçtiği. Buradan hiçbir şey yazılmaz.' },
@@ -109,13 +109,13 @@ const ROUTES = {
     help: 'Kaynakların gönderdiği her şey: Evren neyi alıyor, neyi almıyor. Bir kaynağa, sonra nesne türüne tıklayın: Alanlar her alanın kaç nesnede geldiğini ve Evren\'in alıp almadığını (eşleme dosyasıyla), önceki tam çalışmaya göre doluluğu düşen alanı gösterir. Kayıtlar tek tek nesneyi açar: CMDB\'deki karşılığı, neden CI olmadığı ve kaynağın değeri ile golden record yan yana. Doğrulanmamış kaynak verisidir; buradan hiçbir şey yazılmaz. Sır, kişisel ve kısıtlı veri gözleme girmez; her erişim denetim izine yazılır.' },
   kaynaklar: { title: 'Veri Kaynakları', tab: 'Veri kaynakları', icon: 'plug', render: renderSources,
     help: 'Her veri kaynağı bir rolü doldurur. Kurallar role bağlı olduğu için ürün değiştiğinde kurallar değişmez. Devre kesici kısmi çalışmada yıkıcı işlemleri durdurur.' },
-  politikalar: { title: 'Politikalar', icon: 'flag', render: renderPolicies,
+  politikalar: { title: 'Politikalar', icon: 'flag', render: renderPolicies, need: 'policy_view',
     help: 'Kurumun karar verdiği değerler: değişiklik dondurma takvimi, risk düzeyine göre onay kuralları ve risk eşikleri; görev önceliği ve süreleri, maruziyet görevleri, öznitelik güveni, yedeklilik, sahiplik onayı dönemi, değişim geçmişinin saklanması ve platform uyarıları. Bir değeri değiştirdiğinizde "Etkiyi gör" neyin nasıl değişeceğini gösterir (önce → sonra, etkilenen görev, CI veya değişiklik sayısı; hiçbir şey kaydetmez); "Taslak oluştur" değişiklik seti açar. Seti onaya gönderin; başka bir Politika yöneticisi onaylayıp yayınlayınca hemen yürürlüğe girer. Evren değişikliği onaylamaz: ServiceNow\'daki onay bu kurallarla karşılaştırılır, onay gerekirken onaysız planlanan değişiklik Değişiklikler sekmesinde "Onay eksik" olur.' },
   'surec-tanimi': { title: 'Süreç tanımı', tab: 'Süreç tanımı', icon: 'sliders', render: renderProcess, need: 'process',
     help: 'Kayıt türlerinin (olay, problem, değişiklik, talep) durum kuralları, geçişleri ve formu. Durumlar tablosu her durumda kaç açık kayıt olduğunu, duruma girerken hangi alanların zorunlu olduğunu ve durumun iş süresine etkisini (saat işler, durur, tamamlanır, iptal olur) gösterir. "Düzenle…" ile değiştirin; "Etkiyi gör" açık kayıtlara etkisini gösterir (geçişi kalkan, yeni zorunlu alanı boş, iş süresi değişen kayıtlar; hiçbir şey kaydetmez), "Taslak oluştur" şema değişiklik seti açar. Şema tasarımcısı hazırlar, başkası onaylar ve yayınlar; değişiklik dağıtımla yürürlüğe girer. Durum eklenip kaldırılmaz; açık bir durumdan hiçbir geçiş kalmazsa değişiklik reddedilir. Geri almak için Şema → seti açın → "Geri al".' },
-  'yapay-zeka': { title: 'Yapay zekâ', icon: 'shield', render: renderAiGovernance,
+  'yapay-zeka': { title: 'Yapay zekâ', icon: 'shield', render: renderAiGovernance, need: 'policy_view',
     help: 'Yapay zekâ yönetişimi (ISO/IEC 42001): Evren\'in yapay zekâ kullanımları, her birinin etki değerlendirmesi ve onaylı modeller. Bir kullanım yalnız açıksa, etki değerlendirmesi geçerliyse (gözden geçirme tarihi geçmemiş, kalan risk kabul edilen düzeyde) ve öneriyi yapan model onaylıysa çalışır; kapı her istekte bakar, reddedilen istek denetim izine yazılır. Yapay zekâ önerir, insan karar verir: öneriyi yapan kabul edemez. YZ-01 ve YZ-02 kontrolleri GRC Platformu\'na kanıt olarak gider. Değiştirmek için Politikalar → Yapay zekâ yönetişimi (değişiklik seti, dört göz). ISO/IEC 42001 madde numaraları ve Evren\'deki karşılıkları açılır bölümdedir; standardın metni lisanslıdır, GRC Platformu\'nda tutulur.' },
-  sema: { title: 'Şema ve Değişiklikler', tab: 'Şema', icon: 'key', render: renderSchema,
+  sema: { title: 'Şema ve Değişiklikler', tab: 'Şema', icon: 'key', render: renderSchema, need: 'read_ci',
     help: 'Sınıf, alan, seçim listesi ve veri kaynağı yaşam döngüsü değişiklikleri taslak → onay → yayın akışıyla yapılır. Hazırlayan onaylayamaz. Yayınlanan set metadata/changes/ altına değişiklik dosyası olarak PR ile eklenir.' },
   kurallar: { title: 'Kural merkezi', tab: 'Kural merkezi', icon: 'sliders', render: renderRules,
     help: 'Akıl katmanının bütün kuralları tek yerde: tanımlama (IRE), uzlaştırma (rol önceliği), veri tazeleme, eskime, CMDB\'ye alma (kaynak kaydının CI olup olmayacağı; alınmayan kayıtlar nedenleriyle); ilişki, kalite ve kapsam, yetkisiz değişiklik kurallarına bağlantı. Her kuralın son 7 günde ne yaptığı ve "bu değer nereden geldi?" (bugünkü kayıtlarda kazanan rol). Kurallar metadata dosyalarındadır ve değişiklik setiyle yayınlanır; kalite ve kapsam kuralları panelden tanımlanır.' },
@@ -133,7 +133,7 @@ const ROUTES = {
     help: 'Mimari, güvenlik, API ve karar kayıtları. Oturum açılmış canlı kurulumda uygulama içinde açılır.' },
   denetim: { title: 'Denetim İzi', tab: 'Denetim izi', icon: 'shield', render: renderAudit,
     help: 'Kim, ne zaman, neyi, nereden ve hangi sonuçla yaptı. Olaylar sekmesinde dönem, akış, kategori ve sonuçla süzün; bir olaya tıklayın: ayrıntı, kaynak IP, istek kimliği ve mührü. "Bu kişinin olayları" ve "Aynı istekteki olaylar" ile iz sürün; CSV veya NDJSON indirin (aktarma da kaydedilir). Bütünlük sekmesinde saatlik zincirli mühürler ve doğrulama; İncelemeler sekmesinde dönemi gözden geçirip kaydedin. Yalnızca Denetçi görür.' },
-  'sistem-durumu': { title: 'Sistem Durumu', tab: 'Sistem durumu', icon: 'heart', render: renderSystem,
+  'sistem-durumu': { title: 'Sistem Durumu', tab: 'Sistem durumu', icon: 'heart', render: renderSystem, need: 'system',
     help: 'Veritabanı, göçler, Kafka, OpenSearch, servis nabızları (uzlaştırıcı, alım tüketicisi, dizinleyici, bağlayıcı çalıştırıcı, alım geçidi), olay yayını, istek kuyrukları ve kaynak çalışmaları. "Bu kurulumda yok": servis veya bileşen bu ortamda çalışmıyor. Yalnızca Platform operatörü, Veri sorumlusu ve Denetçi görür. Uyarılar bölümünde görev çalışanının kurallarla açtığı platform uyarıları; Platform operatörü gerekçeyle onaylar, koşul kalkınca uyarı kendiliğinden çözülür. Bildirimler bölümünde e-posta ve Teams kanallarının durumu, rol ve grup yönlendirmeleri ve sınama bildirimi.' },
   'buyuk-resim': { title: 'Büyük Resim', tab: 'Büyük resim', icon: 'orbit', render: renderBigPicture,
     help: 'Tek sayfalık mimari özet: kaynak rolleri, alım, ara katman, kayıt sistemi, tüketim, ServiceNow geçişi, güvenlik ve fazlar.' },
@@ -192,15 +192,23 @@ const frozenReady = frozenModules()
 const CUSTOMER_ROUTES = new Set(['cmdb', 'ci', 'iliski-haritasi']);
 let customer = false;
 const identityReady = backend().then((b) => { customer = Boolean(b.me?.customer); }).catch(() => {});
+// Veri bölümlerinin (İşlerim, CMDB, Kaynaklar) sekmeleri CI okuma yetkisi ister: yalnız platform rolü taşıyan kişi
+// (operatör, yetki yöneticisi; Okuyucu verilmemiş) açınca "yetkiniz yok" görmesin diye onları hiç görmez (Q1).
+// Kendi yetkisini söyleyen sekme (need) onu kullanır; görevler herkese açıktır.
+const DATA_HUBS = new Set(['islerim', 'cmdb', 'kaynaklar']);
+// CMDB'yi yalnız koşullu okuyan kişi (ör. Talep eden) müşteri ekranlarının karşılığını görür: CMDB başlangıcı, CI listesi
+// ve ilişki haritası satır süzgeciyle çalışır; öteki veri sekmeleri tam okuma ister (API de öyle yanıtlar; Q1)
+const needOf = (r) => ROUTES[r].need || (caps && r !== 'gorevler' && DATA_HUBS.has(HUB_OF[r]?.id)
+  ? (CUSTOMER_ROUTES.has(r) ? 'see_ci' : 'read_ci') : null);
 const visible = (r) => (customer ? CUSTOMER_ROUTES.has(r)
-  : !frozen.has(r) && (!ROUTES[r].need || Boolean(caps?.[ROUTES[r].need])));
+  : !frozen.has(r) && (!needOf(r) || Boolean(caps?.[needOf(r)])));
 
 function buildNav(queueCount = queuePending) {
   queuePending = queueCount;
   const nav = clear(document.getElementById('nav'));
   for (const hub of HUBS) {
-    if (customer && !hub.routes.some(visible)) continue;
-    nav.append(h('a', { class: 'hub', href: `#/${lastRoute[hub.id] || hub.routes[0]}`, dataset: { hub: hub.id } },
+    if (!hub.routes.some(visible)) continue;  // görünür sekmesi olmayan bölüm menüde yer almaz (müşteri, platform rolü)
+    nav.append(h('a', { class: 'hub', href: `#/${lastRoute[hub.id] || hub.routes.find(visible)}`, dataset: { hub: hub.id } },
       h('span', { class: 'hub-icon' }, icon(hub.icon),
         hub.id === 'islerim' && queueCount ? h('span', { class: 'nav-count', 'aria-label': `${queueCount} bekleyen` }, String(queueCount)) : null),
       h('span', { class: 'hub-label' }, hub.label)));
@@ -215,7 +223,7 @@ function markNav(route) {
     if (a.dataset.hub === hub?.id) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
     const h0 = HUBS.find((x) => x.id === a.dataset.hub);
-    a.setAttribute('href', `#/${lastRoute[h0.id] || h0.routes[0]}`);
+    a.setAttribute('href', `#/${lastRoute[h0.id] || h0.routes.find(visible) || h0.routes[0]}`);
   });
   const sub = clear(document.getElementById('subnav'));
   const shown = hub ? hub.routes.filter((r) => visible(r) || (r === route && !frozen.has(r))) : [];
@@ -494,8 +502,10 @@ async function setupIdentity() {
   const flag = document.querySelector('.demo-flag');
   const box = document.querySelector('.identity');
   if (mode === 'api') {
-    // Müşteri personeli kurum özetini çağırmaz (T1.6); sentetik veri bayrağı da kurum içi bilgidir
-    flag.hidden = me.customer ? true : !(await overview()).summary.synthetic;
+    // Müşteri personeli kurum özetini çağırmaz (T1.6); sentetik veri bayrağı da kurum içi bilgidir. CI okuyamayan
+    // platform rolü de çağırmaz; çağrı beklenmez ki hata olursa ad, bildirim ve çıkış yine kurulsun (Q1)
+    flag.hidden = true;
+    if (!me.customer && caps?.read_ci) overview().then((d) => { flag.hidden = !d.summary.synthetic; }).catch(() => {});
     clear(box).append(h('strong', {}, me.name), h('span', {}, me.roles.map((r) => r.label_tr).join(', ') || 'Rol yok'));
     const avatar = document.getElementById('meButton');
     avatar.textContent = (me.name || '?').trim().charAt(0).toLocaleUpperCase('tr');
@@ -520,7 +530,7 @@ buildNav(0);
 setupIdentity().catch(() => {});
 identityReady.then(() => {
   buildNav(0);
-  if (!customer) queueCounts().then((n) => buildNav(n)).catch(() => {});
+  if (!customer && (!caps || caps.read_ci)) queueCounts().then((n) => buildNav(n)).catch(() => {});
   if (!location.hash) history.replaceState(null, '', customer ? '#/cmdb' : '#/genel-bakis');
   navigate();
 });

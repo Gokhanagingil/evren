@@ -82,8 +82,6 @@ def _reason(outcome: str, row: dict[str, Any]) -> str:
     if outcome == "gone":
         base = "Kaynak silindi dedi." if row["status"] == "deleted" else "Kaynak son tam çalışmada göndermedi."
         return base + (" CI CMDB'de kalır; eskime kuralı karar verir." if row["ci"] else "")
-    if row["status"] == "quarantined":
-        return "Devre kesici: kaynak çalışması karantinada."
     if row["hold_rule"]:
         verb = "bekletiliyor" if row["hold_action"] == "wait" else "alınmıyor"
         return f"CMDB'ye alma politikası ({row['hold_rule']}): {verb}. {row['hold_reason'] or ''}".strip()
@@ -92,7 +90,10 @@ def _reason(outcome: str, row: dict[str, Any]) -> str:
     if row["queue_kind"]:
         kind = QUEUE_KIND.get(row["queue_kind"], "Karar bekliyor")
         return f"{kind}: {row['queue_reason']}" if row["queue_reason"] else kind + "."
-    return "Uzlaştırıcı henüz işlemedi; sıradaki turda işlenir."
+    if outcome == "not_admitted" and row["fix_at_source"]:
+        return "Analist kararı: kaynakta düzeltilecek. Kaynak kaydı düzeltip yeniden gönderince yeniden değerlendirilir."
+    return ("Henüz bir CI'a bağlanmadı: uzlaştırıcı sıradaki turda işler; bağımlı kayıtsa ana kaydın bağlanmasını "
+            "bekler.")
 
 
 _ROWS = f"""
@@ -100,7 +101,9 @@ SELECT x.source_key, x.class_hint, x.attributes->>'name', x.last_seen, x.status,
        l.ci_sys_id, l.method, l.rule_ref, l.probability, h.rule_label, h.action, h.reason,
        EXISTS (SELECT 1 FROM ingest.rule_exception e WHERE e.kind = 'ignore_record' AND e.data_source = x.data_source
                   AND e.source_key = x.source_key AND e.status = 'active' AND e.valid_until > now()),
-       m.kind, m.reason, x.first_seen, x.attributes
+       m.kind, m.reason, x.first_seen, x.attributes,
+       EXISTS (SELECT 1 FROM ingest.match_candidate f WHERE f.data_source = x.data_source
+                  AND f.source_key = x.source_key AND f.decision = 'fix_at_source')
   FROM (SELECT sr.*, {OUTCOME_SQL} AS outcome FROM ingest.source_record sr WHERE sr.data_source = %s) x
   LEFT JOIN ingest.identity_link l ON l.data_source = x.data_source AND l.source_key = x.source_key AND l.active
   LEFT JOIN ingest.admission_hold h ON h.data_source = x.data_source AND h.source_key = x.source_key
@@ -112,7 +115,7 @@ SELECT x.source_key, x.class_hint, x.attributes->>'name', x.last_seen, x.status,
 def _dict(r: tuple[Any, ...]) -> dict[str, Any]:
     keys = ("source_key", "class", "name", "last_seen", "status", "outcome", "ci", "method", "rule_ref", "probability",
             "hold_rule", "hold_action", "hold_reason", "ignored", "queue_kind", "queue_reason", "first_seen",
-            "attributes")
+            "attributes", "fix_at_source")
     return dict(zip(keys, r, strict=True))
 
 

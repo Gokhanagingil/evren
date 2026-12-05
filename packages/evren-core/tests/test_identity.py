@@ -35,6 +35,21 @@ def test_name_match_with_conflicting_serial_goes_to_review(engine):
     assert any(f.code == "serial_conflict" for f in r.features)
 
 
+def test_score_path_does_not_auto_link_through_strong_conflict(engine):
+    """Kural 7 (Q1): ad girdisi olmayan sınıfta (sanal makine örneği) skor yolu da seri, UUID ya da işletim sistemi
+    çelişkisinde otomatik bağlamaz; yüksek skor (ad + FQDN + MAC) çelişkiyi ezemez, kayıt kuyruğa gider."""
+    cls = "cmdb_ci_vmware_instance"
+    base = {"name": "app01.prod.sirket.local", "mac_address": "00:50:56:aa:bb:cc"}
+    first = engine.process(rec("vCenter", "vm-1", cls, serial_number="AAA111", os="Red Hat Enterprise Linux 9", **base))
+    for key, extra, code in (("x-1", {"serial_number": "BBB222"}, "serial_conflict"),
+                             ("x-2", {"os": "Microsoft Windows Server 2019"}, "os_conflict")):
+        r = engine.process(rec("Ikinci", key, cls, **base, **extra))
+        assert r.outcome is Outcome.REVIEW and r.ci_sys_id == first.ci_sys_id
+        assert any(f.code == code for f in r.features)
+    same = engine.process(rec("Ucuncu", "y-1", cls, serial_number="AAA111", **base))
+    assert same.outcome in (Outcome.SCORE_MATCH, Outcome.RULE_MATCH) and same.ci_sys_id == first.ci_sys_id
+
+
 def test_numbered_hostnames_are_not_merged(engine):
     engine.process(rec("BMC", "h-1", name="srv-db-01"))
     r = engine.process(rec("Zabbix", "z-2", name="srv-db-02"))

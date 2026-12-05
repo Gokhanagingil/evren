@@ -8,7 +8,7 @@ Her kaynak için bir satır vardır. Bugün gelen her kayıt aşağıdaki grupla
 
 - **CMDB'de:** Akıl katmanından geçti ve bir CI'a bağlandı. Yeni CI açmış ya da var olan CI'a bağlanmış olabilir.
 - **Bekliyor:** Eşleştirme kararı bekliyor ya da uzlaştırıcı henüz işlemedi.
-- **Alınmadı:** Kural gereği CMDB'ye alınmadı. Nedeni CMDB'ye alma politikası, kayıt istisnası, devre kesici ya da gölgedeki kaynak olabilir. Kayıt saklanır.
+- **Alınmadı:** Kural ya da analist kararı gereği CMDB'ye alınmadı. Nedeni CMDB'ye alma politikası, kayıt istisnası, gölgedeki kaynak ya da eşleştirme kuyruğundaki "kaynakta düzeltilecek" kararı olabilir. Kayıt saklanır.
 - **Artık gelmiyor:** Kaynak son tam çalışmada göndermedi. Kayıt bir CI'a bağlıysa CI yerinde kalır; eskime kuralı karar verir.
 
 Satırın altındaki cümle özeti verir, ör. "101 kaydın 59 tanesi CMDB'de, 36 tanesi bekliyor, 6 tanesi alınmadı."

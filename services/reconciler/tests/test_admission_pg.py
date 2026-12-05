@@ -123,3 +123,20 @@ def test_policy_does_not_touch_existing_cis_and_keeps_excluded_records_out_of_th
     assert weak.outcome == "not_admitted"
     assert fetch(as_reconciler, "SELECT count(*) FROM ingest.match_candidate WHERE source_key = %s AND status = 'open'",
                  f"vm-{tag}-x")[0][0] == 0
+
+
+def test_held_record_that_links_to_an_existing_ci_loses_its_hold(as_reconciler, metadata):
+    """Q1: bekletilen kayıt sonradan var olan bir CI'a (aynı seri) bağlanırsa bekletme satırı kalkar; alınmayanlar
+    ekranı ve Veri akışı onu "alınmadı" saymaz. Yeniden değerlendirme hâlâ bekletileni "alındı" saymaz."""
+    tag = uuid.uuid4().hex[:6]
+    store = ReconcilerStore(as_reconciler, _md(metadata), clock=lambda: NOW)
+    run = store.start_run(uuid.uuid4(), "vCenter", started_at=NOW)
+    held = store.apply(rec("vCenter", f"vm-{tag}-h", run, name=f"tmp-{tag}", serial_number=f"HLD{tag}0001"))
+    other = store.apply(rec("vCenter", f"vm-{tag}-x", run, name=f"tmp-{tag}-2", serial_number=f"HLD{tag}0002"))
+    assert held.outcome == other.outcome == "not_admitted" and _hold(as_reconciler, f"vm-{tag}-h")
+    sn = store.start_run(uuid.uuid4(), "ServiceNow", started_at=NOW)
+    ci = uuid.uuid4().hex
+    store.import_record(rec("ServiceNow", ci, sn, name=f"kayitli-{tag}", serial_number=f"HLD{tag}0001"), ci)
+    out = store.recheck_admission()
+    assert _links(as_reconciler, f"vm-{tag}-h") == [(ci,)] and _hold(as_reconciler, f"vm-{tag}-h") is None
+    assert _hold(as_reconciler, f"vm-{tag}-x") and out["checked"] >= 2 and out["admitted"] >= 1

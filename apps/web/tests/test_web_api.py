@@ -6181,3 +6181,77 @@ def test_data_flow_shows_where_each_source_record_went(page, browser, base_url, 
         expect(rp.locator("#flow-Zabbix a")).to_have_count(0)
     finally:
         other.close()
+
+
+def _single_role_server(role: str, user: str, name: str):
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    settings = Settings.from_env({"EVREN_AUTH_MODE": "dev", "EVREN_DEV_ROLES": role,
+                                  "EVREN_DEV_USER": user, "EVREN_DEV_NAME": name, "EVREN_DB_POOL_SIZE": "2"})
+    server = uvicorn.Server(uvicorn.Config(create_app(settings), host="127.0.0.1", port=port, log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    for _ in range(100):
+        if server.started:
+            break
+        time.sleep(0.05)
+    yield f"http://127.0.0.1:{port}"
+    server.should_exit = True
+    thread.join(timeout=5)
+
+
+@pytest.fixture(scope="module")
+def platform_only_url():
+    """Yalnız Platform operatörü (Okuyucu verilmemiş): CI okuyamaz (Q1)."""
+    yield from _single_role_server("evren_operator", "arayuz-operator", "Arayüz Operatörü")
+
+
+@pytest.fixture(scope="module")
+def requester_only_url():
+    """Yalnız Talep eden: CMDB'yi koşulla okur (yalnız sorumlu olduğu CI'lar; Q1)."""
+    yield from _single_role_server("evren_requester", "arayuz-talep", "Arayüz Talep Eden")
+
+
+@pytest.mark.parametrize("who", ["owner", "operator", "requester"])
+def test_every_visible_tab_opens_without_permission_error(browser, owner_url, platform_only_url, requester_only_url,
+                                                           who):
+    """Q1: rolün menüde gördüğü her sekme (Daha fazla dahil) yetki hatası vermeden açılır. CI sahibi SN replikası,
+    olay abonelikleri ve sistem durumunu görmez; yalnız platform rolü (operatör) CI okuyamadığı için CMDB, İşlerim ve
+    Kaynaklar sekmelerini görmez, Sistem durumunu görür."""
+    owner_url = {"owner": owner_url, "operator": platform_only_url, "requester": requester_only_url}[who]
+    pg = browser.new_page(locale="tr-TR")
+    denied: list[str] = []
+    pg.on("response", lambda r: denied.append(f"{r.status} {r.url}") if r.status == 403 and "/api/v1/" in r.url else None)
+    try:
+        pg.goto(owner_url + "/#/genel-bakis")
+        expect(pg.locator("#nav a.hub").first).to_be_visible()
+        expect(pg.locator("#meButton")).to_have_attribute("aria-label", re.compile(r"^Hesabım: .+"))  # üst çubuk yarıda kalmaz
+        pg.wait_for_load_state("networkidle")  # menü yeteneklerle yeniden kurulmuş olsun
+        hubs = pg.locator("#nav a.hub").evaluate_all("els => els.map((a) => a.dataset.hub)")
+        routes: list[str] = ["genel-bakis"]
+        for hub in hubs:
+            pg.locator(f"#nav a.hub[data-hub='{hub}']").click()
+            expect(pg.locator(f"#nav a.hub[data-hub='{hub}']")).to_have_attribute("aria-current", "page")
+            pg.wait_for_load_state("networkidle")
+            routes += [r for r in pg.locator("#subnav [data-route]").evaluate_all("els => els.map((a) => a.dataset.route)")
+                       if r not in routes]
+        if who == "owner":
+            assert "kaynaklar" in routes and "ci" in routes
+            assert not {"replika", "olay-abonelikleri", "sistem-durumu"} & set(routes)
+        elif who == "requester":
+            # Koşullu okuyan kişi müşteri ekranlarının karşılığını görür; tam okuma isteyen veri sekmeleri gizli
+            assert {"ci", "cmdb"} <= set(routes), routes
+            assert not {"kuyruk", "kaynaklar", "veri-akisi", "sema", "sistem-durumu"} & set(routes), routes
+        else:
+            assert "sistem-durumu" in routes and "replika" in routes, routes
+            assert not {"ci", "kuyruk", "kaynaklar", "veri-akisi", "politikalar", "yapay-zeka", "sema"} & set(routes)
+            assert "cmdb" not in hubs
+        for r in routes:
+            pg.goto(f"{owner_url}/#/{r}")
+            pg.wait_for_load_state("networkidle")
+            bad = pg.locator("main .notice.error, main .notice.danger, main [role=alert]").filter(has_text="yetki")
+            assert bad.count() == 0, (r, bad.all_inner_texts())
+        assert not [d for d in denied if "/admin/readiness" not in d], denied
+    finally:
+        pg.close()

@@ -242,6 +242,13 @@ class IdentityResolver:
         candidates = tuple((c, r.probability) for c, r in scored[:5])
         t = self.thresholds
         if best.probability >= t.auto and best.probability - second >= t.margin:
+            # Kural 7: skor yolu da kural yolu gibi güçlü çelişkide (seri, UUID, işletim sistemi, sınıf, FQDN) otomatik
+            # bağlamaz; yüksek skorlu ad/FQDN eşleşmesi çelişkiyi ezemez (Q1)
+            conflicts = self._conflicts(record, keys, profiles[best_ci])
+            if conflicts:
+                return Resolution(Outcome.REVIEW, best_ci, best.probability, features=tuple(conflicts),
+                                  candidates=candidates,
+                                  reasons=("Skor yüksek ancak güçlü çelişki var; otomatik birleştirilmedi",))
             return Resolution(Outcome.SCORE_MATCH, best_ci, best.probability, features=best.features, candidates=candidates)
         if best.probability >= t.review:
             return Resolution(Outcome.REVIEW, best_ci, best.probability, features=best.features, candidates=candidates,

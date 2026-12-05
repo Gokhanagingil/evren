@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 import psycopg
 import pytest
 
-from evren_core.envelope import IngestRecord
+from evren_core.envelope import IngestRecord, RelationRef
 from evren_reconciler import ReconcilerStore
 
 NOW = datetime(2026, 11, 25, 6, 0, tzinfo=UTC)
@@ -105,6 +105,21 @@ def test_unchanged_record_only_touches_last_seen(as_reconciler, metadata):
                  )[0][0] == NOW + timedelta(hours=1)
 
 
+def test_deleted_record_without_link_opens_no_ci(as_reconciler, metadata):
+    """Q1: kaynağın "silindi" bildirdiği ve hiçbir CI'a bağlı olmayan nesne CI açmaz, kimlik dizinine girmez; aynı adla
+    sonradan gelen gerçek kayıt yeni CI açar (boş CI'a bağlanmaz). Bağlı kaydın silinmesi eskisi gibi uzlaştırılır."""
+    store = ReconcilerStore(as_reconciler, metadata, clock=lambda: NOW)
+    run = store.start_run(uuid.uuid4(), "BMC", started_at=NOW)
+    gone = store.apply(rec("BMC", "del-1", run, name="srv-silinen-q1", serial_number="CZJQ1DEL01").model_copy(
+        update={"deleted": True}))
+    assert gone.outcome == "deleted" and gone.ci_sys_id is None
+    assert fetch(as_reconciler, "SELECT count(*) FROM cmdb.cmdb_ci WHERE name = 'srv-silinen-q1'")[0][0] == 0
+    assert fetch(as_reconciler, """SELECT status FROM ingest.source_record WHERE data_source = 'BMC'
+                                    AND source_key = 'del-1'""")[0][0] == "deleted"
+    real = store.apply(rec("BMC", "del-2", run, name="srv-silinen-q1", serial_number="CZJQ1DEL02"))
+    assert real.outcome == "new"
+
+
 def test_change_writes_audit_outbox_and_provenance(as_reconciler, metadata):
     store = ReconcilerStore(as_reconciler, metadata, clock=lambda: NOW)
     run = store.start_run(uuid.uuid4(), "BMC", started_at=NOW)
@@ -151,6 +166,33 @@ def test_shadow_product_compares_but_never_writes_or_creates(conn, metadata):
     unmatched = store.apply(rec("YeniKesif", "y2", shadow, name="srv-yeni", serial_number="CZJ0000099"))
     assert unmatched.outcome == "unmatched_shadow" and unmatched.ci_sys_id is None
     assert fetch(conn, "SELECT kind FROM ingest.match_candidate WHERE source_key = 'y2'")[0][0] == "unmatched_shadow"
+    conn.execute("RESET ROLE")
+
+
+def test_shadow_product_writes_no_relation_or_discovery_date(conn, metadata):
+    """ADR-0009 (Q1): gölgedeki ürün CI'a bağlanır ama ilişki açmaz ve keşif tarihini ilerletmez; ikisi de golden
+    record'dur. Etkin kaynağa geçince aynı kayıtlar yazar."""
+    conn.execute("""INSERT INTO ingest.data_source (name, label_tr, kind, role, role_rank, lifecycle, connector)
+                    VALUES ('YeniKesif', 'Yeni keşif ürünü (test)', 'discovery', 'Discovery', 2, 'shadow', 'yeni')""")
+    md = copy.deepcopy(metadata)
+    md.data_sources.append({"name": "YeniKesif", "label_tr": "Yeni keşif ürünü (test)", "role": "Discovery",
+                            "role_rank": 2, "lifecycle": "shadow", "connector": "yeni", "mappings": []})
+    conn.execute("SET ROLE evren_app_reconciler")
+    store = ReconcilerStore(conn, md, clock=lambda: NOW)
+    bmc = store.start_run(uuid.uuid4(), "BMC", started_at=NOW)
+    a = store.apply(rec("BMC", "q1-a", bmc, name="srv-q1a", serial_number="CZJQ1000A1")).ci_sys_id
+    b = store.apply(rec("BMC", "q1-b", bmc, name="srv-q1b", serial_number="CZJQ1000B1")).ci_sys_id
+    before = fetch(conn, "SELECT last_discovered FROM cmdb.cmdb_ci WHERE sys_id = %s", a)[0][0]
+    later = NOW + timedelta(hours=2)
+    shadow = store.start_run(uuid.uuid4(), "YeniKesif", started_at=later)
+    store.apply(rec("YeniKesif", "q1-yb", shadow, observed=later, name="srv-q1b", serial_number="CZJQ1000B1"))
+    ya = rec("YeniKesif", "q1-ya", shadow, observed=later, name="srv-q1a", serial_number="CZJQ1000A1").model_copy(
+        update={"relations": [RelationRef(type="Depends on::Used by", direction="parent", target_source_key="q1-yb")]})
+    assert store.apply(ya).ci_sys_id == a
+    store.finish_run(shadow)
+    pair = "SELECT count(*) FROM cmdb.cmdb_rel_ci WHERE (parent = %s AND child = %s) OR (parent = %s AND child = %s)"
+    assert fetch(conn, pair, a, b, b, a)[0][0] == 0
+    assert fetch(conn, "SELECT last_discovered FROM cmdb.cmdb_ci WHERE sys_id = %s", a)[0][0] == before
     conn.execute("RESET ROLE")
 
 

@@ -21,7 +21,7 @@ DS = "Zabbix"
 @pytest.fixture(scope="module")
 def flow():
     tag = uuid.uuid4().hex[:6]
-    keys = {k: f"df-{tag}-{k}" for k in ("ci", "queue", "held", "ignored", "pending", "gone")}
+    keys = {k: f"df-{tag}-{k}" for k in ("ci", "queue", "held", "ignored", "pending", "gone", "fixed")}
     ci = uuid.uuid4().hex
     with psycopg.connect(autocommit=True) as conn:
         for k, key in keys.items():
@@ -56,6 +56,11 @@ def flow():
                                                             decided_by, decided_at, valid_until)
                         VALUES ('ignore_record', %s, %s, 'Laboratuvar makinesi', 'active', 'test', 'onaylayan', now(),
                                 now() + interval '1 day')""", (DS, keys["ignored"]))
+        # Analist "kaynakta düzeltilecek" dedi: kayıt kaynak düzeltene kadar alınmadı sayılır (bekliyor değil; Q1)
+        conn.execute("""INSERT INTO ingest.match_candidate (data_source, source_key, kind, status, reason, candidates,
+                                                             decision, decided_by, decided_at)
+                        VALUES (%s, %s, 'review', 'rejected', 'Ad eşleşti, seri çelişiyor', '[]', 'fix_at_source',
+                                'analist', now())""", (DS, keys["fixed"]))
     return {"tag": tag, "ci_id": ci, **keys}
 
 
@@ -72,7 +77,7 @@ def test_every_record_falls_into_exactly_one_outcome(flow):
         assert src["received"] == src["counts"]["cmdb"] + src["counts"]["waiting"] + src["counts"]["not_admitted"]
         assert doc["can_list"] is True and doc["labels"]["not_admitted"] == "Alınmadı"
         expected = {"ci": "cmdb", "queue": "waiting", "pending": "waiting", "held": "not_admitted",
-                    "ignored": "not_admitted", "gone": "gone"}
+                    "ignored": "not_admitted", "gone": "gone", "fixed": "not_admitted"}
         for k, outcome in expected.items():
             found = _outcome_of(c, outcome, flow[k])
             assert len(found) == 1, (k, outcome)
@@ -83,7 +88,8 @@ def test_every_record_falls_into_exactly_one_outcome(flow):
     assert reasons["queue"].startswith("Eşleştirme kararı bekliyor: Ad eşleşti")
     assert "Geçici sunucu adı" in reasons["held"] and "alınmıyor" in reasons["held"]
     assert reasons["ignored"] == "Kayıt istisnası: kayıt yok sayılıyor."
-    assert reasons["pending"].startswith("Uzlaştırıcı henüz işlemedi")
+    assert reasons["pending"].startswith("Henüz bir CI'a bağlanmadı")
+    assert reasons["fixed"].startswith("Analist kararı: kaynakta düzeltilecek")
     assert reasons["gone"] == "Kaynak son tam çalışmada göndermedi."
 
 

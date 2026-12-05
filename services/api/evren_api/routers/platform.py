@@ -55,6 +55,11 @@ def me(ctx: Ctx = Depends(context)) -> dict[str, Any]:
             "permissions": ctx.state.authorizer.summary(ctx.perms),
             "can": {"review_match": ctx.grant("match_queue", "review_match").allowed,
                     "read_ci": ctx.grant("cmdb_ci", "read").allowed,
+                    # Veri bölümlerinin sekmeleri (Q1): koşullu okuma da yeter; yalnız platform rolü görmez
+                    "see_ci": (lambda g: g.allowed or g.conditional)(ctx.grant("cmdb_ci", "read")),
+                    # Politikalar ve yapay zekâ sayfası: politika rolü ya da CI okuyan (policies._need_view ile aynı)
+                    "policy_view": ctx.grant("policy", "policy_draft").allowed or ctx.grant("policy", "policy_approve").allowed
+                    or (lambda g: g.allowed or g.conditional)(ctx.grant("cmdb_ci", "read")),
                     "create_ci": ctx.grant("cmdb_ci", "create").allowed,
                     "license": ctx.grant("license", "read").allowed,  # Lisanslar sekmesi (Z1.6)
                     "task": itsm_on and ctx.grant("task", "read").allowed,  # Süreç kayıtları (E1.1)
@@ -113,10 +118,15 @@ def _source_rows(ctx: Ctx) -> list[dict[str, Any]]:
         status_counts: dict[str, dict[str, int]] = {}
         for ds, st, n in cur.fetchall():
             status_counts.setdefault(ds, {})[st] = n
+        # Bağ yöntemi: ilk yükleme ve analist kararı (manual) ile kural/skor; ana sayfanın "otomatik kimlik çözümü"
+        # oranı analist kararını otomatik saymaz (Q1)
         cur.execute("""SELECT data_source, count(*) FILTER (WHERE method = 'import' OR method = 'manual'),
-                              count(*) FILTER (WHERE method IN ('rule', 'score')) FROM ingest.identity_link
+                              count(*) FILTER (WHERE method IN ('rule', 'score')),
+                              count(*) FILTER (WHERE method = 'manual') FROM ingest.identity_link
                         WHERE active GROUP BY 1""")
-        links = {ds: (a, b) for ds, a, b in cur.fetchall()}
+        rows = cur.fetchall()
+        links = {ds: (a, b) for ds, a, b, _ in rows}
+        manual_links = {ds: m for ds, _, _, m in rows}
         cur.execute("""SELECT data_source, kind, count(*) FROM ingest.match_candidate WHERE status = 'open'
                         GROUP BY 1, 2""")
         queue: dict[str, dict[str, int]] = {}
@@ -173,7 +183,7 @@ def _source_rows(ctx: Ctx) -> list[dict[str, Any]]:
             "open_question": s.open_question,
             "stats": {"records": sum(counts.values()), "linked": links.get(name, (0, 0))[1] + links.get(name, (0, 0))[0],
                       "review": q.get("review", 0), "insufficient": q.get("insufficient", 0),
-                      "missing": counts.get("missing", 0), "new": 0},
+                      "missing": counts.get("missing", 0), "new": 0, "manual": manual_links.get(name, 0)},
             "runs": runs.get(name, []), "breaker": (runs.get(name) or [{}])[0].get("state"),
             "credentials": credentials.get(name, []) if can_connectors else None,
             "connectors": instances.get(name, []) if can_connectors else None,

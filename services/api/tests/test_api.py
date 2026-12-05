@@ -48,6 +48,8 @@ def test_me_reports_roles_and_capabilities(client, reader):
     me = client.get("/api/v1/me").json()
     assert {r["name"] for r in me["roles"]} == {"evren_reader", "evren_match_reviewer"}
     assert me["can"] == {"review_match": True, "read_ci": True, "create_ci": False,  # CI açma: Konfigürasyon analisti
+                         "see_ci": True,  # CMDB sekmeleri: koşullu okuyan da görür (Q1)
+                         "policy_view": True,  # Politikalar ve Yapay zekâ sekmeleri: CMDB okuyan ya da politika rolü (Q1)
                          "edit_ci": False,  # toplu güncelleme: CI yazma (Z1.4b)
                          "attest": False,  # sahiplik onayı: CI sahibi rolü (ADR-0027)
                          "retire": False,  # eskime kararı: Veri sorumlusu (ADR-0028)
@@ -204,6 +206,20 @@ def test_decision_requires_csrf_role_and_is_idempotent(client, reader):
                             "WHERE data_source = 'Zabbix' AND source_key = %s AND active", (key,)).fetchone()
     assert link == (target, "manual", "dev:test-user")
     assert client.get(f"/api/v1/match-queue/{item}").json()["decision"]["applied"] is True
+
+
+def test_new_ci_decision_is_refused_for_shadow_source_item(client):
+    """Q1 (ADR-0009): gölgedeki ya da devredilen kaynağın eşleşmeyen kaydı için "yeni CI" kararı verilemez; arayüz
+    düğmeyi göstermez, API de reddeder. Kaynakta düzeltme kararı açık kalır."""
+    item, _, _ = make_review_item()
+    with psycopg.connect(autocommit=True) as conn:  # sahip rolüyle senaryo: kaydı gölge kaynağın eşleşmeyeni yap
+        conn.execute("UPDATE ingest.match_candidate SET kind = 'unmatched_shadow' WHERE sys_id = %s", (item,))
+    url = f"/api/v1/match-queue/{item}/decision"
+    r = client.post(url, json={"decision": "new_ci", "idempotency_key": f"t-{uuid.uuid4().hex}"}, headers=CSRF)
+    assert r.status_code == 422 and r.json()["error"]["code"] == "yeni_ci_acamaz"
+    assert client.get(f"/api/v1/match-queue/{item}").json()["status"] == "open"
+    ok = client.post(url, json={"decision": "fix_at_source", "idempotency_key": f"t-{uuid.uuid4().hex}"}, headers=CSRF)
+    assert ok.status_code == 200 and ok.json()["status"] == "rejected"
 
 
 @pytest.mark.parametrize("body,code", [

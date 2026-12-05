@@ -130,6 +130,10 @@ export async function renderSources(view, param) {
       metric({ label: 'Uyarı', value: withRuns.filter((x) => x.breaker === 'warn').length, tone: withRuns.some((x) => x.breaker === 'warn') ? 'warn' : 'good', foot: 'Eskime bekletiliyor' }),
       metric({ label: 'Karantina', value: withRuns.filter((x) => x.breaker === 'open').length, tone: withRuns.some((x) => x.breaker === 'open') ? 'bad' : 'good', foot: 'Yıkıcı işlem yok' })),
     table,
+    // Başvuru içeriği (Q1): roller, ürün değişiminin adımları ve tatbikat istenince açılır; sayfa kaynak listesiyle başlar
+    h('details', { class: 'card platform-more', id: 'sourcesRef' },
+      h('summary', {}, h('strong', {}, 'Roller ve ürün değişimi'),
+        h('span', { class: 'muted small' }, ` · ${d.roles.length} kaynak rolü, ürün değişiminin dört adımı ve tatbikatı`)),
     h('div', { class: 'grid wide-left' },
       h('section', { class: 'panel' }, h('div', { class: 'panel-title' }, h('h2', {}, 'Kaynak rolleri'), h('span', { class: 'sub' }, 'Kurallar bu adlarla yazılır')),
         h('div', { class: 'tablewrap' }, h('table', { 'aria-label': 'Kaynak rolleri' },
@@ -151,7 +155,7 @@ export async function renderSources(view, param) {
           panel?.scrollIntoView({ behavior: 'smooth', block: 'start' });
           panel?.focus({ preventScroll: true });
         } }, 'Tatbikatı görün ↓'))),
-    await drillPanel(),
+    await drillPanel()),
   );
   if (param) open(param);
   return { update: (p) => (p ? open(p) : closeDetail({ silent: true })) };

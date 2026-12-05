@@ -7,7 +7,8 @@ Dört sonuç vardır ve her kayıt yalnız birine düşer:
 
 * ``cmdb``: CMDB'de. Kayıt bir CI'a bağlı; yeni CI açmış ya da var olan CI'a bağlanmış olabilir.
 * ``waiting``: Bekliyor. Eşleştirme kararı bekliyor ya da uzlaştırıcı henüz işlemedi.
-* ``not_admitted``: Alınmadı. CMDB'ye alma politikası, kayıt istisnası, devre kesici ya da gölgedeki kaynak.
+* ``not_admitted``: Alınmadı. CMDB'ye alma politikası, kayıt istisnası, gölgedeki kaynak ya da analistin "kaynakta
+  düzeltilecek" kararı (Q1).
 * ``gone``: Artık gelmiyor. Kaynak son tam çalışmada göndermedi ya da silindi dedi (CI'a bağlıysa CI yerinde kalır).
 
 Kişi, grup, konum ve değişiklik kayıtları CI değildir; bu görünüme girmez (Ana veriler).
@@ -27,7 +28,7 @@ OUTCOMES: dict[str, str] = {
 OUTCOME_HELP: dict[str, str] = {
     "cmdb": "Akıl katmanından geçti ve bir CI'a bağlandı.",
     "waiting": "Eşleştirme kararı bekliyor ya da henüz işlenmedi.",
-    "not_admitted": "Kural gereği CMDB'ye alınmadı; kayıt saklanır.",
+    "not_admitted": "Kural ya da analist kararı gereği CMDB'ye alınmadı; kayıt saklanır.",
     "gone": "Kaynak artık göndermiyor.",
 }
 
@@ -37,7 +38,6 @@ OUTCOME_SQL = """CASE
     WHEN sr.status IN ('missing', 'deleted') THEN 'gone'
     WHEN EXISTS (SELECT 1 FROM ingest.identity_link l
                   WHERE l.data_source = sr.data_source AND l.source_key = sr.source_key AND l.active) THEN 'cmdb'
-    WHEN sr.status = 'quarantined' THEN 'not_admitted'
     WHEN EXISTS (SELECT 1 FROM ingest.admission_hold h
                   WHERE h.data_source = sr.data_source AND h.source_key = sr.source_key) THEN 'not_admitted'
     WHEN EXISTS (SELECT 1 FROM ingest.rule_exception e
@@ -46,6 +46,12 @@ OUTCOME_SQL = """CASE
     WHEN EXISTS (SELECT 1 FROM ingest.match_candidate m
                   WHERE m.data_source = sr.data_source AND m.source_key = sr.source_key AND m.status = 'open'
                     AND m.kind IN ('unmatched_shadow', 'unmatched_retiring')) THEN 'not_admitted'
+    WHEN EXISTS (SELECT 1 FROM ingest.match_candidate m
+                  WHERE m.data_source = sr.data_source AND m.source_key = sr.source_key
+                    AND m.decision = 'fix_at_source')
+     AND NOT EXISTS (SELECT 1 FROM ingest.match_candidate m
+                      WHERE m.data_source = sr.data_source AND m.source_key = sr.source_key AND m.status = 'open')
+      THEN 'not_admitted'
     ELSE 'waiting' END"""
 
 # Yeni CI açan bağlar (uzlaştırıcının rule_ref değerleri; store._attach çağrıları)

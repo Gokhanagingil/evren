@@ -201,15 +201,20 @@ def decide(item_id: str, body: Decision, ctx: Ctx = Depends(context)) -> JSONRes
     with ctx.conn.transaction(), ctx.conn.cursor() as cur:
         if (prior := replay(cur, p.audit_id, body.idempotency_key, digest)) is not None:
             return prior
-        cur.execute("""SELECT mc.status, mc.candidate_ci, mc.candidates, sr.class_hint, mc.data_source, mc.source_key
+        cur.execute("""SELECT mc.status, mc.candidate_ci, mc.candidates, sr.class_hint, mc.data_source, mc.source_key,
+                              mc.kind
                          FROM ingest.match_candidate mc JOIN ingest.source_record sr USING (data_source, source_key)
                         WHERE mc.sys_id = %s FOR UPDATE OF mc""", (item_id,))
         row = cur.fetchone()
         if row is None:
             raise ApiError(404, "bulunamadi", "Kuyruk kaydı bulunamadı.")
-        status, candidate_ci, candidates, class_hint, data_source, source_key = row
+        status, candidate_ci, candidates, class_hint, data_source, source_key, kind = row
         if status != "open":
             raise ApiError(409, "karar_verilmis", "Bu kayıt için karar zaten verilmiş.", [{"status": status}])
+        if body.decision == "new_ci" and kind in ("unmatched_shadow", "unmatched_retiring"):
+            # ADR-0009: gölgedeki ya da devredilen kaynak yeni CI açamaz; insan kararı da açamaz (Q1)
+            raise ApiError(422, "yeni_ci_acamaz", "Bu kaynak gölgede ya da devrediliyor; yeni CI açamaz. Kaydı var olan "
+                                                  "bir CI'a bağlayın ya da kaynakta düzeltilecek olarak işaretleyin.")
         target = None
         if body.decision == "merge":
             target = body.ci_sys_id or candidate_ci
