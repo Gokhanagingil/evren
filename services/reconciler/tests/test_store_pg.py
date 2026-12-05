@@ -279,3 +279,70 @@ def test_ownership_fields_follow_governance(as_reconciler, metadata):
     assert winners["cost_center"]["source"] == "ServiceNow" and "BMC" in winners["cost_center"]["unauthorized"]
     # Onayı yazmaya yetkili hiçbir kaynak yok: değer yazılmaz, iki deneme de çakışma olarak raporlanır
     assert {"ServiceNow", "BMC"} == {a[0] for a in conflicts["attested"]}
+
+
+# --------------------------------------------------------------------------- çelişen bağın askıya alınması (Q2)
+def _link_state(conn, ds, key):
+    return fetch(conn, """SELECT ci_sys_id, active, suspended, end_reason FROM ingest.identity_link
+                           WHERE data_source = %s AND source_key = %s ORDER BY active, suspended""", ds, key)  # etkin olan sonda
+
+
+def test_conflicting_linked_record_is_suspended_and_values_freeze(as_reconciler, metadata):
+    """ADR-0111: bağlı kayıt bağlı CI'ıyla seri çelişkisi verince bağ askıya alınır; yeni değer CI'a yazılmaz, son doğru
+    değer ve ilişki korunur, kayıt kuyrukta; düzelmiş veri gelince kimlik kuralı aynı CI'a yeniden bağlar."""
+    store = ReconcilerStore(as_reconciler, metadata, clock=lambda: NOW)
+    r1 = store.start_run(uuid.uuid4(), "BMC", started_at=NOW)
+    ci = store.apply(rec("BMC", "q2-a", r1, name="srv-q2a", serial_number="CZJQ2000A1", ram="8192")).ci_sys_id
+    store.finish_run(r1)
+    later = NOW + timedelta(hours=1)
+    r2 = store.start_run(uuid.uuid4(), "BMC", started_at=later)
+    res = store.apply(rec("BMC", "q2-a", r2, observed=later, name="srv-q2a", serial_number="CZJQ2999Z9", ram="65536"))
+    assert res.outcome == "review" and res.ci_sys_id == ci
+    (_, active, suspended, why), = _link_state(as_reconciler, "BMC", "q2-a")
+    assert (active, suspended) == (False, True) and "seri numarası" in why
+    ram = "SELECT class_attributes->>'ram', name, last_discovered FROM cmdb.cmdb_ci WHERE sys_id = %s"
+    assert fetch(as_reconciler, ram, ci)[0][:2] == ("8192", "srv-q2a")  # son doğru hâl; ad boşalmaz
+    q = fetch(as_reconciler, """SELECT kind, candidate_ci, reason FROM ingest.match_candidate
+                                 WHERE data_source = 'BMC' AND source_key = 'q2-a' AND status = 'open'""")
+    assert q[0][:2] == ("review", ci) and q[0][2].startswith("Bağ askıya alındı")
+    store.finish_run(r2)
+    # Kaynak düzeltti: kimlik kuralı aynı CI'a bağlar, askı kalkar, kuyruk kapanır, değer akar
+    fixed = later + timedelta(hours=1)
+    r3 = store.start_run(uuid.uuid4(), "BMC", started_at=fixed)
+    res = store.apply(rec("BMC", "q2-a", r3, observed=fixed, name="srv-q2a", serial_number="CZJQ2000A1", ram="16384"))
+    assert res.ci_sys_id == ci and res.outcome == "rule_match"
+    links = _link_state(as_reconciler, "BMC", "q2-a")
+    assert [(a, s) for _, a, s, _ in links] == [(False, False), (True, False)]
+    assert fetch(as_reconciler, ram, ci)[0][0] == "16384"
+    assert fetch(as_reconciler, """SELECT count(*) FROM ingest.match_candidate WHERE data_source = 'BMC'
+                                     AND source_key = 'q2-a' AND status = 'open'""")[0][0] == 0
+
+
+def test_queue_merge_is_blocked_when_another_source_reports_a_different_serial(as_reconciler, metadata):
+    """ADR-0111: kuyruk kararı hedef CI'ın öteki kaynağının bugünkü serisiyle çelişirse uzlaştırıcı uygulamaz (API de
+    reddeder); hedefi bildiren başka kaynak yoksa (askıdaki tek kaynak) aynı CI'a yeniden bağlama serbesttir."""
+    store = ReconcilerStore(as_reconciler, metadata, clock=lambda: NOW)
+    r1 = store.start_run(uuid.uuid4(), "BMC", started_at=NOW)
+    ci = store.apply(rec("BMC", "q2-b", r1, name="srv-q2b", serial_number="CZJQ2000B1")).ci_sys_id
+    solo = store.apply(rec("BMC", "q2-c", r1, name="srv-q2c", serial_number="CZJQ2000C1")).ci_sys_id
+    store.finish_run(r1)
+    z = store.start_run(uuid.uuid4(), "Zabbix", started_at=NOW)
+    assert store.apply(rec("Zabbix", "q2-zb", z, name="srv-q2b", serial_number="CZJQ2000B1")).ci_sys_id == ci
+    later = NOW + timedelta(hours=1)
+    r2 = store.start_run(uuid.uuid4(), "BMC", started_at=later)
+    for key, name in (("q2-b", "srv-q2b"), ("q2-c", "srv-q2c")):
+        assert store.apply(rec("BMC", key, r2, observed=later, name=name, serial_number="CZJQ2NEW" + key[-1])).outcome \
+            == "review"
+    as_reconciler.execute("RESET ROLE")
+    as_reconciler.execute("""UPDATE ingest.match_candidate SET status = 'accepted', decision = 'merge',
+                                    decision_ci = candidate_ci, decided_by = 'analist', decided_at = now()
+                              WHERE data_source = 'BMC' AND source_key IN ('q2-b', 'q2-c') AND status = 'open'""")
+    as_reconciler.execute("SET ROLE evren_app_reconciler")
+    out = {r.ci_sys_id: r for r in store.apply_decisions()}
+    blocked = [r for r in out.values() if r.outcome == "decision_blocked"]
+    assert len(blocked) == 1 and "Zabbix: CZJQ2000B1" in blocked[0].summary
+    assert [r[1:3] for r in _link_state(as_reconciler, "BMC", "q2-b")] == [(False, True)]  # askıda kaldı
+    assert [r[:3] for r in _link_state(as_reconciler, "BMC", "q2-c")] == [(solo, False, False), (solo, True, False)]
+    err = fetch(as_reconciler, """SELECT apply_error FROM ingest.match_candidate WHERE data_source = 'BMC'
+                                   AND source_key = 'q2-b' AND status = 'accepted'""")[0][0]
+    assert "Seri numaraları farklı" in err

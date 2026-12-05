@@ -904,6 +904,9 @@ export async function renderCis(view, param) {
         mode === 'api' ? coverageFileSection(c.sys_id)
           : h('div', { class: 'stat-strip', 'aria-label': 'Kaynak kapsamı' }, cov.map(([label, ok]) => h('div', { class: `stat ${ok ? 'good' : c.server || label === 'Keşif' ? 'bad' : ''}` },
             h('span', { class: 'stat-value' }, ok ? 'Var' : 'Yok'), h('span', { class: 'stat-label' }, label)))),
+        c.suspended?.length ? h('div', { class: 'notice warn', id: 'ciSuspended', role: 'note' }, h('strong', {}, 'Askıdaki kaynak. '),
+          c.suspended.map((x) => `${x.data_source} kaydının bağı askıya alındı (${x.reason}); değerleri bu CI'a yazılmıyor.`).join(' '), ' ',
+          h('a', { href: '#/kuyruk' }, 'Eşleştirme kuyruğunda karar verin')) : null,
         c.rejected.length ? h('div', { class: 'notice warn' }, h('strong', {}, 'Yetkisiz kaynak denemesi. '),
           c.rejected.map((r) => `${r.attempts.map((x) => x.source).join(', ')} "${r.label}" alanına ${r.attempts.map((x) => x.display).join(', ')} yazmaya çalıştı; bu alan bu kaynağın rolüne kapalı, değer alınmadı.`).join(' ')) : null,
         section('Öznitelikler ve kaynakları', trustLine(c.trust_summary),

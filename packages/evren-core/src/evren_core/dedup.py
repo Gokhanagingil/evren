@@ -11,15 +11,21 @@ ana CI'a aktarılır (ServiceNow'daki "ana CI'ın değerini koru, eksiği müker
 emekliye ayrılır, ``duplicate_of`` yazılır; birleştirme geri alınabilir.
 
 API (olası mükerrerler, önizleme, istek) ve uzlaştırıcı (uygulama anında yeniden denetim) aynı kuralları kullanır.
+
+Eşleştirme kuyruğunda bir kaynak kaydının var olan bir CI'a bağlanması da aynı güçlü anahtar kuralına uyar (Q2,
+ADR-0111): hedef CI'ı bugün bildiren öteki kaynak kayıtlarının seri ya da UUID'si kayıttakiyle hiç kesişmiyorsa
+bunlar iki ayrı nesnedir (``link_blockers``).
 """
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
 from .governance import retired_sql
+from .identity.keys import extract_keys
+from .identity.model import SourceRecord
 from .staleness import RETIRED_VALUES
 
 #: Çelişkisi iki ayrı nesne anlamına gelen güçlü kimlik anahtarları (kural 7: ad tek başına kimlik değildir)
@@ -129,6 +135,49 @@ def blockers(main: MergeSide, dup: MergeSide) -> list[Blocker]:
             out.append(Blocker(f"{key}_celiski",
                                f"{label} farklı ({', '.join(sorted(a))} / {', '.join(sorted(b))}): bunlar iki ayrı "
                                "nesne. Yanlış bağlanmış bir kaynak kaydı varsa önce onu Ayır… ile ayırın."))
+    return out
+
+
+#: Kuyruk kararında hedef CI'ı bugün bildiren öteki kaynak kayıtları (Q2). Seri ve UUID bu kayıtların kendi
+#: değerlerinden çıkarılır: kimlik profili geçmişte görülen her değeri taşır, askıdaki bağın eski değeri de orada kalır.
+#: Parametreler: hedef CI, kaydın kaynağı, kaydın anahtarı (kayıt kendisiyle karşılaştırılmaz).
+LINKED_RECORDS_SQL = """
+SELECT sr.data_source, sr.source_key, sr.class_hint, sr.attributes, sr.lookup, sr.external_ids
+  FROM ingest.identity_link l JOIN ingest.source_record sr USING (data_source, source_key)
+ WHERE l.ci_sys_id = %s AND l.active AND NOT (l.data_source = %s AND l.source_key = %s)
+   AND sr.status IN ('active', 'missing')
+ ORDER BY sr.data_source, sr.source_key"""
+
+
+def strong_keys_of(row: Mapping[str, Any]) -> dict[str, frozenset[str]]:
+    """Kaynak kaydı satırının güçlü kimlik anahtarları (seri, UUID), kimlik motorunun normalleştirmesiyle."""
+    keys = extract_keys(SourceRecord(
+        data_source=str(row.get("data_source") or ""), source_key=str(row.get("source_key") or ""),
+        class_hint=str(row.get("class_hint") or "cmdb_ci"), attributes=row.get("attributes") or {},
+        lookup=row.get("lookup") or {}, external_ids=row.get("external_ids") or {}))
+    return {"serial": keys.serials, "uuid": keys.uuids}
+
+
+def link_blockers(record: Mapping[str, frozenset[str]],
+                  others: Sequence[tuple[str, Mapping[str, frozenset[str]]]]) -> list[Blocker]:
+    """Kaydın hedef CI'a bağlanmasını engelleyen güçlü anahtar çelişkileri (boş liste: bağlanabilir).
+
+    ``others``: hedef CI'ın öteki etkin kaynak kayıtları (kaynak adı, anahtarlar). Bir anahtar türünde kayıt da öteki
+    kayıtlar da değer taşıyor ve hiç ortak değer yoksa engeldir; tek taraflı değer çelişki değildir (dedup ile aynı)."""
+    out: list[Blocker] = []
+    for key, label in CONFLICT_KEYS.items():
+        mine = record.get(key) or frozenset()
+        theirs: dict[str, set[str]] = {}
+        for source, keys in others:
+            if keys.get(key):
+                theirs.setdefault(source, set()).update(keys[key])
+        every = frozenset().union(*theirs.values()) if theirs else frozenset()
+        if mine and every and not mine & every:
+            said = "; ".join(f"{s}: {', '.join(sorted(v))}" for s, v in sorted(theirs.items()))
+            out.append(Blocker(f"{key}_celiski",
+                               f"{label} farklı: bu kayıt {', '.join(sorted(mine))}, hedef CI'ın öteki kaynakları "
+                               f"{said}. Bunlar iki ayrı nesne. Yeni CI açın ya da kaynakta düzeltilecek olarak "
+                               "işaretleyin; öteki kaynak yeni değeri bildirince yeniden deneyin."))
     return out
 
 

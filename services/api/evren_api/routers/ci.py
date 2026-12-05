@@ -743,6 +743,7 @@ def get_ci(sys_id: str, ctx: Ctx = Depends(context)) -> dict[str, Any]:
         "owned_by": refs.get(doc.get("owned_by") or "", doc.get("owned_by")) if doc.get("owned_by") else None,
         "operational_status": pres.choice("operational_status", doc.get("operational_status")),
         "sources": sorted(roles), "attributes": attrs, "trust_summary": trust_summary, "rejected": rejected,
+        "suspended": _suspended(ctx, sys_id),
         "lifecycle": ci_lifecycle(ctx, sys_id, cls),
         "os_catalog": ci_os(ctx, doc),
         "networks": ci_network(ctx, sys_id, doc),  # VLAN üyeliği ve IP'nin en dar ağı (C1.5)
@@ -785,6 +786,18 @@ def get_ci(sys_id: str, ctx: Ctx = Depends(context)) -> dict[str, Any]:
 #: ilişkileri (paylaşılan altyapı sınırlı), bağımlıları, ağı, sertifikası ve yaşam sonu durumu. Kaynak kayıtları ve kimlik
 #: kararları, elle düzenleyen personel, değer kaynakları, anomaliler, bulgular, istisnalar, lisans atamaları, mükerrer
 #: adayları ve kapsam sağlayıcının işletim bilgisidir; dönmez (veri en aza indirilir).
+def _suspended(ctx: Ctx, sys_id: str) -> list[dict[str, Any]]:
+    """Bu CI'a bağı askıya alınmış kaynak kayıtları (Q2, ADR-0111): kimlik çelişkisi kuyrukta karar bekliyor, kaynağın
+    değerleri bu CI'a yazılmıyor. Yalnız kaynak, kayıt anahtarı, neden ve zaman (değer yok)."""
+    rows = ctx.conn.execute(
+        """SELECT l.data_source, l.source_key, l.end_reason, l.ended_at
+             FROM ingest.identity_link l
+            WHERE l.ci_sys_id = %s AND l.suspended ORDER BY l.ended_at DESC, l.data_source LIMIT 20""",
+        (sys_id,)).fetchall()
+    return [{"data_source": ds, "source_key": key, "reason": (why or "").removeprefix("askıya alındı: "),
+             "since": at.isoformat() if at else None} for ds, key, why, at in rows]
+
+
 CUSTOMER_DETAIL = ("sys_id", "class", "class_label", "name", "used_for", "used_for_label", "operational_status",
                    "lifecycle", "os_catalog", "networks", "certificates", "dependents", "depends_on", "sys_updated_on")
 _CUSTOMER_ATTR = ("attribute", "label", "value", "type", "display")

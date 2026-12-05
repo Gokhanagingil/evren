@@ -40,6 +40,37 @@ def make_review_item() -> tuple[str, str, str]:
 
 
 
+def make_suspended_item(with_other_source: bool = True) -> tuple[str, str, str]:
+    """Askıya alınan bağ (Q2, ADR-0111): keşif kaydı CI'a bağlı, sonra başka seriyle gelir → bağ askıda, kayıt kuyrukta.
+
+    ``with_other_source`` ise izleme kaynağı aynı CI'ı eski seriyle bildirmeyi sürdürür (birleştirme engellenir).
+    Döner: (kuyruk kaydı, CI sys_id, kaynak anahtarı).
+    """
+    md = load_metadata(REPO / "metadata")
+    tag = uuid.uuid4().hex[:8]
+    now = datetime.now(UTC)
+    with psycopg.connect(autocommit=True) as conn:
+        conn.execute("SET ROLE evren_app_reconciler")
+        store = ReconcilerStore(conn, md)
+        bmc = store.start_run(uuid.uuid4(), "BMC")
+        ci = store.apply(IngestRecord(data_source="BMC", run_id=bmc, source_key=f"sp-{tag}", observed_at=now,
+                                      class_hint="cmdb_ci_linux_server",
+                                      attributes={"name": f"sp-{tag}", "serial_number": f"CZS{tag}A"})).ci_sys_id
+        if with_other_source:
+            zb = store.start_run(uuid.uuid4(), "Zabbix")
+            assert store.apply(IngestRecord(data_source="Zabbix", run_id=zb, source_key=f"spz-{tag}", observed_at=now,
+                                            class_hint="cmdb_ci_linux_server",
+                                            attributes={"name": f"sp-{tag}", "serial_number": f"CZS{tag}A"})).ci_sys_id == ci
+        again = store.start_run(uuid.uuid4(), "BMC")
+        res = store.apply(IngestRecord(data_source="BMC", run_id=again, source_key=f"sp-{tag}", observed_at=now,
+                                       class_hint="cmdb_ci_linux_server",
+                                       attributes={"name": f"sp-{tag}", "serial_number": f"CZS{tag}B"}))
+        assert res.outcome == "review" and res.ci_sys_id == ci
+        item = conn.execute("SELECT sys_id FROM ingest.match_candidate WHERE source_key = %s AND status = 'open'",
+                            (f"sp-{tag}",)).fetchone()[0]
+    return item, ci, f"sp-{tag}"
+
+
 def make_wrong_merge() -> tuple[str, dict[str, str], str]:
     """Kendi yanlış birleştirme senaryosu: keşif ve sanallaştırma kaydı aynı seriyle tek CI'a bağlanır.
 

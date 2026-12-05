@@ -52,7 +52,8 @@ _ID = r"^[0-9a-f]{32}$"
 STATE_TR = {"draft": "Taslak", "approved": "Onaylı", "retired": "Emekli"}
 REASON_TR = {"manual": "Elle düzenleme", "reconciliation": "Kaynak bildirdi", "staleness": "Eskime kararı",
              "merge": "Birleştirme", "split": "Ayırma", "reclassification": "Sınıf değişikliği", "import": "İçe aktarma",
-             "schema": "Şema değişikliği", "sn_pull": "ServiceNow'da elle değişiklik", "exception": "Kural istisnası"}
+             "schema": "Şema değişikliği", "sn_pull": "ServiceNow'da elle değişiklik", "exception": "Kural istisnası",
+             "suspension": "Bağ askıya alındı"}
 
 
 class ScopeIn(BaseModel):

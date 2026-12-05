@@ -7,12 +7,14 @@ from evren_core.dedup import (
     NOT_CARRIED,
     MergeSide,
     blockers,
+    link_blockers,
     manual_carry,
     manual_kept,
     prior_lifecycle,
     recommend_main,
     restore_lifecycle,
     side_from_row,
+    strong_keys_of,
     summary_tr,
 )
 from evren_core.staleness import RETIRED_VALUES
@@ -143,3 +145,33 @@ def test_satirdan_taraf():
     assert s.strong_keys == {"serial": frozenset({"SN1"}), "uuid": frozenset()}
     assert (s.family, s.relations, s.in_servicenow, s.created) == ("server", 4, True, T1)
     assert side_from_row({**row, "keys": None, "family": None}).family == ""
+
+
+# --------------------------------------------------------------------------- kuyrukta bağlama engeli (Q2, ADR-0111)
+def _keys(serial: set[str] | None = None, uuid: set[str] | None = None) -> dict[str, frozenset[str]]:
+    return {"serial": frozenset(serial or ()), "uuid": frozenset(uuid or ())}
+
+
+def test_kuyrukta_bagi_baska_kaynagin_farkli_serisi_engeller():
+    out = link_blockers(_keys({"SN2"}), [("vCenter", _keys({"SN1"})), ("Zabbix", _keys())])
+    assert [b.code for b in out] == ["serial_celiski"]
+    assert "SN2" in out[0].message and "vCenter: SN1" in out[0].message and "Zabbix" not in out[0].message
+
+
+def test_kuyrukta_ortak_deger_tek_tarafli_deger_ve_bos_hedef_engel_degildir():
+    assert link_blockers(_keys({"SN1"}), [("vCenter", _keys({"SN1", "SN9"})), ("BMC", _keys({"SN7"}))]) == []
+    assert link_blockers(_keys(), [("vCenter", _keys({"SN1"}))]) == []
+    assert link_blockers(_keys({"SN1"}), []) == []  # hedefi bildiren başka kayıt yok (ör. askıdaki tek kaynak)
+
+
+def test_kuyrukta_uuid_celiskisi_ayri_engel():
+    out = link_blockers(_keys(uuid={"u1"}), [("vCenter", _keys(uuid={"u2"}))])
+    assert [b.code for b in out] == ["uuid_celiski"]
+
+
+def test_kaynak_kaydi_satirindan_guclu_anahtarlar_normallesir():
+    row = {"data_source": "BMC", "source_key": "k", "class_hint": "cmdb_ci_linux_server",
+           "attributes": {"serial_number": " sn-001 "}, "lookup": {"serial_numbers": ["SN-002"]}, "external_ids": {}}
+    keys = strong_keys_of(row)
+    assert keys["serial"] == frozenset({"SN-001", "SN-002"})  # kimlik motorunun normalleştirmesi (büyük harf, boşluk)
+    assert strong_keys_of({"attributes": {}}) == {"serial": frozenset(), "uuid": frozenset()}

@@ -23,6 +23,8 @@ Kaydı açınca en üstte **Neden kuyrukta?** bölümü bulunur. Burada şunlar 
 
 **Farklı müşteri** gerekçesi: kaydın seri numarası, UUID'si ya da MAC'i başka bir müşterinin CI'ına uyuyor. Evren iki müşterinin verisini kendiliğinden birleştirmez. Çoğu zaman bağlayıcı örneğinin müşterisi yanlış yazılmıştır ya da CI'ın şirketi yanlıştır; önce onu düzeltin. Ad ve IP müşteri içinde aranır: iki müşterinin aynı adlı sunucusu iki ayrı CI'dır.
 
+**Bağ askıya alındı** gerekçesi: daha önce bir CI'a bağlı kayıt artık o CI ile çelişiyor (ör. seri numarası değişti). Evren kaydın yeni değerlerini CI'a yazmaz; CI'ın son doğru hâli korunur ve CI panelinde **Askıdaki kaynak** uyarısı görünür. Kaynak düzelince kayıt kendiliğinden aynı CI'a döner. Değişiklik gerçekse (ör. anakart değişimi) aynı CI ile birleştirin. Aynı CI'ı başka bir kaynak hâlâ eski seriyle bildiriyorsa Evren bu birleştirmeyi gerekçesiyle reddeder; yeni CI açın ya da kaynakta düzeltilecek olarak işaretleyin.
+
 **Yapay zekâya sor** düğmesi, bu kurulumda onaylı bir model varsa görünür. Model kararı **Öneriler**'e yazar; siz kabul ya da ret edersiniz. Model emin değilse öneri açılmaz.
 
 ## Çok kayıt birden

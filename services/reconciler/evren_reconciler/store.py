@@ -40,13 +40,16 @@ from evren_core.attestation import ATTESTED, NOT_REVIEWED, REASONS_TR, REJECTED
 from evren_core.change_control import LOCAL_TZ, ChangeRecord, evaluate
 from evren_core.circuit_breaker import BreakerState, BreakerVerdict, evaluate_run
 from evren_core.dedup import (
+    LINKED_RECORDS_SQL,
     SIDE_SQL,
     blockers,
+    link_blockers,
     manual_carry,
     manual_kept,
     prior_lifecycle,
     restore_lifecycle,
     side_from_row,
+    strong_keys_of,
     summary_tr,
 )
 from evren_core.envelope import IngestRecord, RelationRef
@@ -84,6 +87,13 @@ from evren_core.staleness import Verdict as StaleVerdict
 from .pg_identity import PostgresCandidateIndex, PostgresLinkStore, keys_from_json
 
 log = logging.getLogger("evren.reconciler")
+
+#: Askıya alınan bağın nedeni ve kuyruk satırının başına eklenen not (Q2, ADR-0111)
+CONFLICT_TR = {"serial_conflict": "seri numarası", "uuid_conflict": "UUID", "fqdn_conflict": "FQDN",
+               "os_conflict": "işletim sistemi", "class_key_conflict": "sınıf anahtarı",
+               "name_digit_conflict": "ad numarası"}
+SUSPENDED_NOTE = ("Bağ askıya alındı: kaynağın yeni değerleri ve ilişkileri bu CI'a yazılmıyor, son doğru hâli "
+                  "korunuyor. Aynı CI'a yeniden bağlayın, yeni CI açın ya da kaynakta düzeltilecek olarak işaretleyin")
 
 __all__ = ["ApplyResult", "ReconcilerStore"]
 
@@ -996,6 +1006,11 @@ class ReconcilerStore:
                 self._write_posture(cur, record, ci)
                 return ApplyResult("new", ci, self._reconcile(cur, ci, record.run_id), res.summary_tr)
 
+            if linked and res.outcome is Outcome.REVIEW:
+                # Bağlı kayıt bağlı olduğu CI ile çelişiyor: bağ askıya alınır, insan karar verir (Q2, ADR-0111)
+                changes = self._suspend_link(cur, record, linked, res)
+                self._enqueue(cur, record, res, "review", priority=2, note=SUSPENDED_NOTE)
+                return ApplyResult("review", linked, changes, res.summary_tr)
             kind = "review" if res.outcome is Outcome.REVIEW else "insufficient"
             # Kimliği yetersiz kayıt kuyruğa ancak CMDB'ye alınacaksa düşer (alınmayan kayıt analisti meşgul etmez);
             # adayı olan (REVIEW) kayıt var olan bir CI'a bağlanabileceği için her zaman kuyruğa gider
@@ -1485,7 +1500,34 @@ class ReconcilerStore:
             (record.data_source, record.source_key, ci, method, rule,
              resolution.probability if resolution else None, Jsonb(features), self.actor,
              record.data_source, record.source_key))
+        # Yeniden bağlanan kaydın askıdaki bağı geçmiş olarak kalır, askı işareti kalkar (Q2, ADR-0111)
+        cur.execute("""UPDATE ingest.identity_link SET suspended = false
+                        WHERE data_source = %s AND source_key = %s AND suspended""",
+                    (record.data_source, record.source_key))
         self._clear_hold(cur, record)  # CI'a bağlanan kayıt artık "alınmadı" değildir (Q1)
+
+    @staticmethod
+    def _link_blockers(cur: psycopg.Cursor[Any], row: Mapping[str, Any], ci: str) -> list[Any]:
+        """Kuyruktaki kaydın ``ci``'a bağlanmasını engelleyen seri/UUID çelişkileri (API ile aynı kural, dedup)."""
+        with cur.connection.cursor(row_factory=dict_row) as dcur:
+            dcur.execute(LINKED_RECORDS_SQL, (ci, row["data_source"], row["source_key"]))
+            others = [(r["data_source"], strong_keys_of(r)) for r in dcur.fetchall()]
+        return link_blockers(strong_keys_of(row), others)
+
+    def _suspend_link(self, cur: psycopg.Cursor[Any], record: IngestRecord, ci: str,
+                      res: Resolution) -> list[dict[str, Any]]:
+        """Bağlı CI'ıyla kimlik çelişkisi veren kaydın bağını askıya alır (Q2, ADR-0111).
+
+        Askıdaki bağ etkin değildir: kaynağın yeni değerleri ve ilişkileri CI'a yazılmaz, keşif tarihi ilerlemez.
+        CI'ın bugünkü değerleri ve bu kaynağın bildirdiği ilişkiler son doğru hâlinde kalır (yıkıcı değildir; değer
+        boşaltılmaz, ilişki bitirilmez); başka kaynak bildiriyorsa onunki kazanır. CI'ın kimlik profili değişmez: kayıt
+        düzelmiş veriyle yeniden gelirse kimlik kuralı onu aynı CI'a bağlar ve askı kalkar (``_attach``)."""
+        what = sorted({CONFLICT_TR.get(f.code, f.code) for f in res.features if f.code.endswith("_conflict")})
+        cur.execute(
+            """UPDATE ingest.identity_link SET active = false, suspended = true, ended_at = now(), end_reason = %s
+                WHERE data_source = %s AND source_key = %s AND active""",
+            (f"askıya alındı: {', '.join(what) or 'kimlik'} çelişkisi"[:500], record.data_source, record.source_key))
+        return self._reconcile(cur, ci, record.run_id, reason="suspension")
 
     @staticmethod
     def _clear_hold(cur: psycopg.Cursor[Any], record: IngestRecord) -> None:
@@ -2119,12 +2161,16 @@ class ReconcilerStore:
 
         Bildirim yalnızca kaynak kaydı bu çalışmada geldiği hâlde ilişkiyi listelemiyorsa düşer: görülmeyen kaydın
         ilişkileri, CI'ın eskime kararı gibi, kayıt dönene veya CI emekliye ayrılana kadar korunur. Başka bir kaynağın
-        ya da elle girişin bildirdiği ilişki kalır. Göç öncesi bildirimsiz ilişkilere dokunulmaz."""
+        ya da elle girişin bildirdiği ilişki kalır. Göç öncesi bildirimsiz ilişkilere dokunulmaz. Bağı askıdaki kaydın
+        ilişkileri de karar verilene kadar korunur (Q2, ADR-0111)."""
         cur.execute(
             """DELETE FROM cmdb.cmdb_rel_ci_source p
                 USING ingest.source_record sr
                 WHERE p.data_source = %(ds)s AND sr.data_source = p.data_source AND sr.source_key = p.source_key
                   AND sr.last_run = %(run)s AND p.last_run IS DISTINCT FROM %(run)s
+                  AND NOT EXISTS (SELECT 1 FROM ingest.identity_link s
+                                   WHERE s.data_source = sr.data_source AND s.source_key = sr.source_key
+                                     AND s.suspended)
             RETURNING p.rel_sys_id""", {"ds": data_source, "run": run_id})
         dropped = sorted({r[0] for r in cur.fetchall()})
         if not dropped:
@@ -2193,6 +2239,9 @@ class ReconcilerStore:
                     # Seçilen CI karardan sonra mükerrer olarak birleştirildiyse kayıt ana CI'a bağlanır (ADR-0094)
                     ci = (self._merged_into(cur, row["decision_ci"]) if row["status"] == "accepted"
                           else self._create_ci(cur, record))
+                    if row["status"] == "accepted" and (found := self._link_blockers(cur, row, ci)):
+                        # API karar anında denetler; uygulamaya kadar öteki kaynak değişmiş olabilir (Q2, ADR-0111)
+                        raise ExceptionBlocked(" ".join(b.message for b in found))
                     index = PostgresCandidateIndex(cur)
                     resolver = IdentityResolver(self.rules, index, PostgresLinkStore(cur))
                     keys = extract_keys(source_record_from_ingest(record))

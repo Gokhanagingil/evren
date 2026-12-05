@@ -37,6 +37,7 @@ REASON_TR = {
     "reconciliation": "Uzlaştırma", "manual": "Elle düzenleme", "merge": "Birleştirme", "split": "Ayırma",
     "reclassification": "Sınıf değişikliği", "staleness": "Eskime kararı", "import": "İçe aktarma",
     "schema": "Şema değişikliği", "sn_pull": "ServiceNow'dan çekme", "attestation": "Sahiplik onayı",
+    "suspension": "Bağ askıya alındı",
 }
 
 

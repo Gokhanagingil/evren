@@ -156,6 +156,18 @@ def test_queue_decision_is_persisted(page, base_url):
     shot(page, "api_queue_decided")
 
 
+def test_ci_panel_tells_suspended_source(page, base_url):
+    """Q2 (ADR-0111): çelişen bağ askıya alınınca CI paneli tek cümleyle söyler ve kuyruğa götürür."""
+    from scenarios import make_suspended_item
+
+    _, ci, _ = make_suspended_item()
+    page.goto(base_url + f"/#/ci/{ci}")
+    note = page.locator("#detail.open #ciSuspended")
+    expect(note).to_contain_text("BMC kaydının bağı askıya alındı (seri numarası çelişkisi)")
+    note.get_by_role("link", name="Eşleştirme kuyruğunda karar verin").press("Enter")
+    page.wait_for_url("**/#/kuyruk")
+
+
 def test_split_from_ci_panel_end_to_end(page, base_url):
     """Yanlış birleştirmeyi CI panelinden ayırma: etkilenecek değerler önceden gösterilir, istek kalıcıdır,
     uzlaştırıcı uyguladıktan sonra kayıt yeni CI'dadır."""

@@ -1,6 +1,7 @@
 """API: güvenlik başlıkları, statik sınırlar, okuma uç noktaları, yetki, sayfalama, kuyruk kararı."""
 from __future__ import annotations
 
+import json
 import uuid
 
 import psycopg
@@ -12,7 +13,7 @@ from evren_core.metadata import load_metadata
 from evren_reconciler import ReconcilerStore
 
 from .conftest import CSRF, REPO, make_client
-from .scenarios import make_review_item
+from .scenarios import make_review_item, make_suspended_item
 
 
 def test_security_headers_static_scope_and_no_cdn_docs(client):
@@ -264,3 +265,30 @@ def test_dev_container_mode_is_explicit_and_filters_clients():
         assert r.status_code == 403 and r.json()["error"]["code"] == "erisim_yok"
     with TestClient(create_app(settings), client=("172.18.0.1", 50000)) as bridge:  # compose köprü ağı (ana makine)
         assert bridge.get("/healthz").status_code == 200
+
+
+def test_suspended_link_is_shown_and_merge_is_blocked_on_serial_conflict(client):
+    """Q2 (ADR-0111): çelişen bağ askıya alınır, CI ayrıntısı söyler; hedef CI'ın öteki kaynağı başka seri bildiriyorsa
+    "birleştir" kararı gerekçesiyle reddedilir (tekli ve toplu); öteki kaynak yoksa aynı CI'a yeniden bağlanabilir."""
+    item, ci, key = make_suspended_item()
+    detail = client.get(f"/api/v1/ci/{ci}").json()
+    assert [(s["data_source"], s["source_key"], s["reason"]) for s in detail["suspended"]] == \
+        [("BMC", key, "seri numarası çelişkisi")]
+    queue = client.get(f"/api/v1/match-queue/{item}").json()
+    assert queue["summary"].startswith("Bağ askıya alındı")
+    body = {"decision": "merge", "ci_sys_id": ci, "idempotency_key": f"t-{uuid.uuid4().hex}", "note": "aynı sunucu"}
+    r = client.post(f"/api/v1/match-queue/{item}/decision", json=body, headers=CSRF)
+    err = r.json()["error"]
+    assert r.status_code == 422 and err["code"] == "serial_celiski" and "Zabbix" in err["message"]
+    assert client.get(f"/api/v1/match-queue/{item}").json()["status"] == "open"
+    with psycopg.connect(autocommit=True) as conn:  # toplu karar yalnız tek güçlü adaylı kaydı birleştirir
+        conn.execute("UPDATE ingest.match_candidate SET candidates = %s::jsonb WHERE sys_id = %s",
+                     (json.dumps([{"sys_id": ci, "probability": 0.95}]), item))
+    pv = client.post("/api/v1/match-queue/bulk-preview", json={"ids": [item], "decision": "merge"}, headers=CSRF).json()
+    assert pv["ok_count"] == 0 and "Seri numaraları farklı" in pv["items"][0]["reason"]
+    # Kaynağın kendisi yeni seriyi doğru bildiriyorsa (ör. anakart değişimi) ve CI'ı bildiren başka kaynak yoksa bağlanır
+    solo, solo_ci, _ = make_suspended_item(with_other_source=False)
+    ok = client.post(f"/api/v1/match-queue/{solo}/decision", headers=CSRF,
+                     json={**body, "ci_sys_id": solo_ci, "idempotency_key": f"t-{uuid.uuid4().hex}"})
+    assert ok.status_code == 200 and ok.json()["status"] == "accepted"
+    assert len(client.get(f"/api/v1/ci/{solo_ci}").json()["suspended"]) == 1  # uzlaştırıcı uygulayana dek askıda

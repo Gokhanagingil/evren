@@ -129,7 +129,8 @@ ITSM_TR = {"create": "Süreç kaydı açıldı", "update": "Süreç kaydında al
            "sla": "İş süresi olayı", "ci": "Etkilenen CI değişti", "journal": "Süreç kaydına not eklendi"}
 _CI_TR = {"reconciliation": "uzlaştırma", "manual": "elle düzenleme", "merge": "birleştirme", "split": "ayırma",
           "reclassification": "sınıf değişikliği", "staleness": "eskime", "import": "içe aktarma", "schema": "şema",
-          "sn_pull": "ServiceNow'dan çekme", "attestation": "sahiplik onayı", "exception": "kural istisnası"}
+          "sn_pull": "ServiceNow'dan çekme", "attestation": "sahiplik onayı", "exception": "kural istisnası",
+          "suspension": "bağın askıya alınması"}
 _OPS_TR = {"read": "okuma", "create": "oluşturma", "write": "yazma", "delete": "silme", "merge": "birleştirme",
            "split": "ayırma", "review_match": "eşleştirme kararı", "schema_draft": "şema taslağı",
            "schema_approve": "şema onayı", "policy_draft": "politika hazırlama", "policy_approve": "politika onayı",

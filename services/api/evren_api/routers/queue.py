@@ -7,6 +7,10 @@ Toplu karar (F1-29, ADR-0049) tek kararın kurallarını kayıt başına uygular
 inceleme kaydında, en iyi aday güçlüyse (olasılık ≥ %50) ve ikinci adaydan açıkça ayrılıyorsa (fark ≥ 0,2); birleştirme
 yasağı ve sınıf uyumsuzluğu kaydı atlar. Önizleme yazmaz; uygulama aynı denetimi kilitli satırlarda yeniden yapar,
 atlananları nedeniyle döner. Gerekçe zorunludur ve her kayda yazılır; kayıtlar aynı toplu karar kimliğini taşır.
+
+Birleştirme, hedef CI'ı bugün bildiren öteki kaynakların seri ya da UUID'siyle hiç kesişmeyen kayıtta reddedilir: bunlar
+iki ayrı nesnedir (Q2, ADR-0111; mükerrer gidermeyle aynı kural, ``evren_core.dedup.link_blockers``). Uzlaştırıcı aynı
+denetimi uygularken yineler.
 """
 from __future__ import annotations
 
@@ -16,8 +20,11 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import JSONResponse
 from psycopg import sql
+from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field
+
+from evren_core.dedup import LINKED_RECORDS_SQL, Blocker, link_blockers, strong_keys_of
 
 from ..deps import Ctx, context, require_csrf
 from ..errors import ApiError
@@ -27,6 +34,20 @@ from .rule_exceptions import no_merge_targets
 router = APIRouter(prefix="/api/v1", tags=["eşleştirme"])
 
 KINDS = ("review", "insufficient", "unmatched_shadow", "unmatched_retiring")
+
+
+def strong_conflicts(cur: Any, data_source: str, source_key: str, target: str) -> list[Blocker]:
+    """Kaydın ``target``'a bağlanmasını engelleyen seri/UUID çelişkileri (boş: engel yok)."""
+    with cur.connection.cursor(row_factory=dict_row) as dcur:
+        dcur.execute("""SELECT data_source, source_key, class_hint, attributes, lookup, external_ids
+                          FROM ingest.source_record WHERE data_source = %s AND source_key = %s""",
+                     (data_source, source_key))
+        record = dcur.fetchone()
+        if record is None:
+            return []
+        dcur.execute(LINKED_RECORDS_SQL, (target, data_source, source_key))
+        others = [(r["data_source"], strong_keys_of(r)) for r in dcur.fetchall()]
+    return link_blockers(strong_keys_of(record), others)
 STATUS_FOR = {"merge": "accepted", "new_ci": "created_new", "fix_at_source": "rejected", "defer": "open"}
 LABELS = {"merge": "Birleştirildi", "new_ci": "Yeni CI olarak açıldı", "fix_at_source": "Kaynakta düzeltilecek",
           "defer": "Ertelendi"}
@@ -231,6 +252,8 @@ def decide(item_id: str, body: Decision, ctx: Ctx = Depends(context)) -> JSONRes
             if class_hint in h and trow[0] in h and not h.compatible(class_hint, trow[0]):
                 raise ApiError(422, "sinif_uyumsuz", "Kaynak kaydının sınıfı hedef CI ile uyumsuz.",
                                [{"kayit": class_hint, "hedef": trow[0]}])
+            if found := strong_conflicts(cur, data_source, source_key, target):
+                raise ApiError(422, found[0].code, " ".join(b.message for b in found), [b.as_json() for b in found])
         new_status = STATUS_FOR[body.decision]
         cur.execute(
             """UPDATE ingest.match_candidate SET status = %s, decision = %s, decision_ci = %s, decided_by = %s,
@@ -299,6 +322,8 @@ def _plan(ctx: Ctx, cur: Any, ids: list[str], decision: str, *, lock: bool) -> l
                 item["reason"] = "Bu CI ile birleştirme yasağı istisnası var."
             elif class_hint in h and tclass[target] in h and not h.compatible(class_hint, tclass[target]):
                 item["reason"] = "Kaynak kaydının sınıfı aday CI ile uyumsuz."
+            elif found := strong_conflicts(cur, ds, key, target):
+                item["reason"] = found[0].message
             else:
                 item.update(ok=True, target={"sys_id": target, "name": tname[target], "probability": round(p1, 3)})
         else:

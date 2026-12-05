@@ -14,7 +14,7 @@
 
 > Proje sahibinin beklentisi (25.11.2026): PostgreSQL, Kafka ve OpenSearch altyapısı kurulsun; kaynak verisi anlamlandırılarak akıl katmanından geçsin (elle girdi dahil); veri modeli oluşsun; büyük resim uçtan uca tamamlansın ve tek arayüzden yönetilsin. Fazlar yönetişim için kalır; sıra bu izlekle belirlenir. Dış girdiler (Entra, ServiceNow hesabı, kaynak hesapları, hedef ortam) en sondadır. Revizyon (30.11.2026, proje sahibinin isteği): izlek gelecekteki işleri de tahminleriyle listeler; tahmin yalnız Claude'un işidir (şirket sunucularına aktarım, Entra, hesaplar ve gerçek veriyle çalışma proje sahibindedir, U10). Bir adım bitince proje sahibi 30 dakika içinde dönmezse önerilen sıradaki adımla devam edilir (zamanlayıcıyla). Kurum tarafı maddeler (F2-02, F2-03, F2-04, F3-01; isteğe bağlı F2-15) izleğe girmez.
 
-**İzlek ilerlemesi:** 27/30 adım tamamlandı
+**İzlek ilerlemesi:** 28/31 adım tamamlandı
 
 - [x] **U1** Altyapı yığını: Evren konteyner imajı; tek komutla PostgreSQL + Kafka + OpenSearch + Evren servisleri; şema/rol kurulum aracı; CI'da yığın ayağa kalkar ve sağlık denetlenir — _Tamamlandı_ (ilgili: F0-10)
 - [x] **U2** Olay omurgası: alım geçidi (bağlayıcı kimliği) → Kafka → uzlaştırıcı tüketicisi → golden record → değişiklik olayları Kafka'ya (outbox yayını) — _Tamamlandı_ (ilgili: F0-10)
@@ -50,6 +50,7 @@
 - [x] **C2** CMDB'nin küçük eksikleri: zaman çizelgesi koşullu okumada, kuyruk ataması ve emeklilikte destek grubu bildirimi, olaydan CI'a bağlama (CI tanıma hizmeti), ilişki kurallarının uygulama kipi panelden, replikada kalkan ilişkinin silinmesi, yetim bağlayıcı süreci — _Tamamlandı_ (ilgili: F4-01, F1-15, F1-22, F2-01, F1-10)
 - [x] **R1** Evren'e özgü eksikler ve veri akışı: ad denetiminde Türkçe katlama, şirket zincirinde döngü uyarısı, MCP'de kapsam ve araç başına sınır, webhook sırrının geçişli döndürülmesi, veri akışı ekranı (kaynak kaydı CMDB'ye vardı mı, neden?), ITSM devir sözleşmesi — _Tamamlandı_ (ilgili: F4-13, F2-06, F1-41, F4-01)
 - [x] **Q1** Uçtan uca gözden geçirme: mantık hataları, rolüne göre sekmeler, sade Genel Bakış — _Tamamlandı_ (ilgili: F1-10, F1-13, F1-41)
+- [x] **Q2** Çelişen bağın askıya alınması ve kuyruk birleştirmesinde seri/UUID engeli — _Tamamlandı_ (ilgili: F0-12, F1-29)
 
 ## Sıradaki adımlar (fazlara göre)
 
