@@ -2,7 +2,7 @@
 
 > Bu dosya `apps/web/content/roadmap.json` dosyasından üretilir (`python tools/build_plan.py`); elle düzenlemeyin. Aynı plan uygulamadaki **Yol Haritası** sayfasında, mimari ise **Büyük Resim** ve **Mimari Harita** sayfalarındadır.
 
-**Son güncelleme:** 04.12.2026 · **Etkin faz:** F0 — Temel ve gölge mod · **İlerleme:** 83/107 adım tamamlandı · 8 adım başka uygulamaya devredildi (ADR-0095)
+**Son güncelleme:** 05.12.2026 · **Etkin faz:** F0 — Temel ve gölge mod · **İlerleme:** 83/107 adım tamamlandı · 8 adım başka uygulamaya devredildi (ADR-0095)
 
 ## Nasıl izlenir
 
@@ -14,7 +14,7 @@
 
 > Proje sahibinin beklentisi (25.11.2026): PostgreSQL, Kafka ve OpenSearch altyapısı kurulsun; kaynak verisi anlamlandırılarak akıl katmanından geçsin (elle girdi dahil); veri modeli oluşsun; büyük resim uçtan uca tamamlansın ve tek arayüzden yönetilsin. Fazlar yönetişim için kalır; sıra bu izlekle belirlenir. Dış girdiler (Entra, ServiceNow hesabı, kaynak hesapları, hedef ortam) en sondadır. Revizyon (30.11.2026, proje sahibinin isteği): izlek gelecekteki işleri de tahminleriyle listeler; tahmin yalnız Claude'un işidir (şirket sunucularına aktarım, Entra, hesaplar ve gerçek veriyle çalışma proje sahibindedir, U10). Bir adım bitince proje sahibi 30 dakika içinde dönmezse önerilen sıradaki adımla devam edilir (zamanlayıcıyla). Kurum tarafı maddeler (F2-02, F2-03, F2-04, F3-01; isteğe bağlı F2-15) izleğe girmez.
 
-**İzlek ilerlemesi:** 25/28 adım tamamlandı
+**İzlek ilerlemesi:** 26/29 adım tamamlandı
 
 - [x] **U1** Altyapı yığını: Evren konteyner imajı; tek komutla PostgreSQL + Kafka + OpenSearch + Evren servisleri; şema/rol kurulum aracı; CI'da yığın ayağa kalkar ve sağlık denetlenir — _Tamamlandı_ (ilgili: F0-10)
 - [x] **U2** Olay omurgası: alım geçidi (bağlayıcı kimliği) → Kafka → uzlaştırıcı tüketicisi → golden record → değişiklik olayları Kafka'ya (outbox yayını) — _Tamamlandı_ (ilgili: F0-10)
@@ -48,6 +48,7 @@
   - Sizden gereken: ITSM uygulaması için depo
 - [x] **P2** Uygulamalar arası veri paylaşımı (FDW, Evren tarafı): sürümlü share_v1 paylaşım şeması, tüketici rolleri ve satır kapsamı, istenen durum aracı; ITSM ve GRC CI'ı salt okunur seçer — _Tamamlandı_ (ilgili: F2-20, F2-19, F4-13)
 - [x] **C2** CMDB'nin küçük eksikleri: zaman çizelgesi koşullu okumada, kuyruk ataması ve emeklilikte destek grubu bildirimi, olaydan CI'a bağlama (CI tanıma hizmeti), ilişki kurallarının uygulama kipi panelden, replikada kalkan ilişkinin silinmesi, yetim bağlayıcı süreci — _Tamamlandı_ (ilgili: F4-01, F1-15, F1-22, F2-01, F1-10)
+- [x] **R1** Evren'e özgü eksikler ve veri akışı: ad denetiminde Türkçe katlama, şirket zincirinde döngü uyarısı, MCP'de kapsam ve araç başına sınır, webhook sırrının geçişli döndürülmesi, veri akışı ekranı (kaynak kaydı CMDB'ye vardı mı, neden?), ITSM devir sözleşmesi — _Tamamlandı_ (ilgili: F4-13, F2-06, F1-41, F4-01)
 
 ## Sıradaki adımlar (fazlara göre)
 
@@ -418,7 +419,7 @@ Süreç kayıtları ITSM uygulamasındadır (ADR-0095). Evren ITSM'e CI tanıma,
 - [-] **F4-12** Onaydan sonra onaylanan içerik değişince yeniden onay: hangi alan (plan, pencere, etkilenen CI), hangi durumda ve hangi eşikte (ör. pencere kayması) yeni onay turu açılacağı kurum kuralıyla — _Devredildi_
   - Not: 03.12.2026 devredildi (ADR-0095): ITSM uygulamasının işi. Önceki not: 02.12.2026 E1.5'te değerlendirildi (ADR-0082): onaylanan değişikliğin penceresi, planı ya da CI kümesi onaydan sonra değişirse uygulanan şey onaylanan değildir (ISO/IEC 20000-1 8.5.1.3, yetkisiz değişiklik tespiti de onaylı pencereye dayanır). E1.5 yalnız gösterir (kayıt panelinde "onaydan sonra değişti", geçmişte ayrıntı); zorunlu yeniden onay E1.5b'de: kural Z1.3 değişiklik politikasında (panelden), yeni tur mevcut onay akışıyla.
 - [ ] **F4-13** ITSM devri: Evren'deki süreç modülünün (süreç kayıtları, onaylar, iş süreleri, süreç tanımı ve geçmişi; değişiklik riski, onay kuralları, dondurma takvimi, plan taslağı) dondurulması ve ITSM uygulamasının deposu açılınca taşınması; Evren'in ITSM'e sözleşmesi (CI tanıma, etki, 'ne değişti?', görev isteği) — _Devam ediyor_
-  - Not: 03.12.2026 (ADR-0095): E1'de Evren'in içinde kurulan süreç motoru ITSM'in işi. Önce dondurma (O1: menüden kalkar, özellik bayrağı kapalı, kod ve veri silinmez), ITSM uygulaması başlayınca taşıma (I1). · 03.12.2026: ITSM uygulamasını başka bir ekip yazacak, yakında başlıyor; o zamana kadar beklemede. Ekip başladığında Evren'in sözleşmesi (CI tanıma, etki, 'ne değişti?', görev isteği) hazır olmalı; E1 kodu başvuru olarak verilebilir. · 03.12.2026 (O1, ADR-0096): dondurma bitti; süreç kayıtları, onaylar, süreç tanımı, iş süreleri ve değişiklik riski/plan taslağı Evren'de kapalı (410 devredildi). Kalan: ITSM sözleşmesi ve ITSM canlıya geçince kaldırma (I1).
+  - Not: 03.12.2026 (ADR-0095): E1'de Evren'in içinde kurulan süreç motoru ITSM'in işi. Önce dondurma (O1: menüden kalkar, özellik bayrağı kapalı, kod ve veri silinmez), ITSM uygulaması başlayınca taşıma (I1). · 03.12.2026: ITSM uygulamasını başka bir ekip yazacak, yakında başlıyor; o zamana kadar beklemede. Ekip başladığında Evren'in sözleşmesi (CI tanıma, etki, 'ne değişti?', görev isteği) hazır olmalı; E1 kodu başvuru olarak verilebilir. · 03.12.2026 (O1, ADR-0096): dondurma bitti; süreç kayıtları, onaylar, süreç tanımı, iş süreleri ve değişiklik riski/plan taslağı Evren'de kapalı (410 devredildi). Kalan: ITSM sözleşmesi ve ITSM canlıya geçince kaldırma (I1). · 05.12.2026 (R1.6, ADR-0110): Evren tarafının sözleşmesi yazıldı (docs/20-itsm-devri.md): ITSM'e share_v1, identity/resolve, impact, recent-changes, Table API ve webhook; ITSM'in onaylı değişiklikleri ChangeManagement rolünde yeni kaynak (gölge → etkin); ITSM ekibinden istenenler ve kaldırma planı. Kalan: ITSM deposu açılınca taşıma (I1) ve kaldırma.
   - Sizden gereken: ITSM uygulamasının deposu (başka ekip yapacak; yakında başlıyor)
 
 **Çıkış kriterleri**

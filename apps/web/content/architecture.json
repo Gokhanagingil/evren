@@ -900,14 +900,15 @@
       "kind_label": "Evren bileşeni",
       "chapter": "consume",
       "phase": "F0",
-      "text": "Yerel REST API. OpenAPI 3.1 ile belgelenir. Yeniden denemeler idempotency_key ile güvenlidir; kaynak bilgisi provenance ile taşınır. GRC Platformu ile aynı sözleşme ilkelerini kullanır. Golden record'a yazmaz; kuyruk kararlarını kaydeder, uzlaştırıcı uygular (ADR-0010). Self-service gibi uygulamalar kişi adına Entra belirteciyle okur; Talep eden rolüyle yalnız kişinin CI'ları görünür. Ad ve IP çakışma denetimi kimlik motorunun normalleştirmesini kullanır; etki yanıtı en kritik hizmeti söyler (ADR-0064). Listeler sözlükten sütun, ServiceNow sorgu diliyle süzgeç (ağ bloğu eki), kayıtlı görünüm ve CSV dışa aktarma sunar (ADR-0084). Müşteri personeli Entra ile girer ve Müşteri görüntüleyici rolüyle yalnız kendi şirketinin CI'larını görür (izin listesindeki uçlar, her okuma yolunda (arama dizini dahil) aynı satır süzgeci, paylaşılan altyapı yalnız komşu olarak ad, sınıf ve durumla; MCP müşteriye kapalı; ADR-0102). Olaydan CI'a bağlama (C2.3, ADR-0109) — izleme ve olay araçları olaydaki ad, FQDN, IP, seri, UUID ya da MAC'i GET /api/v1/identity/resolve ile sorar; karar uzlaştırıcının kimlik motoruyla verilir (bulundu, olası, belirsiz, bulunamadı), hiçbir şey yazılmaz.",
+      "text": "Yerel REST API. OpenAPI 3.1 ile belgelenir. Yeniden denemeler idempotency_key ile güvenlidir; kaynak bilgisi provenance ile taşınır. GRC Platformu ile aynı sözleşme ilkelerini kullanır. Golden record'a yazmaz; kuyruk kararlarını kaydeder, uzlaştırıcı uygular (ADR-0010). Self-service gibi uygulamalar kişi adına Entra belirteciyle okur; Talep eden rolüyle yalnız kişinin CI'ları görünür. Ad ve IP çakışma denetimi kimlik motorunun normalleştirmesini kullanır; etki yanıtı en kritik hizmeti söyler (ADR-0064). Listeler sözlükten sütun, ServiceNow sorgu diliyle süzgeç (ağ bloğu eki), kayıtlı görünüm ve CSV dışa aktarma sunar (ADR-0084). Müşteri personeli Entra ile girer ve Müşteri görüntüleyici rolüyle yalnız kendi şirketinin CI'larını görür (izin listesindeki uçlar, her okuma yolunda (arama dizini dahil) aynı satır süzgeci, paylaşılan altyapı yalnız komşu olarak ad, sınıf ve durumla; MCP müşteriye kapalı; ADR-0102). Olaydan CI'a bağlama (C2.3, ADR-0109) — izleme ve olay araçları olaydaki ad, FQDN, IP, seri, UUID ya da MAC'i GET /api/v1/identity/resolve ile sorar; karar uzlaştırıcının kimlik motoruyla verilir (bulundu, olası, belirsiz, bulunamadı), hiçbir şey yazılmaz. Veri akışı (R1.5, ADR-0110) kaynak kaydının akıl katmanından sonraki sonucunu (CMDB'de, bekliyor, alınmadı, artık gelmiyor) ve hangi değerinin kullanıldığını bugünkü durumdan okur; saklamaz, yazmaz.",
       "tech": [
         "Python 3.12",
         "FastAPI",
         "psycopg 3",
         "evren_core.ratelimit",
         "evren_core.name_check",
-        "evren_core.event_ci"
+        "evren_core.event_ci",
+        "evren_core.dataflow"
       ],
       "security": [
         "Entra OIDC",
