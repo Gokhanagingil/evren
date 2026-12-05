@@ -180,6 +180,23 @@ def test_name_check_states_follow_identity_normalization_without_leaking(world):
     assert res["hidden"] == 0 and res["matches"][0]["sys_id"] == world["other"]
 
 
+def test_name_check_sees_queue_records_with_turkish_and_accented_names(world):
+    """R1.1: kuyruktaki ham ad Türkçe ya da aksanlı harf taşısa da ön süzgeç kaydı kaçırmaz ("ŞUBE-…" ↔ "sube-…").
+    Ön süzgeç kimlik motorunun katlamasıyla aynı harf tablosunu kullanır (meta.name_key)."""
+    tag = world["tag"]
+    with owner() as o:
+        for key, name in (("tr", f"ŞUBE-{tag.upper()}"), ("aksan", f"Café-{tag}")):
+            src = f"ss-kuyruk-{key}-{tag}"
+            o.execute("""INSERT INTO ingest.source_record (data_source, source_key, class_hint, attributes, content_hash)
+                         VALUES ('Zabbix', %s, 'cmdb_ci_linux_server', %s, 'x')""", (src, json.dumps({"name": name})))
+            o.execute("INSERT INTO ingest.match_candidate (data_source, source_key, reason) "
+                      "VALUES ('Zabbix', %s, 'insufficient')", (src,))
+    with requester(world) as c:
+        res = check(c, names=[f"sube-{tag}", f"cafe-{tag}", f"Şube-{tag}"]).json()["results"]
+    assert [x["status"] for x in res] == ["seen", "seen", "seen"]
+    assert all(x["seen_by"] == [world["zabbix_role"]] for x in res)
+
+
 def test_name_check_finds_ips_on_network_adapters(world):
     """C1.9e: adaptör bağımlı CI'dır, adresi kimlik dizinine girmez; IP adaptörde de aranır ve bağlı olduğu CI olarak
     döner. Emekli adaptörün adresi boştur; başkasının CI'ındaki adaptör yalnız sayıyla."""

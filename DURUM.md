@@ -1446,11 +1446,11 @@ Doğrulanınca bu bölümden kaldırılacak.
   - Liste en çok 200 değişiklik, çakışma adayı en çok 1000 etkin değişiklik; büyük kurulumda süre ölçülmedi.
 - Self-service'in Evren'den okuması (A1.8, ADR-0064):
   - Kurumun self-service uygulaması ve Entra "on-behalf-of" akışıyla canlı kabul yapılmadı (U10); testler sentetik veri ve sahte imza anahtarlarıyla.
-  - Hangi istemcinin kişi adına Evren belirteci alabileceği Entra'da yönetici onayıyla sınırlanır; Evren belirtecin istemci uygulamasını (`azp`) ayrıca denetlemez.
+  - Hangi istemcinin kişi adına Evren belirteci alabileceği Entra'da yönetici onayıyla sınırlanır. ~~Evren belirtecin istemci uygulamasını (`azp`) ayrıca denetlemez.~~ D1.3'ten beri belirteçle girilen kapılar (rest, table_api, mcp) yalnız adı konmuş tüketicinin istemci kimliğine (`azp`) açılır (ADR-0097).
   - Kişinin Evren'de kaydı (`ref.sys_user.entra_oid`) yoksa Talep eden hiçbir CI görmez: kişi kayıtlarının eşitlenmesine bağlı (güvenli varsayılan).
   - İstek sınırı API sürecinin belleğinde: birden çok örnekte çarpılır; kesin küresel sınır ters vekilde. Kişi adına çalışan uygulamanın toplam yükü kişi sayısıyla büyür.
   - Çakışma denetimi bir anın durumudur: aynı anda iki talep aynı adı "boş" görebilir; self-service onay anında yeniden denetlemeli. Aynı tam adı taşıyan iki onaylı talep aynı CI'a bağlanabilir.
-  - Kuyruktaki kaynak kayıtları önce `LIKE` kalıbıyla süzülür: ham adı Türkçe karakterli kayıt (ör. `ŞUBE-01`) ön süzgeçte kaçabilir.
+  - ~~Kuyruktaki kaynak kayıtları önce `LIKE` kalıbıyla süzülür: ham adı Türkçe karakterli kayıt (ör. `ŞUBE-01`) ön süzgeçte kaçabilir.~~ Kapandı (R1.1): ön süzgeç ad anahtarının harf tablosuyla katlar (`master_key.FOLD_FROM/FOLD_TO`, göç 0096 ile aynı). Tabloda olmayan nadir harf (ör. `ž`) hâlâ kaçabilir.
   - Kurum MCP uygulamasının REST öneri ucu Entra kurulumunda belirteçle çalışmaz (belirteçle yazma yok); MCP öneri araçları kullanılır.
   - Önizlemede çakışma uyarısı yalnız kayıtlı yanıtlar için görünür (yazılan her ad için yanıt kaydedilemez).
 - Öznitelik güveni (A1.7, ADR-0063):

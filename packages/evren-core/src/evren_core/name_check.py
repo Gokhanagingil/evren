@@ -135,7 +135,8 @@ def ci_state(install_status: Any, life_cycle_stage: Any) -> str:
 
 def sighting_patterns(probes: Iterable[Probe]) -> tuple[list[str], list[str]]:
     """Kuyruktaki kaynak kayıtlarını ön süzmek için LIKE kalıpları (kısa ad; ayraç tek karakter joker) ve IP'ler.
-    Kalıp bir üst kümedir: kesin karar ``sighting_matches`` ile kimlik motorunun normalleştirmesiyle verilir."""
+    Kalıp bir üst kümedir: veritabanı tarafı kaynak adını ``master_key.FOLD_FROM/FOLD_TO`` ile katlar (Türkçe ve aksanlı
+    harfler; ör. "ŞUBE-01" → "sube-01"). Kesin karar ``sighting_matches`` ile kimlik motorunun normalleştirmesiyle verilir."""
     patterns = sorted({"%" + p.keys["name"].replace("-", "_") + "%" for p in probes if p.kind == "name"})
     ips = sorted({p.keys["ip"] for p in probes if p.kind == "ip"})
     return patterns, ips

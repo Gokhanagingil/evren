@@ -18,6 +18,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Query
 
 from evren_core.governance import not_retired_sql
+from evren_core.master_key import FOLD_FROM, FOLD_TO
 from evren_core.name_check import Hit, NameCheckError, Sighting, ci_state, evaluate, lookup_keys, parse
 from evren_core.name_check import sighting_matches as matches_record
 from evren_core.name_check import sighting_patterns as patterns_for
@@ -124,15 +125,15 @@ def name_check(ctx: Ctx = Depends(context),
              JOIN ingest.data_source d ON d.name = sr.data_source
              JOIN meta.source_role r ON r.name = d.role
             WHERE m.status = 'open'
-              AND (lower(concat_ws(' ', sr.attributes->>'name', sr.attributes->>'host_name', sr.attributes->>'fqdn',
-                                   sr.attributes->>'dns_name')) LIKE ANY(%s::text[])
+              AND (translate(concat_ws(' ', sr.attributes->>'name', sr.attributes->>'host_name', sr.attributes->>'fqdn',
+                                   sr.attributes->>'dns_name'), %s, %s) LIKE ANY(%s::text[])
                    OR sr.attributes->>'ip_address' = ANY(%s::text[])
                    OR sr.lookup->'ip_addresses' ?| %s::text[])
               AND (%s::text IS NULL
                    OR (SELECT s.company FROM ingest.customer_scope_record s
                         WHERE s.data_source = sr.data_source AND s.source_key = sr.source_key)
                       IS NOT DISTINCT FROM nullif(%s::text, 'saglayici'))
-            LIMIT %s""", (patterns, ips, ips, customer, customer, MAX_SIGHTINGS)).fetchall() if patterns or ips else []
+            LIMIT %s""", (FOLD_FROM, FOLD_TO, patterns, ips, ips, customer, customer, MAX_SIGHTINGS)).fetchall() if patterns or ips else []
     sightings = [Sighting(p.index, m, str(label)) for label, attrs, lookup in records for p in probes
                  if (m := matches_record(p, attrs or {}, lookup or {})) is not None]
     results = evaluate(probes, hits, sightings, ctx.state.presenter.class_label)
