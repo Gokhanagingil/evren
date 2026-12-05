@@ -34,7 +34,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
-from ..deps import Ctx, bearer_principal, context_for
+from ..deps import Ctx, bearer_principal, context_for, enforce_limit
 from ..errors import ApiError
 from ..security import Principal
 
@@ -584,6 +584,13 @@ def _handle(request: Request, raw: bytes) -> Response:
         except ApiError as exc:
             return JSONResponse({"jsonrpc": "2.0", "id": rid, "result": {
                 "content": [{"type": "text", "text": f"{exc.message} ({exc.code})"}], "isError": True}})
+        if tool is not None:  # araç başına sınır (R1.3): döngüdeki tek araç öteki araçları tüketmez
+            try:
+                enforce_limit(request, ctx.principal, "mcp_tool", scope=tool.name)
+            except ApiError as exc:
+                return JSONResponse({"jsonrpc": "2.0", "id": rid, "result": {
+                    "content": [{"type": "text", "text": f"{exc.message} ({exc.code})"}], "isError": True}},
+                    headers=exc.headers or None)
         try:
             result = _call_tool(ctx, params.get("name"), params.get("arguments"))
         except KeyError:

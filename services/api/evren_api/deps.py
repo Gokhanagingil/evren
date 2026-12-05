@@ -498,13 +498,14 @@ def context(request: Request) -> Iterator[Ctx]:
     yield from context_for(request, principal_from_request(request))
 
 
-def enforce_limit(request: Request, principal: Principal, bucket: str, cost: int = 1) -> None:
+def enforce_limit(request: Request, principal: Principal, bucket: str, cost: int = 1, scope: str = "") -> None:
     """İstek sınırı (ADR-0064): kova doluysa 429 ve ``Retry-After``. ``cost``: istekte harcanan jeton (ör. denetlenen
-    değer sayısı). Her aşımın ilk reddi denetim izine yazılır (her reddedilen istek değil)."""
+    değer sayısı). ``scope``: kimliğin altında ayrı kova (ör. MCP araç adı, R1.3). Her aşımın ilk reddi denetim izine
+    yazılır (her reddedilen istek değil)."""
     limiter = getattr(request.app.state, "limits", {}).get(bucket)
     if limiter is None:
         return
-    decision = limiter.take(principal.audit_id, cost)
+    decision = limiter.take(f"{principal.audit_id}\x1f{scope}" if scope else principal.audit_id, cost)
     if decision.allowed:
         return
     request.app.state.metrics.rate_limited(bucket)
@@ -514,7 +515,8 @@ def enforce_limit(request: Request, principal: Principal, bucket: str, cost: int
             conn.execute("""INSERT INTO audit.security_event (principal, action, resource, decision, detail, client_ip,
                                                                 request_id)
                             VALUES (%s, 'rate_limited', %s, 'deny', %s, %s, %s)""",
-                         (principal.audit_id, bucket, Jsonb({"bucket": bucket, "path": request.url.path[:200]}),
+                         (principal.audit_id, f"{bucket}:{scope}" if scope else bucket,
+                          Jsonb({"bucket": bucket, "path": request.url.path[:200], **({"scope": scope} if scope else {})}),
                           ip or None, rid or None))
     wait = decision.retry_after
     raise ApiError(429, "cok_fazla_istek", f"Çok fazla istek; {wait} saniye sonra yeniden deneyin.",

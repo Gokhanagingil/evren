@@ -286,3 +286,33 @@ def test_match_decision_proposal_is_applied_by_a_match_reviewer(agent):
         assert r.status_code == 200, r.text
     with owner() as o:
         assert o.execute("SELECT status FROM ai.proposal WHERE sys_id = %s", (res["sys_id"],)).fetchone()[0] == "accepted"
+
+
+def test_delegated_token_needs_an_evren_scope(entra_app):
+    """R1.3: kullanıcı adına belirteç (scp taşır) Evren'in kapsamlarından birini taşımalı; uygulama belirtecinde scp
+    yoktur, roller yeter."""
+    def status(token):
+        return rpc(entra_app, "tools/list", headers={"authorization": f"Bearer {token}"}).status_code
+    assert status(access_token(scp="Evren.Access")) == 200
+    assert status(access_token(scp="openid Evren.Access profile")) == 200
+    for bad in ("User.Read", "", "evren.access", "Evren.Accessx"):
+        assert status(access_token(scp=bad)) == 401
+    assert status(access_token(scp=["Evren.Access"])) == 401          # biçim dize olmalı
+    assert status(access_token(idtyp="app")) == 200                    # uygulama belirteci: scp yok
+
+
+def test_each_mcp_tool_has_its_own_narrow_bucket(agent):
+    """R1.3: aynı aracı döngüde çağıran ajan o araçta durdurulur (araç hatası, Retry-After), öteki araçlar çalışır; ilk
+    aşım denetim izine bir kez yazılır."""
+    from evren_core.ratelimit import TokenBucket
+
+    limits = agent.app.state.limits
+    old = limits["mcp_tool"]
+    limits["mcp_tool"] = TokenBucket(60, 2)
+    try:
+        results = [call(agent, "search_ci", {"query": "web"}) for _ in range(3)]
+        assert [r["isError"] for r in results[:2]] == [False, False]
+        assert results[2]["isError"] is True and "cok_fazla_istek" in results[2]["content"][0]["text"]
+        assert call(agent, "cmdb_health", {})["isError"] is False       # öteki araç etkilenmez
+    finally:
+        limits["mcp_tool"] = old

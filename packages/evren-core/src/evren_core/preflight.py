@@ -128,6 +128,9 @@ SETTINGS: tuple[Setting, ...] = (
        "https://evren.kurum.example/auth/entra/callback"),
     _s("EVREN_ENTRA_AUTH_CONTEXT", G_AUTH, A, "value", "required",
        "Koşullu erişim kimlik doğrulama bağlamı (c1…c99): yükseltilmiş işlemlerde MFA ister.", "c1"),
+    _s("EVREN_ENTRA_SCOPES", G_AUTH, A, "value", "optional",
+       "Kullanıcı adına belirteçte aranan kapsam(lar), virgülle (öntanımlı Evren.Access). Evren uygulama kaydının "
+       "'Expose an API' bölümünde tanımlanır; scp'de bunlardan biri yoksa belirteç reddedilir (R1.3)."),
     _s("EVREN_ENTRA_CLIENT_SECRET", G_DEV, A, "value", "forbidden",
        "İstemci sırrı ortam değişkeninde verilmez; EVREN_ENTRA_CLIENT_SECRET_FILE."),
     _s("EVREN_INTEGRATION_CONSUMERS_FILE", G_AUTH, A, "file", "optional",
@@ -298,6 +301,8 @@ SETTINGS: tuple[Setting, ...] = (
     _s("EVREN_RATE_LIMIT_BURST", G_OPS, A, "value", "optional", "Birikim (öntanımlı 120)."),
     _s("EVREN_NAME_CHECK_PER_MINUTE", G_OPS, A, "value", "optional", "Ad/IP çakışma denetimi, dakikada (30)."),
     _s("EVREN_NAME_CHECK_BURST", G_OPS, A, "value", "optional", "Ad/IP çakışma denetimi birikimi (10)."),
+    _s("EVREN_MCP_TOOL_PER_MINUTE", G_OPS, A, "value", "optional", "MCP aracı başına, kimlik başına dakikada (60)."),
+    _s("EVREN_MCP_TOOL_BURST", G_OPS, A, "value", "optional", "MCP aracı başına birikim (20)."),
     _s("EVREN_WORKER_HEALTH_FILE", G_OPS, WORKERS, "value", "required",
        "Nabız dosyası (konteyner sağlık denetimi okur; her konteynerin kendi /tmp'si).", "/tmp/evren.alive"),  # noqa: S108
     _s("EVREN_WORKER_POLL_SECONDS", G_OPS, ("worker", "governance", "sn-sync", "connector-runner"), "value",

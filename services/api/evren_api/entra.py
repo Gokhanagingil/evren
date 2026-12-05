@@ -39,6 +39,8 @@ FLOW_SECONDS = 300
 CALLBACK = "/auth/entra/callback"
 AUTHORITY = "https://login.microsoftonline.com"
 GUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+#: Kapsam adı (``scp`` içindeki tek değer; boşlukla ayrılır)
+SCOPE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 
 #: Entra uygulama rolü (app role value) → Evren IAM rolü (db/migrations/0002_iam_seed.sql).
 ENTRA_ROLE_MAP: dict[str, str] = {
@@ -81,6 +83,9 @@ class EntraConfig:
     secret: str = field(repr=False)
     redirect: str
     context: str
+    #: Kullanıcı adına belirteçte (``scp`` taşıyan) bulunması gereken kapsamlardan en az biri (R1.3). Kapsamı Evren'in
+    #: kendi uygulama kaydı tanımlar ("Expose an API"); uygulama belirtecinde ``scp`` yoktur, roller yeter.
+    scopes: tuple[str, ...] = ("Evren.Access",)
 
     @property
     def issuer(self) -> str:
@@ -122,7 +127,10 @@ def configure_entra(env: Mapping[str, str]) -> EntraConfig:
         secret = Path(filename).read_text("utf-8").strip()
     if not 16 <= len(secret) <= 4096:
         raise ValueError("Geçersiz Entra istemci kimlik bilgisi")
-    return EntraConfig(tenant, client, secret, redirect, context)
+    scopes = tuple(x.strip() for x in env.get("EVREN_ENTRA_SCOPES", "Evren.Access").split(",") if x.strip())
+    if not scopes or len(scopes) > 10 or not all(SCOPE.fullmatch(x) for x in scopes):
+        raise ValueError("Geçersiz Entra kapsam adı (EVREN_ENTRA_SCOPES: virgülle ayrılmış, harf, rakam, . _ -)")
+    return EntraConfig(tenant, client, secret, redirect, context, scopes)
 
 
 class Entra:
@@ -231,6 +239,12 @@ class Entra:
         groups = claims.get("groups") or []
         if not isinstance(roles, list) or not isinstance(groups, list):
             raise Denied("invalid_claims")
+        # Kullanıcı adına belirteç (R1.3): Entra ``scp`` koyar; Evren'in kapsamlarından biri verilmiş olmalı. Hedef kitle
+        # Evren olsa da başka bir kapsamla (ör. ileride eklenecek dar bir kapsam) alınan belirteç bu kapılara giremez.
+        if "scp" in claims:
+            scp = claims["scp"]
+            if not isinstance(scp, str) or not set(scp.split()) & set(self.config.scopes):
+                raise Denied("scope_missing")
         name = claims.get("name") or claims.get("app_displayname")
         display = name.strip()[:160] if isinstance(name, str) and name.strip() else claims["oid"]
         azp = claims.get("azp")

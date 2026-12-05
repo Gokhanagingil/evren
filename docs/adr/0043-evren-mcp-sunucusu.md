@@ -91,7 +91,7 @@ Sekiz okuma aracı vardır:
 - MCP üzerinden doğrudan yazma ve replikasyon yoktur (kural 9).
 - **Sınırlar:**
   - Testler yerel imza anahtarıyla üretilen sahte Entra belirteciyle ve geliştirme kimliğiyle yapıldı. Kurum MCP uygulamasıyla uçtan uca kabul U10'dadır.
-  - Kullanıcı adına belirteçte kapsam (`scp`) denetimi yok; hedef kitle ve roller yeterli sayıldı. Kurum kaydında `Evren.MCP` gibi bir kapsam tanımlanırsa denetime eklenmeli.
+  - Kullanıcı adına belirteçte kapsam (`scp`) denetimi yok; hedef kitle ve roller yeterli sayıldı. Kurum kaydında `Evren.MCP` gibi bir kapsam tanımlanırsa denetime eklenmeli. **Güncelleme (R1.3, ADR-0110):** denetim eklendi; kapsam Evren'in kendi kaydında `Evren.Access`.
   - Araç başına hız sınırı yok; yalnızca sonuç ve derinlik sınırı ve bekleyen öneri sınırı var.
   - Öneri kabul oranı ve sapma izlemesi (ISO/IEC 42001 performans izleme) ve özellik bayrağı henüz yok (F3-05).
   - Yapay zekâ modeli Evren'de çalışmaz; öneriyi kurumun ajanı üretir.

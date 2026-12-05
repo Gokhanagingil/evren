@@ -205,7 +205,9 @@ def create_app(settings: Settings, *, pool: Any | None = None, entra: Entra | No
     app.state.limits = {"bearer": TokenBucket(settings.rate_limit_per_minute, settings.rate_limit_burst),
                         # Yerel giriş (ADR-0083): IP başına dakikada 10 deneme; hesap kilidinin önündeki ilk savunma
                         "login": TokenBucket(10, 10),
-                        "name_check": TokenBucket(settings.name_check_per_minute, settings.name_check_burst)}
+                        "name_check": TokenBucket(settings.name_check_per_minute, settings.name_check_burst),
+                        # MCP aracı başına (R1.3): anahtar kimlik ve araç adı
+                        "mcp_tool": TokenBucket(settings.mcp_tool_per_minute, settings.mcp_tool_burst)}
     app.state.presenter = Presenter(md)
     app.state.sessions = SessionCodec(settings.session_key, settings.session_hours)
     app.state.rules_view = build_rules_view(md)

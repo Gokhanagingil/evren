@@ -174,6 +174,9 @@ class Settings:
     rate_limit_burst: int = 120
     name_check_per_minute: int = 30
     name_check_burst: int = 10
+    #: MCP aracı başına (kimlik × araç) ayrıca: tek bir aracı döngüde çağıran ajan öteki araçları tüketmez (R1.3)
+    mcp_tool_per_minute: int = 60
+    mcp_tool_burst: int = 20
     #: Dil modeli (Z1.7, ADR-0072): yoksa yapay zekâdan ikinci görüş kapalıdır (kurallı açıklama her zaman çalışır)
     ai_model: AiModelSettings | None = None
     #: Devredilen modüller (O1, ADR-0096): öntanımlı hepsi donmuş; EVREN_ENABLE_HANDOVER yalnız test ve geçiş denemesi
@@ -253,6 +256,8 @@ class Settings:
             rate_limit_burst=_count(env, "EVREN_RATE_LIMIT_BURST", 120),
             name_check_per_minute=_count(env, "EVREN_NAME_CHECK_PER_MINUTE", 30),
             name_check_burst=_count(env, "EVREN_NAME_CHECK_BURST", 10),
+            mcp_tool_per_minute=_count(env, "EVREN_MCP_TOOL_PER_MINUTE", 60),
+            mcp_tool_burst=_count(env, "EVREN_MCP_TOOL_BURST", 20),
             ai_model=_ai_model(env),
             handover=_handover(env),
             consumers=_consumers(env),
