@@ -98,7 +98,13 @@ def assess(values: Mapping[str, Any]) -> list[dict[str, Any]]:
                                if missing else "CI'ı olan bütün sınıfların tanımlama kuralı var."))
         elif c.id == "reference":
             groups, users = _n(v, "groups"), _n(v, "users")
-            if groups and users:
+            cycles = _n(v, "company_cycles")
+            if groups and users and cycles:
+                # Şirket ServiceNow'dan gelir (kural 13): Evren döngüyü düzeltmez, gösterir; zinciri yürüyen hesap yok
+                out.append(_result(c, "warn", f"{groups} destek grubu, {users} kişi. {cycles} şirket üst şirket "
+                                              "zincirinde döngü içinde (A → B → A): ServiceNow'da düzeltilmeli; "
+                                              "Evren şirket kaydını değiştirmez."))
+            elif groups and users:
                 out.append(_result(c, "ok", f"{groups} destek grubu, {users} kişi."))
             else:
                 out.append(_result(c, "todo", "Destek grubu ya da kişi kaydı yok: sahiplik ve görev atama çalışmaz. "

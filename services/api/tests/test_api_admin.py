@@ -53,6 +53,30 @@ def test_me_reports_admin_capabilities_for_the_panel():
         assert can["list_view"] is True and can["task_admin"] is True and can["rules_admin"] is False
 
 
+def test_readiness_shows_company_parent_cycle_without_changing_companies():
+    """R1.2: üst şirket zincirindeki döngü (A → B → C → A) teslim denetiminde uyarı olur; şirket kaydına dokunulmaz."""
+    import uuid
+
+    import psycopg
+
+    ids = [uuid.uuid4().hex for _ in range(3)]
+    with psycopg.connect(autocommit=True) as conn:
+        for i, sid in enumerate(ids):
+            conn.execute("INSERT INTO ref.core_company (sys_id, name) VALUES (%s, %s)", (sid, f"Döngü {sid[:6]} {i}"))
+        for i, sid in enumerate(ids):
+            conn.execute("UPDATE ref.core_company SET parent = %s WHERE sys_id = %s", (ids[(i + 1) % 3], sid))
+        groups = conn.execute("SELECT count(*) FROM ref.sys_user_group").fetchone()[0]
+    try:
+        with make_client(("evren_config_manager",), "konfig-dongu") as c:
+            ref = next(i for i in c.get("/api/v1/admin/readiness").json()["items"] if i["id"] == "reference")
+        if groups:
+            assert ref["status"] == "warn" and "3 şirket" in ref["detail"] and "ServiceNow'da" in ref["detail"]
+    finally:
+        with psycopg.connect(autocommit=True) as conn:
+            conn.execute("UPDATE ref.core_company SET parent = NULL WHERE sys_id = ANY(%s)", (ids,))
+            conn.execute("DELETE FROM ref.core_company WHERE sys_id = ANY(%s)", (ids,))
+
+
 def test_readiness_counts_what_is_defined_for_admin_roles_only():
     """C1.8 (ADR-0089): teslim denetimi yönetim rollerine açıktır; yalnız sayı ve durum döner, her satır düzeltme
     ekranına ve role yol gösterir."""

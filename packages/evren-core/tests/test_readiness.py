@@ -74,3 +74,11 @@ def test_only_drafts_is_information_and_bad_values_count_as_zero():
     assert r["sources"]["status"] == "todo" and r["quality"]["status"] == "todo"
     r = _by_id({**READY, "drill_age_days": 120})
     assert r["backup"]["status"] == "warn" and "120 gün" in r["backup"]["detail"]
+
+
+def test_company_parent_cycle_is_a_warning_not_a_fix():
+    """R1.2: üst şirket zincirindeki döngü gösterilir; düzeltme yeri ServiceNow (kural 13)."""
+    r = {x["id"]: x for x in assess({**READY, "company_cycles": 2})}
+    assert r["reference"]["status"] == "warn"
+    assert "2 şirket" in r["reference"]["detail"] and "ServiceNow'da düzeltilmeli" in r["reference"]["detail"]
+    assert {x["id"]: x for x in assess(READY)}["reference"]["status"] == "ok"

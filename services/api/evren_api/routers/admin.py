@@ -80,6 +80,14 @@ def readiness(ctx: Ctx = Depends(context)) -> dict[str, Any]:
                                            if c in md.hierarchy and ruleset.for_class(c) is None)
         v["groups"] = cur.execute("SELECT count(*) FROM ref.sys_user_group").fetchone()[0]
         v["users"] = cur.execute("SELECT count(*) FROM ref.sys_user").fetchone()[0]
+        # Üst şirket zincirinde döngü (R1.2): kendine başvuru göçle engelli; uzun döngü burada sayılır (en çok 50 adım)
+        v["company_cycles"] = cur.execute("""
+            WITH RECURSIVE w(start, cur, depth) AS (
+                SELECT sys_id, parent, 1 FROM ref.core_company WHERE parent IS NOT NULL
+                UNION ALL
+                SELECT w.start, c.parent, w.depth + 1 FROM w JOIN ref.core_company c ON c.sys_id = w.cur
+                 WHERE c.parent IS NOT NULL AND w.cur <> w.start AND w.depth < 50)
+            SELECT count(DISTINCT start) FROM w WHERE cur = start""").fetchone()[0]
         # Kritik roller: doğrudan ya da kapsayan rolle (iam.role_contains) verilmiş, süresi dolmamış atamalar
         contains: dict[str, set[str]] = {}
         for role, inner in cur.execute("SELECT role, contains FROM iam.role_contains").fetchall():
