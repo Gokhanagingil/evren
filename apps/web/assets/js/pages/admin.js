@@ -5,7 +5,7 @@
 import { h, clear, fold, pill } from '../lib/dom.js';
 import { icon } from '../lib/icons.js';
 import { closeOverlay, dialog, setHeader, toast } from '../lib/shell.js';
-import { adminAttention, adminReadiness, backend, ciDetail, ciSearch, frozenRoutes } from '../lib/data.js';
+import { adminReadiness, backend, ciDetail, ciSearch, frozenRoutes } from '../lib/data.js';
 import { openCreateDialog } from './ci-create.js';
 import { openImportDialog } from './ci-import.js';
 import { openAddRelationDialog } from './ci-relations.js';
@@ -238,20 +238,18 @@ export function actionItems(can, isVisible) {
     .map((t) => ({ title: t.title, group: g.group, href: t.href || null, run: t.run && !t.href ? () => t.run() : null })));
 }
 
-const TODO_FIRST = 4;
-
 const READY = { ok: ['Hazır', 'good'], warn: ['Eksik', 'warn'], todo: ['Yapılmadı', 'bad'], info: ['Bilgi', 'neutral'] };
 
 /** Teslim denetimi (C1.8, ADR-0089): konfigürasyon yöneticisine teslimde gereken tanımlar. Önce eksikler; hazır
- * olanlar istenince açılır. Her satır düzeltmenin yapıldığı ekrana ve düzeltecek role yol gösterir. */
+ * olanlar istenince açılır. Her satır tek öğe (Q3): durum, ne eksik, kim düzeltir; tıklanınca düzeltmenin ekranı. */
 function readinessBox(data) {
   if (!data) return null;
   const s = data.summary;
-  const row = (r) => h('li', { class: `ready-row tone-${READY[r.status][1]}`, dataset: { id: r.id } },
-    h('div', { class: 'ready-head' }, pill(READY[r.status][0], READY[r.status][1]), h('strong', {}, r.title),
-      h('span', { class: 'muted small' }, ` · ${r.group}`)),
-    h('p', { class: 'small' }, r.detail),
-    h('p', { class: 'small muted' }, 'Kim düzeltir: ', r.role, ' · ', h('a', { href: r.href }, 'Ekranı aç')));
+  const row = (r) => h('li', {}, h('a', { class: 'ready-row', href: r.href, dataset: { id: r.id } },
+    pill(READY[r.status][0], READY[r.status][1]),
+    h('span', { class: 'ready-text' }, h('strong', {}, r.title),
+      h('span', { class: 'cell-sub' }, `${r.detail} Kim düzeltir: ${r.role}.`)),
+    h('span', { class: 'todo-go', 'aria-hidden': 'true' }, '→')));
   const open = data.items.filter((r) => r.status === 'warn' || r.status === 'todo');
   const rest = data.items.filter((r) => !(r.status === 'warn' || r.status === 'todo'));
   const restList = h('ul', { class: 'ready-list', id: 'readyRest', hidden: true }, rest.map(row));
@@ -265,47 +263,11 @@ function readinessBox(data) {
   });
   return h('section', { class: 'panel', id: 'adminReadiness', 'aria-labelledby': 'readyH' },
     h('h2', { id: 'readyH' }, 'Teslim denetimi'),
-    h('p', { class: 'muted small', id: 'readySummary' }, `${s.total} denetimin ${s.ok} tanesi hazır`,
-      s.warn ? `, ${s.warn} eksik` : '', s.todo ? `, ${s.todo} yapılmadı` : '', '. ',
-      'Evren\'i konfigürasyon yöneticisine teslim etmeden önce yapılması gereken tanımlar.'),
+    h('p', { class: 'muted small', id: 'readySummary' }, 'Evren\'i teslim etmeden önce: ',
+      `${s.total} denetimin ${s.ok} tanesi hazır`, s.warn ? `, ${s.warn} eksik` : '', s.todo ? `, ${s.todo} yapılmadı` : '', '.'),
     open.length ? h('ul', { class: 'ready-list', id: 'readyOpen' }, open.map(row))
       : h('p', { class: 'notice good' }, 'Bütün tanımlar yapılmış.'),
     more, restList);
-}
-
-/** "Size düşen işler": Yönetim Paneli ve Ana sayfa (X1, ``ids`` ile) aynı listeyi gösterir. */
-export function attentionBox(items, mode, ids = { box: 'adminAttention', head: 'attH', list: 'adminTodo', more: 'adminTodoMore' }) {
-  const box = h('section', { class: 'panel todo-panel', id: ids.box, 'aria-labelledby': ids.head },
-    h('h2', { id: ids.head }, 'Size düşen işler'));
-  if (mode !== 'api') {
-    box.append(h('p', { class: 'muted small' }, 'Demo modunda bekleyen işler gösterilmez; canlı API ile size ait işler burada listelenir.'));
-    return box;
-  }
-  if (!items.length) {
-    box.append(h('p', { class: 'todo-empty' }, icon('check'), 'Şu an sizi bekleyen bir iş yok.'));
-    return box;
-  }
-  // Önce en acil işler; ilk bakışta dört iş, gerisi isteyince (aşamalı açıklama, ADR-0041).
-  const rank = { bad: 0, warn: 1, info: 2, good: 3 };
-  const sorted = [...items].sort((a, b) => (rank[a.tone] ?? 9) - (rank[b.tone] ?? 9));
-  const list = h('ul', { class: 'todo-list', id: ids.list }, sorted.map((i, n) => h('li', { hidden: n >= TODO_FIRST },
-    h('a', { href: i.href, class: `todo-item tone-${i.tone}`, dataset: { id: i.id }, title: i.hint },
-      h('span', { class: 'todo-count' }, String(i.count)),
-      h('span', { class: 'todo-text' }, h('strong', {}, i.label)),
-      h('span', { class: 'todo-go', 'aria-hidden': 'true' }, '→')))));
-  box.append(list);
-  if (sorted.length > TODO_FIRST) {
-    const more = h('button', { type: 'button', class: 'btn ghost small', id: ids.more, 'aria-controls': ids.list, 'aria-expanded': 'false' },
-      `Tümünü göster (${sorted.length})`);
-    more.addEventListener('click', () => {
-      const open = more.getAttribute('aria-expanded') !== 'true';
-      list.querySelectorAll('li').forEach((li, n) => { li.hidden = !open && n >= TODO_FIRST; });
-      more.setAttribute('aria-expanded', String(open));
-      more.textContent = open ? 'Daha az göster' : `Tümünü göster (${sorted.length})`;
-    });
-    box.append(h('div', { class: 'todo-more' }, more));
-  }
-  return box;
 }
 
 export async function renderAdmin(view, param) {
@@ -327,12 +289,6 @@ export async function renderAdmin(view, param) {
     placeholder: 'Görev ara: kullanıcı, alan, kaynak, CSV…', 'aria-label': 'Görev ara', 'aria-controls': 'adminTasks' });
   const count = h('span', { class: 'count', id: 'adminCount', 'aria-live': 'polite' });
   const body = h('div', { id: 'adminTasks' });
-  let attention = [];
-  try {
-    attention = (await adminAttention()) || [];
-  } catch {
-    attention = [];
-  }
   let ready = null;
   try {
     ready = await adminReadiness();
@@ -402,7 +358,8 @@ export async function renderAdmin(view, param) {
     }
   });
 
-  view.append(...[attentionBox(attention, mode), readinessBox(ready), h('div', { class: 'toolbar' }, search, count), body]
+  // Size düşen işler Ana sayfada (Q3); panel yalnız teslim denetimi ve görevler
+  view.append(...[readinessBox(ready), h('div', { class: 'toolbar' }, search, count), body]
     .filter(Boolean));
 
   async function update(p) {

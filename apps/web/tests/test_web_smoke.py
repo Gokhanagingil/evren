@@ -568,7 +568,8 @@ def test_guide_is_layered_searchable_and_works_in_demo_mode(page, base_url):
     page.goto(base_url + "/#/belge/06-guvenlik")
     playwright.expect(page.locator("#docArticle .notice")).to_contain_text("canlı kurulumda")
     page.goto(base_url + "/#/yonetim")
-    playwright.expect(page.locator("#adminAttention")).to_contain_text("Demo modunda")
+    playwright.expect(page.locator("#task-yeni-ci")).to_be_visible()
+    playwright.expect(page.get_by_text("Size düşen işler")).to_have_count(0)  # yalnız Ana sayfada (Q3)
     playwright.expect(page.locator("#task-yeni-ci .task-locked")).to_contain_text("Canlı API ile çalışır")
     page.goto(base_url + "/#/gorevler")  # U8.4: demo modunda açıklama
     playwright.expect(page.locator("#view .notice")).to_contain_text("Görevler canlı API ile çalışır")

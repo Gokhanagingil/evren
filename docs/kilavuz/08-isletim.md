@@ -7,11 +7,11 @@
 - **Çalışıyor:** sorun yok.
 - **Dikkat:** çalışıyor ama ilgilenilmesi gereken bir şey var; kutudaki not ne yapılacağını söyler.
 - **Sorun var:** bir parça çalışmıyor veya veri akmıyor.
-- **Bu kurulumda yok:** o parça bu ortamda kurulu değil veya hiç başlatılmadı.
+- **Bu kurulumda yok:** o parça bu ortamda kurulu değil veya hiç başlatılmadı. Bu parçalar kart olarak değil, sayıların altında tek satırda listelenir; satıra tıklayınca her birinin neden yok sayıldığı açılır.
 
 ## Sık görülen durumlar
 
-- **Uzlaştırıcı yanıt vermiyor:** elle yapılan değişiklikler ve kuyruk kararları uygulanmaz, sırada bekler. Servisi yeniden başlatın.
+- **Uzlaştırıcı yanıt vermiyor:** elle yapılan değişiklikler ve kuyruk kararları uygulanmaz, sırada bekler; Ana sayfada "İnsan kararları henüz uygulanmadı" uyarısı görünür. Servisi yeniden başlatın.
 - **Kafka'ya ulaşılamıyor:** kaynaklardan veri alınamaz. Ağ ve Kafka kümesini denetleyin.
 - **Dizin geride:** arama eski sonuç gösterebilir. Dizinleyiciyi denetleyin; gerekirse tam yeniden dizinleme yapın.
 - **Devre kesici açık:** bir kaynağın son çalışması eksik veya şüpheli. O çalışmada yıkıcı işlem yapılmadı; [kaynağı](#/kaynaklar) inceleyin.

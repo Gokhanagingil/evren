@@ -116,3 +116,18 @@
   olurdu. ServiceNow'da da seçim listeleri (`sys_choice`) tablo tanımından ayrı yönetilir.
 - **Ana sayfayı tamamen role göre ayırmak (CI sahibine ayrı sayfa):** reddedildi. Tek sayfa, iki bölüm; platform kısmı
   kapalı gelir. Böylece kişi isterse durumu görür ve iki sayfanın bakımı gerekmez.
+
+## Ek: her sayı tek yerde (Q3, 05.12.2026)
+
+Q1 gözden geçirmesinde aynı sayının birkaç yerde yinelendiği görüldü. Kural şu oldu:
+
+- **Size düşen işler** yalnız Ana sayfadadır. Yönetim Paneli görev kataloğudur ve listeyi yinelemez.
+- Kuyruğa karar verebilen kişi kuyruk sayısını yalnız Size düşen işler'de görür. Genel Bakış'ın özet bandı ve "Karar
+  bekleyenler" kartları bu sayıyı yinelemez. Karar veremeyen platform rolü, örneğin Denetçi, sayıyı "Karar
+  bekleyenler"de görür.
+- Bir durumun ayrıntılı ekranı varsa (karantina için Kaynak sağlığı, servisler için Sistem durumu), Genel Bakış ona ayrı
+  bir kart açmaz. Uzlaştırıcı şeridi yalnız insan kararları uygulanmıyorsa ya da uygulanamadıysa görünür.
+- Kurulmamış bileşenler kart değildir. Tek satırda listelenir, ayrıntısı istenince açılır.
+
+Reddedilen seçenek: Size düşen işler'i Yönetim Paneli'nde de tutmak. Aynı liste iki sayfada olunca hangisinin esas
+olduğu belirsizleşiyordu. Ana sayfa her rolün başlangıcıdır.

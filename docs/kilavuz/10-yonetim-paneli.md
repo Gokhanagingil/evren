@@ -4,7 +4,6 @@
 
 ## Panelde neler var?
 
-- **Size düşen işler:** sizin karar vermeniz gereken bekleyen işler (kuyruk, onay bekleyen değişiklik, süresi dolan onay). Tıklayınca ilgili yere gider.
 - **Teslim denetimi:** Evren'i kullanıma almadan önce yapılması gereken tanımlar (aşağıda).
 - **Görevler:** CMDB kayıtları, veri modeli, kurallar, kataloglar, politikalar, kullanıcılar, entegrasyonlar, veri kalitesi ve işletim başlıklarında.
 - **Arama:** "alan", "kullanıcı", "kaynak" gibi bir kelime yazarak görevi bulun.
@@ -19,7 +18,7 @@ Kutu on altı soruyu cevaplar. Örnekler:
 - görev kanalı ve bildirimler kurulu mu?
 - yedek alınmış mı?
 
-Önce **Eksik** ve **Yapılmadı** satırları görünür. Her satır kimin düzelteceğini söyler; **Ekranı aç** düzeltme ekranına götürür. Hazır satırları **Hazır ve bilgi satırlarını göster** ile açın.
+Önce **Eksik** ve **Yapılmadı** satırları görünür. Her satır neyin eksik olduğunu ve kimin düzelteceğini söyler; satıra tıklayınca düzeltme ekranı açılır. Hazır satırları **Hazır ve bilgi satırlarını göster** ile açın.
 
 Denetim yalnız tanımın var olup olmadığını söyler; içeriğin doğruluğu sizin kararınızdır.
 
@@ -31,7 +30,7 @@ Görev gri görünür ve hangi rolün gerektiği yazar. Rol için yetki yönetic
 
 Panel bütün işleri gösterir; günlük işler için iki kısa yol vardır:
 
-- **Ana sayfa** rolünüze göre açılır. Size düşen işler (paneldeki listenin aynısı) ve rolünüzün kısayolları: CI sahibi için sorumlu olduğu CI'lar ve sahiplik onayı, eşleştirme analisti için kuyruk ve mükerrer adayları, Veri sorumlusu için uzun süredir görülmeyen CI'lar, konfigürasyon yöneticisi için sağlık, taban çizgileri, ana veriler ve kurallar. Kuyruk, kaynak sağlığı ve GRC kontrolleri platform rollerinde açık, CI sahibi ve okuyucuda kapalı gelir.
+- **Ana sayfa** rolünüze göre açılır. **Size düşen işler** yalnız buradadır: sizin karar vermeniz gereken bekleyen işler (kuyruk, onay bekleyen değişiklik, süresi dolan onay); tıklayınca ilgili yere gider. Yanında rolünüzün kısayolları: CI sahibi için sorumlu olduğu CI'lar ve sahiplik onayı, eşleştirme analisti için kuyruk ve mükerrer adayları, Veri sorumlusu için uzun süredir görülmeyen CI'lar, konfigürasyon yöneticisi için sağlık, taban çizgileri, ana veriler ve kurallar. Kuyruk, kaynak sağlığı ve GRC kontrolleri platform rollerinde açık, CI sahibi ve okuyucuda kapalı gelir. Her sayı bir kez görünür: kuyruğa karar verebiliyorsanız kuyruk sayısı size düşen işlerdedir, platformun özetinde yinelenmez.
 - **Ctrl+K** paneldeki görevleri de arar: "konum", "alan", "rol ver" yazın. Yetkinizin yetmediği görev aramada görünmez; panelde gri görünür ve gereken rolü söyler.
 
 Kısayol yetki vermez; sayfa yetkinizi ayrıca denetler.

@@ -35,7 +35,7 @@ Aynı nedenle bekleyen birçok kayıt için:
 2. **Toplu karar…** → kararı seçin → **Önizle**. Evren her kayıt için ne olacağını gösterir. Adaylar zayıfsa veya birbirine çok yakınsa kayıt atlanır; bunlara tek tek karar verin.
 3. Gerekçe yazın ve **Uygula**.
 
-**Ata…** ile kayıtları bir kişiye veya gruba verebilirsiniz. Size atananlar süzgeçteki **Atama → Bana atananlar** seçeneğinde ve Yönetim Paneli'nin **Size düşen işler** kutusunda görünür.
+**Ata…** ile kayıtları bir kişiye veya gruba verebilirsiniz. Size atananlar süzgeçteki **Atama → Bana atananlar** seçeneğinde ve Ana sayfanın **Size düşen işler** kutusunda görünür.
 
 ## Yanlış karar verdiyseniz
 

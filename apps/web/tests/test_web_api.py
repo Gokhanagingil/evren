@@ -101,8 +101,36 @@ def test_overview_in_api_mode_shows_identity_and_synthetic_flag(page, base_url):
     assert page.locator(".identity strong").inner_text() == "Arayüz Testi"
     assert "Eşleştirme analisti" in page.locator(".identity span").inner_text()
     assert page.locator(".demo-flag").is_visible()  # veritabanındaki veri sentetik (load_demo_pg)
-    expect(page.locator("#workerStatus")).to_contain_text("Uzlaştırıcı")  # çalışan durumu (göç 0009)
+    # Uzlaştırıcı şeridi (göç 0009; Q3) yalnız insan kararları uygulanmıyorsa ya da uygulanamadıysa görünür
+    worker = page.evaluate("async () => (await (await fetch('/api/v1/summary')).json()).worker")
+    if worker["state"] != "ok" and worker["pending"]["total"]:
+        expect(page.locator("#workerStatus")).to_contain_text("İnsan kararları henüz uygulanmadı")
+        expect(page.locator("#workerStatus a")).to_have_attribute("href", "#/sistem-durumu")
+    elif not worker["failed"]:
+        expect(page.locator("#workerStatus")).to_have_count(0)
     shot(page, "api_overview")
+
+
+def test_overview_shows_each_count_once(page, base_url):
+    """Q3: kuyruk sayısı tek yerde. Karar verebilen kişi (bu oturum Eşleştirme analisti) onu "Size düşen işler"de görür;
+    özet bandı ve "Karar bekleyenler" yinelemez. Karantina kaynak sağlığında; ayrı kartı yok."""
+    page.goto(base_url + "/")
+    page.wait_for_selector("#overviewStats")
+    hero = page.locator(".hero")
+    expect(hero).to_contain_text("konfigürasyon öğesi")
+    expect(hero).not_to_contain_text("insan kararı bekliyor")
+    expect(hero.locator("a.btn").first).to_have_attribute("href", "#/veri-akisi")
+    stats = page.locator("#overviewStats")
+    expect(stats).not_to_contain_text("İnceleme bekleyen eşleşme")
+    expect(stats).not_to_contain_text("Kimliği yetersiz kayıt")
+    expect(stats).not_to_contain_text("Karantinadaki çalışma")
+    expect(stats).to_contain_text("Yetkisiz kaynak denemesi")
+    queue = page.evaluate("""async () => (await (await fetch('/api/v1/admin/attention')).json()).items
+                               .filter(i => i.id === 'queue').map(i => i.count)""")
+    if queue:
+        todo = page.locator("#startTodo a[data-id=queue]")
+        expect(todo).to_have_count(1)
+        expect(todo.locator(".todo-count")).to_have_text(str(queue[0]))
 
 
 def test_ci_search_detail_and_history_come_from_api(page, base_url):
@@ -1168,11 +1196,29 @@ def test_system_status_page_groups_states_and_refreshes_with_keyboard(page, base
     page.goto(base_url + "/#/sistem-durumu")
     expect(page.locator("#subnav a[data-route='sistem-durumu']")).to_have_attribute("aria-current", "page")
     expect(page.locator("#sysOverall")).to_contain_text("Genel durum:")
-    expect(page.locator(".sys-group")).to_have_count(4)
-    ids = page.evaluate("""async () => (await (await fetch('/api/v1/system/status')).json()).components.map(c => c.id)""")
+    status = page.evaluate("""async () => (await (await fetch('/api/v1/system/status')).json()).components
+                                .map(c => ({id: c.id, state: c.state, label: c.label}))""")
+    ids = [c["id"] for c in status]
     for cid in ids:
         expect(page.locator(f"#sys-{cid}")).to_have_count(1)
     assert {"svc_governance", "svc_sn_sync", "backup"} <= set(ids)
+    # Q3: kurulmamış bileşen kart değil; sayıların altındaki tek satırda, istenince ayrıntısıyla
+    off = [c for c in status if c["state"] == "off"]
+    assert off, "test ortamında kurulmamış bileşen beklenir (ör. OpenSearch)"
+    line = page.locator("#sysOff")
+    expect(line.locator("summary")).to_contain_text(f"Bu kurulumda yok ({len(off)}):")
+    for c in off:
+        expect(line.locator("summary")).to_contain_text(c["label"])
+        expect(page.locator(f".sys-card#sys-{c['id']}")).to_have_count(0)
+    expect(page.locator(".sys-card")).to_have_count(len(status) - len(off))
+    expect(page.locator("#sys-opensearch")).to_be_hidden()  # testte OpenSearch yok: satırın ayrıntısında
+    line.locator("summary").focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("#sys-opensearch")).to_be_visible()
+    groups = page.locator(".sys-group")
+    assert 1 <= groups.count() <= 4
+    for i in range(groups.count()):  # grup yalnız kartı varsa görünür; boş başlık kalmaz
+        assert groups.nth(i).locator(".sys-card").count() >= 1
     expect(page.locator("#sys-backup")).to_contain_text("Yedekleme ve kurtarma")
     expect(page.locator("#sys-backup")).to_contain_text("RPO 15 dakika · RTO 4 saat")
     # Entegrasyon kapıları (ADR-0097): veri akışı grubunda; geliştirme girişinde denetim yok
@@ -1182,9 +1228,8 @@ def test_system_status_page_groups_states_and_refreshes_with_keyboard(page, base
     expect(page.locator("#sys-history")).to_contain_text("Açık bölümler")
     expect(page.locator("#sys-database")).to_contain_text("PostgreSQL")
     expect(page.locator("#sys-database .pill")).to_have_text("Çalışıyor")
-    expect(page.locator("#sys-opensearch")).to_contain_text("Bu kurulumda yok")  # testte OpenSearch yok: yedek
     expect(page.locator("#sys-sources")).to_contain_text("Kaynak çalışmaları")
-    expect(page.locator("#sysCounts .metric")).to_have_count(4)
+    expect(page.locator("#sysCounts .metric")).to_have_count(3)
     text = page.locator("main").inner_text()
     assert "null" not in text and "undefined" not in text
     shot(page, "web_api_system_status")
@@ -1194,6 +1239,7 @@ def test_system_status_page_groups_states_and_refreshes_with_keyboard(page, base
     page.keyboard.press("Enter")
     expect(page.locator("#sysOverall")).not_to_have_text(before)  # son denetim zamanı yenilendi
     expect(page.locator("#sysRefresh")).to_be_enabled()
+    expect(page.locator("#sysOff")).to_have_attribute("open", "")  # yenileme açık satırı kapatmaz
 
 
 def test_system_status_mobile_has_no_horizontal_overflow(browser, base_url):
@@ -1207,32 +1253,36 @@ def test_system_status_mobile_has_no_horizontal_overflow(browser, base_url):
 
 
 def test_admin_panel_guides_tasks_by_permission_and_deep_links(page, base_url):
-    """U8.2 (ADR-0033): yönetim paneli; size düşen işler, görev arama, yetkisiz görevde gereken rol, derin bağlantıyla
-    görev başlatma (Yeni CI penceresi), "Nasıl yapılır?" kılavuza götürür."""
-    page.goto(base_url + "/#/yonetim")
-    expect(page.locator("#adminAttention h2")).to_have_text("Size düşen işler")
+    """U8.2 (ADR-0033): yönetim paneli; görev arama, yetkisiz görevde gereken rol, derin bağlantıyla görev başlatma
+    (Yeni CI penceresi), "Nasıl yapılır?" kılavuza götürür. Size düşen işler yalnız Ana sayfada (Q3)."""
     # Aşamalı açıklama (U8.10, ADR-0041): ilk bakışta en acil dört iş; gerisi "Tümünü göster" ile
-    items = page.locator("#adminTodo li")
+    page.goto(base_url + "/")
+    expect(page.locator("#startAttention h2")).to_have_text("Size düşen işler")
+    items = page.locator("#startTodo li")
     expect(items.first).to_be_visible()
     total = items.count()
-    assert page.locator("#adminTodo li:visible").count() == min(total, 4)
+    assert page.locator("#startTodo li:visible").count() == min(total, 4)
     if total > 4:
-        more = page.locator("#adminTodoMore")
+        more = page.locator("#startTodoMore")
         expect(more).to_have_text(f"Tümünü göster ({total})")
         more.focus()
         page.keyboard.press("Enter")
         expect(more).to_have_attribute("aria-expanded", "true")
-        assert page.locator("#adminTodo li:visible").count() == total
+        assert page.locator("#startTodo li:visible").count() == total
         more.click()
-        assert page.locator("#adminTodo li:visible").count() == 4
+        assert page.locator("#startTodo li:visible").count() == 4
+    page.goto(base_url + "/#/yonetim")
     expect(page.locator(".task-group")).to_have_count(10)
+    expect(page.get_by_text("Size düşen işler")).to_have_count(0)
     # Teslim denetimi (C1.8, ADR-0089): önce eksikler; hazır olanlar istenince, klavyeyle
     box = page.locator("#adminReadiness")
     expect(box.locator("h2")).to_have_text("Teslim denetimi")
     expect(page.locator("#readySummary")).to_contain_text("denetimin")
+    # Q3: satır tek öğe; ne eksik ve kim düzeltir, tıklanınca düzeltme ekranı
     rows = page.locator("#adminReadiness .ready-row")
     expect(rows.first).to_be_visible()
-    expect(rows.first.locator("a")).to_have_text("Ekranı aç")
+    expect(rows.first).to_have_attribute("href", re.compile(r"^#/"))
+    expect(rows.first).to_contain_text("Kim düzeltir:")
     more = page.locator("#readyMore")
     if more.count():
         expect(page.locator("#readyRest")).to_be_hidden()

@@ -136,6 +136,8 @@ button.subtab-more { border: 0; background: none; cursor: pointer; font: inherit
 .grid.wide-left { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
 .cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 16px; }
 .cards.five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+/* Üç sayı tek satırda, dar ekranda da (Sistem durumu, Q3) */
+.cards.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .metric { padding: 16px 18px; border: 1px solid var(--stroke); border-radius: var(--radius); background: #fff; box-shadow: var(--shadow); text-align: left;
   display: block; width: 100%; position: relative; overflow: hidden; transition: border-color .12s, box-shadow .12s; color: inherit; text-decoration: none; }
 .metric::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--stroke2); }
@@ -653,18 +655,28 @@ label.check input { width: 16px; height: 16px; min-height: 16px; accent-color: v
 .sys-summary { margin: 0 0 10px; font-weight: 600; font-size: 13.5px; overflow-wrap: anywhere; }
 .sys-note { margin: 10px 0 0; }
 @media (max-width: 640px) { .sys-grid { grid-template-columns: minmax(0, 1fr); } }
+/* Bu kurulumda olmayan bileşenler tek satırda (Q3); ayrıntı istenince */
+.sys-off-line { margin: 0 0 18px; }
+.sys-off-line > summary { cursor: pointer; color: var(--muted); font-size: 13.5px; overflow-wrap: anywhere; }
+.sys-off-line > summary strong { color: var(--text); }
+.sys-off-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; font-size: 13px; }
+.sys-off-list li { overflow-wrap: anywhere; }
 /* Yönetim paneli (U8.2, ADR-0033): görev odaklı tek merkez */
 .todo-panel { margin-bottom: 18px; }
 /* Teslim denetimi (C1.8): eksikler önce, hazır olanlar istenince */
 #adminReadiness { margin-bottom: 18px; }
 .ready-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
 .ready-list[hidden] { display: none; }
+.ready-list > li { display: grid; }
 /* Seçim listesi yönetimi (C1.8b) */
 .choice-tools { margin: 6px 0 8px; }
 tr.muted-row td { color: var(--muted); }
-.ready-row { border: 1px solid var(--stroke); border-radius: 10px; padding: 10px 12px; display: grid; gap: 4px; min-width: 0; }
-.ready-row p { margin: 0; overflow-wrap: anywhere; }
-.ready-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+/* Teslim denetiminin satırı tek öğe (Q3): durum, ne eksik, kim düzeltir; tıklanınca ekran */
+.ready-row { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid var(--stroke); border-radius: 10px;
+  text-decoration: none; color: var(--text); background: var(--surface); min-width: 0; }
+.ready-row:hover { background: var(--hover); }
+.ready-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ready-text { flex: 1; display: grid; gap: 2px; font-size: 13.5px; min-width: 0; overflow-wrap: anywhere; }
 #readyMore { margin-top: 8px; }
 .todo-panel h2 { margin-bottom: 10px; }
 .todo-empty { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--good); font-weight: 600; font-size: 13.5px; }
