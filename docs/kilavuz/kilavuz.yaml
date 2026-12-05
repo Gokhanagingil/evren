@@ -34,6 +34,9 @@ topics:
   - {id: kaynak-verisi, file: 35-kaynak-verisi.md, title: "Kaynak verisi",
      summary: "Kaynağın gönderdiği ama Evren'in almadığı alanlar, alan sapması, bir kaydın neden CMDB'de olmadığı ve kaynağın değeri ile golden record.",
      routes: [kaynak-verisi]}
+  - {id: veri-akisi, file: 36-veri-akisi.md, title: "Veri akışı",
+     summary: "Kaynaktan gelen kaydın nereye vardığı: CMDB'de, bekliyor, alınmadı ya da artık gelmiyor; kayıt başına iz.",
+     routes: [veri-akisi]}
   - {id: servicenow, file: 28-servicenow.md, title: "ServiceNow ile birlikte çalışmak",
      summary: "ServiceNow replikası, ServiceNow'da elle yapılan değişiklikler, ServiceNow'dan okunanlar ve eski araçlar.",
      routes: [replika]}

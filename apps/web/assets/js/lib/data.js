@@ -130,6 +130,18 @@ export function observationRecords({ ds, type, mapped = null, q = '', offset = 0
 }
 export const observationRecord = (id) => api(`/api/v1/observations/records/${encodeURIComponent(id)}`);
 
+// Veri akışı (R1.5, ADR-0110): yalnız API modu; kayıt listesi ve iz bağlayıcıları gören rollere açık
+export async function dataflowView() {
+  if (!(await isApi())) return null;
+  return api('/api/v1/dataflow');
+}
+export function dataflowRecords({ ds, outcome, q = '', offset = 0, limit = 50 }) {
+  const p = new URLSearchParams({ data_source: ds, outcome, offset: String(offset), limit: String(limit) });
+  if (q) p.set('q', q);
+  return api(`/api/v1/dataflow/records?${p}`);
+}
+export const dataflowRecord = (ds, key) => api(`/api/v1/dataflow/record?${new URLSearchParams({ data_source: ds, key })}`);
+
 // Taban çizgileri (B1, ADR-0104): yalnız API modu
 export const baselines = (state = 'live') => api(`/api/v1/baselines?state=${encodeURIComponent(state)}`);
 export const baselineDetail = (id) => api(`/api/v1/baselines/${encodeURIComponent(id)}`);

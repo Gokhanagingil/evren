@@ -6100,3 +6100,84 @@ def test_source_data_explorer_fields_drift_records_and_detail(page, browser, obs
         expect(rp.locator("#view .notice.bad")).to_be_visible()
     finally:
         other.close()
+
+
+def test_data_flow_shows_where_each_source_record_went(page, browser, base_url, owner_url):
+    """R1.5 (ADR-0110): Veri akışı tek ekran. Kaynak başına dört sayı; sayıya tıklayınca kayıtlar ve kısa nedeni, kayda
+    tıklayınca iz: ne oldu, kaynağın değeri, CMDB'deki değer, hangisinde başka kaynak öne geçti. Klavyeyle kullanılır;
+    telefonda taşma yok. Bağlayıcıları görmeyen kişi yalnız sayıları görür."""
+    import json
+    import uuid
+
+    import psycopg
+
+    tag = uuid.uuid4().hex[:6]
+    ci = uuid.uuid4().hex
+    linked, held = f"akis-{tag}-ci", f"akis-{tag}-tut"
+    with psycopg.connect(autocommit=True) as conn:
+        for key in (linked, held):
+            conn.execute("""INSERT INTO ingest.source_record (data_source, source_key, class_hint, content_hash, last_seen,
+                                                               attributes)
+                            VALUES ('Zabbix', %s, 'cmdb_ci_linux_server', 'x', now(), %s)""",
+                         (key, json.dumps({"name": key, "serial_number": f"ZBX-{tag}"})))
+        conn.execute("""INSERT INTO cmdb.cmdb_ci (sys_id, sys_class_name, name, serial_number)
+                        VALUES (%s, 'cmdb_ci_linux_server', %s, %s)""", (ci, f"akis-{tag}-golden", f"BMC-{tag}"))
+        conn.execute("""INSERT INTO ingest.identity_link (data_source, source_key, ci_sys_id, method, rule_ref, decided_by)
+                        VALUES ('Zabbix', %s, %s, 'rule', 'öncelik 300: name', 'test')""", (linked, ci))
+        winners = {"name": {"source": "Zabbix", "reason": "Uzlaştırma kuralı: Zabbix önceliği 300", "overridden": []},
+                   "serial_number": {"source": "BMC", "reason": "Uzlaştırma kuralı: BMC önceliği 100",
+                                     "overridden": [["Zabbix", f"ZBX-{tag}"]]}}
+        conn.execute("""INSERT INTO cmdb.ci_reconciliation_state (ci_sys_id, winners, conflicts, input_hash)
+                        VALUES (%s, %s, '{}', 'x')""", (ci, json.dumps(winners)))
+        conn.execute("""INSERT INTO ingest.admission_hold (data_source, source_key, class_name, rule_id, rule_label, action,
+                                                            reason)
+                        VALUES ('Zabbix', %s, 'cmdb_ci_linux_server', 'gecici-sunucu', 'Geçici sunucu adı', 'exclude',
+                                'Deneme amaçlı')""", (held,))
+    pg = page
+    pg.goto(base_url + "/#/veri-akisi")
+    expect(pg.locator('#subnav a[data-route="veri-akisi"]')).to_have_attribute("aria-current", "page")
+    row = pg.locator("#flow-Zabbix")
+    expect(row).to_contain_text("CMDB'de")
+    # CMDB'de sayısı bağlantıdır: klavyeyle açılır
+    row.locator('a[href="#/veri-akisi/Zabbix/cmdb"]').focus()
+    pg.keyboard.press("Enter")
+    expect(pg).to_have_url(re.compile(r"#/veri-akisi/Zabbix/cmdb$"))
+    expect(pg.locator("#flowListTitle")).to_contain_text("CMDB'de")
+    pg.fill("#flowSearch", f"akis-{tag}")
+    rec = pg.locator(f'#flowRecords tr[data-id="{linked}"]')
+    expect(rec).to_contain_text("Kimlik kuralıyla var olan CI'a bağlandı")
+    expect(pg.locator("#flowRecords tbody tr")).to_have_count(1)
+    rec.focus()
+    pg.keyboard.press("Enter")
+    expect(pg.locator("#flowReason")).to_contain_text("CMDB'de")
+    expect(pg.locator("#flowCiLink")).to_have_text(f"akis-{tag}-golden")
+    attrs = pg.locator("#flowAttrs")
+    expect(attrs).to_contain_text("Kullanıldı")
+    expect(attrs).to_contain_text("Başka kaynak kullanıldı")
+    expect(attrs).to_contain_text(f"BMC-{tag}")
+    expect(pg.locator("#flowUsed")).to_contain_text("1 tanesi CMDB'de kullanılıyor")
+    shot(pg, "web_api_dataflow_trace")
+    pg.keyboard.press("Escape")
+    expect(pg.locator("#detail")).not_to_have_class(re.compile(r"\bopen\b"))
+    # Alınmayan kayıt nedenini söyler
+    pg.goto(base_url + "/#/veri-akisi/Zabbix/not_admitted")
+    pg.fill("#flowSearch", held)
+    expect(pg.locator(f'#flowRecords tr[data-id="{held}"]')).to_contain_text("Geçici sunucu adı")
+    pg.locator(f'#flowRecords tr[data-id="{held}"]').click()
+    expect(pg.locator("#flowLinks a")).to_have_text("CMDB'ye alma kuralları")
+    pg.keyboard.press("Escape")
+    # Telefon genişliği
+    pg.set_viewport_size({"width": 390, "height": 844})
+    pg.goto(base_url + "/#/veri-akisi")
+    pg.wait_for_selector("#flowFunnel")
+    pg.wait_for_timeout(200)
+    assert pg.evaluate("document.scrollingElement.scrollWidth - window.innerWidth") <= 1
+    # Bağlayıcıları görmeyen kişi: sayılar var, kayıt listesi yok
+    other = browser.new_context(viewport={"width": 1440, "height": 900}, locale="tr-TR")
+    try:
+        rp = other.new_page()
+        rp.goto(owner_url + "/#/veri-akisi")
+        expect(rp.locator("#flowNoList")).to_be_visible()
+        expect(rp.locator("#flow-Zabbix a")).to_have_count(0)
+    finally:
+        other.close()

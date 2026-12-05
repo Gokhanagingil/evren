@@ -43,7 +43,7 @@ Kaynaklar gördükleri her şeyi bildirir; her şey CI olmamalıdır. Bir saat y
 
 [CMDB'ye alma](#/kurallar/alma) sekmesi her kuralın bugün kaç kaydı beklettiğini gösterir. Bağlayıcıları görebilen roller kayıtları da görür: kaynak, ad ve neden. Bir kuralın satırındaki **Kayıtları göster** düğmesi listeyi o kurala daraltır.
 
-Politika yalnız **yeni** CI açılmasını durdurur. CMDB'de zaten olan bir CI kurala uysa da emekliye ayrılmaz; temizlemek ayrı bir karardır (eskime ya da elle emekliye ayırma). Kuralı değiştirmek için sekmedeki **Politikalar → CMDB'ye alma** bağlantısını kullanın ([Kurum politikaları](kilavuz:politikalar)). Etki provası, bekletilen kayıtlardan kaçının alınacağını ve yeni kurala uyup bugün CI'ı olan kayıt sayısını söyler. Kural kapanınca ya da kaldırılınca bekletilen kayıtlar en geç 10 dakika içinde alınır. Tek bir kaydın neden CI olmadığını [Kaynak verisi](kilavuz:kaynak-verisi) ekranındaki kayıt paneli de söyler.
+Politika yalnız **yeni** CI açılmasını durdurur. CMDB'de zaten olan bir CI kurala uysa da emekliye ayrılmaz; temizlemek ayrı bir karardır (eskime ya da elle emekliye ayırma). Kuralı değiştirmek için sekmedeki **Politikalar → CMDB'ye alma** bağlantısını kullanın ([Kurum politikaları](kilavuz:politikalar)). Etki provası, bekletilen kayıtlardan kaçının alınacağını ve yeni kurala uyup bugün CI'ı olan kayıt sayısını söyler. Kural kapanınca ya da kaldırılınca bekletilen kayıtlar en geç 10 dakika içinde alınır. Tek bir kaydın neden CI olmadığını [Veri akışı](kilavuz:veri-akisi) ekranı söyler.
 
 ## Öteki kurallar
 
